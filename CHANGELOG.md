@@ -2,6 +2,14 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). MacEMUI follows semantic versioning; before 1.0.0 a minor version may break the API, and its Migration paragraph says how.
 
+## [0.22.1](https://github.com/EMSuite/EMSuiteUI/compare/0.22.0...0.22.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* Auto ID adds an element whose Kα lies past the fit as fit only ([#287](https://github.com/EMSuite/EMSuiteUI/issues/287)) ([5d02a95](https://github.com/EMSuite/EMSuiteUI/commit/5d02a953707189ddfed96c26c1364d8411391fba))
+* Auto ID adds an element whose Kα lies past the fit as fit only (Electron-Microscopy-Studio[#1188](https://github.com/EMSuite/EMSuiteUI/issues/1188)) ([5d02a95](https://github.com/EMSuite/EMSuiteUI/commit/5d02a953707189ddfed96c26c1364d8411391fba))
+
 ## [0.22.0](https://github.com/EMSuite/EMSuiteUI/compare/0.21.0...0.22.0) (2026-11-27)
 
 
