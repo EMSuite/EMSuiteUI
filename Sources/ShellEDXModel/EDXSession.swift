@@ -799,7 +799,7 @@ public final class EDXSession {
             return nil
         }
         autoID = .running
-        let region = region, cache = cache, listed = picks.map(\.symbol), computedK = method.kFactorSource == .computed
+        let region = region, cache = cache, listed = picks.map(\.symbol), computedK = method.kFactorSource == .computed, fitToKeV = method.fitToKeV
         let regionName = keptName
         let phasePools = EDXCompute.autoIDPools(pools, region: region)
         autoIDRun += 1
@@ -811,7 +811,7 @@ public final class EDXSession {
             var failure: String?
             do {
                 var found = try EDXCompute.autoID(spectrum: spectrum, axis: source.energyAxis, beam: beam, listed: listed,
-                                                  computedK: computedK, regionName: regionName, metadata: source.metadata)
+                                                  computedK: computedK, regionName: regionName, metadata: source.metadata, fitToKeV: fitToKeV)
                 // Each phase of the scan is searched on its own spectrum too: a small phase's element can be lost in the whole map's sum.
                 // A phase whose spectrum cannot be fitted adds nothing; the whole map's result stands.
                 for pool in phasePools {
@@ -820,7 +820,8 @@ public final class EDXSession {
                     let pooled = EDXCompute.spectrum(source: source, region: .pool(pool), cache: cache)
                     do {
                         found = found.adding(try EDXCompute.autoID(spectrum: pooled, axis: source.energyAxis, beam: beam, listed: known,
-                                                                   computedK: computedK, regionName: pool.name, metadata: source.metadata))
+                                                                   computedK: computedK, regionName: pool.name, metadata: source.metadata,
+                                                                   fitToKeV: fitToKeV))
                     } catch ProposerError.cancelled {
                         return
                     } catch {
