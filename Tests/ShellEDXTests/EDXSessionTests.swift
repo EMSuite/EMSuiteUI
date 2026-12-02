@@ -642,6 +642,26 @@ nonisolated final class EDXSessionTests: XCTestCase {
         XCTAssertNil(EDXCompute.quantifiableKAlpha(of: "Y", axis: wide, beamEnergy: 29))
     }
 
+    /// Electron-Microscopy-Studio#1188 (the 2.6.1 walk, a Velox STEM spectrum image at 200 kV on an 80 keV axis): Auto ID added Pt, found by its
+    /// Lα, as quantified, because the axis holds Pt Kα (66.8 keV) below half the beam; Quantify fits to 20 keV, has no Kα for Pt, and refused
+    /// at% for every element. Pt is now fit only, saying the Kα is past the fit; a fit the person extended past it quantifies Pt on its Kα.
+    /// Red under: the Kα checked against the axis alone.
+    func testAnLFindWhoseKAlphaIsPastTheFitIsFitOnly() throws {
+        let pt = ElementCandidate(element: "Pt", group: "Pt_La", energyKeV: 9.44, net: 140_000, sigma: 400, sigmaZero: 400, criticalLevel: 500,
+                                  detectionLimit: 1000, conflicts: [], suggestedRole: .fitOnly, holeRegionNote: nil, misfit: 1)
+        let r = ProposalResult(candidates: [pt], sumPeaks: [], refused: [], currie: .standard, notes: [], passes: 1, settled: true)
+        let axis = EnergyAxis(offset: 0, scale: 0.02, size: 4096)   // 0 to 81.9 keV
+        let settings = FitSettings.standard(elements: [], axis: axis, resolutionMnKaEV: 130, beamEnergy: 200)
+        let fit = try XCTUnwrap(EDXCompute.outcome(of: r, settings: settings, axis: axis, computedK: true, regionName: "R").suggestions.first)
+        XCTAssertEqual(fit.role, .fitOnly, fit.reason)
+        XCTAssertTrue(fit.reason.contains("K\u{03B1} 66.83 keV is past the 20 keV fit"), fit.reason)
+        XCTAssertNil(EDXCompute.quantifiableKAlpha(of: "Pt", axis: axis, beamEnergy: 200))
+        let extended = try XCTUnwrap(EDXCompute.outcome(of: r, settings: settings, axis: axis, computedK: true, regionName: "R",
+                                                        fitToKeV: 80).suggestions.first)
+        XCTAssertEqual(extended.role, .quantify, extended.reason)
+        XCTAssertEqual(try XCTUnwrap(EDXCompute.quantifiableKAlpha(of: "Pt", axis: axis, beamEnergy: 200, fitToKeV: 80)), 66.83, accuracy: 0.01)
+    }
+
     /// A near miss is offered, never added (EMSuiteUI#143, Paul 18 Nov: "suggest them, one click to add"): Mg on AlMgSi passes L_C and
     /// L_D but loses to the fit-gain bar (gain 81 < 100), so the kit lists it as possible. The outcome carries it as "Also possible",
     /// not among the suggestions; a listed element and one beside a listed line are not offered; an unconfirmable find (Au by Lα) is offered,
