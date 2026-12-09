@@ -266,6 +266,45 @@ nonisolated final class EDXRegionsTests: XCTestCase {
         XCTAssertEqual(line.from.y, 0.5)
     }
 
+    /// Delete with a line selected removes that line and never a region: with a region and a line drawn, the first Delete takes the
+    /// line, the focus leaves the lines for the whole map, and a second Delete removes nothing. With two lines, Delete takes them
+    /// one by one and still leaves the region.
+    /// Red under: the second Delete falls through to the selected region and removes it (no undo).
+    @MainActor func testDeleteWithTheLinesInFocusNeverRemovesARegion() async throws {
+        let session = await openRoom()
+        let state = EDXRoomState()
+        state.tool = .rectangle
+        XCTAssertTrue(EDXRegionBridge.drawByKeyboard(in: session, state: state))
+        await session.settled()
+        state.tool = .line
+        XCTAssertTrue(EDXRegionBridge.drawByKeyboard(in: session, state: state))
+        XCTAssertTrue(state.linesFocused)
+        XCTAssertEqual(session.pins.count, 1)
+        XCTAssertEqual(session.lines.count, 1)
+
+        EDXRegionBridge.deleteSelected(in: session, state: state)
+        await session.settled()
+        XCTAssertTrue(session.lines.isEmpty, "the line goes")
+        XCTAssertFalse(state.linesFocused, "no line is left to hold the focus")
+        XCTAssertNil(session.selectedPin, "the selection is the whole map")
+        EDXRegionBridge.deleteSelected(in: session, state: state)
+        await session.settled()
+        XCTAssertEqual(session.pins.map(\.name), ["Region 1"], "a second Delete removes nothing")
+
+        XCTAssertTrue(EDXRegionBridge.drawByKeyboard(in: session, state: state))
+        XCTAssertTrue(EDXRegionBridge.drawByKeyboard(in: session, state: state))
+        XCTAssertEqual(session.lines.count, 2)
+        EDXRegionBridge.deleteSelected(in: session, state: state)
+        XCTAssertEqual(session.lines.count, 1)
+        XCTAssertTrue(state.linesFocused, "the other line takes the selection")
+        EDXRegionBridge.deleteSelected(in: session, state: state)
+        XCTAssertTrue(session.lines.isEmpty)
+        XCTAssertFalse(state.linesFocused)
+        EDXRegionBridge.deleteSelected(in: session, state: state)
+        await session.settled()
+        XCTAssertEqual(session.pins.count, 1, "the region is still there")
+    }
+
     func testTheRegionSentencesNameTheShape() {
         XCTAssertEqual(EDXRoomFormat.region(.ellipse(PixelRect(x0: 1, y0: 2, x1: 5, y1: 6)), pixels: 12), "Ellipse · x 1–4, y 2–5 · 12 px")
         XCTAssertEqual(EDXRoomFormat.region(.polygon([PixelPoint(x: 0, y: 0), PixelPoint(x: 3, y: 0), PixelPoint(x: 0, y: 3)]), pixels: 4), "Polygon · 3 vertices · 4 px")
