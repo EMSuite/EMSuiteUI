@@ -480,6 +480,11 @@ nonisolated final class AgentDoorTests: XCTestCase {
         XCTAssertTrue(text(try call(["threshold": "high"])).contains("must be a number"))
         XCTAssertTrue(text(try call(["threshold": 0.5, "method": "slow"])).contains("one of fast, full"))
         XCTAssertTrue(text(try call(["threshold": 0.5, "count": 2.5])).contains("whole number"))
+        // EMS#1195: a list or an object used to be dropped silently, so the call ran as if the argument were not given.
+        let listed = try call(["threshold": 0.5, "method": ["fast", "full"]])
+        XCTAssertEqual(listed["isError"] as? Bool, true)
+        XCTAssertTrue(text(listed).contains("method must be text, a number or true/false, not a list"), text(listed))
+        XCTAssertTrue(text(try call(["threshold": ["value": 0.5]])).contains("threshold must be text, a number or true/false, not an object"))
         XCTAssertTrue(calls.arguments.isEmpty, "nothing ran on a refused input")
 
         let started = try call(["threshold": 0.25, "method": "full", "subpixel": true, "count": 3])
@@ -495,6 +500,10 @@ nonisolated final class AgentDoorTests: XCTestCase {
         XCTAssertEqual(content["mimeType"] as? String, "image/png")
         XCTAssertEqual(content["data"] as? String, Data([0x89, 0x50, 0x4E, 0x47]).base64EncodedString())
         XCTAssertEqual(AgentDoor.query(["window": "w3", "scale": 2.0]), ["window": "w3", "scale": "2"])
+        XCTAssertEqual(AgentDoor.query(["window": "w3", "scale": NSNull()]), ["window": "w3"], "null is left out")
+        XCTAssertNil(AgentDoor.wronglyTyped(["window": "w3", "scale": 2.0, "on": true, "none": NSNull()]))
+        XCTAssertEqual(AgentDoor.wronglyTyped(["b": ["x": 1], "a": ["Fe", "Ni"]]),
+                       "a must be text, a number or true/false, not a list. Give several values as one text, e.g. \"Fe, Ni\".")
     }
 
     /// The door opens on the loopback address, answers the token holder and refuses a request without the token.
