@@ -69,9 +69,15 @@ public enum EDXRegionBridge {
         else { state.linesFocused = true; session.selectLine(id) }
     }
 
-    /// The delete key: the selected region (or line) goes; the selection falls back to the whole map.
+    /// The delete key: the selected region (or line) goes; the selection falls back to the whole map. With the lines in focus Delete
+    /// never removes a region: when the last line has gone, the focus leaves the lines and the selection is the whole map, so a
+    /// second Delete removes nothing (a region has no undo).
     public static func deleteSelected(in session: EDXSession, state: EDXRoomState) {
-        if state.linesFocused, let id = session.selectedLineID { session.removeLine(id); return }
+        if state.linesFocused {
+            if let id = session.selectedLineID { session.removeLine(id) }
+            if session.selectedLineID == nil { state.linesFocused = false; session.selectWholeMap() }
+            return
+        }
         guard let pin = session.selectedPin else { return }
         session.removePin(pin.id)
         session.selectWholeMap()

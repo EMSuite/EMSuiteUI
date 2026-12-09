@@ -67,7 +67,9 @@ extension AgentDoor {
             guard let tool = allTools.first(where: { $0.name == name }) else {
                 return .json(Self.rpcError(id, -32602, "Unknown tool: \(name). tools/list lists them."))
             }
-            return .json(Self.rpcResult(id, Self.toolResult(run(tool, query: Self.query(params["arguments"] as? [String: Any] ?? [:])))))
+            let arguments = params["arguments"] as? [String: Any] ?? [:]
+            if let refusal = Self.wronglyTyped(arguments) { return .json(Self.rpcResult(id, Self.refusedResult(refusal))) }
+            return .json(Self.rpcResult(id, Self.toolResult(run(tool, query: Self.query(arguments)))))
         default:
             return .json(Self.rpcError(id, -32601, "Method not found: \(method)"))
         }
@@ -106,7 +108,9 @@ extension AgentDoor {
             guard let tool = allTools.first(where: { $0.name == name }) else {
                 return .json(Self.rpcError(id, -32602, "Unknown tool: \(name). tools/list lists them."))
             }
-            var result = Self.toolResult(run(tool, query: Self.query(params["arguments"] as? [String: Any] ?? [:])))
+            let arguments = params["arguments"] as? [String: Any] ?? [:]
+            var result = Self.wronglyTyped(arguments).map(Self.refusedResult)
+                ?? Self.toolResult(run(tool, query: Self.query(arguments)))
             result["resultType"] = "complete"
             return .json(Self.rpcResult(id, result))
         default:
@@ -137,8 +141,27 @@ extension AgentDoor {
             + "Judge results by the pictures, not by numbers alone."
     }
 
+    /// Why a call's arguments cannot be taken, in words for the agent: an argument given as a list or an object. Every tool
+    /// reads its arguments as text, so such a value used to be dropped and the call ran as if it had not been given. The first
+    /// such argument by name is named; nil when there is none. null stays "left out".
+    nonisolated static func wronglyTyped(_ arguments: [String: Any]) -> String? {
+        for key in arguments.keys.sorted() {
+            let value = arguments[key]
+            let kind: String
+            if value is [Any] { kind = "a list" } else if value is [String: Any] { kind = "an object" } else { continue }
+            return "\(key) must be text, a number or true/false, not \(kind). Give several values as one text, e.g. \"Fe, Ni\"."
+        }
+        return nil
+    }
+
+    /// A refusal the door itself states, as a tool's error result: the tool did not run.
+    nonisolated static func refusedResult(_ words: String) -> [String: Any] {
+        ["content": [["type": "text", "text": words]], "isError": true]
+    }
+
     /// A tool call's arguments as the door's query, each as text: a string as given, `true`/`false`, a whole number without a
-    /// decimal point, any other number as Swift writes a Double. Anything else (a list, an object, null) is left out.
+    /// decimal point, any other number as Swift writes a Double. null is left out; a list or an object is refused before this
+    /// (`wronglyTyped`).
     nonisolated static func query(_ arguments: [String: Any]) -> [String: String] {
         var query: [String: String] = [:]
         for (key, value) in arguments {
