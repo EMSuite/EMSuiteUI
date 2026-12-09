@@ -2,6 +2,13 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). MacEMUI follows semantic versioning; before 1.0.0 a minor version may break the API, and its Migration paragraph says how.
 
+## [0.22.2](https://github.com/EMSuite/EMSuiteUI/compare/0.22.1...0.22.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* Delete never removes an EDS region while a line has the focus, and the agent door refuses list arguments ([#290](https://github.com/EMSuite/EMSuiteUI/issues/290)) ([4c6b6b4](https://github.com/EMSuite/EMSuiteUI/commit/4c6b6b4a69486c0cc5898835db36412118661582))
+
 ## [0.22.1](https://github.com/EMSuite/EMSuiteUI/compare/0.22.0...0.22.1) (2026-12-02)
 
 
