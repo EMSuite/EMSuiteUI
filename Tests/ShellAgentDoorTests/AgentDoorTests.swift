@@ -481,9 +481,9 @@ nonisolated final class AgentDoorTests: XCTestCase {
         XCTAssertTrue(text(try call(["threshold": 0.5, "method": "slow"])).contains("one of fast, full"))
         XCTAssertTrue(text(try call(["threshold": 0.5, "count": 2.5])).contains("whole number"))
         // EMS#1195: a list or an object used to be dropped silently, so the call ran as if the argument were not given.
-        let listed = try call(["threshold": 0.5, "method": ["fast", "full"]])
-        XCTAssertEqual(listed["isError"] as? Bool, true)
-        XCTAssertTrue(text(listed).contains("method must be text, a number or true/false, not a list"), text(listed))
+        let asList = try call(["threshold": 0.5, "method": ["fast", "full"]])
+        XCTAssertEqual(asList["isError"] as? Bool, true)
+        XCTAssertTrue(text(asList).contains("method must be text, a number or true/false, not a list"), text(asList))
         XCTAssertTrue(text(try call(["threshold": ["value": 0.5]])).contains("threshold must be text, a number or true/false, not an object"))
         XCTAssertTrue(calls.arguments.isEmpty, "nothing ran on a refused input")
 
