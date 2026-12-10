@@ -26,9 +26,12 @@ public struct EDXRoomSettings: View {
     let session: EDXSession
     let state: EDXRoomState
     let actions: EDXRoomActions
+    let showsExport: Bool
 
-    public init(session: EDXSession, state: EDXRoomState, actions: EDXRoomActions) {
-        self.session = session; self.state = state; self.actions = actions
+    /// - Parameter showsExport: false leaves the Export section out, for an app whose exports are in its toolbar
+    ///   (Electron Microscopy Studio, #1330); the default keeps it (4DSTEM Studio).
+    public init(session: EDXSession, state: EDXRoomState, actions: EDXRoomActions, showsExport: Bool = true) {
+        self.session = session; self.state = state; self.actions = actions; self.showsExport = showsExport
     }
 
     public var body: some View {
@@ -37,7 +40,9 @@ public struct EDXRoomSettings: View {
             EDXToolsSection(session: session, state: state)
             EDXElementsSection(session: session)
             EDXQuantificationSection(session: session)
-            EDXExportSection(session: session, state: state, actions: actions)
+            if showsExport {
+                EDXExportSection(session: session, state: state, actions: actions)
+            }
         } else {
             ContentUnavailableView(EDXRoomFormat.emptyTitle, systemImage: "waveform.path.ecg",
                                    description: Text("Open a spectrum image. Its controls appear here."))
