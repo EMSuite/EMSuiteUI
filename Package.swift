@@ -62,7 +62,8 @@ let package = Package(
                 dependencies: ["ShellMetal", .product(name: "ImagoCore", package: "ImagoKit")],
                 swiftSettings: shellSettings),
         .target(name: "ShellInspector", dependencies: ["ShellControls"], swiftSettings: shellSettings),
-        .target(name: "ShellLayout", dependencies: ["ShellControls"], swiftSettings: shellSettings),
+        // ShellInspector for the density its toolbar steps follow (`inspectorDensity`, EMSuiteUI#298); ShellInspector imports no ShellLayout.
+        .target(name: "ShellLayout", dependencies: ["ShellControls", "ShellInspector"], swiftSettings: shellSettings),
         // The EDS room's model and session: no SwiftUI. Its numbers are SpectroKit's; this target chooses inputs and words results.
         .target(name: "ShellEDXModel",
                 dependencies: [.product(name: "SpectroCore", package: "SpectroKit"),

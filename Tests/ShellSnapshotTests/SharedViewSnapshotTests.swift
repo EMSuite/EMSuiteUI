@@ -77,6 +77,49 @@ nonisolated final class SharedViewSnapshotTests: XCTestCase {
         }
     }
 
+    /// The roomy density (EMSuiteUI#295): 44-pt rows on one grouped ground, large controls, the slider row on one line.
+    @MainActor func testInspectorSectionRoomy() throws {
+        try check("inspector-section-roomy", size: CGSize(width: 320, height: 420)) {
+            VStack(alignment: .leading, spacing: 0) {
+                InspectorSection("Display", expanded: .constant(true)) {
+                    InspectorValueRow("Pixel size", "0.135 nm")
+                    InspectorSwitchRow("Scale bar", isOn: .constant(true))
+                    AdjustmentSlider("Gamma", value: .constant(1), in: 0.2...3)
+                    InspectorRow("Colormap") { Text("Viridis").foregroundStyle(.secondary) }
+                    InspectorNote("Display only: the data are not changed.")
+                }
+                InspectorGroup {
+                    InspectorActionRow {
+                        Button("Reset") {}
+                        Button("Export…") {}
+                    }
+                }
+            }
+            .environment(\.inspectorDensity, .roomy)
+            .padding()
+        }
+    }
+
+    /// The toolbar's steps switch (EMSuiteUI#298): three and five steps at full titles, the roomy size, and the pop-up
+    /// menu it becomes where the switch does not fit.
+    @MainActor func testToolbarSteps() throws {
+        let three = [ToolbarStep("image", "Image"), ToolbarStep("fft", "FFT"), ToolbarStep("particles", "Particles")]
+        let five = [ToolbarStep("crystal", "Crystal"), ToolbarStep("diffraction", "Diffraction"), ToolbarStep("hrtem", "HRTEM"),
+                    ToolbarStep("cbed", "CBED"), ToolbarStep("stem", "STEM")]
+        try check("toolbar-steps-three", size: CGSize(width: 320, height: 60)) {
+            ToolbarSteps(steps: three, selection: .constant("fft")).padding()
+        }
+        try check("toolbar-steps-five", size: CGSize(width: 480, height: 60)) {
+            ToolbarSteps(steps: five, selection: .constant("diffraction")).padding()
+        }
+        try check("toolbar-steps-roomy", size: CGSize(width: 420, height: 76)) {
+            ToolbarSteps(steps: three, selection: .constant("image")).environment(\.inspectorDensity, .roomy).padding()
+        }
+        try check("toolbar-steps-narrow", size: CGSize(width: 150, height: 60)) {
+            ToolbarSteps(steps: five, selection: .constant("hrtem")).padding()
+        }
+    }
+
     @MainActor func testRunProgressBar() throws {
         try check("run-progress-bar", size: CGSize(width: 240, height: 40)) {
             // Determinate only: the indeterminate bar animates, so its picture depends on when it is drawn.
