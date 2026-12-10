@@ -110,3 +110,55 @@ nonisolated final class InspectorSwitchRowTests: XCTestCase {
         XCTAssertTrue(rows.contains(expected))
     }
 }
+
+/// The inspector's density (EMSuiteUI#295): `.roomy` rows are at least 44 pt high, measured on the hosted rows; the default is
+/// `.regular`, whose rows keep the height of their content. Red under: a row that does not read the density, or a default of `.roomy`.
+nonisolated final class InspectorDensityTests: XCTestCase {
+    @MainActor private func height(_ row: some View, _ density: InspectorDensity?) -> CGFloat {
+        let sized = row.frame(width: 320)
+        if let density {
+            return NSHostingView(rootView: sized.environment(\.inspectorDensity, density)).fittingSize.height
+        }
+        return NSHostingView(rootView: sized).fittingSize.height
+    }
+
+    @MainActor private func rows() -> [(String, AnyView)] {
+        [
+            ("row", AnyView(InspectorRow("Mode") { Text("Fast") })),
+            ("switch", AnyView(InspectorSwitchRow("Aperture", isOn: .constant(true)))),
+            ("value", AnyView(InspectorValueRow("Pixel size", "0.135 nm"))),
+            ("slider", AnyView(AdjustmentSlider("Gamma", value: .constant(1), in: 0.2...3))),
+            ("actions", AnyView(InspectorActionRow { Button("Run") {} })),
+        ]
+    }
+
+    @MainActor func testEveryRoomyRowIsAtLeast44PointsHigh() {
+        for (name, row) in rows() {
+            XCTAssertGreaterThanOrEqual(height(row, .roomy), 44, name)
+        }
+    }
+
+    @MainActor func testTheDefaultIsRegularAndLeavesARowAtItsOwnHeight() {
+        XCTAssertEqual(EnvironmentValues().inspectorDensity, .regular)
+        for (name, row) in rows() {
+            let plain = height(row, nil)
+            XCTAssertEqual(height(row, .regular), plain, name)
+            // The regular slider row is two lines (label and value over the slider) and measures 44 pt by itself.
+            if name != "slider" { XCTAssertLessThan(plain, 44, name) }
+        }
+    }
+
+    @MainActor func testARoomySectionsTitleRowIsATarget() {
+        let section = InspectorSection("Display", expanded: .constant(false)) { InspectorValueRow("A", "1") }
+        XCTAssertGreaterThanOrEqual(height(section, .roomy), 44)
+    }
+
+    @MainActor func testTheDensitysNumbers() {
+        XCTAssertNil(InspectorDensity.regular.minRowHeight)
+        XCTAssertEqual(InspectorDensity.roomy.minRowHeight, 44)
+        XCTAssertEqual(InspectorDensity.roomy.controlSize, .large)
+        XCTAssertEqual(InspectorDensity.regular.controlSize, .regular)
+        XCTAssertEqual(InspectorDensity.roomy.sectionSpacing, 12)
+        XCTAssertEqual(InspectorDensity.regular.sectionSpacing, 2 * InspectorMetrics.sectionPadding)
+    }
+}
