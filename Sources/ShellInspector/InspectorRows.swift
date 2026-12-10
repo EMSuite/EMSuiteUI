@@ -11,7 +11,7 @@ import SwiftUI
 /// (HIG, Labels/Color); at most one prominent button per view (HIG, Buttons)
 /// and that one is the room's verb in the toolbar, so every inspector button
 /// is a plain bordered push button; buttons in a set share one width
-/// (`.buttonSizing(.flexible)`); controls `.regular`. One alignment rule, the
+/// (`.buttonSizing(.flexible)`); controls `.regular`, or large in 44-pt rows where the host asks for `InspectorDensity.roomy`. One alignment rule, the
 /// owner's (Pixelmator's): label leading, control or value at the trailing
 /// edge. Presentation only — no `AppState`, `OperationCenter` or `Session`
 /// reference here, and no number that isn't an `InspectorMetrics` constant or one
@@ -27,6 +27,92 @@ enum InspectorMetrics {
     static let adjustmentValueWidth: CGFloat = 64
     /// A numeric field in a row (`LayoutPolicy.numericFieldWidth`).
     static let numericFieldWidth: CGFloat = 72
+}
+
+/// How much room the inspector's rows take (EMSuiteUI#295). `.regular` is the Mac's own control size, as the rows
+/// always were; `.roomy` is the touch size, for an iPad and a Mac with a touchscreen: every row at least 44 pt high
+/// (HIG, Layout: a 44 by 44 pt target), large controls, the rows of a section on one grouped ground with hairlines
+/// between them. A host sets it once at its root (`.environment(\.inspectorDensity, .roomy)`); the default is `.regular`,
+/// so an app that sets nothing looks as it did.
+public nonisolated enum InspectorDensity: Sendable, Hashable, CaseIterable {
+    case regular
+    case roomy
+
+    /// The least height of a row, a section's title row included; nil leaves the row at its content's height.
+    public var minRowHeight: CGFloat? { self == .roomy ? 44 : nil }
+    /// The size of the controls in a row.
+    public var controlSize: ControlSize { self == .roomy ? .large : .regular }
+    /// Between two sections' grounds (half of it above and below each section).
+    public var sectionSpacing: CGFloat { self == .roomy ? 12 : 2 * InspectorDensity.regularSectionPadding }
+    /// Between a row's content and the edge of its section's ground; none without a ground.
+    public var rowInset: CGFloat { self == .roomy ? 12 : 0 }
+    /// Above and below a note or a warning on the grouped ground, so its text does not sit on a hairline.
+    public var notePadding: CGFloat { self == .roomy ? 8 : 0 }
+
+    static let regularSectionPadding: CGFloat = 8
+}
+
+private struct InspectorDensityKey: EnvironmentKey {
+    static let defaultValue: InspectorDensity = .regular
+}
+
+extension EnvironmentValues {
+    /// The inspector rows' density; `.regular` unless a host sets it.
+    public var inspectorDensity: InspectorDensity {
+        get { self[InspectorDensityKey.self] }
+        set { self[InspectorDensityKey.self] = newValue }
+    }
+}
+
+/// A row's share of the density: in `.roomy` large controls, body type, the least height, and the whole row as one
+/// shape (a row that acts on a tap, such as the switch row, is hit anywhere on it). In `.regular` the row is untouched
+/// but for the control size it always set, when it set one.
+private struct InspectorRowDensity: ViewModifier {
+    /// What the row set before there was a density (`InspectorRow` and the action row: `.regular`; the others: nothing).
+    let regularControlSize: ControlSize?
+    @Environment(\.inspectorDensity) private var density
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if density == .roomy {
+            content
+                .controlSize(density.controlSize)
+                .font(.body)
+                .frame(maxWidth: .infinity, minHeight: density.minRowHeight, alignment: .leading)
+                .contentShape(Rectangle())
+        } else if let regularControlSize {
+            content.controlSize(regularControlSize)
+        } else {
+            content
+        }
+    }
+}
+
+/// The rows of a section or a group. `.regular`: a stack at the row spacing, as before. `.roomy`: one grouped ground,
+/// each row inset on it, a hairline between two rows.
+private struct InspectorRowStack<Content: View>: View {
+    let content: Content
+    @Environment(\.inspectorDensity) private var density
+
+    var body: some View {
+        if density == .roomy {
+            VStack(alignment: .leading, spacing: 0) {
+                Group(subviews: content) { rows in
+                    ForEach(rows) { row in
+                        if row.id != rows.first?.id { Divider().padding(.leading, density.rowInset) }
+                        row
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, density.rowInset)
+                    }
+                }
+            }
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        } else {
+            VStack(alignment: .leading, spacing: InspectorMetrics.rowSpacing) {
+                content
+            }
+        }
+    }
 }
 
 /// The room or tab an `InspectorSection` renders in.
@@ -165,19 +251,20 @@ private struct InspectorSectionBody<Content: View>: View {
     let isExpanded: Binding<Bool>
     let content: Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.inspectorDensity) private var density
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             title
             if isExpanded.wrappedValue {
-                VStack(alignment: .leading, spacing: InspectorMetrics.rowSpacing) {
-                    content
-                }
-                .padding(.top, InspectorMetrics.sectionPadding)
+                InspectorRowStack(content: content)
+                    // Roomy: the title row's own height is the gap above the ground.
+                    .padding(.top, density == .roomy ? 0 : InspectorMetrics.sectionPadding)
             }
         }
-        .padding(.vertical, InspectorMetrics.sectionPadding)
-        .overlay(alignment: .bottom) { Divider() }
+        .padding(.vertical, density.sectionSpacing / 2)
+        // The hairline closes a flat section; a grouped ground needs none.
+        .overlay(alignment: .bottom) { if density == .regular { Divider() } }
     }
 
     private var title: some View {
@@ -206,6 +293,7 @@ private struct InspectorSectionBody<Content: View>: View {
                         .accessibilityHidden(true)
                 }
             }
+            .frame(minHeight: density.minRowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -220,18 +308,17 @@ private struct InspectorSectionBody<Content: View>: View {
 /// `InspectorSection`.
 public struct InspectorGroup<Content: View>: View {
     private let content: Content
+    @Environment(\.inspectorDensity) private var density
 
     public init(@ViewBuilder content: () -> Content) {
         self.content = content()
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: InspectorMetrics.rowSpacing) {
-            content
-        }
-        .padding(.vertical, InspectorMetrics.sectionPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .bottom) { Divider() }
+        InspectorRowStack(content: content)
+            .padding(.vertical, density.sectionSpacing / 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .bottom) { if density == .regular { Divider() } }
     }
 }
 
@@ -269,7 +356,7 @@ public struct InspectorRow<Content: View>: View {
             content
                 .accessibilityLabeledPair(role: .content, id: "row", in: pair)
         }
-        .controlSize(.regular)
+        .modifier(InspectorRowDensity(regularControlSize: .regular))
     }
 }
 
@@ -280,6 +367,8 @@ public struct InspectorSwitchRow: View {
     /// The row's words: drawn once, at the leading edge, and the switch's spoken name.
     public let title: String
     private let isOn: Binding<Bool>
+    @Environment(\.inspectorDensity) private var density
+    @Environment(\.isEnabled) private var isEnabled
 
     public init(_ title: String, isOn: Binding<Bool>) {
         self.title = title
@@ -293,6 +382,8 @@ public struct InspectorSwitchRow: View {
                 .labelsHidden()
                 .accessibilityLabel(title)
         }
+        // Roomy: the whole row is the switch's target (a finger lands on the words as often as on the switch).
+        .gesture(TapGesture().onEnded { isOn.wrappedValue.toggle() }, isEnabled: density == .roomy && isEnabled)
     }
 }
 
@@ -343,6 +434,7 @@ public struct InspectorValueRow: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
+        .modifier(InspectorRowDensity(regularControlSize: nil))
     }
 
     private var valueText: some View {
@@ -383,6 +475,7 @@ public struct AdjustmentSlider: View {
     private let format: FloatingPointFormatStyle<Double>
     private let unit: String?
     private let defaultValue: Double?
+    @Environment(\.inspectorDensity) private var density
 
     public init(
         _ label: String,
@@ -407,25 +500,30 @@ public struct AdjustmentSlider: View {
         // value at the edge (the one alignment rule), the slider below at
         // full width. A slider beside a fixed label column squeezed to
         // ~40 pt in a 280-pt popover.
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
-                labelView
-                Spacer(minLength: 0)
-                NumberEntryField(title: label, value: value, format: format) {
-                    if let typed = $0 { value = Self.clamp(typed, to: range) }
+        // Roomy puts all three on one line (EMSuiteUI#295): the row is 44 pt high anyway, and the inspector it
+        // serves is wide enough for a slider between the label and the value.
+        Group {
+            if density == .roomy {
+                HStack(spacing: 12) {
+                    labelView
+                    slider
+                        .labelsHidden()
+                        .frame(minWidth: 80)
+                    valueField
                 }
-                    .labelsHidden()
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: InspectorMetrics.adjustmentValueWidth)
-                if let unit {
-                    Text(unit)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline) {
+                        labelView
+                        Spacer(minLength: 0)
+                        valueField
+                    }
+                    slider
+                        .labelsHidden()
                 }
             }
-            slider
-                .labelsHidden()
         }
+        .modifier(InspectorRowDensity(regularControlSize: nil))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(label)
         .accessibilityValue(Text(value, format: format))
@@ -451,6 +549,22 @@ public struct AdjustmentSlider: View {
     static func nudged(_ value: Double, up: Bool, step: Double?, in range: ClosedRange<Double>) -> Double {
         let by = step.flatMap { $0 > 0 ? $0 : nil } ?? (range.upperBound - range.lowerBound) / 10
         return clamp(value + (up ? by : -by), to: range)
+    }
+
+    /// The editable value and its unit, at the row's trailing edge in either density.
+    @ViewBuilder
+    private var valueField: some View {
+        NumberEntryField(title: label, value: value, format: format) {
+            if let typed = $0 { value = Self.clamp(typed, to: range) }
+        }
+            .labelsHidden()
+            .multilineTextAlignment(.trailing)
+            .frame(width: InspectorMetrics.adjustmentValueWidth)
+        if let unit {
+            Text(unit)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 
     @ViewBuilder
@@ -507,6 +621,7 @@ private struct ResetActionModifier: ViewModifier {
 /// rather than truncating, since it is explanatory prose, not a value.
 public struct InspectorNote: View {
     private let text: String
+    @Environment(\.inspectorDensity) private var density
 
     public init(_ text: String) {
         self.text = text
@@ -517,6 +632,7 @@ public struct InspectorNote: View {
             .font(.caption)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, density.notePadding)
     }
 }
 
@@ -539,8 +655,8 @@ public struct InspectorActionRow<Content: View>: View {
             content
         }
         .buttonSizing(.flexible)
-        .controlSize(.regular)
         .frame(maxWidth: .infinity)
+        .modifier(InspectorRowDensity(regularControlSize: .regular))
     }
 }
 
@@ -651,6 +767,7 @@ public struct InspectorWarning: View {
     private let systemImage: String
     private let tint: Color
     private let font: Font
+    @Environment(\.inspectorDensity) private var density
 
     /// `font` is `.caption` for a note under a row; a requirement's own title row passes `.subheadline`.
     public init(_ text: String, systemImage: String = "exclamationmark.triangle.fill", tint: Color = .orange,
@@ -668,6 +785,7 @@ public struct InspectorWarning: View {
             Image(systemName: systemImage).foregroundStyle(tint)
         }
         .font(font)
+        .padding(.vertical, density.notePadding)
     }
 }
 
