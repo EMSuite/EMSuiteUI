@@ -1,4 +1,4 @@
-# Status: EMSuiteUI 0.22.1 <!-- x-release-please-version -->
+# Status: EMSuiteUI 0.22.2 <!-- x-release-please-version -->
 
 What is live. Both apps take EMSuiteUI by version range and build on it. Since 0.18.1 the manifest names the kits
 at `github.com/EMSuite/...` (the old org address only redirected).
