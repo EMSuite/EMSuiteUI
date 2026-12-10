@@ -139,41 +139,27 @@ public struct ShellWindow<Sidebar: View, Canvas: View, Inspector: View, ToolbarI
         }
     }
 
-    /// The sidebar beside the centre; or, for an app that passed no sidebar (EMSuiteUI#298), the centre alone: no split
-    /// view, so no column, no divider and no sidebar toggle.
-    @ViewBuilder private var columns: some View {
-        if Sidebar.self == EmptyView.self {
-            centre
-        } else {
-            NavigationSplitView(columnVisibility: sidebarVisibility) {
-                sidebar
-                    .navigationSplitViewColumnWidth(
-                        min: LayoutPolicy.sidebarWidth.min,
-                        ideal: LayoutPolicy.sidebarWidth.ideal,
-                        max: LayoutPolicy.sidebarWidth.max
-                    )
-            } detail: {
-                centre
-            }
-        }
-    }
-
-    private var centre: some View {
-        canvas
-            // Declared on the detail column, not on the split view.
-            // Measured 2026-09-22 on macOS 27: with the title removed,
-            // a toolbar declared on the split view laid these
-            // `.primaryAction` items out at the content's LEADING edge,
-            // beside the sidebar toggle, and a flexible `ToolbarSpacer`
-            // (automatic or `.primaryAction` placement) did not move
-            // them. Declared here they take the trailing edge — over
-            // the inspector when it is open, at the window's edge when
-            // it is not — and the toggle stays reachable either way.
-            .toolbar { toolbar }
-    }
-
     private var splitWindow: some View {
-        columns
+        NavigationSplitView(columnVisibility: sidebarVisibility) {
+            sidebar
+                .navigationSplitViewColumnWidth(
+                    min: LayoutPolicy.sidebarWidth.min,
+                    ideal: LayoutPolicy.sidebarWidth.ideal,
+                    max: LayoutPolicy.sidebarWidth.max
+                )
+        } detail: {
+            canvas
+                // Declared on the detail column, not on the split view.
+                // Measured 2026-09-22 on macOS 27: with the title removed,
+                // a toolbar declared on the split view laid these
+                // `.primaryAction` items out at the content's LEADING edge,
+                // beside the sidebar toggle, and a flexible `ToolbarSpacer`
+                // (automatic or `.primaryAction` placement) did not move
+                // them. Declared here they take the trailing edge — over
+                // the inspector when it is open, at the window's edge when
+                // it is not — and the toggle stays reachable either way.
+                .toolbar { toolbar }
+        }
         // `.inspector` sits on the split, off the detail view, so the column
         // runs from the toolbar to the window's bottom edge exactly the way
         // the sidebar already does.
@@ -235,22 +221,6 @@ public struct ShellWindow<Sidebar: View, Canvas: View, Inspector: View, ToolbarI
         if let inspector = flags.inspector { navigation.showInspectorPane = inspector }
         if let sidebar = flags.sidebar { navigation.showSidebarPane = sidebar }
         if let processArea = flags.processArea { navigation.showProcessArea = processArea }
-    }
-}
-
-extension ShellWindow where Sidebar == EmptyView {
-    /// The window without a sidebar column (EMSuiteUI#298): the centre takes the width, and there is no sidebar toggle.
-    /// The inspector, the toolbar and the title are as in the full window.
-    public init(
-        navigation: PanelNavigation,
-        title: String,
-        onDropURLs: (([URL]) -> Bool)? = nil,
-        @ViewBuilder canvas: () -> Canvas,
-        @ViewBuilder inspector: () -> Inspector,
-        @ToolbarContentBuilder toolbar: () -> ToolbarItems
-    ) {
-        self.init(navigation: navigation, title: title, onDropURLs: onDropURLs, sidebar: { EmptyView() }, canvas: canvas,
-                  inspector: inspector, toolbar: toolbar)
     }
 }
 

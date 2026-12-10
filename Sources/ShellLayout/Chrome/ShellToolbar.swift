@@ -1,5 +1,4 @@
 import Foundation
-import ShellInspector
 import SwiftUI
 
 /// The window toolbar, Xcode's arrangement: the activity display in the
@@ -8,12 +7,7 @@ import SwiftUI
 /// there, so the analysis runs with both side panels hidden and the data at full size.
 ///
 /// Declare it on the detail column (`ShellWindow` does).
-///
-/// **The steps slot** (EMSuiteUI#298) is opt-in: an app that names its file's steps passes `steps:` (a `ToolbarSteps`) and
-/// they sit at the leading edge, after the sidebar toggle where there is one. An app that passes none gets no item there,
-/// and its toolbar is what it was.
-public struct ShellToolbar<Steps: View, Display: View, Verb: View, Utility: ToolbarContent, DocumentMenu: View>: ToolbarContent {
-    private let steps: Steps
+public struct ShellToolbar<Display: View, Verb: View, Utility: ToolbarContent, DocumentMenu: View>: ToolbarContent {
     private let display: Display
     private let verb: Verb
     private let utility: Utility
@@ -26,15 +20,12 @@ public struct ShellToolbar<Steps: View, Display: View, Verb: View, Utility: Tool
     ///     narrows; the app gives each `.primaryAction` placement and `.visibilityPriority(.low)` (mac4DSTEM: Save to
     ///     Session, Reveal in Finder; macTEM: none today).
     ///   - documentMenu: The one menu: mac4DSTEM's Dataset, macTEM's open files and Open.
-    ///   - steps: The steps of the file in front (`ToolbarSteps`), at the leading edge.
     public init(
-        @ViewBuilder steps: () -> Steps,
         @ViewBuilder display: () -> Display,
         @ViewBuilder verb: () -> Verb,
         @ToolbarContentBuilder utility: () -> Utility,
         @ViewBuilder documentMenu: () -> DocumentMenu
     ) {
-        self.steps = steps()
         self.display = display()
         self.verb = verb()
         self.utility = utility()
@@ -42,12 +33,6 @@ public struct ShellToolbar<Steps: View, Display: View, Verb: View, Utility: Tool
     }
 
     public var body: some ToolbarContent {
-        // Only an app that passed steps gets the item: an empty item would still take a place beside the sidebar toggle.
-        if Steps.self != EmptyView.self {
-            ToolbarItem(placement: .navigation) {
-                steps
-            }
-        }
         ToolbarItem(placement: .principal) {
             display
         }
@@ -112,91 +97,12 @@ public struct NoToolbarItems: ToolbarContent {
     }
 }
 
-extension ShellToolbar where Steps == EmptyView {
-    /// The toolbar without steps, as it was before the slot (4DSTEM Studio).
-    public init(
-        @ViewBuilder display: () -> Display,
-        @ViewBuilder verb: () -> Verb,
-        @ToolbarContentBuilder utility: () -> Utility,
-        @ViewBuilder documentMenu: () -> DocumentMenu
-    ) {
-        self.steps = EmptyView()
-        self.display = display()
-        self.verb = verb()
-        self.utility = utility()
-        self.documentMenu = documentMenu()
-    }
-}
-
-extension ShellToolbar where Steps == EmptyView, Utility == NoToolbarItems {
-    public init(@ViewBuilder display: () -> Display, @ViewBuilder verb: () -> Verb, @ViewBuilder documentMenu: () -> DocumentMenu) {
-        self.steps = EmptyView()
-        self.display = display()
-        self.verb = verb()
-        self.utility = NoToolbarItems()
-        self.documentMenu = documentMenu()
-    }
-}
-
 extension ShellToolbar where Utility == NoToolbarItems {
-    /// Steps and no utility icons (Electron Microscopy Studio).
-    public init(@ViewBuilder steps: () -> Steps, @ViewBuilder display: () -> Display, @ViewBuilder verb: () -> Verb,
-                @ViewBuilder documentMenu: () -> DocumentMenu) {
-        self.steps = steps()
+    public init(@ViewBuilder display: () -> Display, @ViewBuilder verb: () -> Verb, @ViewBuilder documentMenu: () -> DocumentMenu) {
         self.display = display()
         self.verb = verb()
         self.utility = NoToolbarItems()
         self.documentMenu = documentMenu()
-    }
-}
-
-/// One step of a file: what the switch selects and the words on its segment.
-public nonisolated struct ToolbarStep<ID: Hashable & Sendable>: Identifiable, Hashable, Sendable {
-    public let id: ID
-    public let title: String
-
-    public init(_ id: ID, _ title: String) {
-        self.id = id
-        self.title = title
-    }
-}
-
-/// The steps of the file in front, for the toolbar's steps slot (EMSuiteUI#298): a segmented switch with every step's whole
-/// title, and one pop-up menu with the same choices where the switch does not fit. In the roomy density
-/// (`inspectorDensity`) the control is the largest size and at least 44 pt high.
-public struct ToolbarSteps<ID: Hashable & Sendable>: View {
-    private let label: String
-    private let steps: [ToolbarStep<ID>]
-    @Binding private var selection: ID
-    @Environment(\.inspectorDensity) private var density
-    @Environment(\.controlSize) private var inheritedControlSize
-
-    /// - Parameter label: What VoiceOver calls the control ("Step"); never drawn.
-    public init(_ label: String = "Step", steps: [ToolbarStep<ID>], selection: Binding<ID>) {
-        self.label = label
-        self.steps = steps
-        self._selection = selection
-    }
-
-    public var body: some View {
-        // Each arrangement at its own ideal width: the first that fits is shown, so a title is never cut.
-        ViewThatFits(in: .horizontal) {
-            picker.pickerStyle(.segmented).fixedSize()
-            picker.pickerStyle(.menu).fixedSize()
-        }
-        .controlSize(density == .roomy ? .extraLarge : inheritedControlSize)
-        .frame(minHeight: density.minRowHeight)
-        .accessibilityIdentifier("toolbar.steps")
-    }
-
-    private var picker: some View {
-        Picker(label, selection: $selection) {
-            ForEach(steps) { step in
-                Text(step.title).tag(step.id)
-            }
-        }
-        .labelsHidden()
-        .accessibilityLabel(label)
     }
 }
 
