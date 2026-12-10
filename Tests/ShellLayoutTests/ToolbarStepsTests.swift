@@ -27,7 +27,8 @@ nonisolated final class ToolbarStepsTests: XCTestCase {
     @MainActor func testAWindowWithoutASidebarHasNoSidebarSlot() {
         let window = ShellWindow(navigation: PanelNavigation(), title: "t", canvas: { Text("c") }, inspector: { Text("i") },
                                  toolbar: { NoToolbarItems() })
-        XCTAssertTrue(type(of: window) == ShellWindow<EmptyView, Text, Text, NoToolbarItems>.self)
+        func sidebarSlot<S, C, I, T>(_: ShellWindow<S, C, I, T>) -> Any.Type { S.self }
+        XCTAssertTrue(sidebarSlot(window) == EmptyView.self)
     }
 
     /// The switch is as wide as its titles need and no title is cut: more steps, a wider switch; in the roomy density it is
