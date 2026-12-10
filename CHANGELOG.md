@@ -2,6 +2,13 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). MacEMUI follows semantic versioning; before 1.0.0 a minor version may break the API, and its Migration paragraph says how.
 
+## [0.23.0](https://github.com/EMSuite/EMSuiteUI/compare/0.22.2...0.23.0) (2026-12-10)
+
+
+### Features
+
+* inspector rows have a roomy touch density (44 pt rows, large controls), off by default ([#296](https://github.com/EMSuite/EMSuiteUI/issues/296)) ([cfc598a](https://github.com/EMSuite/EMSuiteUI/commit/cfc598a51d70573d6ff0076a5afea5fe8eca42f7))
+
 ## [0.22.2](https://github.com/EMSuite/EMSuiteUI/compare/0.22.1...0.22.2) (2026-12-09)
 
 
