@@ -23,14 +23,17 @@ rm -rf "${work:?}/$pr/snapshots"
 mkdir -p "$work/$pr/snapshots"
 cp -R "$folder"/. "$work/$pr/snapshots/"
 git -C "$work" add -A
-git -C "$work" -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-  commit -q -m "PR #$pr: snapshots of ${GITHUB_SHA:0:8}"
-for attempt in 1 2 3 4; do
-  git -C "$work" push -q origin HEAD:pr-pictures && break
-  [ $attempt = 4 ] && { echo "publish: could not push pr-pictures"; exit 1; }
-  sleep $((attempt * 3))
-  git -C "$work" pull -q --rebase origin pr-pictures
-done
+# A later push of the same PR can draw the same pictures again: nothing to commit then, the comment is still refreshed.
+if ! git -C "$work" diff --cached --quiet; then
+  git -C "$work" -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+    commit -q -m "PR #$pr: snapshots of ${GITHUB_SHA:0:8}"
+  for attempt in 1 2 3 4; do
+    git -C "$work" push -q origin HEAD:pr-pictures && break
+    [ $attempt = 4 ] && { echo "publish: could not push pr-pictures"; exit 1; }
+    sleep $((attempt * 3))
+    git -C "$work" pull -q --rebase origin pr-pictures
+  done
+fi
 sha=$(git -C "$work" rev-parse HEAD)
 
 body="$marker

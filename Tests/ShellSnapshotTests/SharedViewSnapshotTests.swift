@@ -77,6 +77,29 @@ nonisolated final class SharedViewSnapshotTests: XCTestCase {
         }
     }
 
+    /// The roomy density (EMSuiteUI#295): 44-pt rows on one grouped ground, large controls, the slider row on one line.
+    @MainActor func testInspectorSectionRoomy() throws {
+        try check("inspector-section-roomy", size: CGSize(width: 320, height: 420)) {
+            VStack(alignment: .leading, spacing: 0) {
+                InspectorSection("Display", expanded: .constant(true)) {
+                    InspectorValueRow("Pixel size", "0.135 nm")
+                    InspectorSwitchRow("Scale bar", isOn: .constant(true))
+                    AdjustmentSlider("Gamma", value: .constant(1), in: 0.2...3)
+                    InspectorRow("Colormap") { Text("Viridis").foregroundStyle(.secondary) }
+                    InspectorNote("Display only: the data are not changed.")
+                }
+                InspectorGroup {
+                    InspectorActionRow {
+                        Button("Reset") {}
+                        Button("Export…") {}
+                    }
+                }
+            }
+            .environment(\.inspectorDensity, .roomy)
+            .padding()
+        }
+    }
+
     @MainActor func testRunProgressBar() throws {
         try check("run-progress-bar", size: CGSize(width: 240, height: 40)) {
             // Determinate only: the indeterminate bar animates, so its picture depends on when it is drawn.
