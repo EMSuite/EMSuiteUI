@@ -29,9 +29,8 @@ jobs:
   changes:
     # NON-CODE (suite rule of 12 Dec 2026): a pull request or a merge to main that changes only prose and repository
     # settings takes no macOS runner; an AI review is its gate. Non-code is: the root's Markdown files, docs/, LICENSE,
-    # NOTICE, CITATION.cff, .gitignore, the issue and pull request templates and dependabot.yml. A file that a test, a
-    # tool or a source names (its path anywhere under Tests/, tools/, Sources/ or in Package.swift) counts as code, and so
-    # do workflows.
+    # NOTICE, CITATION.cff, .gitignore, the issue and pull request templates and dependabot.yml. docs/schema/ is code (the
+    # tests read it); the licence and settings files count only while no test, tool or source names them; workflows are code.
     # Also: the pull request's labels as they are now, so `github-runner` counts on a re-run of all jobs (the Mac off).
     name: Build inputs changed
     # A pull request or a push to main; a run started by hand is never classified, so it always tests.
@@ -56,7 +55,11 @@ jobs:
           code=false
           while IFS= read -r f; do
             [ -n "$f" ] || continue
-            if [[ "$f" =~ ^([^/]+\.md|docs/.*|LICENSE|NOTICE|CITATION\.cff|\.gitignore|\.github/ISSUE_TEMPLATE/.*|\.github/pull_request_template\.md|\.github/dependabot\.yml)$ ]] \
+            if [[ "$f" == docs/schema/* ]]; then
+              echo "code: $f (the tests read the schemas)"; code=true
+            elif [[ "$f" =~ ^([^/]+\.md|docs/.*|\.github/ISSUE_TEMPLATE/.*)$ ]]; then
+              echo "non-code: $f"
+            elif [[ "$f" =~ ^(LICENSE|NOTICE|CITATION\.cff|\.gitignore|\.github/pull_request_template\.md|\.github/dependabot\.yml)$ ]] \
               && ! git grep -q -F "$f" -- Tests tools Sources Package.swift; then
               echo "non-code: $f"
             else
