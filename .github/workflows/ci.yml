@@ -29,12 +29,18 @@ jobs:
   changes:
     # NON-CODE (suite rule of 12 Dec 2026): a pull request or a merge to main that changes only prose and repository
     # settings takes no macOS runner; an AI review is its gate. Non-code is: the root's Markdown files, docs/, LICENSE,
-    # NOTICE, CITATION.cff, .gitignore, .gitattributes, the issue and pull request templates and dependabot.yml. A file
-    # under docs/ that a test or a tool names (its path anywhere under Tests/ or tools/) counts as code, and so do workflows.
-    # Also: the pull request's labels as they are now, so `github-runner` counts on a re-run (the Mac off).
+    # NOTICE, CITATION.cff, .gitignore, the issue and pull request templates and dependabot.yml. A file that a test, a
+    # tool or a source names (its path anywhere under Tests/, tools/, Sources/ or in Package.swift) counts as code, and so
+    # do workflows.
+    # Also: the pull request's labels as they are now, so `github-runner` counts on a re-run of all jobs (the Mac off).
     name: Build inputs changed
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    # A pull request or a push to main; a run started by hand is never classified, so it always tests.
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read   # the label read below
+      issues: read
     timeout-minutes: 5
     outputs:
       code: ${{ steps.diff.outputs.code }}
@@ -46,17 +52,17 @@ jobs:
       - id: diff
         run: |
           set -euo pipefail
+          files=$(git diff --name-only --no-renames HEAD^1 HEAD)   # on its own line: a failure fails the step, and `test` runs
           code=false
           while IFS= read -r f; do
             [ -n "$f" ] || continue
-            if [[ "$f" =~ ^([^/]+\.md|LICENSE|NOTICE|CITATION\.cff|\.gitignore|\.gitattributes|\.github/ISSUE_TEMPLATE/.*|\.github/pull_request_template\.md|\.github/dependabot\.yml)$ ]]; then
-              echo "non-code: $f"
-            elif [[ "$f" == docs/* ]] && ! git grep -q -F "$f" -- Tests tools; then
+            if [[ "$f" =~ ^([^/]+\.md|docs/.*|LICENSE|NOTICE|CITATION\.cff|\.gitignore|\.github/ISSUE_TEMPLATE/.*|\.github/pull_request_template\.md|\.github/dependabot\.yml)$ ]] \
+              && ! git grep -q -F "$f" -- Tests tools Sources Package.swift; then
               echo "non-code: $f"
             else
               echo "code: $f"; code=true
             fi
-          done < <(git diff --name-only --no-renames HEAD^1 HEAD)
+          done <<< "$files"
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
       - id: runner
         if: github.event_name == 'pull_request'
@@ -85,7 +91,7 @@ jobs:
     # A non-code change (NON-CODE at `changes`): the job keeps its name, which is the required check's (a job skipped as
     # a whole would report "test", not this leg's name, and the pull request would wait for ever), and runs on Linux with
     # every step but the first skipped. The label `github-runner` keeps a leg off the Mac while it is off.
-    runs-on: ${{ needs.changes.outputs.code == 'false' && 'ubuntu-latest' || matrix.mac && vars.MACEM_MAC_RUNNER && !github.event.pull_request.head.repo.fork && needs.changes.outputs.github != 'true' && fromJSON(vars.MACEM_MAC_RUNNER) || matrix.runner }}
+    runs-on: ${{ needs.changes.outputs.code == 'false' && 'ubuntu-latest' || matrix.mac && vars.MACEM_MAC_RUNNER && !github.event.pull_request.head.repo.fork && !contains(github.event.pull_request.labels.*.name, 'github-runner') && needs.changes.outputs.github != 'true' && fromJSON(vars.MACEM_MAC_RUNNER) || matrix.runner }}
     timeout-minutes: 60
     steps:
       - name: Non-code change - nothing to build
