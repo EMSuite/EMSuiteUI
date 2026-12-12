@@ -26,8 +26,51 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    # NON-CODE (suite rule of 12 Dec 2026): a pull request or a merge to main that changes only prose and repository
+    # settings takes no macOS runner; an AI review is its gate. Non-code is: the root's Markdown files, docs/, LICENSE,
+    # NOTICE, CITATION.cff, .gitignore, .gitattributes, the issue and pull request templates and dependabot.yml. A file
+    # under docs/ that a test or a tool names (its path anywhere under Tests/ or tools/) counts as code, and so do workflows.
+    # Also: the pull request's labels as they are now, so `github-runner` counts on a re-run (the Mac off).
+    name: Build inputs changed
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+      github: ${{ steps.runner.outputs.github }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: diff
+        run: |
+          set -euo pipefail
+          code=false
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            if [[ "$f" =~ ^([^/]+\.md|LICENSE|NOTICE|CITATION\.cff|\.gitignore|\.gitattributes|\.github/ISSUE_TEMPLATE/.*|\.github/pull_request_template\.md|\.github/dependabot\.yml)$ ]]; then
+              echo "non-code: $f"
+            elif [[ "$f" == docs/* ]] && ! git grep -q -F "$f" -- Tests tools; then
+              echo "non-code: $f"
+            else
+              echo "code: $f"; code=true
+            fi
+          done < <(git diff --name-only --no-renames HEAD^1 HEAD)
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+      - id: runner
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          labels=$(gh api "repos/$GITHUB_REPOSITORY/issues/${{ github.event.pull_request.number }}/labels" --jq '.[].name' || true)
+          if grep -qx 'github-runner' <<< "$labels"; then echo github=true >> "$GITHUB_OUTPUT"; fi
+
   test:
     name: test (${{ matrix.runner }}, Xcode ${{ matrix.xcode }})
+    # `!cancelled()`: runs although `changes` is skipped (tags, by hand) or failed (its answer is then empty: the full run).
+    needs: changes
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       # The xcode-27 leg runs on main, on tags, on release-please's Release PR and by hand, never on other PRs: GitHub's preview
@@ -39,11 +82,19 @@ jobs:
         include: ${{ fromJSON((github.event_name != 'pull_request' || startsWith(github.head_ref, 'release-please--')) && '[{"runner":"macos-26","xcode":"26.6","snapshots":true},{"runner":"xcode-27","xcode":"27.1","mac":true}]' || '[{"runner":"macos-26","xcode":"26.6","snapshots":true}]') }}
     permissions:
       contents: read         # the tests write nothing; the snapshots job below attaches their pictures
-    runs-on: ${{ matrix.mac && vars.MACEM_MAC_RUNNER && !github.event.pull_request.head.repo.fork && fromJSON(vars.MACEM_MAC_RUNNER) || matrix.runner }}
+    # A non-code change (NON-CODE at `changes`): the job keeps its name, which is the required check's (a job skipped as
+    # a whole would report "test", not this leg's name, and the pull request would wait for ever), and runs on Linux with
+    # every step but the first skipped. The label `github-runner` keeps a leg off the Mac while it is off.
+    runs-on: ${{ needs.changes.outputs.code == 'false' && 'ubuntu-latest' || matrix.mac && vars.MACEM_MAC_RUNNER && !github.event.pull_request.head.repo.fork && needs.changes.outputs.github != 'true' && fromJSON(vars.MACEM_MAC_RUNNER) || matrix.runner }}
     timeout-minutes: 60
     steps:
+      - name: Non-code change - nothing to build
+        if: needs.changes.outputs.code == 'false'
+        run: echo "Only prose and repository settings changed (see the job Build inputs changed); an AI review is this change's gate."
       - uses: actions/checkout@v7
+        if: needs.changes.outputs.code != 'false'
       - name: Select Xcode ${{ matrix.xcode }}
+        if: needs.changes.outputs.code != 'false'
         run: |
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
             # The Mac runner: its own Xcode.app, chosen per job, never by xcode-select on that Mac.
@@ -58,6 +109,7 @@ jobs:
           xcodebuild -version
           swift --version
       - name: Ensure the Metal toolchain component
+        if: needs.changes.outputs.code != 'false'
         run: |
           if ! xcrun -sdk macosx metal --version >/dev/null 2>&1; then
             if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
@@ -74,13 +126,14 @@ jobs:
           fi
           xcrun -sdk macosx metal --version
       - name: swift test -c release --parallel
+        if: needs.changes.outputs.code != 'false'
         env:
           SNAPSHOTS: ${{ matrix.snapshots && '1' || '' }}
           SNAPSHOT_ARTIFACTS: ${{ runner.temp }}/snapshots
         run: swift test -c release --parallel
       # New and changed snapshot pictures leave this read-only job as an artifact; the snapshots job attaches them (suite#137).
       - name: Keep new and changed snapshots for the snapshots job
-        if: always() && matrix.snapshots && github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork
+        if: always() && needs.changes.outputs.code != 'false' && matrix.snapshots && github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork
         uses: actions/upload-artifact@v7
         with:
           name: snapshots
@@ -92,8 +145,8 @@ jobs:
   # into one comment on the PR. Never on a fork's PR; it runs main's publish.sh (the base commit), not the PR's, on Linux.
   snapshots:
     name: Attach new and changed snapshots to the PR
-    needs: test
-    if: always() && github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork && needs.test.result != 'skipped'
+    needs: [changes, test]
+    if: always() && github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork && needs.test.result != 'skipped' && needs.changes.outputs.code != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
