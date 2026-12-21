@@ -38,6 +38,7 @@ nonisolated final class AgentJobTests: XCTestCase {
             AgentTool(name: "refuse", title: "Refuse", summary: "Refuses.", input: .window, acts: true) { _ in
                 .refusal(status: 409, message: "Nothing to fit yet.")
             },
+            AgentTool(name: "get_figure", title: "Figure", summary: "A picture from a tool of the window.", input: .window) { _ in .png(Data([1])) },
             AgentTool(name: "get_picture", title: "Picture", summary: "A picture.", input: .windowPicture) { _ in .png(Data()) },
         ])
         for probe in windows { door.enroll(probe) { [:] } }
@@ -190,6 +191,44 @@ nonisolated final class AgentJobTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(30))
         XCTAssertEqual(probe.started, ["fit 1 in w1"], "no step runs after the cancel")
         XCTAssertTrue(try call(door, "get_job", ["job_id": "j99"]).refused)
+    }
+
+    /// A step that ended since the last look is not stopped: what runs in the window now is the person's.
+    @MainActor func testCancelLeavesTheNextRunAlone() async throws {
+        let probe = RunProbe()
+        probe.endsAtOnce = false
+        let door = door([probe])
+        door.jobPollInterval = .seconds(60)
+        let id = try start(door, [fit(1)])
+        _ = try await follow(door, id) { ($0["step_in_progress"] as? Int) == 1 && (self.steps($0)[0]["message"] as? String) == "Fitting" }
+        probe.ends = [1: .finished()]
+        XCTAssertFalse(try call(door, "cancel_job", ["job_id": id]).refused)
+        XCTAssertEqual(probe.stops, 0)
+    }
+
+    @MainActor func testAPictureFromAToolOfTheWindowFailsTheJob() async throws {
+        let door = door([RunProbe()])
+        let job = try await follow(door, try start(door, [["tool": "get_figure"], fit(1)]))
+        XCTAssertEqual(job["state"] as? String, "failed")
+        XCTAssertTrue((job["message"] as? String)?.contains("picture") ?? false)
+    }
+
+    /// A job that would go on in a window where another job runs ends instead.
+    @MainActor func testTwoJobsNeverShareAWindow() async throws {
+        let first = RunProbe(), second = RunProbe()
+        first.endsAtOnce = false
+        second.endsAtOnce = false
+        let door = door([first, second])
+        let a = try start(door, [fit(1), fit(2)], window: "w1")
+        let b = try start(door, [fit(1)], window: "w2")
+        for id in [a, b] { _ = try await follow(door, id) { ($0["step_in_progress"] as? Int) == 1 } }
+        first.ends = [1: .finished(window: second)]
+        let ended = try await follow(door, a)
+        XCTAssertEqual(ended["state"] as? String, "failed")
+        XCTAssertEqual(ended["message"] as? String, "The step went on in w2, where job \(b) is running.")
+        XCTAssertEqual(second.started, ["fit 1 in w2"])
+        XCTAssertEqual(second.stops, 0)
+        XCTAssertEqual(try call(door, "get_job", ["job_id": b]).json["state"] as? String, "running")
     }
 
     @MainActor func testANewTokenEndsTheJobs() async throws {

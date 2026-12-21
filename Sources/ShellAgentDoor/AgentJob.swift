@@ -167,7 +167,7 @@ extension AgentDoor {
     /// `run_steps`: reads and checks every step, then starts the job.
     private func startJob(_ call: AgentToolCall) -> AgentToolOutput {
         guard let window = call.window else { return .refusal(status: 500, message: "run_steps found no window.") }
-        if let other = jobs.first(where: { $0.state == .running && $0.windowID == window.id }) {
+        if let other = runningJob(in: window.id) {
             return .refusal(status: 409, message: "Job \(other.id) is running in \(window.id). Wait for it (get_job) or end it (cancel_job).")
         }
         let steps: [AgentJob.Step]
@@ -181,6 +181,11 @@ extension AgentDoor {
         while jobs.count > Self.keptJobs, let old = jobs.firstIndex(where: { $0.state != .running }) { jobs.remove(at: old) }
         job.task = Task { [weak self] in await self?.perform(job) }
         return .json(["job_id": job.id, "window": window.id, "steps": steps.count, "state": job.state.rawValue])
+    }
+
+    /// The job at work in a window; at most one, so two lists never act on the same data.
+    private func runningJob(in windowID: String) -> AgentJob? {
+        jobs.first { $0.state == .running && $0.windowID == windowID }
     }
 
     struct StepProblem: Error {
@@ -229,6 +234,8 @@ extension AgentDoor {
 
     private func perform(_ job: AgentJob) async {
         for index in job.steps.indices {
+            // Between two steps the window gets its turn: a list of steps that end at once must not hold it, nor keep cancel_job out.
+            if index > 0 { try? await Task.sleep(for: .milliseconds(1)) }
             guard job.state == .running else { return }
             job.steps[index].state = .running
             job.steps[index].startedAt = Date()
@@ -239,6 +246,11 @@ extension AgentDoor {
             let answer = (try? JSONSerialization.jsonObject(with: response.body)) as? [String: Any] ?? [:]
             guard response.status == 200 else {
                 job.end(.failed, message: answer["error"] as? String ?? "\(step.tool.name) was refused (\(response.status)).")
+                return
+            }
+            // Some tools of a window answer with a picture too, which only the answer tells.
+            guard !response.contentType.hasPrefix("image/") else {
+                job.end(.failed, message: "\(step.tool.name) answers with a picture, which a job does not keep. Call it by itself.")
                 return
             }
             job.steps[index].answer = answer
@@ -268,6 +280,10 @@ extension AgentDoor {
                         job.end(.failed, message: "The step opened a new window that is no longer there.")
                         return false
                     }
+                    if next != job.windowID, let other = runningJob(in: next) {
+                        job.end(.failed, message: "The step went on in \(next), where job \(other.id) is running.")
+                        return false
+                    }
                     job.windowID = next
                 }
                 return true
@@ -283,10 +299,13 @@ extension AgentDoor {
     /// Ends `job` and stops the step in progress.
     func cancel(_ job: AgentJob, message: String) {
         guard job.state == .running else { return }
-        let stops = job.steps.contains { $0.state == .running && $0.tool.acts }
+        let acting = job.steps.first { $0.state == .running && $0.tool.acts }
         job.end(.cancelled, message: message)
         job.task?.cancel()
-        if stops, let window = liveWindow(job.windowID) { jobHost?.stop(window) }
+        // Asked once more: a step that ended since the last look has nothing to stop, and what runs now is the person's own.
+        guard let answer = acting?.answer, let host = jobHost, let window = liveWindow(job.windowID),
+              case .running = host.stepState(window, answer) else { return }
+        host.stop(window)
     }
 
     /// Ends every running job: the door closes, or whoever started them is shut out.

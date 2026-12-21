@@ -131,11 +131,11 @@ The rules:
 
 - A step runs through the same code as a call of its own: the same input checks, the same "Let agents run analyses" switch, read again
   at each step.
-- Every step is checked before the first runs, and an input a tool does not know is refused. A tool that answers with a picture, and
-  the three job tools, cannot be steps.
+- Every step is checked before the first runs, and an input a tool does not know is refused. The three job tools
+  and the picture tools (`.windowPicture`) cannot be steps; a step whose answer turns out to be a picture fails the job.
 - The job stops at the first step that is refused or fails, and says why. Stop in the window ends the step, and so the job.
 - The steps name no window. They run in the job's window; when a step opens a new one and the app says so, the job goes on there.
-- One job per window, at most 100 steps, the last 20 jobs remembered until the app quits. Closing the door or New Token ends the jobs.
+- One job per window (a step that goes on in another job's window ends its job), at most 100 steps, the last 20 jobs remembered until the app quits. Closing the door or New Token ends the jobs.
 
 ```swift
 door.jobHost = AgentJobHost(stepState: { window, answer in

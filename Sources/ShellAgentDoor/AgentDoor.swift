@@ -208,6 +208,7 @@ public final class AgentDoor {
                 listen(on: nil)
                 return
             }
+            cancelJobs(message: "The agent door closed.")
             status = .failed(why)
         }
     }

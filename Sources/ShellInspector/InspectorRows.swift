@@ -692,6 +692,7 @@ private struct RoomyBorderedButtonStyle: PrimitiveButtonStyle {
             configuration.label.frame(maxWidth: .infinity, minHeight: Self.labelHeight)
         }
         .buttonStyle(.bordered)
+        .controlSize(.large)   // also for a button that asks for a small one: the target is the point of the density
     }
 }
 
