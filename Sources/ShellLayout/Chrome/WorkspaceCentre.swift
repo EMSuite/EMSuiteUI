@@ -141,8 +141,8 @@ public struct CentrePanel<Content: View, Controls: View, Readout: View>: View {
                 .accessibilityAddTraits(.isHeader)
             if let toolLine { toolLine }
             readoutSlot
-                // Behind the tool line, which would else be offered only half of the free width.
-                .layoutPriority(toolLine == nil ? 0 : -0.5)
+                // Last of all: the gap is greedy, so ahead of the title it left the title no width at all.
+                .layoutPriority(-2)
             controls
                 .controlSize(.small)
         }

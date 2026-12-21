@@ -97,7 +97,10 @@ public struct PictureToolStrip<ID: Hashable>: View {
     public var body: some View {
         ViewThatFits(in: .vertical) {
             column
+            // No indicator: one that is always shown (a mouse, or the System Settings choice) would widen the strip. The tool cut at
+            // the edge says there is more.
             ScrollView(.vertical) { column }
+                .scrollIndicators(.never)
         }
         .fixedSize(horizontal: true, vertical: false)
         .modifier(PictureControlGround())
