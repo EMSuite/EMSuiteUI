@@ -1,0 +1,282 @@
+import SwiftUI
+
+// MARK: - A tool
+
+/// One tool of a picture: what the strip draws and says about it (EMSuiteUI#304). The app names its tools, their pictures and their
+/// keys; the strip knows nothing about rooms.
+public struct PictureTool<ID: Hashable>: Identifiable {
+    public let id: ID
+    /// The word under the icon, short ("Spot").
+    public let title: String
+    /// The SF Symbol above it.
+    public let systemImage: String
+    /// The tool's name in the line above the picture and in VoiceOver ("Spot tool").
+    public let name: String
+    /// What to do with the tool in hand, in one line ("Click a spot to measure it.").
+    public let instruction: String
+    /// The key that picks the tool. The strip shows it in the tooltip, and answers it unless the app's menu already does
+    /// (`pictureTools(_:selection:answersShortcuts:)`).
+    public let shortcut: KeyboardShortcut?
+    /// Why the tool cannot be picked now; nil when it can.
+    public let disabledReason: String?
+    public let accessibilityIdentifier: String?
+
+    /// - Parameters:
+    ///   - name: The tool's full name; "\(title) tool" when nil.
+    public init(id: ID, title: String, systemImage: String, name: String? = nil, instruction: String,
+                shortcut: KeyboardShortcut? = nil, disabledReason: String? = nil, accessibilityIdentifier: String? = nil) {
+        self.id = id
+        self.title = title
+        self.systemImage = systemImage
+        self.name = name ?? "\(title) tool"
+        self.instruction = instruction
+        self.shortcut = shortcut
+        self.disabledReason = disabledReason
+        self.accessibilityIdentifier = accessibilityIdentifier
+    }
+
+    /// The tooltip: the name with its key, the instruction, and why the tool is off.
+    var help: String {
+        let head = shortcut.map { "\(name) (\(PictureToolShortcut.text($0)))" } ?? name
+        return [head + ".", instruction, disabledReason.map { "Off: \($0)" }].compactMap { $0 }.joined(separator: " ")
+    }
+}
+
+/// A shortcut as the menus write it: the modifiers in the system's order, then the key ("⌃⌘2").
+enum PictureToolShortcut {
+    static func text(_ shortcut: KeyboardShortcut) -> String {
+        let modifiers: [(EventModifiers, String)] = [(.control, "\u{2303}"), (.option, "\u{2325}"), (.shift, "\u{21E7}"), (.command, "\u{2318}")]
+        return modifiers.filter { shortcut.modifiers.contains($0.0) }.map { $0.1 }.joined() + key(shortcut.key.character)
+    }
+
+    private static func key(_ character: Character) -> String {
+        switch character {
+        case KeyEquivalent.space.character: "Space"
+        case KeyEquivalent.return.character: "\u{21A9}"
+        case KeyEquivalent.escape.character: "Esc"
+        case KeyEquivalent.tab.character: "\u{21E5}"
+        case KeyEquivalent.leftArrow.character: "\u{2190}"
+        case KeyEquivalent.rightArrow.character: "\u{2192}"
+        case KeyEquivalent.upArrow.character: "\u{2191}"
+        case KeyEquivalent.downArrow.character: "\u{2193}"
+        default: String(character).uppercased()
+        }
+    }
+}
+
+// MARK: - The strip
+
+/// The sizes of the picture's own controls.
+public nonisolated enum PictureControlMetrics {
+    /// The least width and height of a target, for a finger.
+    public static let target: CGFloat = 44
+    /// The gap between the strip and the picture, and between the zoom control and the pane's corner.
+    public static let gap: CGFloat = 8
+    static let cornerRadius: CGFloat = 12
+    static let padding: CGFloat = 4
+}
+
+/// The picture's tools in a column: an icon over its word each, at least 44 pt, one in hand. A pane hosts it with
+/// `pictureTools(_:selection:)`, which puts it beside the picture, so it never covers data, the scale bar or the colour key.
+///
+/// A pane too low for all of them scrolls the column; no tool is hidden behind a menu.
+public struct PictureToolStrip<ID: Hashable>: View {
+    private let tools: [PictureTool<ID>]
+    @Binding private var selection: ID
+    private let answersShortcuts: Bool
+
+    /// - Parameters:
+    ///   - answersShortcuts: Whether the strip answers the tools' keys. False where a menu of the app has the same keys, or where
+    ///     two panes on screen show the same tools: a key has one owner.
+    public init(tools: [PictureTool<ID>], selection: Binding<ID>, answersShortcuts: Bool = true) {
+        self.tools = tools
+        self._selection = selection
+        self.answersShortcuts = answersShortcuts
+    }
+
+    public var body: some View {
+        ViewThatFits(in: .vertical) {
+            column
+            ScrollView(.vertical) { column }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .modifier(PictureControlGround())
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Picture tools")
+    }
+
+    private var column: some View {
+        VStack(spacing: 2) {
+            ForEach(tools) { tool in
+                Button { selection = tool.id } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: tool.systemImage)
+                            .font(.title3)
+                            .frame(height: 20)
+                        Text(tool.title)
+                            .font(.caption)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 6)
+                }
+                .buttonStyle(PictureControlButtonStyle(isSelected: tool.id == selection, minWidth: 56, minHeight: 52))
+                .keyboardShortcut(answersShortcuts ? tool.shortcut : nil)
+                .disabled(tool.disabledReason != nil)
+                .help(tool.help)
+                .accessibilityLabel(tool.name)
+                .accessibilityHint(tool.disabledReason ?? tool.instruction)
+                .accessibilityAddTraits(tool.id == selection ? .isSelected : [])
+                .accessibilityIdentifier(tool.accessibilityIdentifier ?? "")
+            }
+        }
+        .padding(PictureControlMetrics.padding)
+    }
+}
+
+/// The ground both controls stand on: material, so they read over a bright and a dark picture alike.
+private struct PictureControlGround: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: PictureControlMetrics.cornerRadius)
+        content
+            .background(.regularMaterial, in: shape)
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(.separator) }
+    }
+}
+
+/// A button of the picture's controls: the whole target takes the click, the one in hand is filled with the accent colour.
+private struct PictureControlButtonStyle: ButtonStyle {
+    var isSelected = false
+    let minWidth: CGFloat
+    let minHeight: CGFloat
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: PictureControlMetrics.cornerRadius - PictureControlMetrics.padding)
+        configuration.label
+            .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .frame(minWidth: minWidth, maxWidth: .infinity, minHeight: minHeight)
+            .background(isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.clear), in: shape)
+            .overlay { shape.fill(Color.primary.opacity(configuration.isPressed ? 0.12 : 0)) }
+            .contentShape(Rectangle())
+            .opacity(isEnabled ? 1 : 0.4)
+    }
+}
+
+// MARK: - The line above the picture
+
+/// The tool in hand and what to do with it, on one line for the pane's header ("**Spot tool** Click a spot to measure it."). It
+/// shortens from its end, so it never pushes the pane wider. A `CentrePanel` takes one as `toolLine`.
+public struct PictureToolLine: View {
+    private let name: String
+    private let instruction: String
+
+    public init(name: String, instruction: String) {
+        self.name = name
+        self.instruction = instruction
+    }
+
+    /// The line of `tool`; while the tool is off, why.
+    public init<ID>(_ tool: PictureTool<ID>) {
+        self.init(name: tool.name, instruction: tool.disabledReason ?? tool.instruction)
+    }
+
+    public var body: some View {
+        let bold = Text(name).fontWeight(.semibold)
+        let rest = Text(instruction).foregroundStyle(.secondary)
+        Text("\(bold)  \(rest)")
+            .font(.callout)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .help(instruction)
+    }
+}
+
+// MARK: - Zoom buttons
+
+/// Zoom out, Fit and Zoom in as buttons on the picture, so no gesture is the only way. They drive the pane's own zoom with the
+/// View menu's steps (a factor of 2), about the pane's centre: the pointer is on the button, not on the picture.
+public struct PictureZoomControl: View {
+    private let model: PaneZoomModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    public init(_ model: PaneZoomModel) {
+        self.model = model
+    }
+
+    public var body: some View {
+        HStack(spacing: 0) {
+            Button { model.stepAboutCentre(1 / ZoomPan.accessibilityStepFactor) } label: { Image(systemName: "minus") }
+                .disabled(!model.canZoomOut)
+                .help("Zoom Out")
+                .accessibilityLabel("Zoom Out")
+                .accessibilityIdentifier("picture.zoomOut")
+            Button("Fit") { resetZoom(model: model, reduceMotion: reduceMotion) }
+                .disabled(model.isFitted)
+                .help("Zoom to Fit")
+                .accessibilityLabel("Zoom to Fit")
+                .accessibilityIdentifier("picture.zoomToFit")
+            Button { model.stepAboutCentre(ZoomPan.accessibilityStepFactor) } label: { Image(systemName: "plus") }
+                .disabled(!model.canZoomIn)
+                .help("Zoom In")
+                .accessibilityLabel("Zoom In")
+                .accessibilityIdentifier("picture.zoomIn")
+        }
+        .buttonStyle(PictureControlButtonStyle(minWidth: PictureControlMetrics.target, minHeight: PictureControlMetrics.target))
+        .fixedSize()
+        .modifier(PictureControlGround())
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Zoom")
+    }
+}
+
+extension EnvironmentValues {
+    /// Where the pane's zoom buttons are, in `PictureZoomSpace`; nil in a pane without them. `PaneFooter` keeps clear of it.
+    @Entry var pictureZoomControlFrame: CGRect?
+}
+
+/// The coordinate space of the pane that holds the zoom buttons.
+nonisolated enum PictureZoomSpace {
+    static let name = "ShellControls.pictureZoom"
+}
+
+private struct PictureZoomControlModifier: ViewModifier {
+    let model: PaneZoomModel
+    @State private var controlFrame: CGRect?
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.pictureZoomControlFrame, controlFrame)
+            .overlay(alignment: .bottomTrailing) {
+                PictureZoomControl(model)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(PictureZoomSpace.name)) } action: { controlFrame = $0 }
+                    .padding(PictureControlMetrics.gap)
+            }
+            .coordinateSpace(.named(PictureZoomSpace.name))
+    }
+}
+
+// MARK: - Hosting them
+
+extension View {
+    /// Puts the tools' strip on this picture's leading edge, in a column of its own beside it. With no tools the picture is as it
+    /// was, and keeps its state when tools come and go. Apply it to the picture under the pane's header, after `pictureZoomControl`.
+    ///
+    /// - Parameters:
+    ///   - answersShortcuts: See `PictureToolStrip`: false where a menu has the same keys.
+    public func pictureTools<ID: Hashable>(_ tools: [PictureTool<ID>], selection: Binding<ID>, answersShortcuts: Bool = true) -> some View {
+        HStack(spacing: 0) {
+            if !tools.isEmpty {
+                PictureToolStrip(tools: tools, selection: selection, answersShortcuts: answersShortcuts)
+                    .padding(.trailing, PictureControlMetrics.gap)
+            }
+            self.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// Puts the zoom buttons in this picture's trailing bottom corner. A `PaneFooter` inside moves its scale bar or its colour key
+    /// above the buttons where they would meet. `model` is the one the picture's `zoomPan` uses.
+    public func pictureZoomControl(_ model: PaneZoomModel) -> some View {
+        modifier(PictureZoomControlModifier(model: model))
+    }
+}

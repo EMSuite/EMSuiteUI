@@ -1,3 +1,4 @@
+import ShellControls
 import SwiftUI
 
 /// A room's centre: two panels side by side with one divider the person drags, or one panel filling it (EMSuiteUI#261).
@@ -93,22 +94,27 @@ extension WorkspaceCentre where Trailing == EmptyView {
 /// constraint-loop rule in `PaneSplit`).
 public struct CentrePanel<Content: View, Controls: View, Readout: View>: View {
     private let title: String
+    private let toolLine: PictureToolLine?
     private let content: Content
     private let controls: Controls
     private let readout: Readout
 
     /// - Parameters:
     ///   - title: The panel's name ("Spectrum", "Diffraction (CBED)").
+    ///   - toolLine: The tool in hand and its one-line instruction, after the title, in a panel with picture tools
+    ///     (`pictureTools`). It takes the header's room before the readout and the title do.
     ///   - content: What the panel shows; it is given the whole space under the header.
     ///   - controls: The panel's display controls (a picker, an overlay toggle), at the header's right, small.
     ///   - readout: The value under the pointer (a `Text`); it is set in caption monospaced digits, secondary, one line.
     public init(
         title: String,
+        toolLine: PictureToolLine? = nil,
         @ViewBuilder content: () -> Content,
         @ViewBuilder controls: () -> Controls,
         @ViewBuilder readout: () -> Readout
     ) {
         self.title = title
+        self.toolLine = toolLine
         self.content = content()
         self.controls = controls()
         self.readout = readout()
@@ -133,7 +139,10 @@ public struct CentrePanel<Content: View, Controls: View, Readout: View>: View {
                 .layoutPriority(-1)
                 .help(title)
                 .accessibilityAddTraits(.isHeader)
+            if let toolLine { toolLine }
             readoutSlot
+                // Behind the tool line, which would else be offered only half of the free width.
+                .layoutPriority(toolLine == nil ? 0 : -0.5)
             controls
                 .controlSize(.small)
         }
@@ -157,21 +166,21 @@ public struct CentrePanel<Content: View, Controls: View, Readout: View>: View {
 
 extension CentrePanel where Controls == EmptyView, Readout == EmptyView {
     /// A panel with a title and no controls or readout.
-    public init(title: String, @ViewBuilder content: () -> Content) {
-        self.init(title: title, content: content, controls: { EmptyView() }, readout: { EmptyView() })
+    public init(title: String, toolLine: PictureToolLine? = nil, @ViewBuilder content: () -> Content) {
+        self.init(title: title, toolLine: toolLine, content: content, controls: { EmptyView() }, readout: { EmptyView() })
     }
 }
 
 extension CentrePanel where Readout == EmptyView {
     /// A panel with display controls and no pointer readout.
-    public init(title: String, @ViewBuilder content: () -> Content, @ViewBuilder controls: () -> Controls) {
-        self.init(title: title, content: content, controls: controls, readout: { EmptyView() })
+    public init(title: String, toolLine: PictureToolLine? = nil, @ViewBuilder content: () -> Content, @ViewBuilder controls: () -> Controls) {
+        self.init(title: title, toolLine: toolLine, content: content, controls: controls, readout: { EmptyView() })
     }
 }
 
 extension CentrePanel where Controls == EmptyView {
     /// A panel with a pointer readout and no display controls.
-    public init(title: String, @ViewBuilder content: () -> Content, @ViewBuilder readout: () -> Readout) {
-        self.init(title: title, content: content, controls: { EmptyView() }, readout: readout)
+    public init(title: String, toolLine: PictureToolLine? = nil, @ViewBuilder content: () -> Content, @ViewBuilder readout: () -> Readout) {
+        self.init(title: title, toolLine: toolLine, content: content, controls: { EmptyView() }, readout: readout)
     }
 }

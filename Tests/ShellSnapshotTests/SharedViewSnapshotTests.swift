@@ -100,6 +100,66 @@ nonisolated final class SharedViewSnapshotTests: XCTestCase {
         }
     }
 
+    // MARK: Picture tools (EMSuiteUI#304)
+
+    private static func diffractionTools() -> [PictureTool<Int>] {
+        [PictureTool(id: 0, title: "Pan", systemImage: "hand.raised", instruction: "Drag to move the picture."),
+         PictureTool(id: 1, title: "Spot", systemImage: "scope", instruction: "Click a spot to measure it."),
+         PictureTool(id: 2, title: "Ring", systemImage: "circle.dashed", instruction: "Drag a ring onto a reflection."),
+         PictureTool(id: 3, title: "Tilt", systemImage: "rotate.3d", instruction: "Drag to tilt.",
+                     disabledReason: "The pattern has no centre.")]
+    }
+
+    /// A picture's stand-in (a Metal view is not in a cached bitmap): letterboxed at `aspect`, with its scale bar and colour key.
+    @MainActor private static func picture(aspect: CGFloat) -> some View {
+        ZStack {
+            LinearGradient(colors: [.indigo, .black], startPoint: .top, endPoint: .bottom)
+            PaneFooter {
+                ScaleBar(unitsPerPoint: 0.004, unitLabel: "nm⁻¹")
+            } trailing: {
+                Colorbar(colormap: .viridis, low: 0, high: 1250, unitLabel: "counts")
+            }
+        }
+        .aspectRatio(aspect, contentMode: .fit)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @MainActor func testPictureToolStrip() throws {
+        try check("picture-tool-strip", size: CGSize(width: 110, height: 260)) {
+            PictureToolStrip(tools: Self.diffractionTools(), selection: .constant(1)).padding()
+        }
+    }
+
+    /// The strip beside the picture, the tool in hand in the header, the colour key above the zoom buttons.
+    @MainActor func testPictureToolsOnAPanel() throws {
+        let tools = Self.diffractionTools()
+        try check("picture-tools-panel", size: CGSize(width: 620, height: 460)) {
+            CentrePanel(title: "Diffraction", toolLine: PictureToolLine(tools[1])) {
+                Self.picture(aspect: 1.2)
+                    .pictureZoomControl(PaneZoomModel())
+                    .pictureTools(tools, selection: .constant(1))
+            } readout: {
+                Text("x 96, y 412")
+            }
+        }
+    }
+
+    /// Two panels, one with tools: the other is as it was. The low window scrolls the strip.
+    @MainActor func testPictureToolsInOneOfTwoPanels() throws {
+        let tools = Self.diffractionTools()
+        try check("picture-tools-two-panels", size: CGSize(width: 760, height: 240)) {
+            WorkspaceCentre(storageKey: "snapshot.pictureTools") {
+                CentrePanel(title: "Diffraction", toolLine: PictureToolLine(tools[2])) {
+                    Self.picture(aspect: 1)
+                        .pictureZoomControl(PaneZoomModel())
+                        .pictureTools(tools, selection: .constant(2))
+                }
+            } trailing: {
+                CentrePanel(title: "Image") { Self.picture(aspect: 1).pictureTools([PictureTool<Int>](), selection: .constant(0)) }
+            }
+        }
+    }
+
     @MainActor func testRunProgressBar() throws {
         try check("run-progress-bar", size: CGSize(width: 240, height: 40)) {
             // Determinate only: the indeterminate bar animates, so its picture depends on when it is drawn.
