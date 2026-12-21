@@ -212,6 +212,7 @@ nonisolated final class AgentJobTests: XCTestCase {
         let job = try await follow(door, try start(door, [["tool": "get_figure"], fit(1)]))
         XCTAssertEqual(job["state"] as? String, "failed")
         XCTAssertTrue((job["message"] as? String)?.contains("picture") ?? false)
+        XCTAssertEqual(probe.started, [], "the step after the picture never ran")
     }
 
     /// A job that would go on in a window where another job runs ends instead.
