@@ -88,10 +88,10 @@ extension WorkspaceCentre where Trailing == EmptyView {
 ///
 /// Everything in the header is one line on purpose: a wrapping title or readout would change the header's height and
 /// move the picture under it, and two panels' headers at one height start their pictures at one height. The title
-/// yields first (the window already names the room); the readout lives in the flexible gap as an overlay, so it adds
-/// nothing to the header's ideal width and a pointer moving in never pushes the controls; the panel clips, so what
-/// still does not fit stays inside it instead of overprinting the divider. None of it announces a minimum upward (the
-/// constraint-loop rule in `PaneSplit`).
+/// yields first (the window already names the room), then the tool line, then the readout, so a long file name never
+/// hides a value and a pointer moving in never pushes the controls; the panel clips, so what still does not fit stays
+/// inside it instead of overprinting the divider. None of it announces a minimum upward (the constraint-loop rule in
+/// `PaneSplit`).
 public struct CentrePanel<Content: View, Controls: View, Readout: View>: View {
     private let title: String
     private let toolLine: PictureToolLine?
@@ -102,7 +102,7 @@ public struct CentrePanel<Content: View, Controls: View, Readout: View>: View {
     /// - Parameters:
     ///   - title: The panel's name ("Spectrum", "Diffraction (CBED)").
     ///   - toolLine: The tool in hand and its one-line instruction, after the title, in a panel with picture tools
-    ///     (`pictureTools`). It takes the header's room before the readout and the title do.
+    ///     (`pictureTools`). In a tight header it shortens after the title and before the readout.
     ///   - content: What the panel shows; it is given the whole space under the header.
     ///   - controls: The panel's display controls (a picker, an overlay toggle), at the header's right, small.
     ///   - readout: The value under the pointer (a `Text`); it is set in caption monospaced digits, secondary, one line.
@@ -130,37 +130,33 @@ public struct CentrePanel<Content: View, Controls: View, Readout: View>: View {
         .clipped()
     }
 
+    /// Who keeps its width when the header is tight: the controls, the readout, the tool line, the title. The gap is greedy, so it
+    /// comes last; ahead of the title it left the title no width at all.
     private var header: some View {
         HStack {
             Text(title)
                 .font(.headline)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .layoutPriority(-1)
+                .layoutPriority(-3)
                 .help(title)
                 .accessibilityAddTraits(.isHeader)
-            if let toolLine { toolLine }
-            readoutSlot
-                // Last of all: the gap is greedy, so ahead of the title it left the title no width at all.
-                .layoutPriority(-2)
+            if let toolLine {
+                toolLine
+                    .layoutPriority(-2)
+            }
+            Spacer(minLength: LayoutPolicy.centrePanelReadoutGap)
+                .layoutPriority(-4)
+            readout
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .allowsHitTesting(false)
+                .layoutPriority(-1)
             controls
                 .controlSize(.small)
         }
         .frame(height: LayoutPolicy.paneHeaderHeight)
-    }
-
-    /// The header's flexible gap, holding the readout at its trailing end: it shortens, and finally disappears, before
-    /// it pushes the controls.
-    private var readoutSlot: some View {
-        Color.clear
-            .frame(minWidth: LayoutPolicy.centrePanelReadoutGap, idealWidth: LayoutPolicy.centrePanelReadoutGap, maxWidth: .infinity)
-            .overlay(alignment: .trailing) {
-                readout
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            .allowsHitTesting(false)
     }
 }
 

@@ -160,6 +160,18 @@ nonisolated final class SharedViewSnapshotTests: XCTestCase {
         }
     }
 
+    /// A tight header: the long file name shortens, the readout and the tool line stay whole.
+    @MainActor func testPanelHeaderWithALongTitle() throws {
+        let tools = Self.diffractionTools()
+        try check("panel-header-long-title", size: CGSize(width: 420, height: 90)) {
+            CentrePanel(title: "twinned_nanowire_zone_axis_selected_area_0042.dm4", toolLine: PictureToolLine(tools[1])) {
+                Color.secondary.opacity(0.2)
+            } readout: {
+                Text("0.0999 nm⁻¹/px")
+            }
+        }
+    }
+
     @MainActor func testRunProgressBar() throws {
         try check("run-progress-bar", size: CGSize(width: 240, height: 40)) {
             // Determinate only: the indeterminate bar animates, so its picture depends on when it is drawn.

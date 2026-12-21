@@ -99,8 +99,12 @@ public struct PictureToolStrip<ID: Hashable>: View {
             column
             // No indicator: one that is always shown (a mouse, or the System Settings choice) would widen the strip. The tool cut at
             // the edge says there is more.
-            ScrollView(.vertical) { column }
-                .scrollIndicators(.never)
+            ScrollViewReader { proxy in
+                ScrollView(.vertical) { column }
+                    .scrollIndicators(.never)
+                    // A tool picked by its key or from a menu comes into view.
+                    .onChange(of: selection, initial: true) { proxy.scrollTo(selection) }
+            }
         }
         .fixedSize(horizontal: true, vertical: false)
         .modifier(PictureControlGround())
@@ -142,7 +146,6 @@ private struct PictureControlGround: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: PictureControlMetrics.cornerRadius)
         content
             .background(.regularMaterial, in: shape)
-            .clipShape(shape)
             .overlay { shape.strokeBorder(.separator) }
     }
 }
@@ -226,6 +229,7 @@ public struct PictureZoomControl: View {
                 .accessibilityIdentifier("picture.zoomIn")
         }
         .buttonStyle(PictureControlButtonStyle(minWidth: PictureControlMetrics.target, minHeight: PictureControlMetrics.target))
+        .padding(2)
         .fixedSize()
         .modifier(PictureControlGround())
         .accessibilityElement(children: .contain)
@@ -278,7 +282,8 @@ extension View {
     }
 
     /// Puts the zoom buttons in this picture's trailing bottom corner. A `PaneFooter` inside moves its scale bar or its colour key
-    /// above the buttons where they would meet. `model` is the one the picture's `zoomPan` uses.
+    /// above the buttons where they would meet. `model` is the one the picture's `zoomPan` uses. Apply it to the picture alone, not to a
+    /// strip drawn under it (a databar), which the buttons would cover.
     public func pictureZoomControl(_ model: PaneZoomModel) -> some View {
         modifier(PictureZoomControlModifier(model: model))
     }
