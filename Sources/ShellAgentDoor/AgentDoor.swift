@@ -20,6 +20,8 @@
 //    /v1/tools               the tools in MCP's shape (name, title, description, input schema, annotations)
 //    /v1/tools/<name>        run one: ?window=w1 (or none while one window is open), ?scale=1...3 for a picture
 //
+//  An app that sets `jobHost` also has the door's jobs: a list of steps run as one (`AgentJob.swift`).
+//
 //  `list_windows` is the door's own tool: every window enrols with a one-line summary of itself.
 //  The sandbox needs `com.apple.security.network.server` for the listener.
 //
@@ -53,6 +55,9 @@ public final class AgentDoor {
     /// Whether a tool that acts may run: the second switch in Settings > Agents, off until the person turns it on (the app keeps
     /// the preference and sets this). Off, such a tool is listed but refused with a sentence that says how to allow it.
     public var runsAllowed = false
+    /// How the app follows and stops a run, which lets an agent hand over a list of steps as one job (`AgentJob.swift`); nil: the
+    /// door has no jobs.
+    @ObservationIgnored public var jobHost: AgentJobHost?
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var server: AgentDoorServer?
@@ -66,6 +71,10 @@ public final class AgentDoor {
     }
     @ObservationIgnored private var windows: [Enrolled] = []
     @ObservationIgnored private var nextWindowNumber = 1
+    @ObservationIgnored var jobs: [AgentJob] = []
+    @ObservationIgnored var nextJobNumber = 1
+    /// How often a job asks the app whether its step is done; a test asks faster.
+    @ObservationIgnored var jobPollInterval: Duration = .milliseconds(250)
 
     static let tokenKey = "agentDoor.token"
 
@@ -83,8 +92,9 @@ public final class AgentDoor {
         }
     }
 
-    /// A new token: whoever had the old one is shut out, and the connection command must be copied again.
+    /// A new token: whoever had the old one is shut out, their jobs end, and the connection command must be copied again.
     public func makeNewToken() {
+        cancelJobs(message: "The person made a new token.")
         token = Self.makeToken()
         defaults.set(token, forKey: Self.tokenKey)
     }
@@ -130,21 +140,21 @@ public final class AgentDoor {
     /// tool of one name) is a programming error.
     public func register(_ added: [AgentTool]) {
         for tool in added {
-            precondition(tool.name != Self.listWindowsName && !tools.contains { $0.name == tool.name }, "agent tool \(tool.name) is registered twice")
+            precondition(tool.name != Self.listWindowsName && !Self.jobToolNames.contains(tool.name) && !tools.contains { $0.name == tool.name }, "agent tool \(tool.name) is registered twice")
             tools.append(tool)
         }
     }
 
     static let listWindowsName = "list_windows"
 
-    /// The door's own tool, then the app's.
+    /// The door's own tool, then the app's, then those of the jobs.
     var allTools: [AgentTool] {
         let list = AgentTool(name: Self.listWindowsName, title: "List windows",
                              summary: "The open \(appName) windows, one line each: the id the other tools take, the file, what the window shows.",
                              input: .noWindow) { [weak self] _ in
             .json(["windows": self?.liveWindows.map { $0.summary } ?? []])
         }
-        return [list] + tools
+        return [list] + tools + jobTools
     }
 
     // MARK: Open and close
@@ -171,6 +181,7 @@ public final class AgentDoor {
     }
 
     private func close() {
+        cancelJobs(message: "The agent door was closed.")
         guard let running = server else { status = .off; return }
         running.onStateChange = nil
         server = nil
@@ -232,6 +243,15 @@ public final class AgentDoor {
         }
     }
 
+    /// The open window named `id`.
+    func liveWindow(_ id: String) -> AgentWindow? {
+        guard let state = windows.first(where: { $0.id == id })?.state else { return nil }
+        return AgentWindow(id: id, state: state)
+    }
+
+    /// The name of the window whose state is `state`.
+    func windowID(of state: AnyObject) -> String? { windows.first { $0.state === state }?.id }
+
     // MARK: Requests
 
     /// Answers one request: the gate first, then the route.
@@ -267,11 +287,12 @@ public final class AgentDoor {
     }
 
     func run(_ tool: AgentTool, query: [String: String]) -> AgentHTTPResponse {
-        if tool.acts, !runsAllowed {
+        // Ending a job is always allowed: the switch may have gone off while it ran.
+        if tool.acts, !runsAllowed, tool.name != Self.cancelJobName {
             return .error(403, "\(appName) lets agents look but not run analyses. The person can allow it with "
                 + "\"Let agents run analyses\" in \(appName)'s Settings > Agents.")
         }
-        if let problem = tool.parameters.lazy.compactMap({ $0.problem(with: query[$0.name]) }).first { return .error(400, problem) }
+        if let problem = tool.problem(with: query) { return .error(400, problem) }
         var window: AgentWindow?
         if tool.input != .noWindow {
             switch resolveWindow(query["window"]) {

@@ -116,3 +116,31 @@ AgentTool(name: "run_disk_detection", title: "Run disk detection", summary: "Det
 ```
 
 The app sets `door.runsAllowed` from its own preference and passes `runs:` and `canRun:` to `AgentDoorSettingsSection`.
+
+## A list of steps as one job
+
+An app that sets `door.jobHost` gets three more tools of the door's own. An agent hands over a list and is asked for once, instead
+of calling each step and polling between them:
+
+- `run_steps` (`window`, `steps`): `steps` is a list of `{"tool": ..., "arguments": {...}}`. Answers `job_id` at once.
+- `get_job` (`job_id`): `running`, `finished`, `failed` or `cancelled`, the step in progress, each finished step's answer, why it
+  stopped, the time it took.
+- `cancel_job` (`job_id`): ends the job and stops the step in progress.
+
+The rules:
+
+- A step runs through the same code as a call of its own: the same input checks, the same "Let agents run analyses" switch, read again
+  at each step.
+- Every step is checked before the first runs, and an input a tool does not know is refused. A tool that answers with a picture, and
+  the three job tools, cannot be steps.
+- The job stops at the first step that is refused or fails, and says why. Stop in the window ends the step, and so the job.
+- The steps name no window. They run in the job's window; when a step opens a new one and the app says so, the job goes on there.
+- One job per window, at most 100 steps, the last 20 jobs remembered until the app quits. Closing the door or New Token ends the jobs.
+
+```swift
+door.jobHost = AgentJobHost(stepState: { window, answer in
+    guard let state = window.state as? AppState else { return .failed("Not a window.") }
+    // `answer` is the step's own answer: an app that numbers its runs waits for that number, never for an earlier run's end.
+    return state.agentStepState(runID: answer["run_id"] as? Int)
+}, stop: { window in (window.state as? AppState)?.stop() })
+```

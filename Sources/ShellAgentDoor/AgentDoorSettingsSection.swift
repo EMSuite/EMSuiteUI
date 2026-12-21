@@ -60,7 +60,7 @@ public struct AgentDoorSettingsSection: View {
                     .accessibilityIdentifier("settings.agents.newToken")
                 }
             }
-            Text(Self.explanation(appName: door.appName, canSee: canSee, canRun: runs == nil ? nil : canRun))
+            Text(Self.explanation(appName: door.appName, canSee: canSee, canRun: runs == nil ? nil : canRun, lists: door.jobHost != nil))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -79,10 +79,11 @@ public struct AgentDoorSettingsSection: View {
         }
     }
 
-    static func explanation(appName: String, canSee: String, canRun: String? = nil) -> String {
+    static func explanation(appName: String, canSee: String, canRun: String? = nil, lists: Bool = false) -> String {
+        let asks = lists ? "step, or once for a whole list of steps; " : "step, "
         let reach = canRun.map {
             "With \"Let agents run analyses\" on, it can also \($0), as the window's own controls do: your agent asks you before each "
-                + "step, one runs at a time, Stop in the window cancels it, and no file is deleted or overwritten. "
+                + asks + "one runs at a time, Stop in the window cancels it, and no file is deleted or overwritten. "
         } ?? "It cannot change anything. "
         return "While this is on, an agent you run on this Mac (Claude, Codex) can read what \(appName)'s windows show through MCP: "
             + "\(canSee). " + reach + "Copy the connection command and paste it into Terminal once; "

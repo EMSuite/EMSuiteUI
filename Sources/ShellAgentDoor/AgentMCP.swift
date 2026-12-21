@@ -67,9 +67,7 @@ extension AgentDoor {
             guard let tool = allTools.first(where: { $0.name == name }) else {
                 return .json(Self.rpcError(id, -32602, "Unknown tool: \(name). tools/list lists them."))
             }
-            let arguments = params["arguments"] as? [String: Any] ?? [:]
-            if let refusal = Self.wronglyTyped(arguments) { return .json(Self.rpcResult(id, Self.refusedResult(refusal))) }
-            return .json(Self.rpcResult(id, Self.toolResult(run(tool, query: Self.query(arguments)))))
+            return .json(Self.rpcResult(id, callResult(tool, arguments: params["arguments"] as? [String: Any] ?? [:])))
         default:
             return .json(Self.rpcError(id, -32601, "Method not found: \(method)"))
         }
@@ -108,14 +106,24 @@ extension AgentDoor {
             guard let tool = allTools.first(where: { $0.name == name }) else {
                 return .json(Self.rpcError(id, -32602, "Unknown tool: \(name). tools/list lists them."))
             }
-            let arguments = params["arguments"] as? [String: Any] ?? [:]
-            var result = Self.wronglyTyped(arguments).map(Self.refusedResult)
-                ?? Self.toolResult(run(tool, query: Self.query(arguments)))
+            var result = callResult(tool, arguments: params["arguments"] as? [String: Any] ?? [:])
             result["resultType"] = "complete"
             return .json(Self.rpcResult(id, result))
         default:
             return .json(Self.rpcError(id, -32601, "Method not found: \(method)"), status: 404)
         }
+    }
+
+    /// One tool call's result. A list goes only to an input that takes one, as JSON text; anywhere else it is refused.
+    private func callResult(_ tool: AgentTool, arguments: [String: Any]) -> [String: Any] {
+        var arguments = arguments
+        for parameter in tool.parameters where parameter.listSchema != nil {
+            if let list = arguments[parameter.name] as? [Any], let data = try? JSONSerialization.data(withJSONObject: list) {
+                arguments[parameter.name] = String(decoding: data, as: UTF8.self)
+            }
+        }
+        if let refusal = Self.wronglyTyped(arguments) { return Self.refusedResult(refusal) }
+        return Self.toolResult(run(tool, query: Self.query(arguments)))
     }
 
     /// What the 2026-07-28 headers say against the body: the revision, the method and, for a call, the tool. nil when they agree.
@@ -134,9 +142,12 @@ extension AgentDoor {
     }
 
     var mcpInstructions: String {
-        "\(appName), an electron microscopy app on this Mac. Read-only tools look at what its open windows show. "
+        let lists = jobHost == nil ? ""
+            : "For several steps in a row, show the person the list, hand it over with run_steps and follow it with get_job. "
+        return "\(appName), an electron microscopy app on this Mac. Read-only tools look at what its open windows show. "
             + "Tools that are not read-only change a window as its own controls do, only while the person allows it in Settings > Agents; "
             + "after one, wait until get_window no longer says busy before the next. "
+            + lists
             + "Start with list_windows; each other tool takes a window id from it (or none while one window is open). "
             + "Judge results by the pictures, not by numbers alone."
     }
