@@ -102,7 +102,7 @@ nonisolated final class SharedViewSnapshotTests: XCTestCase {
 
     // MARK: Picture tools (EMSuiteUI#304)
 
-    private static func diffractionTools() -> [PictureTool<Int>] {
+    @MainActor private static func diffractionTools() -> [PictureTool<Int>] {
         [PictureTool(id: 0, title: "Pan", systemImage: "hand.raised", instruction: "Drag to move the picture."),
          PictureTool(id: 1, title: "Spot", systemImage: "scope", instruction: "Click a spot to measure it."),
          PictureTool(id: 2, title: "Ring", systemImage: "circle.dashed", instruction: "Drag a ring onto a reflection."),

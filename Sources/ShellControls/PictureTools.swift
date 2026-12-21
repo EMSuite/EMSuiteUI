@@ -4,7 +4,7 @@ import SwiftUI
 
 /// One tool of a picture: what the strip draws and says about it (EMSuiteUI#304). The app names its tools, their pictures and their
 /// keys; the strip knows nothing about rooms.
-public struct PictureTool<ID: Hashable>: Identifiable {
+public nonisolated struct PictureTool<ID: Hashable>: Identifiable {
     public let id: ID
     /// The word under the icon, short ("Spot").
     public let title: String
@@ -43,7 +43,7 @@ public struct PictureTool<ID: Hashable>: Identifiable {
 }
 
 /// A shortcut as the menus write it: the modifiers in the system's order, then the key ("⌃⌘2").
-enum PictureToolShortcut {
+nonisolated enum PictureToolShortcut {
     static func text(_ shortcut: KeyboardShortcut) -> String {
         let modifiers: [(EventModifiers, String)] = [(.control, "\u{2303}"), (.option, "\u{2325}"), (.shift, "\u{21E7}"), (.command, "\u{2318}")]
         return modifiers.filter { shortcut.modifiers.contains($0.0) }.map { $0.1 }.joined() + key(shortcut.key.character)
