@@ -46,6 +46,8 @@ public nonisolated enum InspectorDensity: Sendable, Hashable, CaseIterable {
     public var sectionSpacing: CGFloat { self == .roomy ? 12 : 2 * InspectorDensity.regularSectionPadding }
     /// Between a row's content and the edge of its section's ground; none without a ground.
     public var rowInset: CGFloat { self == .roomy ? 12 : 0 }
+    /// A note's or a warning's text: a caption beside regular rows, a step up beside body-sized ones.
+    public var noteFont: Font { self == .roomy ? .callout : .caption }
     /// Above and below a note or a warning on the grouped ground, so its text does not sit on a hairline.
     public var notePadding: CGFloat { self == .roomy ? 8 : 0 }
 
@@ -60,7 +62,11 @@ extension EnvironmentValues {
     /// The inspector rows' density; `.regular` unless a host sets it.
     public var inspectorDensity: InspectorDensity {
         get { self[InspectorDensityKey.self] }
-        set { self[InspectorDensityKey.self] = newValue }
+        set {
+            self[InspectorDensityKey.self] = newValue
+            // The shared controls below the inspector (the segmented control, the histogram) follow the same choice.
+            roomyControls = newValue == .roomy
+        }
     }
 }
 
@@ -629,7 +635,7 @@ public struct InspectorNote: View {
 
     public var body: some View {
         Text(text)
-            .font(.caption)
+            .font(density.noteFont)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, density.notePadding)
@@ -641,8 +647,11 @@ public struct InspectorNote: View {
 /// size" to distinguish a choice, so buttons in a set match. When the row
 /// cannot hold them side by side it stacks them, still full width. A lone
 /// button spans the section too, never parked at one edge.
+///
+/// In `.roomy` each button is itself 44 pt high, not only its row (Electron-Microscopy-Studio#1333).
 public struct InspectorActionRow<Content: View>: View {
     private let content: Content
+    @Environment(\.inspectorDensity) private var density
 
     public init(@ViewBuilder content: () -> Content) {
         self.content = content()
@@ -655,8 +664,34 @@ public struct InspectorActionRow<Content: View>: View {
             content
         }
         .buttonSizing(.flexible)
+        .modifier(RoomyButtons(isOn: density == .roomy))
         .frame(maxWidth: .infinity)
+        .padding(.vertical, density.notePadding)
         .modifier(InspectorRowDensity(regularControlSize: .regular))
+    }
+}
+
+/// The action row's buttons at the touch size. A button with a style of its own keeps it.
+private struct RoomyButtons: ViewModifier {
+    let isOn: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isOn { content.buttonStyle(RoomyBorderedButtonStyle()) } else { content }
+    }
+}
+
+/// The system's bordered button, tall enough for a finger: AppKit's largest button is still under 44 pt, and the bordered style
+/// grows with its label.
+private struct RoomyBorderedButtonStyle: PrimitiveButtonStyle {
+    /// With the bordered style's own padding above and below, a 44-pt button.
+    static let labelHeight: CGFloat = 32
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button(role: configuration.role, action: configuration.trigger) {
+            configuration.label.frame(maxWidth: .infinity, minHeight: Self.labelHeight)
+        }
+        .buttonStyle(.bordered)
     }
 }
 
@@ -766,12 +801,13 @@ public struct InspectorWarning: View {
     private let text: String
     private let systemImage: String
     private let tint: Color
-    private let font: Font
+    private let font: Font?
     @Environment(\.inspectorDensity) private var density
 
-    /// `font` is `.caption` for a note under a row; a requirement's own title row passes `.subheadline`.
+    /// `font` is the density's note font (`.caption` in regular rows) for a note under a row; a requirement's own title row passes
+    /// `.subheadline`.
     public init(_ text: String, systemImage: String = "exclamationmark.triangle.fill", tint: Color = .orange,
-                font: Font = .caption) {
+                font: Font? = nil) {
         self.text = text
         self.systemImage = systemImage
         self.tint = tint
@@ -784,7 +820,7 @@ public struct InspectorWarning: View {
         } icon: {
             Image(systemName: systemImage).foregroundStyle(tint)
         }
-        .font(font)
+        .font(font ?? density.noteFont)
         .padding(.vertical, density.notePadding)
     }
 }

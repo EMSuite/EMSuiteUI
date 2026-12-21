@@ -13,6 +13,18 @@ nonisolated final class SegmentedMappingTests: XCTestCase {
         XCTAssertNil(SegmentedMapping.value(at: 3, in: values))
     }
 
+    /// A tap beside the control in a roomy row finds the segment it is in line with (EMSuiteUI#295).
+    func testATapFindsTheSegmentItIsInLineWith() {
+        XCTAssertEqual(SegmentedMapping.segment(at: 0, width: 300, count: 3), 0)
+        XCTAssertEqual(SegmentedMapping.segment(at: 99.9, width: 300, count: 3), 0)
+        XCTAssertEqual(SegmentedMapping.segment(at: 100, width: 300, count: 3), 1)
+        XCTAssertEqual(SegmentedMapping.segment(at: 299.9, width: 300, count: 3), 2)
+        XCTAssertNil(SegmentedMapping.segment(at: 300, width: 300, count: 3))
+        XCTAssertNil(SegmentedMapping.segment(at: -1, width: 300, count: 3))
+        XCTAssertNil(SegmentedMapping.segment(at: 10, width: 0, count: 3))
+        XCTAssertNil(SegmentedMapping.segment(at: 10, width: 300, count: 0))
+    }
+
     /// Picking a disabled segment leaves the selection where it was; an enabled one is taken.
     func testPickingADisabledSegmentKeepsTheSelection() {
         let segments: [SegmentedControl.Segment] = [.title("Net"), .title("MLLS", disabledReason: "arrives later"), .symbol(name: "circle", label: "Ellipse")]
