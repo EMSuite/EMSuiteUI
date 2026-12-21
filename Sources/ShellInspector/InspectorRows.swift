@@ -822,6 +822,8 @@ public struct InspectorWarning: View {
             Image(systemName: systemImage).foregroundStyle(tint)
         }
         .font(font ?? density.noteFont)
+        // The roomy inspector's larger type wraps rather than ending in "…": touch has no hover to read the rest.
+        .fixedSize(horizontal: false, vertical: density == .roomy)
         .padding(.vertical, density.notePadding)
     }
 }

@@ -95,7 +95,7 @@ nonisolated final class HistogramAccessibilityTests: XCTestCase {
         let reset = try XCTUnwrap(chart.range(of: "Button(\"Reset Range\")"))
         let between = String(chart[footer.upperBound..<reset.lowerBound])
         XCTAssertFalse(between.contains("HStack"), "Reset Range is on the footer line, not a line of its own")
-        XCTAssertTrue(between.contains(".controlSize(.mini)"))
+        XCTAssertTrue(between.contains(".controlSize(isRoomy ? .regular : .mini)"))
         XCTAssertFalse(chart.contains("Text(\"Log y-axis\")"), "no separate label row")
     }
 

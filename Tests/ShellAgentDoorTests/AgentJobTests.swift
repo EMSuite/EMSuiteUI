@@ -207,7 +207,8 @@ nonisolated final class AgentJobTests: XCTestCase {
     }
 
     @MainActor func testAPictureFromAToolOfTheWindowFailsTheJob() async throws {
-        let door = door([RunProbe()])
+        let probe = RunProbe() // the door holds its windows weakly
+        let door = door([probe])
         let job = try await follow(door, try start(door, [["tool": "get_figure"], fit(1)]))
         XCTAssertEqual(job["state"] as? String, "failed")
         XCTAssertTrue((job["message"] as? String)?.contains("picture") ?? false)
