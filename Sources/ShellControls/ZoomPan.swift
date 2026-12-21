@@ -209,6 +209,14 @@ public final class PaneZoomModel {
     /// Whether a pan has anywhere to go: the picture is zoomed past the fit (the clamp holds every pan at zero there).
     public var canPan: Bool { state.zoom > 1 }
 
+    /// The zoom buttons' step (`PictureZoomControl`): about the pane's centre wherever the pointer is, for it is on the button.
+    func stepAboutCentre(_ factor: CGFloat) { update { $0.step(by: factor, in: box) } }
+
+    /// Whether the zoom has room to go in or out, and whether the picture is at the fit (nothing for Fit to do).
+    var canZoomIn: Bool { state.zoom < ZoomPan.maximumZoom }
+    var canZoomOut: Bool { state.zoom > ZoomPan.minimumZoom }
+    var isFitted: Bool { state == ZoomPan() }
+
     private func step(_ factor: CGFloat) {
         let anchor = pointer.map { ZoomPan.anchor(for: $0, in: box) } ?? .zero
         update { $0.step(by: factor, in: box, anchor: anchor) }
@@ -307,7 +315,7 @@ private struct ZoomPanModifier: ViewModifier {
 
 /// Reset, animated only when the reader has not asked for Reduce Motion.
 @MainActor
-private func resetZoom(model: PaneZoomModel, reduceMotion: Bool) {
+func resetZoom(model: PaneZoomModel, reduceMotion: Bool) {
     if reduceMotion {
         model.fit()
     } else {
