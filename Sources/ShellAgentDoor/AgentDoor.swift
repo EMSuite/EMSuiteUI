@@ -140,7 +140,8 @@ public final class AgentDoor {
     /// tool of one name) is a programming error.
     public func register(_ added: [AgentTool]) {
         for tool in added {
-            precondition(tool.name != Self.listWindowsName && !Self.jobToolNames.contains(tool.name) && !tools.contains { $0.name == tool.name }, "agent tool \(tool.name) is registered twice")
+            let isTheDoors = tool.name == Self.listWindowsName || Self.jobToolNames.contains(tool.name)
+            precondition(!isTheDoors && !tools.contains { $0.name == tool.name }, "agent tool \(tool.name) is registered twice")
             tools.append(tool)
         }
     }

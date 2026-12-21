@@ -53,7 +53,9 @@ nonisolated final class AgentJobTests: XCTestCase {
     }
 
     /// A tool call through MCP: whether it was refused, and its JSON or its words.
-    @MainActor private func call(_ door: AgentDoor, _ name: String, _ arguments: [String: Any]) throws -> (refused: Bool, json: [String: Any], words: String) {
+    @MainActor private func call(
+        _ door: AgentDoor, _ name: String, _ arguments: [String: Any]
+    ) throws -> (refused: Bool, json: [String: Any], words: String) {
         let message: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["name": name, "arguments": arguments]]
         let request = AgentHTTPRequest(method: "POST", path: "/mcp", query: [:], headers: [:],
                                        body: try JSONSerialization.data(withJSONObject: message))
