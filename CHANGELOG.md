@@ -2,6 +2,18 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). MacEMUI follows semantic versioning; before 1.0.0 a minor version may break the API, and its Migration paragraph says how.
 
+## [0.24.0](https://github.com/EMSuite/EMSuiteUI/compare/0.23.0...0.24.0) (2026-12-21)
+
+
+### Features
+
+* picture tools as a strip beside the picture, with zoom buttons on it, opt-in per pane ([#305](https://github.com/EMSuite/EMSuiteUI/issues/305)) ([3ca9617](https://github.com/EMSuite/EMSuiteUI/commit/3ca961731208f91911d1a31d63b536a5ba4eeaa9))
+
+
+### Fixtures and tests
+
+* a snapshot of the roomy inspector section ([#301](https://github.com/EMSuite/EMSuiteUI/issues/301)) ([2954a54](https://github.com/EMSuite/EMSuiteUI/commit/2954a54dcaa184fb80f37e2cf57a9092720e14a5))
+
 ## [0.23.0](https://github.com/EMSuite/EMSuiteUI/compare/0.22.2...0.23.0) (2026-12-10)
 
 
