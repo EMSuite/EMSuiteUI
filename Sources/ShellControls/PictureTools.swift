@@ -295,16 +295,19 @@ extension View {
         pictureTools(tools, selection: selection, answersShortcuts: answersShortcuts) { EmptyView() }
     }
 
-    /// The same with `footer` under the strip, in its column and as wide. In a low pane the strip scrolls and the footer stays whole.
+    /// The same with `footer` under the strip, in its column and as wide. In a pane too low for both the footer stands beside the strip,
+    /// so the tools keep the whole height to scroll in.
     package func pictureTools<ID: Hashable, Footer: View>(_ tools: [PictureTool<ID>], selection: Binding<ID>, answersShortcuts: Bool,
                                                           @ViewBuilder footer: () -> Footer) -> some View {
         HStack(spacing: 0) {
             if !tools.isEmpty {
-                VStack(spacing: PictureControlMetrics.gap) {
-                    PictureToolStrip(tools: tools, selection: selection, answersShortcuts: answersShortcuts)
-                    footer()
+                let strip = PictureToolStrip(tools: tools, selection: selection, answersShortcuts: answersShortcuts), foot = footer()
+                ViewThatFits(in: .vertical) {
+                    VStack(spacing: PictureControlMetrics.gap) { strip; foot }
+                        .fixedSize(horizontal: true, vertical: false)
+                    HStack(spacing: PictureControlMetrics.gap) { strip; foot }
+                        .fixedSize(horizontal: true, vertical: false)
                 }
-                .fixedSize(horizontal: true, vertical: false)
                 .padding(.trailing, PictureControlMetrics.gap)
             }
             self.frame(maxWidth: .infinity, maxHeight: .infinity)

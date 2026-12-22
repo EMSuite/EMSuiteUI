@@ -155,11 +155,11 @@ nonisolated final class SharedViewSnapshotTests: XCTestCase {
         }
     }
 
-    /// The same with the maps' zoom buttons under the tools, as wide as the strip; in the low pane the strip scrolls and they stay whole.
+    /// The same with the maps' zoom buttons under the tools, as wide as the strip; in the lowest maps pane they stand beside it, and it scrolls.
     @MainActor func testRegionToolsWithZoomButtons() throws {
         var zoomed = MapViewTransform()
         zoomed.zoom(by: 2, about: CGPoint(x: 0.5, y: 0.5))
-        for (name, height) in [("region-tools-zoom", 480.0), ("region-tools-zoom-low", 300.0)] {
+        for (name, height) in [("region-tools-zoom", 480.0), ("region-tools-zoom-low", 230.0)] {
             try check(name, size: CGSize(width: 620, height: height)) {
                 Self.picture(aspect: 1.5)
                     .regionTools(.constant(.pointer), room: "edx", answersShortcuts: false, zoom: .constant(zoomed))
