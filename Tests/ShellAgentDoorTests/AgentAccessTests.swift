@@ -458,7 +458,7 @@ nonisolated final class AgentAccessTests: XCTestCase {
         XCTAssertEqual(AgentAccess.Lifetime.allCases.map(\.words), ["1 day", "7 days", "30 days", "90 days", "1 year"])
         for lists in [false, true] {
             let words = AgentDoorSettingsSection.explanation(appName: "TestApp", canSee: "maps", canRun: "run", lists: lists)
-            XCTAssertFalse(words.contains("your agent asks you before each"), "the door cannot promise what the agent's client does")
+            XCTAssertTrue(words.contains("Whether your agent asks you before each step"), "the door cannot promise what the client does")
             XCTAssertTrue(words.contains("is the agent's own setting"))
             XCTAssertTrue(words.contains("press New Token to shut out a command you gave away"), "without the list, as before")
         }
