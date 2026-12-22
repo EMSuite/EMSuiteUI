@@ -80,7 +80,9 @@ extension AgentDoor {
                                 headers: [String: String], as accessID: String) -> AgentHTTPResponse {
         guard Self.mcpModernVersions.contains(version) else {
             return .json(Self.rpcError(id, -32022, "Unsupported protocol version",
-                                       data: ["supported": Self.mcpModernVersions + Self.mcpProtocolVersions, "requested": version]),
+                                       // An older revision asked for in the new shape is refused, so it is not offered again.
+                                       data: ["supported": (Self.mcpModernVersions + Self.mcpProtocolVersions).filter { $0 != version },
+                                              "requested": version]),
                          status: 400)
         }
         guard meta[Self.metaCapabilitiesKey] is [String: Any] else {
@@ -123,7 +125,8 @@ extension AgentDoor {
                 arguments[parameter.name] = String(decoding: data, as: UTF8.self)
             }
         }
-        if let refusal = Self.wronglyTyped(arguments) { return Self.refusedResult(refusal) }
+        // Here as well as in `run`: an unknown input given as null is not in the query.
+        if let refusal = tool.unknownInput(in: arguments.keys) ?? Self.wronglyTyped(arguments) { return Self.refusedResult(refusal) }
         return Self.toolResult(run(tool, query: Self.query(arguments), as: accessID))
     }
 

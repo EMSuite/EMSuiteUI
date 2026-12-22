@@ -119,13 +119,13 @@ extension AgentDoor {
     }
 
     /// Shuts out whoever holds this access and ends its jobs; nobody else notices.
-    func revokeAccess(_ id: String) {
+    func revokeAccess(_ id: String, because reason: String = "The person revoked this access.") {
         reloadAccesses()
         guard let index = allAccesses.firstIndex(where: { $0.id == id }), allAccesses[index].revoked == nil else { return }
         var list = allAccesses
         list[index].revoked = now()
         keep(list)
-        cancelJobs(of: id, message: "The person revoked this access.")
+        cancelJobs(of: id, message: reason)
     }
 
     /// Reads the list again: a second running copy of the app shares it, and what was revoked there is shut here too. What has expired

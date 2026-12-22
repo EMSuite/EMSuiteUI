@@ -33,6 +33,9 @@ nonisolated enum AgentHTTP {
     /// A request body (one MCP message) fits in this, or the request is refused.
     static let maximumBodyBytes = 1024 * 1024
 
+    /// The headers that decide who may ask and where the request ends: two of one leave open which counts, so they are refused.
+    private static let givenOnce: Set<String> = ["host", "origin", "authorization", "content-length"]
+
     private static let headerEnd = Data([13, 10, 13, 10])
 
     /// Reads one request from the start of `received`. Bytes after the request's body are ignored (one request per connection).
@@ -55,6 +58,7 @@ nonisolated enum AgentHTTP {
             guard let colon = line.firstIndex(of: ":") else { return .malformed("A header line has no colon.") }
             let name = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
             let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            guard headers[name] == nil || !givenOnce.contains(name) else { return .malformed("The header \(name) is given twice.") }
             headers[name] = value
         }
         guard headers["transfer-encoding"] == nil else { return .malformed("Chunked request bodies are not read; send Content-Length.") }
@@ -144,7 +148,7 @@ nonisolated enum AgentDoorGate {
     /// - The token is the app's (Settings > Agents > Copy Connection Command), kept in its own preferences.
     static func refusal(for request: AgentHTTPRequest, token: String, port: UInt16) -> AgentHTTPResponse? {
         if request.headers["origin"] != nil { return .error(403, "Requests from web pages are refused.") }
-        let host = request.headers["host"] ?? ""
+        let host = (request.headers["host"] ?? "").lowercased()   // a host name has no case
         guard host == "127.0.0.1:\(port)" || host == "localhost:\(port)" else { return .error(403, "The Host header does not name this door.") }
         guard !token.isEmpty, let sent = bearerToken(request.headers["authorization"]), sameBytes(sent, token) else {
             return .error(401, "Missing or wrong token. Copy the connection command again in the app's Settings > Agents.")

@@ -46,6 +46,12 @@ public struct AgentDoorSettingsSection: View {
             }
             LabeledContent("Status", value: Self.statusText(door.status, requests: door.requestCount))
                 .accessibilityIdentifier("settings.agents.status")
+            if door.portWasTaken {
+                Label(Self.portTakenText(appName: door.appName, port: door.preferredPort), systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings.agents.portTaken")
+            }
             LabeledContent("Connect Claude Code") {
                 HStack {
                     Button(copied ? "Copied" : "Copy Connection Command") {
@@ -86,6 +92,11 @@ public struct AgentDoorSettingsSection: View {
         }
     }
 
+    static func portTakenText(appName: String, port: UInt16) -> String {
+        "Another program on this Mac, or \(appName) in another person's login, uses port \(port), \(appName)'s own. It may have been sent the key of an agent you connected, so "
+            + "earlier connection commands and accesses no longer work. Quit that program, turn agent access off and on, and connect your agent again."
+    }
+
     static func explanation(appName: String, canSee: String, canRun: String? = nil, lists: Bool = false,
                             accessList: Bool = false) -> String {
         // The door marks which tools act; whether the agent then asks is its client's choice, so nothing is promised here.
@@ -100,6 +111,7 @@ public struct AgentDoorSettingsSection: View {
         return "While this is on, an agent you run on this Mac (Claude, Codex) can read what \(appName)'s windows show through MCP: "
             + "\(canSee). " + reach + "Copy the connection command and paste it into Terminal once; "
             + "it holds the door's token, so keep it to yourself, and " + shutOut
-            + "Nothing leaves this Mac, and other computers cannot reach the app."
+            + "Nothing leaves this Mac, and other computers cannot reach the app. On a shared Mac, leave this off "
+            + "while someone else is signed in: their programs can reach the same port."
     }
 }

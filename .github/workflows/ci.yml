@@ -94,7 +94,8 @@ jobs:
     # A non-code change (NON-CODE at `changes`): the job keeps its name, which is the required check's (a job skipped as
     # a whole would report "test", not this leg's name, and the pull request would wait for ever), and runs on Linux with
     # every step but the first skipped. The label `github-runner` keeps a leg off the Mac while it is off.
-    runs-on: ${{ needs.changes.outputs.code == 'false' && 'ubuntu-latest' || matrix.mac && vars.MACEM_MAC_RUNNER && !github.event.pull_request.head.repo.fork && !contains(github.event.pull_request.labels.*.name, 'github-runner') && needs.changes.outputs.github != 'true' && fromJSON(vars.MACEM_MAC_RUNNER) || matrix.runner }}
+    # Dependabot's pull requests stay off the Mac: they run an action nobody here has read yet (EMSuite#203).
+    runs-on: ${{ needs.changes.outputs.code == 'false' && 'ubuntu-latest' || matrix.mac && vars.MACEM_MAC_RUNNER && !github.event.pull_request.head.repo.fork && github.event.pull_request.user.login != 'dependabot[bot]' && !contains(github.event.pull_request.labels.*.name, 'github-runner') && needs.changes.outputs.github != 'true' && fromJSON(vars.MACEM_MAC_RUNNER) || matrix.runner }}
     timeout-minutes: 60
     steps:
       - name: Non-code change - nothing to build
