@@ -306,11 +306,10 @@ extension AgentDoor {
         return false
     }
 
-    /// Ends `job` when the access that started it has expired or was revoked since; true when it did.
+    /// Ends `job` when the access that started it has expired or was revoked since; true when the job is over.
     private func endIfShut(_ job: AgentJob) -> Bool {
-        guard let why = whyShut(job.accessID) else { return false }
-        cancel(job, message: why)
-        return true
+        if let why = whyShut(job.accessID) { cancel(job, message: why) }
+        return job.state != .running
     }
 
     /// Ends `job` and stops the step in progress.

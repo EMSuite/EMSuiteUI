@@ -48,9 +48,15 @@ nonisolated struct AgentAccess: Codable, Equatable, Identifiable, Sendable {
     let expires: Date
     /// SHA-256 of the key, as hex.
     let secretHash: String
-    /// To the minute.
-    var lastUsed: Date?
     var revoked: Date?
+    /// To the minute. This and `seenExpired` are kept beside the list, not in it (`keptAccesses`).
+    var lastUsed: Date?
+    /// The clock was past `expires` once: shut for good, also when it is set back.
+    var seenExpired = false
+
+    private nonisolated enum CodingKeys: String, CodingKey {
+        case id, name, scope, created, expires, secretHash, revoked
+    }
 
     static func hash(_ secret: String) -> String {
         SHA256.hash(data: Data(secret.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -58,6 +64,7 @@ nonisolated struct AgentAccess: Codable, Equatable, Identifiable, Sendable {
 
     /// Whether it may be used. Whichever came first is named; a revoked one stays shut whatever the clock says.
     func standing(at now: Date) -> Standing {
+        if seenExpired { return .expired }
         if let revoked { return revoked < expires ? .revoked : .expired }
         return now < expires ? .active : .expired
     }
@@ -76,14 +83,26 @@ nonisolated struct AgentAccess: Codable, Equatable, Identifiable, Sendable {
 
 extension AgentDoor {
     static let accessesKey = "agentDoor.accesses"
+    static let lastUsedKey = "agentDoor.accesses.lastUsed"
+    static let seenExpiredKey = "agentDoor.accesses.seenExpired"
     /// How many revoked accesses are remembered, so that whoever still holds one is told so; the oldest is forgotten first.
     static let keptRevoked = 20
 
     /// The accesses Settings lists: every one the person has not revoked, expired ones too.
     var accesses: [AgentAccess] { allAccesses.filter { $0.revoked == nil } }
 
+    /// The list, with what is noted beside it. Only the person's own acts (New Access, Revoke) write the list; a use and an end have keys
+    /// of their own, so that a second running copy of the app that notes a use can never undo a revoke.
     static func keptAccesses(in defaults: UserDefaults) -> [AgentAccess] {
-        defaults.data(forKey: accessesKey).flatMap { try? JSONDecoder().decode([AgentAccess].self, from: $0) } ?? []
+        let list = defaults.data(forKey: accessesKey).flatMap { try? JSONDecoder().decode([AgentAccess].self, from: $0) } ?? []
+        let used = defaults.dictionary(forKey: lastUsedKey) ?? [:]
+        let expired = Set(defaults.stringArray(forKey: seenExpiredKey) ?? [])
+        return list.map { access in
+            var access = access
+            access.lastUsed = used[access.id] as? Date
+            access.seenExpired = expired.contains(access.id)
+            return access
+        }
     }
 
     /// Makes an access. `secret` is its key, which exists nowhere else: hand it over now.
@@ -109,9 +128,16 @@ extension AgentDoor {
         cancelJobs(of: id, message: "The person revoked this access.")
     }
 
-    /// Reads the list again: a second running copy of the app shares it, and what was revoked there is shut here too.
-    private func reloadAccesses() {
-        let kept = Self.keptAccesses(in: defaults)
+    /// Reads the list again: a second running copy of the app shares it, and what was revoked there is shut here too. What has expired
+    /// by now is noted.
+    func reloadAccesses() {
+        var kept = Self.keptAccesses(in: defaults)
+        let time = now()
+        let ended = kept.filter { $0.revoked == nil && !$0.seenExpired && $0.expires <= time }.map(\.id)
+        if !ended.isEmpty {
+            defaults.set((defaults.stringArray(forKey: Self.seenExpiredKey) ?? []) + ended, forKey: Self.seenExpiredKey)
+            kept = Self.keptAccesses(in: defaults)
+        }
         if kept != allAccesses { allAccesses = kept }
     }
 
@@ -121,12 +147,17 @@ extension AgentDoor {
         allAccesses = list.filter { !forgotten.contains($0.id) }
         guard let data = try? JSONEncoder().encode(allAccesses) else { return }
         defaults.set(data, forKey: Self.accessesKey)
+        // The notes on accesses that are gone go too.
+        let ids = Set(allAccesses.map(\.id))
+        defaults.set((defaults.dictionary(forKey: Self.lastUsedKey) ?? [:]).filter { ids.contains($0.key) }, forKey: Self.lastUsedKey)
+        defaults.set((defaults.stringArray(forKey: Self.seenExpiredKey) ?? []).filter { ids.contains($0) }, forKey: Self.seenExpiredKey)
     }
 
     // MARK: Who asks
 
     /// Whose request this is (an access's id, or `AgentAccess.connectionID`), or why it gets no answer.
     func admit(_ request: AgentHTTPRequest, port: UInt16) -> Result<String, Refusal> {
+        reloadToken()
         guard let refusal = AgentDoorGate.refusal(for: request, token: token, port: port) else {
             noteTokenUse()
             return .success(AgentAccess.connectionID)
@@ -150,7 +181,10 @@ extension AgentDoor {
 
     /// Why an access no longer opens the door, in a sentence for its holder; nil while it does. A job asks before each step.
     func whyShut(_ accessID: String) -> String? {
-        guard accessID != AgentAccess.connectionID else { return nil }
+        guard accessID != AgentAccess.connectionID else {
+            reloadToken()   // ends the token's jobs itself when there is a new one
+            return nil
+        }
         reloadAccesses()
         let renew = "The person can make a new one in \(appName)'s Settings > Agents."
         guard let access = allAccesses.first(where: { $0.id == accessID }) else { return "This access was revoked. \(renew)" }
@@ -168,9 +202,11 @@ extension AgentDoor {
 
     private func noteUse(of id: String) {
         guard let index = allAccesses.firstIndex(where: { $0.id == id }), isNews(allAccesses[index].lastUsed) else { return }
-        var list = allAccesses
-        list[index].lastUsed = now()
-        keep(list)
+        let used = now()
+        allAccesses[index].lastUsed = used
+        var notes = defaults.dictionary(forKey: Self.lastUsedKey) ?? [:]
+        notes[id] = used
+        defaults.set(notes, forKey: Self.lastUsedKey)
     }
 
     /// Whether a use now is worth writing down: once a minute, not at every request.

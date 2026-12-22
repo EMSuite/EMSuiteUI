@@ -123,6 +123,15 @@ public final class AgentDoor {
         defaults.removeObject(forKey: Self.tokenLastUsedKey)
     }
 
+    /// Reads the token again: New Token or Revoke in a second running copy of the app shuts the old one out here too, and ends its jobs.
+    func reloadToken() {
+        guard let kept = defaults.string(forKey: Self.tokenKey), Self.isToken(kept), kept != token else { return }
+        token = kept
+        tokenHandedOut = !defaults.bool(forKey: Self.tokenUnusedKey)
+        tokenLastUsed = defaults.object(forKey: Self.tokenLastUsedKey) as? Date
+        cancelJobs(of: AgentAccess.connectionID, message: "The person made a new token.")
+    }
+
     /// The connection command was copied: from now on someone may hold the token.
     func noteTokenHandedOut() {
         guard !tokenHandedOut else { return }
@@ -210,6 +219,7 @@ public final class AgentDoor {
     private func open() {
         guard server == nil else { return }
         requestCount = 0
+        reloadAccesses()
         askedForPreferredPort = true
         listen(on: preferredPort)
     }

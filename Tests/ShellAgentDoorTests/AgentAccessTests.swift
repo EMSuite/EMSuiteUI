@@ -234,6 +234,55 @@ nonisolated final class AgentAccessTests: XCTestCase {
         XCTAssertEqual(try knock(first, made.secret).status, 401)
     }
 
+    /// Only the person's acts write the list, so a use noted by one copy cannot undo a revoke the other is just writing.
+    @MainActor func testAUseDoesNotWriteTheList() throws {
+        let (_, defaults) = try suite()
+        let door = door(defaults)
+        let made = door.createAccess(name: "Reader", scope: .look)
+        let list = defaults.data(forKey: AgentDoor.accessesKey)
+        XCTAssertEqual(try knock(door, made.secret).status, 200)
+        XCTAssertNotNil(door.accesses.first?.lastUsed)
+        XCTAssertEqual(defaults.data(forKey: AgentDoor.accessesKey), list)
+        XCTAssertNotNil(self.door(defaults).accesses.first?.lastUsed, "kept all the same")
+    }
+
+    /// Once seen expired, an access stays shut when the clock is set back, after a relaunch too.
+    @MainActor func testAnExpiredAccessStaysShutWhenTheClockIsSetBack() throws {
+        let (_, defaults) = try suite()
+        let clock = TestClock()
+        let door = door(defaults, clock: clock)
+        let day = door.createAccess(name: "Day", scope: .look, lifetime: .day)
+        let week = door.createAccess(name: "Week", scope: .look, lifetime: .week)
+        clock.time += 2 * 86_400
+        XCTAssertEqual(try knock(door, week.secret).status, 200, "any request notes what has expired")
+        clock.time -= 2 * 86_400
+        for one in [door, self.door(defaults, clock: clock)] {
+            let refused = try knock(one, day.secret)
+            XCTAssertEqual(refused.status, 401)
+            XCTAssertTrue(refused.words.contains("has expired"), refused.words)
+            XCTAssertEqual(try knock(one, week.secret).status, 200)
+        }
+        XCTAssertEqual(door.accesses.first?.standing(at: clock.time), .expired, "and the list says so")
+    }
+
+    /// A new token made in a second copy of the app shuts the old one out of the first, and ends its job there.
+    @MainActor func testASecondCopyOfTheAppSeesTheNewToken() async throws {
+        let (_, defaults) = try suite()
+        let bench = Bench()
+        let first = door(defaults, bench: bench), second = door(defaults)
+        let old = first.token
+        XCTAssertEqual(second.token, old)
+        _ = try startJob(first, old)
+        try await wait("the first step") { bench.started == 1 && first.jobs[0].steps[0].answer != nil }
+        second.makeNewToken()
+        try await wait("the end") { first.jobs[0].state != .running }
+        XCTAssertEqual(first.jobs[0].state, .cancelled)
+        XCTAssertEqual(bench.started, 1)
+        XCTAssertEqual(bench.stops, 1)
+        XCTAssertEqual(try knock(first, old).status, 401)
+        XCTAssertEqual(try knock(first, second.token).status, 200)
+    }
+
     @MainActor func testTheOldestRevokedAccessesAreForgotten() throws {
         let (_, defaults) = try suite()
         let clock = TestClock()

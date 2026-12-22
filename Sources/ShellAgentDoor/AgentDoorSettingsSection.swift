@@ -49,6 +49,7 @@ public struct AgentDoorSettingsSection: View {
             LabeledContent("Connect Claude Code") {
                 HStack {
                     Button(copied ? "Copied" : "Copy Connection Command") {
+                        door.reloadToken()
                         guard let command = door.connectionCommand() else { return }
                         AgentClipboard.copy(command)
                         door.noteTokenHandedOut()
