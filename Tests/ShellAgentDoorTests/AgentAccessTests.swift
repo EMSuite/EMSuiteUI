@@ -398,14 +398,45 @@ nonisolated final class AgentAccessTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
         try Data(repeating: 32, count: 5000).write(to: url)
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path(percentEncoded: false))
-        XCTAssertTrue(try AgentKeyFile.write(data, to: url))
+        // Whether the disk honours owners is the runner's affair, so the answer is not asserted; the mode is.
+        _ = try AgentKeyFile.write(data, to: url)
         XCTAssertEqual(try Data(contentsOf: url), data)
         let mode = try FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false))[.posixPermissions] as? Int
         XCTAssertEqual(mode, 0o600)
         XCTAssertThrowsError(try AgentKeyFile.write(data, to: url.appending(path: "nowhere.json")))
 
+        XCTAssertEqual(try Data(contentsOf: url), data)
+
         let (_, defaults) = try suite()
         XCTAssertNil(door(defaults).mcpConfiguration(secret: secret), "a door that is not open has no address")
+    }
+
+    /// A save that fails leaves what was there, and a link is not written through.
+    @MainActor func testAFailedSaveLosesNothing() throws {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appending(path: "agent access \(UUID().uuidString)")
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        let path = folder.path(percentEncoded: false)
+        defer {
+            try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+            try? files.removeItem(at: folder)
+        }
+        let new = Data("new".utf8), old = Data("old".utf8)
+        let first = folder.appending(path: "first.json")
+        XCTAssertNoThrow(try AgentKeyFile.write(new, to: first), "where there was none")
+        XCTAssertEqual(try Data(contentsOf: first), new)
+
+        let other = folder.appending(path: "other.json"), link = folder.appending(path: "link.json")
+        try old.write(to: other)
+        try files.createSymbolicLink(at: link, withDestinationURL: other)
+        XCTAssertThrowsError(try AgentKeyFile.write(new, to: link))
+        XCTAssertEqual(try Data(contentsOf: other), old)
+
+        // A folder that takes no new file: refused, or replaced whole, never left empty.
+        try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: path)
+        let saved = (try? AgentKeyFile.write(new, to: other)) != nil
+        XCTAssertEqual(try Data(contentsOf: other), saved ? new : old)
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: path).sorted(), ["first.json", "link.json", "other.json"], "nothing left behind")
     }
 
     @MainActor func testACopiedCommandIsMarkedConcealed() {

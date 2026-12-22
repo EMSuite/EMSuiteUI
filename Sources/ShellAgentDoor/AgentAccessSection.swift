@@ -166,7 +166,8 @@ struct NewAgentAccessSheet: View {
         do {
             let isPrivate = try AgentKeyFile.write(configuration, to: url)
             outcome = "Saved as \(url.lastPathComponent). It holds the key; "
-                + (isPrivate ? "only your account on this Mac can read it." : "this disk lets others read it, so move it to one that does not.")
+                + (isPrivate ? "it is set so that only your account opens it."
+                    : "on this disk others may be able to read it, so better keep it on your Mac's own.")
         } catch {
             outcome = "The file could not be saved: \(error.localizedDescription)"
         }

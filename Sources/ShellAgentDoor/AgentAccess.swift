@@ -231,18 +231,45 @@ extension AgentDoor {
 
 /// Writes a file that holds a key.
 nonisolated enum AgentKeyFile {
-    /// Writes `data` to `url` with mode 600, set before the first byte is in it. False when the disk keeps no such permission (a
-    /// memory stick, some network disks): the file is written, and others may be able to read it.
+    /// The person picked a link: what it points to is not what they were asked to replace.
+    nonisolated struct IsALink: LocalizedError {
+        let name: String
+        var errorDescription: String? { "\(name) is a link to another file. Save under another name." }
+    }
+
+    /// Writes `data` to `url` with mode 600: whole into a new file, which then takes the place of an old one, so that a failure at any
+    /// point leaves the old file as it was. The new file lies in the folder macOS gives for replacing this one (same disk, open to a
+    /// sandboxed app with the save panel's grant), Apple's documented way. Not tried in a sandboxed build yet; were it refused there,
+    /// the save would fail with its reason and nothing would be lost.
+    ///
+    /// False when the mode does not keep others out: the disk has no permissions or ignores owners (most external ones), or is a server's.
     static func write(_ data: Data, to url: URL) throws -> Bool {
-        let descriptor = open(url.path(percentEncoded: false), O_WRONLY | O_CREAT | O_TRUNC, 0o600)
+        let files = FileManager.default
+        if (try? files.destinationOfSymbolicLink(atPath: url.path(percentEncoded: false))) != nil {
+            throw IsALink(name: url.lastPathComponent)
+        }
+        let folder = try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true)
+        defer { try? files.removeItem(at: folder) }
+        let new = folder.appending(path: url.lastPathComponent)
+        let descriptor = open(new.path(percentEncoded: false), O_WRONLY | O_CREAT | O_EXCL, 0o600)
         guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-        // An existing file keeps its own mode through `open`.
-        _ = fchmod(descriptor, 0o600)
-        var status = stat()
-        let isPrivate = fstat(descriptor, &status) == 0 && status.st_mode & 0o077 == 0
         try file.write(contentsOf: data)
         try file.close()
-        return isPrivate
+        if files.fileExists(atPath: url.path(percentEncoded: false)) {
+            _ = try files.replaceItemAt(url, withItemAt: new, options: .usingNewMetadataOnly)
+        } else {
+            try files.moveItem(at: new, to: url)
+        }
+        return keepsOthersOut(url.path(percentEncoded: false))
+    }
+
+    /// Whether only the owner may open the file, after setting that once more: replacing can carry the old file's mode over.
+    private static func keepsOthersOut(_ path: String) -> Bool {
+        _ = chmod(path, 0o600)
+        var status = stat()
+        var disk = statfs()
+        guard lstat(path, &status) == 0, status.st_mode & 0o077 == 0, statfs(path, &disk) == 0 else { return false }
+        return disk.f_flags & UInt32(MNT_IGNORE_OWNERSHIP) == 0 && disk.f_flags & UInt32(MNT_LOCAL) != 0
     }
 }
