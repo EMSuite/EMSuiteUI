@@ -602,6 +602,15 @@ nonisolated final class EDXSessionTests: XCTestCase {
     }
 
     /// The fitted curves are the kit's whole-axis arrays cut to the fitted channels, starting at that channel's energy.
+    /// Auto ID refines the axis on the proposer's continuum, whatever Quantify's default is (SpectroKit#156 changed that default).
+    /// Red under: the refinement taking the kit's default background.
+    func testAutoIDRefinesOnTheProposersContinuum() {
+        let method = EDXCompute.refinementMethod(listed: ["Al"], anchors: ["Al", "Cu"], beam: 200)
+        XCTAssertEqual(method.background, .empiricalWithAlEdge)
+        XCTAssertEqual(method.elements.map(\.symbol), ["Al", "Cu"], "an anchor already listed is not added twice")
+        XCTAssertEqual(method.beamEnergyKeV, 200)
+    }
+
     /// The axis refinement before Auto ID needs two K lines three keV apart at three limits: one line, or two close ones, cannot anchor it.
     func testAutoIDRefinesOnTwoWellSeparatedKLinesOnly() {
         func c(_ el: String, _ group: String, _ e: Double, _ sig: Double) -> ElementCandidate {

@@ -297,8 +297,18 @@ public nonisolated enum EDXCompute {
         return k.map(\.element)
     }
 
+    /// The method Auto ID refines the axis with: the listed elements and the anchors, on the proposer's own continuum (`FitSettings.standard`
+    /// is the empirical one), not Quantify's default, so a change of that default does not move Auto ID (as SpectroKit's `proposeOnRefinedAxis`).
+    package static func refinementMethod(listed: [String], anchors: [String], beam: Double) -> QuantificationMethod {
+        var method = QuantificationMethod()
+        method.background = .empiricalWithAlEdge
+        method.elements = (listed + anchors.filter { !listed.contains($0) }).map { QuantificationMethod.ElementState(symbol: $0, role: .quantify, isManual: false) }
+        method.beamEnergyKeV = beam
+        return method
+    }
+
     /// Auto ID: the element proposer on the region's spectrum with the listed elements as the current set, then the shipped
-    /// rule set. DEVIATION (as mac4DSTEM's controller): the default continuum, not the Quantification choices: Auto ID screens, it
+    /// rule set. DEVIATION (as mac4DSTEM's controller): the proposer's empirical continuum, not the Quantification choices: Auto ID screens, it
     /// does not quantify. The AXIS is refined first when `metadata` is given: the first proposal's K lines (`refinementAnchors`) are
     /// fitted once with the pooled quantifier, which refines the offset, gain and detector width as Quantify does, and the proposal
     /// is made again on that axis (measured 2026-10-22 on the owner's three files: the file's 130 eV width against the refined 133 to
@@ -316,10 +326,8 @@ public nonisolated enum EDXCompute {
         var anchorsUsed: [String] = []
         for _ in 0..<2 {
             guard let metadata, let anchors = refinementAnchors(result), anchors != anchorsUsed else { break }
-            var m = QuantificationMethod()
-            m.elements = (listed + anchors.filter { !listed.contains($0) }).map { QuantificationMethod.ElementState(symbol: $0, role: .quantify, isManual: false) }
-            m.beamEnergyKeV = beam
-            let input = PooledQuantificationInput(counts: spectrum, axis: fileAxis, method: m, metadata: metadata, regionName: regionName, pixelCount: 1)
+            let method = refinementMethod(listed: listed, anchors: anchors, beam: beam)
+            let input = PooledQuantificationInput(counts: spectrum, axis: fileAxis, method: method, metadata: metadata, regionName: regionName, pixelCount: 1)
             guard let fit = try? PooledQuantifier.run(input, tables: tables), let r = fit.refinement, fit.usedAxis == r.refinedAxis else { break }
             anchorsUsed = anchors
             axis = r.refinedAxis
