@@ -6,8 +6,10 @@
 //  app's own test.
 //
 
+import SwiftUI
 import XCTest
 import UniformTypeIdentifiers
+import ShellControls
 import SpectroCore
 import SpectroEDX
 @testable import ShellEDXModel
@@ -85,6 +87,38 @@ nonisolated final class EDXRoomTests: XCTestCase {
         for file in ["Sources/ShellSpectroscopy/EDX/EDXMapsBlock.swift", "Sources/ShellSpectroscopy/EDX/EDXRoom.swift", "Sources/ShellSpectroscopy/EDX/EDXRoomInspector.swift", "Sources/ShellSpectroscopy/EDX/EDXSpectrumView.swift", "Sources/ShellSpectroscopy/EDX/EDXRoomState.swift"] {
             XCTAssertFalse(try source(file).contains("mix.isOn"), "the colour mix is always the anchor: \(file)")
         }
+    }
+
+    /// The region tools beside the maps (EMSuiteUI#314): off unless the app asks; the strip has the tools' own words and the menu's keys, and
+    /// the inspector then keeps only the pools' Source. Red under: on by default; the picker in both places; the strip answering the menu's keys.
+    @MainActor func testTheRegionToolsStandBesideTheMapsWhenTheAppAsks() throws {
+        XCTAssertFalse(EDXRoomState().toolsBesideMaps, "4DSTEM Studio's room is as it was")
+        let tools = RegionTool.allCases.map { $0.pictureTool(room: "edx") }
+        XCTAssertEqual(tools.map(\.id), RegionTool.allCases)
+        XCTAssertEqual(tools.map(\.title), ["Select", "Rectangle", "Ellipse", "Polygon", "Line"])
+        XCTAssertEqual(tools.map(\.accessibilityIdentifier), ["edx.tool.pointer", "edx.tool.rectangle", "edx.tool.ellipse", "edx.tool.polygon", "edx.tool.line"])
+        XCTAssertEqual(tools.map { $0.shortcut?.key.character }, ["0", "1", "2", "3", "4"])
+
+        func section(single: Bool = false, beside: Bool, pools: Bool) -> EDXToolsSectionContent {
+            EDXToolsSectionContent(isSingleSpectrum: single, toolsBesideMaps: beside, hasPools: pools)
+        }
+        XCTAssertTrue(section(beside: false, pools: false).picker, "the default: the picker in the inspector")
+        XCTAssertTrue(section(beside: true, pools: false).isEmpty, "no empty Tools section")
+        XCTAssertFalse(section(beside: true, pools: true).picker)
+        XCTAssertTrue(section(beside: true, pools: true).source, "the pools' Source stays")
+        XCTAssertTrue(section(single: true, beside: false, pools: true).isEmpty, "one spectrum has no maps to draw on")
+
+        let room = squeezed(try source("Sources/ShellSpectroscopy/EDX/EDXRoom.swift"))
+        XCTAssertTrue(room.contains("if state.toolsBesideMaps { maps.regionTools("))
+        XCTAssertTrue(room.contains("room: \"edx\", answersShortcuts: false)"), "the app's menu has the keys")
+    }
+
+    /// The inspector's Export section stays unless the app lists the files itself (EMSuiteUI#316). Red under: off by default; the section drawn anyway.
+    @MainActor func testTheExportSectionIsTheAppsChoice() throws {
+        XCTAssertTrue(EDXRoomState().showsExportSection, "4DSTEM Studio's inspector is as it was")
+        let inspector = squeezed(try source("Sources/ShellSpectroscopy/EDX/EDXRoomInspector.swift"))
+        XCTAssertTrue(inspector.contains("if state.showsExportSection { EDXExportSection("))
+        XCTAssertEqual(inspector.components(separatedBy: "EDXExportSection(").count, 2, "drawn in one place, under the switch")
     }
 
     /// The maps start in the elements' own colours (distinct per element, black to the colour) and the scan image in grey; a new file resets the choice.

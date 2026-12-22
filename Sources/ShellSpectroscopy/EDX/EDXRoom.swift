@@ -51,7 +51,7 @@ public struct EDXRoom: View {
                 .accessibilityIdentifier("edx.opening")
             } else if session.hasImage {
                 VStack(spacing: 0) {
-                    // No strip above the maps: the file, counts and region are the toolbar's display; the tools, the map mode and the lower pane are the inspector's.
+                    // No strip above the maps: the file, counts and region are the toolbar's display; the map mode is the inspector's, and so are the tools unless the app puts them beside the maps.
                     if session.isSingleSpectrum {
                         // One pixel has no maps: the spectrum and its results are the whole room.
                         EDXLowerPane(session: session, state: state)
@@ -59,8 +59,13 @@ public struct EDXRoom: View {
                     } else {
                         VerticalPaneSplit(storageKey: "edx.lowerSplit", defaultFraction: 0.6, resizeLabel: "Resize the maps and the spectrum",
                                           topName: "Maps", minimumTop: EDXLayout.lowerPaneMinimumHeight, minimumBottom: EDXLayout.lowerPaneMinimumHeight) {
-                            EDXMapsBlock(session: session, state: state, overlay: actions.mapOverlay)
+                            let maps = EDXMapsBlock(session: session, state: state, overlay: actions.mapOverlay)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            if state.toolsBesideMaps {
+                                maps.regionTools(Binding(get: { state.tool }, set: { state.tool = $0 }), room: "edx", answersShortcuts: false)
+                            } else {
+                                maps
+                            }
                         } bottom: {
                             EDXLowerPane(session: session, state: state)
                         }
@@ -96,7 +101,7 @@ public struct EDXRoom: View {
             }
             state.exportFinished()
         }
-        // Esc goes back to the arrow tool wherever the focus is in the window (the tools are in the inspector, outside this view, and a
+        // Esc goes back to the arrow tool wherever the focus is in the window (the tools may be in the inspector, outside this view, and a
         // tile being drawn on holds no focus, so `onExitCommand` here would rarely hear the key). A key equivalent, enabled only while a
         // drawing tool is chosen, so Esc is left alone otherwise; a text field or a sheet that takes Esc itself still comes first.
         .background {

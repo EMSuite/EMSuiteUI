@@ -37,7 +37,7 @@ public struct EDXRoomSettings: View {
             EDXToolsSection(session: session, state: state)
             EDXElementsSection(session: session)
             EDXQuantificationSection(session: session)
-            EDXExportSection(session: session, state: state, actions: actions)
+            if state.showsExportSection { EDXExportSection(session: session, state: state, actions: actions) }
         } else {
             ContentUnavailableView(EDXRoomFormat.emptyTitle, systemImage: "waveform.path.ecg",
                                    description: Text("Open a spectrum image. Its controls appear here."))
@@ -128,20 +128,36 @@ private struct EDXElementsSection: View {
     }
 }
 
+/// What the inspector's Tools section holds: the region tool's picker unless the tools stand beside the maps, and the pools' Source
+/// where the app has pools. A single spectrum has neither, and no section.
+package nonisolated struct EDXToolsSectionContent: Equatable {
+    package let picker: Bool
+    package let source: Bool
+    package var isEmpty: Bool { !picker && !source }
+
+    package init(isSingleSpectrum: Bool, toolsBesideMaps: Bool, hasPools: Bool) {
+        picker = !isSingleSpectrum && !toolsBesideMaps
+        source = !isSingleSpectrum && hasPools
+    }
+}
+
 /// Tools: the region tool, one full-width control of icons. The regions live on the colour mix and in the results; the whole map is no region.
 private struct EDXToolsSection: View {
     let session: EDXSession
     @Bindable var state: EDXRoomState
 
     var body: some View {
-        if !session.isSingleSpectrum {
+        let content = EDXToolsSectionContent(isSingleSpectrum: session.isSingleSpectrum, toolsBesideMaps: state.toolsBesideMaps, hasPools: !session.pools.isEmpty)
+        if !content.isEmpty {
             InspectorSection("Tools") {
-                SegmentedPicker(label: "Region tool", items: RegionTool.allCases.map { ($0, .symbol(name: $0.symbolName, label: $0.title, help: $0.hint)) },
-                                selection: $state.tool)
-                    .controlSize(.large)
-                    .accessibilityIdentifier("edx.tool")
+                if content.picker {
+                    SegmentedPicker(label: "Region tool", items: RegionTool.allCases.map { ($0, .symbol(name: $0.symbolName, label: $0.title, help: $0.hint)) },
+                                    selection: $state.tool)
+                        .controlSize(.large)
+                        .accessibilityIdentifier("edx.tool")
+                }
                 // mac4DSTEM: with a 4D cube and a stated registration, the scan's pools (phases, groups, not indexed) are regions too.
-                if !session.pools.isEmpty {
+                if content.source {
                     InspectorRow("Source") {
                         Picker("Source", selection: Binding(get: { Self.selectedKey(session.region) },
                                                             set: { key in

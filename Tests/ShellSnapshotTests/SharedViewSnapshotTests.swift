@@ -7,6 +7,7 @@ import ShellInspector
 import ShellLayout
 import ShellMetal
 import ShellSnapshotTesting
+import ShellSpectroscopy
 import AppKit
 import Foundation
 import SwiftUI
@@ -143,6 +144,14 @@ nonisolated final class SharedViewSnapshotTests: XCTestCase {
             } readout: {
                 Text("x 96, y 412")
             }
+        }
+    }
+
+    /// The region tools beside a map room's maps, the tool in hand named above them (the EDS and EELS rooms).
+    @MainActor func testRegionToolsBesideMaps() throws {
+        try check("region-tools-maps", size: CGSize(width: 620, height: 400)) {
+            Self.picture(aspect: 1.5)
+                .regionTools(.constant(.rectangle), room: "edx", answersShortcuts: false)
         }
     }
 
