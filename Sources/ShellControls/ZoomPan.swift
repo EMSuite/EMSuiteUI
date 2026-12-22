@@ -214,7 +214,7 @@ public final class PaneZoomModel {
 
     /// Whether the zoom has room to go in or out, and whether the picture is at the fit (nothing for Fit to do).
     var canZoomIn: Bool { state.zoom < ZoomPan.maximumZoom }
-    var canZoomOut: Bool { state.zoom > ZoomPan.minimumZoom }
+    func canZoomOut(to minimum: CGFloat = ZoomPan.minimumZoom) -> Bool { state.zoom > minimum }
     var isFitted: Bool { state == ZoomPan() }
 
     private func step(_ factor: CGFloat) {

@@ -164,4 +164,21 @@ nonisolated final class MapZoomParityTests: XCTestCase {
         bridge.model.fit()
         XCTAssertEqual(bridge.transform(), MapViewTransform(), "Zoom to Fit is the double click")
     }
+
+    /// The menu and the zoom buttons each have a bridge on the one transform: a step of either is the other's start, and nothing is counted twice.
+    @MainActor func testTheMenuAndTheButtonsShareTheMapsZoom() {
+        let menu = MapZoomCommandBridge(), buttons = MapZoomCommandBridge()
+        menu.model.zoomIn()
+        var shared = menu.transform()
+        buttons.follow(shared)
+        XCTAssertEqual(buttons.transform(), shared, "following writes nothing back")
+        buttons.model.zoomIn()
+        shared = buttons.transform()
+        menu.follow(shared)
+        XCTAssertEqual(menu.transform().zoom, 4)
+        menu.model.fit()
+        shared = menu.transform()
+        buttons.follow(shared)
+        XCTAssertTrue(buttons.model.state == ZoomPan())
+    }
 }

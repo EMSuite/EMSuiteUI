@@ -62,7 +62,8 @@ public struct EDXRoom: View {
                             let maps = EDXMapsBlock(session: session, state: state, overlay: actions.mapOverlay)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                             if state.toolsBesideMaps {
-                                maps.regionTools(Binding(get: { state.tool }, set: { state.tool = $0 }), room: "edx", answersShortcuts: false)
+                                maps.regionTools(Binding(get: { state.tool }, set: { state.tool = $0 }), room: "edx", answersShortcuts: false,
+                                                 zoom: Binding(get: { state.mapView }, set: { state.mapView = $0 }))
                             } else {
                                 maps
                             }

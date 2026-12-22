@@ -86,7 +86,7 @@ public final class EDXRoomState {
 
     /// The drawing tool: the inspector's picker, or the strip beside the maps (`toolsBesideMaps`).
     public var tool: RegionTool = .pointer
-    /// Puts the region tools beside the maps instead of in the inspector (EMSuiteUI#314). Off unless the app sets it when it makes the
+    /// Puts the region tools beside the maps instead of in the inspector (EMSuiteUI#314), with zoom buttons under them. Off unless the app sets it when it makes the
     /// window's state. The strip shows the keys ⌃⌘0 to ⌃⌘4 and leaves them to the app's menu.
     public var toolsBesideMaps = false
     /// Whether the inspector has its Export section (EMSuiteUI#316). An app whose own menu lists the room's files turns it off when it makes
