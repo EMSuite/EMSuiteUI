@@ -49,7 +49,7 @@ let package = Package(
         .package(url: "https://github.com/EMSuite/ImagoKit", from: "0.7.0"),
         // The shared EDS room (ShellEDXModel, ShellSpectroscopy/EDX): SpectroKit holds its numerics, FormatoKit the MSA writer and the
         // provenance. The two move together (one HDF5 lock); the apps pin exact tags.
-        .package(url: "https://github.com/EMSuite/SpectroKit", from: "0.12.0"),
+        .package(url: "https://github.com/EMSuite/SpectroKit", from: "0.18.1"),
         .package(url: "https://github.com/EMSuite/FormatoKit", from: "0.11.0"),
         // The phase library's structures (CrystalStructure.Snapshot). The apps pin exact tags.
         .package(url: "https://github.com/EMSuite/DiffractoKit", from: "0.26.0"),

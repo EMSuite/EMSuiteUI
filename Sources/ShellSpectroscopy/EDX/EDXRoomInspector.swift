@@ -181,11 +181,11 @@ private struct EDXQuantificationSection: View {
         InspectorSection("Quantification") {
             InspectorRow("Continuum") {
                 Picker("Continuum", selection: binding(\.background)) {
-                    Text("Empirical").tag(QuantificationMethod.Background.empiricalWithAlEdge)
                     Text("Polynomial").tag(QuantificationMethod.Background.wholeRangePolynomial6)
+                    Text("Al K edge").tag(QuantificationMethod.Background.empiricalWithAlEdge)
                 }
                 .labelsHidden().fixedSize()
-                .help("Empirical: a fitted whole-spectrum continuum with the Al K-edge step. Polynomial: exSpy's whole-range sixth-order polynomial.")
+                .help("Polynomial: exSpy's sixth-order polynomial, the default. Al K edge: a fitted continuum with a step at the Al K edge, for specimens that contain Al.")
             }
             InspectorRow("k-factors") {
                 Picker("k-factors", selection: Binding(get: { method.kFactorSource },

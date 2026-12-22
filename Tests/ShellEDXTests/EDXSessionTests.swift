@@ -209,8 +209,10 @@ nonisolated final class EDXSessionTests: XCTestCase {
     /// The verb on the left pixel: the room's fit equals the kit's `PooledQuantifier.run` on the same input, to the bit, and the
     /// fitted areas land on the planted truth (tolerance written where it is used). Red under: the room changing the
     /// method before the fit; a different region's spectrum fitted; the k source not filled in.
+    /// The planted continuum has an Al K edge, so the test chooses the continuum that has one; the default is checked below.
     @MainActor func testQuantifyEqualsTheKitAndRecoversThePlantedAreas() async throws {
         let session = await openRoom()
+        session.changeMethod { $0.background = .empiricalWithAlEdge }
         session.selectRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
         await session.settled()
         await session.quantify()?.value
@@ -224,6 +226,7 @@ nonisolated final class EDXSessionTests: XCTestCase {
         // The kit, called directly with the inputs the room describes.
         let source = try XCTUnwrap(session.source)
         var method = QuantificationMethod()
+        method.background = .empiricalWithAlEdge
         method.elements = session.picks.map { QuantificationMethod.ElementState(symbol: $0.symbol, role: $0.role == .quantify ? .quantify : .fitOnly, isManual: $0.manual) }
             + session.dismissed.sorted().map { QuantificationMethod.ElementState(symbol: $0, role: .off, isManual: true) }
         let input = PooledQuantificationInput(counts: Self.spectra().left.map { UInt64($0) }, axis: source.energyAxis, method: method,
@@ -259,6 +262,24 @@ nonisolated final class EDXSessionTests: XCTestCase {
             XCTAssertEqual(row.net, expected, accuracy: 1e-7 * expected, "\(element) pinned")
         }
         XCTAssertEqual(fit.rows.compactMap(\.atomicPercent).reduce(0, +), 100, accuracy: 1e-6, "at% sums to 100")
+    }
+
+    /// Without a choice the room fits exSpy's polynomial background, whatever the specimen (SpectroKit#156): no step at the Al K edge
+    /// unless the person picks it. Red before: the default was the continuum split at the Al K edge.
+    @MainActor func testTheDefaultBackgroundIsThePolynomial() async throws {
+        let session = await openRoom()
+        XCTAssertEqual(session.method.background, .wholeRangePolynomial6)
+        session.selectRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
+        await session.settled()
+        await session.quantify()?.value
+        await session.settled()
+        let polynomial = try XCTUnwrap(session.fit, session.fitFailure ?? "no fit")
+        XCTAssertEqual(polynomial.method.background, .wholeRangePolynomial6)
+        session.changeMethod { $0.background = .empiricalWithAlEdge }
+        await session.settled()
+        let edge = try XCTUnwrap(session.fit, session.fitFailure ?? "no fit")
+        XCTAssertEqual(edge.method.background, .empiricalWithAlEdge)
+        XCTAssertNotEqual(polynomial.rows.map(\.net), edge.rows.map(\.net), "the choice reaches the fit")
     }
 
     /// Before the verb a setting only changes the method; after it the fit follows the setting. Red under: a setting refitting
