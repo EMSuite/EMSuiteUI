@@ -3,7 +3,7 @@
 // __Snapshots__/SharedViewSnapshotTests/ once it is reviewed (CONTRIBUTING.md, Snapshot tests).
 
 import ShellControls
-import ShellInspector
+@testable import ShellInspector
 import ShellLayout
 import ShellMetal
 import ShellSnapshotTesting
@@ -101,6 +101,26 @@ nonisolated final class SharedViewSnapshotTests: XCTestCase {
             .environment(\.inspectorDensity, .roomy)
             .padding()
         }
+    }
+
+    /// Rows that explain themselves (EMSuiteUI#322): the mark in roomy, none in regular, and the popover's content.
+    @MainActor func testInspectorHelp() throws {
+        let help = "The excitation envelope's sigma. 0.02 Å⁻¹ by default, as py4DSTEM; 0.001 to 1."
+        func rows() -> some View {
+            InspectorSection("Simulation", expanded: .constant(true)) {
+                InspectorRow("Sigma", help: help) { Text("0.02 Å⁻¹").foregroundStyle(.secondary) }
+                InspectorSwitchRow("Frozen phonons", help: help, isOn: .constant(true))
+                InspectorValueRow("Wavelength", "2.51 pm", help: help)
+                InspectorValueRow("Relative reference minimum radius", "3.92 px of the detector", help: help)
+                AdjustmentSlider("Gamma", help: help, value: .constant(1), in: 0.2...3, defaultValue: 1)
+                InspectorRow("No text") { Text("Off").foregroundStyle(.secondary) }
+            }
+        }
+        try check("inspector-help-roomy", size: CGSize(width: 320, height: 410)) {
+            rows().environment(\.inspectorDensity, .roomy).padding()
+        }
+        try check("inspector-help-regular", size: CGSize(width: 320, height: 270)) { rows().padding() }
+        try check("inspector-help-text", size: CGSize(width: 320, height: 150)) { InspectorHelpText(text: help, reset: {}) }
     }
 
     // MARK: Picture tools (EMSuiteUI#304)

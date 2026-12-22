@@ -102,7 +102,7 @@ nonisolated final class InspectorSwitchRowTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let rows = try String(contentsOf: root.appendingPathComponent("Sources/ShellInspector/InspectorRows.swift"), encoding: .utf8)
         let expected = [
-            "        InspectorRow(title) {",
+            "        InspectorRow(title, help: help) {",
             "            Toggle(title, isOn: isOn)",
             "                .toggleStyle(.switch)",
             "                .labelsHidden()",
@@ -171,6 +171,39 @@ nonisolated final class InspectorDensityTests: XCTestCase {
         XCTAssertTrue(environment.roomyControls)
         environment.inspectorDensity = .regular
         XCTAssertFalse(environment.roomyControls)
+    }
+
+    /// A row's help text (EMSuiteUI#322): in `.roomy` the label opens it and shows so; without a text, and in `.regular` with one, the
+    /// row is what it was. Measured on the hosted rows' ideal widths: the mark is what makes a row wider.
+    /// Red under: a mark in `.regular`, a mark without a text, or a row that does not hand its text to its label.
+    @MainActor func testOnlyARoomyRowWithAHelpTextHasTheMark() {
+        func width(_ row: some View, _ density: InspectorDensity) -> CGFloat {
+            NSHostingView(rootView: row.environment(\.inspectorDensity, density).fixedSize()).fittingSize.width
+        }
+        let rows: [(String, (String?) -> AnyView)] = [
+            ("row", { AnyView(InspectorRow("Mode", help: $0) { Text("Fast") }) }),
+            ("switch", { AnyView(InspectorSwitchRow("Aperture", help: $0, isOn: .constant(true))) }),
+            ("value", { AnyView(InspectorValueRow("Pixel size", "0.135 nm", help: $0)) }),
+            ("slider", { AnyView(AdjustmentSlider("Gamma", help: $0, value: .constant(1), in: 0.2...3, defaultValue: 1)) }),
+        ]
+        for (name, row) in rows {
+            XCTAssertGreaterThan(width(row("What it means."), .roomy), width(row(nil), .roomy) + 8, name)
+            XCTAssertEqual(width(row(" "), .roomy), width(row(nil), .roomy), name)
+            XCTAssertEqual(width(row("What it means."), .regular), width(row(nil), .regular), name)
+            XCTAssertEqual(height(row("What it means."), .regular), height(row(nil), .regular), name)
+            XCTAssertEqual(height(row("What it means."), .roomy), height(row(nil), .roomy), accuracy: 2, name)
+        }
+        XCTAssertTrue(InspectorHelp.opens("What it means.", density: .roomy))
+        XCTAssertFalse(InspectorHelp.opens("What it means.", density: .regular))
+        XCTAssertEqual(InspectorHelp.buttonName("Gamma"), "About Gamma")
+    }
+
+    /// A stacked value row gives its label a line of 44 pt, so the press target stays inside the row (EMSuiteUI#322).
+    @MainActor func testAStackedValueRowHoldsItsTarget() {
+        let long = String(repeating: "relative reference ", count: 4)
+        let row = InspectorValueRow(long, long, help: "What it means.")
+        XCTAssertGreaterThanOrEqual(height(row, .roomy), 44 + 14)
+        XCTAssertEqual(height(row, .regular), height(InspectorValueRow(long, long), .regular))
     }
 
     @MainActor func testTheDensitysNumbers() {
