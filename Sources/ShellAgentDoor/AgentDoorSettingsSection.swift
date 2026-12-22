@@ -6,10 +6,9 @@
 //
 //  Copy Connection Command puts the line that registers the app with Claude Code as an MCP server, address and token included,
 //  on the clipboard (`AgentDoor.connectionCommand`): the person pastes it into Terminal once. New Token shuts out whoever had the old.
-//  AppKit: `NSPasteboard`, the clipboard, which SwiftUI cannot write on macOS.
+//  An app that passes `accessList: true` also shows who has access, one row each, and makes named ones (`AgentAccessSection`).
 //
 
-import AppKit
 import SwiftUI
 
 public struct AgentDoorSettingsSection: View {
@@ -18,16 +17,20 @@ public struct AgentDoorSettingsSection: View {
     private let canSee: String
     private let runs: Binding<Bool>?
     private let canRun: String?
+    private let accessList: Bool
     @State private var copied = false
 
     /// `canSee` finishes "an agent you run on this Mac can read what <app>'s windows show: ...", in the app's words. An app with
     /// tools that act passes `runs` (its preference for `AgentDoor.runsAllowed`) and `canRun`, which finishes "it can also ...".
-    public init(door: AgentDoor, isOn: Binding<Bool>, canSee: String, runs: Binding<Bool>? = nil, canRun: String? = nil) {
+    /// `accessList` adds the list of who has access, with New Access…; without it the section is the switches and the one token.
+    public init(door: AgentDoor, isOn: Binding<Bool>, canSee: String, runs: Binding<Bool>? = nil, canRun: String? = nil,
+                accessList: Bool = false) {
         self.door = door
         _isOn = isOn
         self.canSee = canSee
         self.runs = runs
         self.canRun = canRun
+        self.accessList = accessList
     }
 
     public var body: some View {
@@ -47,8 +50,8 @@ public struct AgentDoorSettingsSection: View {
                 HStack {
                     Button(copied ? "Copied" : "Copy Connection Command") {
                         guard let command = door.connectionCommand() else { return }
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(command, forType: .string)
+                        AgentClipboard.copy(command)
+                        door.noteTokenHandedOut()
                         copied = true
                     }
                     .disabled(door.connectionCommand() == nil)
@@ -65,6 +68,8 @@ public struct AgentDoorSettingsSection: View {
                 .foregroundStyle(.secondary)
         }
         .onChange(of: door.status) { copied = false }
+        .onChange(of: door.token) { copied = false }   // the list's Revoke makes a new token too
+        if accessList { AgentAccessSection(door: door) }
     }
 
     /// The status row's words. Pure, so it is tested.
@@ -80,10 +85,11 @@ public struct AgentDoorSettingsSection: View {
     }
 
     static func explanation(appName: String, canSee: String, canRun: String? = nil, lists: Bool = false) -> String {
-        let asks = lists ? "step, or once for a whole list of steps; " : "step, "
+        // The door marks which tools act; whether the agent then asks is its client's choice, so nothing is promised here.
+        let asks = lists ? "step, or once for a whole list of steps, " : "step "
         let reach = canRun.map {
-            "With \"Let agents run analyses\" on, it can also \($0), as the window's own controls do: your agent asks you before each "
-                + asks + "one runs at a time, Stop in the window cancels it, and no file is deleted or overwritten. "
+            "With \"Let agents run analyses\" on, it can also \($0), as the window's own controls do. Whether your agent asks you before each "
+                + asks + "is the agent's own setting, not \(appName)'s; one runs at a time, Stop in the window cancels it, and no file is deleted or overwritten. "
         } ?? "It cannot change anything. "
         return "While this is on, an agent you run on this Mac (Claude, Codex) can read what \(appName)'s windows show through MCP: "
             + "\(canSee). " + reach + "Copy the connection command and paste it into Terminal once; "

@@ -4,6 +4,7 @@
 //  and that the token of before stays good.
 //
 
+import AppKit
 import Foundation
 import XCTest
 @testable import ShellAgentDoor
@@ -356,5 +357,29 @@ nonisolated final class AgentAccessTests: XCTestCase {
 
         let (_, defaults) = try suite()
         XCTAssertNil(door(defaults).mcpConfiguration(secret: secret), "a door that is not open has no address")
+    }
+
+    @MainActor func testACopiedCommandIsMarkedConcealed() {
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("AgentAccessTests.\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        AgentClipboard.copy("claude mcp add", to: pasteboard)
+        XCTAssertEqual(pasteboard.string(forType: .string), "claude mcp add")
+        XCTAssertTrue(pasteboard.types?.contains(AgentClipboard.concealed) ?? false)
+    }
+
+    @MainActor func testTheWordsInSettings() throws {
+        let (_, defaults) = try suite()
+        let clock = TestClock()
+        let access = door(defaults, clock: clock).createAccess(name: "Reader", scope: .look).access
+        XCTAssertTrue(access.details(at: clock.time).hasPrefix("Look only \u{00B7} expires "))
+        XCTAssertTrue(access.details(at: clock.time).hasSuffix("not used yet"))
+        XCTAssertTrue(access.details(at: access.expires).contains("expired "))
+        XCTAssertTrue(AgentAccessSection.tokenDetails(lastUsed: nil).contains("does not expire"))
+        XCTAssertEqual(AgentAccess.Lifetime.allCases.map(\.words), ["1 day", "7 days", "30 days", "90 days", "1 year"])
+        for lists in [false, true] {
+            let words = AgentDoorSettingsSection.explanation(appName: "TestApp", canSee: "maps", canRun: "run", lists: lists)
+            XCTAssertFalse(words.contains("your agent asks you before each"), "the door cannot promise what the agent's client does")
+            XCTAssertTrue(words.contains("is the agent's own setting"))
+        }
     }
 }
