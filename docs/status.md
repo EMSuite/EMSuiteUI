@@ -52,6 +52,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   percentile clip, gamma, Reset Range, the mix, the figure's switches) and `get_eds_figure` (the maps as Maps as PNG… draws them,
   all or a chosen few side by side).
   An app that sets `AgentDoor.jobHost` also has `run_steps`, `get_job` and `cancel_job`: a list of its tools run as one job.
+  Named accesses (unreleased): a key per agent that looks only or looks and runs, expires and is revoked by itself, with the MCP
+  configuration written to a file; an app shows them with `AgentDoorSettingsSection(accessList: true)`. The one token stays good.
 - Snapshot tests (`ShellSnapshotTesting`, test support for this package and the apps): a view drawn in light and dark and
   compared with its committed PNG on CI's macos-26 leg; new and changed pictures are attached to the pull request.
 - The Help menu (`ShellHelp`, since 0.14.0; the crash and hang reports since 0.15.0): `HelpCommands` puts the support page, the documentation and Report a Problem… in place of the
