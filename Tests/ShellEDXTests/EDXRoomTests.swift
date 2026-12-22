@@ -110,7 +110,8 @@ nonisolated final class EDXRoomTests: XCTestCase {
 
         let room = squeezed(try source("Sources/ShellSpectroscopy/EDX/EDXRoom.swift"))
         XCTAssertTrue(room.contains("if state.toolsBesideMaps { maps.regionTools("))
-        XCTAssertTrue(room.contains("room: \"edx\", answersShortcuts: false)"), "the app's menu has the keys")
+        XCTAssertTrue(room.contains("room: \"edx\", answersShortcuts: false,"), "the app's menu has the keys")
+        XCTAssertTrue(room.contains("zoom: Binding(get: { state.mapView }"), "the zoom buttons drive the maps' shared zoom")
     }
 
     /// The inspector's Export section stays unless the app lists the files itself (EMSuiteUI#316). Red under: off by default; the section drawn anyway.

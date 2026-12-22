@@ -34,12 +34,16 @@ extension View {
     ///   - selection: The tool in hand.
     ///   - room: See `RegionTool.pictureTool(room:)`.
     ///   - answersShortcuts: See `PictureToolStrip`: false where a menu has the same keys.
-    public func regionTools(_ selection: Binding<RegionTool>, room: String, answersShortcuts: Bool = true) -> some View {
+    ///   - zoom: The maps' shared transform, for Zoom In, Fit and Zoom Out under the tools, all maps at once; nil for no buttons.
+    public func regionTools(_ selection: Binding<RegionTool>, room: String, answersShortcuts: Bool = true,
+                            zoom: Binding<MapViewTransform>? = nil) -> some View {
         VStack(spacing: 0) {
             PictureToolLine(selection.wrappedValue.pictureTool(room: room))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: LayoutPolicy.paneHeaderHeight)
-            self.pictureTools(RegionTool.allCases.map { $0.pictureTool(room: room) }, selection: selection, answersShortcuts: answersShortcuts)
+            self.pictureTools(RegionTool.allCases.map { $0.pictureTool(room: room) }, selection: selection, answersShortcuts: answersShortcuts) {
+                if let zoom { MapZoomButtons(transform: zoom) }
+            }
         }
         // The line and the strip keep a panel's distance from the pane's edge (`CentrePanel`); the maps keep their own at the other sides.
         .padding(.leading, LayoutPolicy.centrePanelPadding)

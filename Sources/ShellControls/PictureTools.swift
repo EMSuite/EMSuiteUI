@@ -204,36 +204,56 @@ public struct PictureToolLine: View {
 /// View menu's steps (a factor of 2), about the pane's centre: the pointer is on the button, not on the picture.
 public struct PictureZoomControl: View {
     private let model: PaneZoomModel
+    private let axis: Axis
+    private let minimumZoom: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(_ model: PaneZoomModel) {
+    /// - Parameters:
+    ///   - axis: A row, or a column with Zoom In on top that takes the width it is offered (under a tool strip).
+    ///   - minimumZoom: Zoom Out is off from here down; 1 for a picture that never goes below the fit (the maps).
+    public init(_ model: PaneZoomModel, axis: Axis = .horizontal, minimumZoom: CGFloat = ZoomPan.minimumZoom) {
         self.model = model
+        self.axis = axis
+        self.minimumZoom = minimumZoom
     }
 
     public var body: some View {
-        HStack(spacing: 0) {
-            Button { model.stepAboutCentre(1 / ZoomPan.accessibilityStepFactor) } label: { Image(systemName: "minus") }
-                .disabled(!model.canZoomOut)
-                .help("Zoom Out")
-                .accessibilityLabel("Zoom Out")
-                .accessibilityIdentifier("picture.zoomOut")
-            Button("Fit") { resetZoom(model: model, reduceMotion: reduceMotion) }
-                .disabled(model.isFitted)
-                .help("Zoom to Fit")
-                .accessibilityLabel("Zoom to Fit")
-                .accessibilityIdentifier("picture.zoomToFit")
-            Button { model.stepAboutCentre(ZoomPan.accessibilityStepFactor) } label: { Image(systemName: "plus") }
-                .disabled(!model.canZoomIn)
-                .help("Zoom In")
-                .accessibilityLabel("Zoom In")
-                .accessibilityIdentifier("picture.zoomIn")
+        Group {
+            switch axis {
+            case .horizontal: HStack(spacing: 0) { zoomOut; fit; zoomIn }
+            case .vertical: VStack(spacing: 0) { zoomIn; fit; zoomOut }
+            }
         }
         .buttonStyle(PictureControlButtonStyle(minWidth: PictureControlMetrics.target, minHeight: PictureControlMetrics.target))
         .padding(2)
-        .fixedSize()
+        .fixedSize(horizontal: axis == .horizontal, vertical: true)
         .modifier(PictureControlGround())
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Zoom")
+    }
+
+    private var zoomOut: some View {
+        Button { model.stepAboutCentre(1 / ZoomPan.accessibilityStepFactor) } label: { Image(systemName: "minus") }
+            .disabled(!model.canZoomOut(to: minimumZoom))
+            .help("Zoom Out")
+            .accessibilityLabel("Zoom Out")
+            .accessibilityIdentifier("picture.zoomOut")
+    }
+
+    private var fit: some View {
+        Button("Fit") { resetZoom(model: model, reduceMotion: reduceMotion) }
+            .disabled(model.isFitted)
+            .help("Zoom to Fit")
+            .accessibilityLabel("Zoom to Fit")
+            .accessibilityIdentifier("picture.zoomToFit")
+    }
+
+    private var zoomIn: some View {
+        Button { model.stepAboutCentre(ZoomPan.accessibilityStepFactor) } label: { Image(systemName: "plus") }
+            .disabled(!model.canZoomIn)
+            .help("Zoom In")
+            .accessibilityLabel("Zoom In")
+            .accessibilityIdentifier("picture.zoomIn")
     }
 }
 
@@ -272,10 +292,20 @@ extension View {
     /// - Parameters:
     ///   - answersShortcuts: See `PictureToolStrip`: false where a menu has the same keys.
     public func pictureTools<ID: Hashable>(_ tools: [PictureTool<ID>], selection: Binding<ID>, answersShortcuts: Bool = true) -> some View {
+        pictureTools(tools, selection: selection, answersShortcuts: answersShortcuts) { EmptyView() }
+    }
+
+    /// The same with `footer` under the strip, in its column and as wide. In a low pane the strip scrolls and the footer stays whole.
+    package func pictureTools<ID: Hashable, Footer: View>(_ tools: [PictureTool<ID>], selection: Binding<ID>, answersShortcuts: Bool,
+                                                          @ViewBuilder footer: () -> Footer) -> some View {
         HStack(spacing: 0) {
             if !tools.isEmpty {
-                PictureToolStrip(tools: tools, selection: selection, answersShortcuts: answersShortcuts)
-                    .padding(.trailing, PictureControlMetrics.gap)
+                VStack(spacing: PictureControlMetrics.gap) {
+                    PictureToolStrip(tools: tools, selection: selection, answersShortcuts: answersShortcuts)
+                    footer()
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.trailing, PictureControlMetrics.gap)
             }
             self.frame(maxWidth: .infinity, maxHeight: .infinity)
         }

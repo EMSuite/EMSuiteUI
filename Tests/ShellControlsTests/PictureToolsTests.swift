@@ -44,12 +44,13 @@ nonisolated final class PictureToolsTests: XCTestCase {
         let model = PaneZoomModel()
         model.box = CGSize(width: 400, height: 300)
         XCTAssertTrue(model.isFitted)
-        XCTAssertTrue(model.canZoomIn && model.canZoomOut)
+        XCTAssertTrue(model.canZoomIn && model.canZoomOut())
+        XCTAssertFalse(model.canZoomOut(to: 1), "the maps never go below the fit, so Zoom Out is off there")
         for _ in 0..<10 { model.stepAboutCentre(2) }
         XCTAssertFalse(model.canZoomIn)
         XCTAssertFalse(model.isFitted)
         for _ in 0..<20 { model.stepAboutCentre(0.5) }
-        XCTAssertFalse(model.canZoomOut)
+        XCTAssertFalse(model.canZoomOut())
         model.fit()
         XCTAssertTrue(model.isFitted)
     }

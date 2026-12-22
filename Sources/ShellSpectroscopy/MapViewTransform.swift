@@ -136,7 +136,7 @@ nonisolated enum MapTileZoomSync {
     }
 }
 
-/// The View menu's Zoom commands over the maps: a `PaneZoomModel` whose box is the unit tile, kept equal to the room's `MapViewTransform`. The menu
+/// The View menu's Zoom commands and the zoom buttons over the maps: a `PaneZoomModel` whose box is the unit tile, kept equal to the room's `MapViewTransform`. The menu
 /// zooms about the tiles' centre (the pointer is in the menu bar, or over one of several tiles), by the panes' step, and Zoom to Fit is the double click.
 @MainActor
 final class MapZoomCommandBridge {
@@ -157,7 +157,7 @@ final class MapZoomCommandBridge {
     }
 }
 
-/// Keeps the bridge and the room's transform equal. Its own view, so a zoom tick re-evaluates this modifier and not the maps block around it.
+/// The View menu's target over the maps. Its own view, so a zoom tick re-evaluates this modifier and not the maps block around it.
 private struct MapZoomCommandsModifier: ViewModifier {
     @Binding var transform: MapViewTransform
     @State private var bridge = MapZoomCommandBridge()
@@ -165,6 +165,28 @@ private struct MapZoomCommandsModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .zoomCommandTarget(bridge.model, isTarget: true)
+            .modifier(MapZoomBridging(bridge: bridge, transform: $transform))
+    }
+}
+
+/// Zoom In, Fit and Zoom Out for the maps' shared transform, in a column (under the region tools, beside the maps).
+struct MapZoomButtons: View {
+    @Binding var transform: MapViewTransform
+    @State private var bridge = MapZoomCommandBridge()
+
+    var body: some View {
+        PictureZoomControl(bridge.model, axis: .vertical, minimumZoom: 1)
+            .modifier(MapZoomBridging(bridge: bridge, transform: $transform))
+    }
+}
+
+/// Keeps a bridge and the room's transform equal.
+private struct MapZoomBridging: ViewModifier {
+    let bridge: MapZoomCommandBridge
+    @Binding var transform: MapViewTransform
+
+    func body(content: Content) -> some View {
+        content
             .onChange(of: transform, initial: true) { _, new in bridge.follow(new) }
             .onChange(of: bridge.model.state) { _, _ in
                 let next = bridge.transform()
