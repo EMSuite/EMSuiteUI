@@ -64,7 +64,8 @@ public struct AgentDoorSettingsSection: View {
                     .accessibilityIdentifier("settings.agents.newToken")
                 }
             }
-            Text(Self.explanation(appName: door.appName, canSee: canSee, canRun: runs == nil ? nil : canRun, lists: door.jobHost != nil))
+            Text(Self.explanation(appName: door.appName, canSee: canSee, canRun: runs == nil ? nil : canRun, lists: door.jobHost != nil,
+                                  accessList: accessList))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -85,16 +86,20 @@ public struct AgentDoorSettingsSection: View {
         }
     }
 
-    static func explanation(appName: String, canSee: String, canRun: String? = nil, lists: Bool = false) -> String {
+    static func explanation(appName: String, canSee: String, canRun: String? = nil, lists: Bool = false,
+                            accessList: Bool = false) -> String {
         // The door marks which tools act; whether the agent then asks is its client's choice, so nothing is promised here.
         let asks = lists ? "step, or once for a whole list of steps, " : "step "
         let reach = canRun.map {
             "With \"Let agents run analyses\" on, it can also \($0), as the window's own controls do. Whether your agent asks you before each "
                 + asks + "is the agent's own setting, not \(appName)'s; one runs at a time, Stop in the window cancels it, and no file is deleted or overwritten. "
         } ?? "It cannot change anything. "
+        // With the list, New Token shuts out the connection command only.
+        let shutOut = accessList ? "press Revoke in the list below to shut out an agent you gave access. "
+            : "press New Token to shut out a command you gave away. "
         return "While this is on, an agent you run on this Mac (Claude, Codex) can read what \(appName)'s windows show through MCP: "
             + "\(canSee). " + reach + "Copy the connection command and paste it into Terminal once; "
-            + "it holds the door's token, so keep it to yourself, and press New Token to shut out a command you gave away. "
+            + "it holds the door's token, so keep it to yourself, and " + shutOut
             + "Nothing leaves this Mac, and other computers cannot reach the app."
     }
 }

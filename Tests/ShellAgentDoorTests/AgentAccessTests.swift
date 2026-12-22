@@ -460,6 +460,11 @@ nonisolated final class AgentAccessTests: XCTestCase {
             let words = AgentDoorSettingsSection.explanation(appName: "TestApp", canSee: "maps", canRun: "run", lists: lists)
             XCTAssertFalse(words.contains("your agent asks you before each"), "the door cannot promise what the agent's client does")
             XCTAssertTrue(words.contains("is the agent's own setting"))
+            XCTAssertTrue(words.contains("press New Token to shut out a command you gave away"), "without the list, as before")
         }
+        // New Token leaves the named accesses alone, so with the list the text names Revoke.
+        let listed = AgentDoorSettingsSection.explanation(appName: "TestApp", canSee: "maps", accessList: true)
+        XCTAssertTrue(listed.contains("press Revoke in the list below"))
+        XCTAssertFalse(listed.contains("New Token"))
     }
 }

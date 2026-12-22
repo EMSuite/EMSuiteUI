@@ -67,15 +67,17 @@ name, scope, end, last use and Revoke. New Access… makes one:
 - **Key.** 32 random bytes, handed over once, when the access is made: Save Configuration… or Copy Connection Command. The
   preferences keep its SHA-256 only. No Keychain: a hash is no secret, and there is no prompt to answer.
 - **Refusals.** An expired or revoked key gets a 401 that says which. A wrong one gets the general 401 and learns nothing. The last 20
-  revoked accesses are remembered for this.
+  revoked accesses are remembered for this. One seen expired stays shut when the clock is set back.
 - **Jobs.** A job of `run_steps` is seen and cancelled only by the access that started it. Revoke ends its jobs at once and stops the
   step in progress; so does its end, which a job checks before each step and while one runs.
 
 The connection command's token is the first row once it was copied or used. It looks and runs and has no end, as before named accesses,
 and one from an earlier version stays good. Revoke there does what New Token does: the token is replaced, whoever had it is shut out,
 its jobs end, and the row is gone until the new command is copied. Named accesses are not touched.
+Two running copies of the app share all this: each reads the token and the list again at every request and every step of a job.
 
-Save Configuration… writes what Claude Code reads with `--mcp-config` or as a project's `.mcp.json`:
+Save Configuration… writes a file for Claude Code, read with `--mcp-config` or as a project's `.mcp.json`. The file holds the key:
+**never commit it** (put `.mcp.json` in `.gitignore`).
 
 ```json
 {
@@ -89,8 +91,9 @@ Save Configuration… writes what Claude Code reads with `--mcp-config` or as a 
 }
 ```
 
-The file holds the key. It is written with mode 600 (Settings says so when the disk does not keep that), and it replaces the file the
-person picks: it is not merged into a configuration that has other servers. It names the port in use, so save it while the app has its
+It is written with mode 600 (Settings says so when the disk does not keep that) and replaces the file the person picks, whole or not
+at all: it is not merged into a configuration that has other servers. Other clients have formats of their own (VS Code a `servers`
+object, Codex TOML, above): give them the address and the key by hand. It names the port in use, so save it while the app has its
 own. A key also works wherever this page says token: in Codex's file, and in the Claude desktop extension.
 
 ## Security

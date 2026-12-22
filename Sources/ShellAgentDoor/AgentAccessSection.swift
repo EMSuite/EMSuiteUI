@@ -126,7 +126,8 @@ struct NewAgentAccessSheet: View {
 
     @ViewBuilder private func handOver(_ secret: String) -> some View {
         Text("Hand Over \u{201C}\(trimmedName)\u{201D}").font(.headline)
-        Text("Save the configuration for the agent, or copy the command that connects Claude Code. Both hold this access's key, and "
+        Text("Both connect Claude Code: the file with --mcp-config or as a project's .mcp.json, the command pasted into Terminal. "
+            + "Both hold this access's key, so never commit the file, and "
             + "\(door.appName) does not show the key again: whoever reads it can use the access until it expires or you revoke it.")
             .fixedSize(horizontal: false, vertical: true)
         HStack {

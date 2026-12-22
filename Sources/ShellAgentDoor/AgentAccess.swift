@@ -221,7 +221,8 @@ extension AgentDoor {
         mcpURL.flatMap { Self.mcpConfiguration(serverName: serverName, url: $0, secret: secret) }
     }
 
-    /// The `mcpServers` file Claude Code (`--mcp-config`, `.mcp.json`) and other clients read.
+    /// The `mcpServers` file Claude Code reads (`--mcp-config`, `.mcp.json`; an entry with a `url` needs its `type`). Other clients have
+    /// shapes of their own: VS Code `servers`, Codex TOML.
     nonisolated static func mcpConfiguration(serverName: String, url: String, secret: String) -> Data? {
         let server: [String: Any] = ["type": "http", "url": url, "headers": ["Authorization": "Bearer \(secret)"]]
         return try? JSONSerialization.data(withJSONObject: ["mcpServers": [serverName: server]],
