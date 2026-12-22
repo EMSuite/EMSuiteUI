@@ -2,6 +2,13 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). MacEMUI follows semantic versioning; before 1.0.0 a minor version may break the API, and its Migration paragraph says how.
 
+## [0.29.0](https://github.com/EMSuite/EMSuiteUI/compare/0.28.0...0.29.0) (2026-12-22)
+
+
+### Features
+
+* the agent door shuts out keys a stranger on its port may have, and refuses inputs a tool does not have ([#321](https://github.com/EMSuite/EMSuiteUI/issues/321)) ([940c2c7](https://github.com/EMSuite/EMSuiteUI/commit/940c2c7b8f8e130b6f5bcc9dd2e67c7f30d7ceb7))
+
 ## [0.28.0](https://github.com/EMSuite/EMSuiteUI/compare/0.27.0...0.28.0) (2026-12-22)
 
 
