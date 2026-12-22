@@ -601,7 +601,6 @@ nonisolated final class EDXSessionTests: XCTestCase {
         if case .done(let outcome) = session.autoID { XCTAssertEqual(outcome.region, "Region") } else { XCTFail("\(session.autoID)") }
     }
 
-    /// The fitted curves are the kit's whole-axis arrays cut to the fitted channels, starting at that channel's energy.
     /// Auto ID refines the axis on the proposer's continuum, whatever Quantify's default is (SpectroKit#156 changed that default).
     /// Red under: the refinement taking the kit's default background.
     func testAutoIDRefinesOnTheProposersContinuum() {

@@ -119,6 +119,10 @@ nonisolated final class EDXAgentToolsTests: XCTestCase {
         XCTAssertNil(session.method.fitToKeV)
         XCTAssertNil(session.method.lockEnergyAxis)
         XCTAssertEqual(session.method.background, .empiricalWithAlEdge, "a setting not given stays")
+
+        await session.bind(EDXSessionTests.source(origin: .gmsDM4)).value
+        await session.settled()
+        XCTAssertTrue(try call(door, "set_eds", ["absorption": true]).refused, "a GMS file has no detector geometry")
         withExtendedLifetime(window) {}
     }
 

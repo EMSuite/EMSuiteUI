@@ -87,8 +87,10 @@ extension EDXAgentTools {
             "absorption": s.absorptionUnavailableReason == nil && m.absorptionCorrection,
             "estimator": m.estimator == .poissonMaximumLikelihood ? "poisson" : "least_squares",
             "lock_axis": m.lockEnergyAxis == true,
+            "sigma_k_percent": m.sigmaK * 100,
             "k_factors": m.kFactorSource == .typed ? "typed" : "computed",
         ]
+        if m.background == .wholeRangePolynomial6 { out["polynomial_order"] = m.polynomialOrder ?? 6 }
         if let t = m.thickness {
             out["thickness_nm"] = t.nanometres
             out["thickness_sigma_nm"] = t.sigmaNanometres

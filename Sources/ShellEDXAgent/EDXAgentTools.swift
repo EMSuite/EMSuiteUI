@@ -31,7 +31,7 @@ public enum EDXAgentTools {
         return [
             AgentTool(name: "get_eds", title: "EDS room",
                       summary: "What the EDS room holds: the file, the picked elements and their roles, the selected region, the kept "
-                          + "regions, each line window's net counts with σ, Auto ID's suggestions, and once Quantify has run the "
+                          + "regions, the fit's settings (method), each line window's net counts with σ, Auto ID's suggestions, and once Quantify has run the "
                           + "results table (the room's CSV: k-factors, wt% and at% with their uncertainties) or why the fit failed.",
                       input: .window) { call in
                 switch room(call) {
