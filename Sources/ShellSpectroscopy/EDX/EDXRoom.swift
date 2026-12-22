@@ -101,7 +101,7 @@ public struct EDXRoom: View {
             }
             state.exportFinished()
         }
-        // Esc goes back to the arrow tool wherever the focus is in the window (the tools are in the inspector, outside this view, and a
+        // Esc goes back to the arrow tool wherever the focus is in the window (the tools may be in the inspector, outside this view, and a
         // tile being drawn on holds no focus, so `onExitCommand` here would rarely hear the key). A key equivalent, enabled only while a
         // drawing tool is chosen, so Esc is left alone otherwise; a text field or a sheet that takes Esc itself still comes first.
         .background {

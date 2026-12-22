@@ -31,6 +31,7 @@ extension View {
     /// Puts the region tools beside these maps, and the tool in hand with its instruction in a line above them.
     ///
     /// - Parameters:
+    ///   - selection: The tool in hand.
     ///   - room: See `RegionTool.pictureTool(room:)`.
     ///   - answersShortcuts: See `PictureToolStrip`: false where a menu has the same keys.
     public func regionTools(_ selection: Binding<RegionTool>, room: String, answersShortcuts: Bool = true) -> some View {
@@ -40,5 +41,7 @@ extension View {
                 .frame(height: LayoutPolicy.paneHeaderHeight)
             self.pictureTools(RegionTool.allCases.map { $0.pictureTool(room: room) }, selection: selection, answersShortcuts: answersShortcuts)
         }
+        // The line and the strip keep a panel's distance from the pane's edge (`CentrePanel`); the maps keep their own at the other sides.
+        .padding(.leading, LayoutPolicy.centrePanelPadding)
     }
 }
