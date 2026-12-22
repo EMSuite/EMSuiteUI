@@ -5,6 +5,7 @@
 //
 
 import XCTest
+import SpectroCore
 import SpectroEDX
 @testable import ShellAgentDoor
 @testable import ShellEDXModel
