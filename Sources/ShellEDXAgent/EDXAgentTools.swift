@@ -44,7 +44,8 @@ public enum EDXAgentTools {
                           + "remove take element symbols (comma-separated); fit_only and quantify set an element's role. region: whole "
                           + "(the whole map), rectangle or ellipse (x0, y0, x1, y1 in scan pixels, ends exclusive), polygon (vertices), "
                           + "or pin (a kept region, by name). keep keeps the selected region as Pin Region does (named by name, or "
-                          + "the next \"Region n\"); line draws a line profile as the Line tool does. Every argument is checked before anything changes: a refused call changes nothing. Once Quantify has run, the fit follows every change. Wait until get_eds says not busy.",
+                          + "the next \"Region n\"); line draws a line profile as the Line tool does. The rest are the Quantification and Fitting settings; "
+                          + "get_eds states them under method. Every argument is checked before anything changes: a refused call changes nothing. Once Quantify has run, the fit follows every change. Wait until get_eds says not busy.",
                       input: .window,
                       parameters: [
                           AgentParameter("add", .text, summary: "Elements to pick, e.g. \"Fe, Ni\" (role quantify)."),
@@ -64,7 +65,7 @@ public enum EDXAgentTools {
                           AgentParameter("name", .text, summary: "Keep: the kept region's name (default the next \"Region n\")."),
                           AgentParameter("line", .text,
                                          summary: "Draws a line profile from x0,y0 to x1,y1 in scan pixels (continuous), e.g. \"0,0, 10,4\"; it is kept as the next \"Line n\" and selected."),
-                      ],
+                      ] + methodParameters,
                       acts: true) { call in
                 let s: EDXSession
                 switch room(call) {
@@ -144,6 +145,11 @@ public enum EDXAgentTools {
                     }
                     lineEnds = ends
                 }
+                let methodChange: MethodChange
+                switch MethodChange.read(a, in: s) {
+                case .failure(let refusal): return refusal.output
+                case .success(let read): methodChange = read
+                }
 
                 // Every check passed: the changes, in the order the room's controls make them.
                 for symbol in symbols("remove") where s.picks.contains(where: { $0.symbol == symbol }) { s.toggle(symbol) }
@@ -151,6 +157,7 @@ public enum EDXAgentTools {
                 for (key, role) in [("fit_only", EDXRole.fitOnly), ("quantify", .quantify)] {
                     for symbol in symbols(key) { s.setRole(role, of: symbol) }
                 }
+                s.changeMethod(methodChange.apply)
                 switch regionChange {
                 case .whole: s.selectWholeMap()
                 case .pin(let pin): s.selectPin(pin.id)
@@ -237,6 +244,7 @@ public enum EDXAgentTools {
             },
         ]
         if let beam = s.beamEnergy { out["beam_energy_kev"] = beam }
+        out["method"] = methodSummary(s)
         if let blocker = s.quantifyBlocker { out["quantify_blocker"] = blocker }
         switch s.autoID {
         case .done(let outcome):
