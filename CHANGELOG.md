@@ -2,6 +2,14 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). MacEMUI follows semantic versioning; before 1.0.0 a minor version may break the API, and its Migration paragraph says how.
 
+## [0.26.0](https://github.com/EMSuite/EMSuiteUI/compare/0.25.0...0.26.0) (2026-12-22)
+
+
+### Features
+
+* agents get their own access, look only or look and run, that expires and can be revoked, opt-in per app ([#310](https://github.com/EMSuite/EMSuiteUI/issues/310)) ([def801e](https://github.com/EMSuite/EMSuiteUI/commit/def801e6958e15274d91ea5ba4e2d664b46ab89e))
+* the EDS room fits exSpy's polynomial background by default, so default EDS results change, and agents can set the fit ([#312](https://github.com/EMSuite/EMSuiteUI/issues/312)) ([f7e193b](https://github.com/EMSuite/EMSuiteUI/commit/f7e193b9f99542b09ef8c3de7aded2d7f1e18931))
+
 ## [0.25.0](https://github.com/EMSuite/EMSuiteUI/compare/0.24.0...0.25.0) (2026-12-22)
 
 
