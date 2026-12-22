@@ -2,6 +2,13 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). MacEMUI follows semantic versioning; before 1.0.0 a minor version may break the API, and its Migration paragraph says how.
 
+## [0.25.0](https://github.com/EMSuite/EMSuiteUI/compare/0.24.0...0.25.0) (2026-12-22)
+
+
+### Features
+
+* agents hand the door a list of steps as one job, and the roomy inspector's buttons and segmented controls are 44 pt ([#307](https://github.com/EMSuite/EMSuiteUI/issues/307)) ([ee2b238](https://github.com/EMSuite/EMSuiteUI/commit/ee2b2380be7190122ca64406101527e9c2c17cbd))
+
 ## [0.24.0](https://github.com/EMSuite/EMSuiteUI/compare/0.23.0...0.24.0) (2026-12-21)
 
 
