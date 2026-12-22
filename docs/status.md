@@ -17,8 +17,9 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   picture as a strip of icons with words, targets of at least 44 pt, one in hand; `pictureZoomControl(_:)` puts Zoom Out, Fit and Zoom In
   in its trailing bottom corner, and `PaneFooter` keeps the scale bar and the colour key clear of them; `PictureToolLine` names the tool in
   hand and its instruction in the pane's header (`CentrePanel(toolLine:)`). The EDS room's region tools stand beside its maps when the app
-  sets `EDXRoomState.toolsBesideMaps` (off by default); `regionTools(_:room:answersShortcuts:)` does the same for an app's own map room. `EDXRoomState.showsExportSection` (on by default) leaves out the
-  inspector's Export section for an app whose own menu lists the room's files.
+  sets `EDXRoomState.toolsBesideMaps` (off by default); `regionTools(_:room:answersShortcuts:)` does the same for an app's own map room.
+  An app whose own menu lists the EDS room's files sets `EDXRoomState.showsExportSection` to false (default true), and the inspector
+  has no Export section.
 - The Metal image view (`ShellMetal`): `MetalEngine`, `MetalImageView` (raw pixels at their own bit depth, a linear or log
   display transfer drawn in the shader; `sampling: .linear` draws a coarse simulated scan smooth, its values blended
   bilinearly in the shader, while recorded data stay `.nearest`, the default; RGBA and figure exports stay nearest), `MetalDisplayTransform`, the shared colormaps and their shader (compiled from source
