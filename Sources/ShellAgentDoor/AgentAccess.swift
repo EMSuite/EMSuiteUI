@@ -1,0 +1,212 @@
+//
+//  AgentAccess.swift
+//  Role: Named access for an agent (EMSuiteUI#306): a key of its own with a name, a scope (look only, or look and run) and an end, which
+//        the person revokes by itself in Settings > Agents. Beside it stays the door's one token, the connection command's
+//        (`AgentDoor.token`): it looks and runs, has no end, and New Token replaces it.
+//
+//  A key is 32 random bytes as hex, like the token. It is shown once, when it is made; the app's preferences keep its SHA-256 only,
+//  so a copy of the preferences opens nothing. (A key this long cannot be guessed from its hash, so no slow hash is needed.) No
+//  Keychain: the hash is no secret.
+//
+
+import CryptoKit
+import Darwin
+import Foundation
+
+/// One named access, as the app's preferences keep it.
+nonisolated struct AgentAccess: Codable, Equatable, Identifiable, Sendable {
+    nonisolated enum Scope: String, Codable, CaseIterable, Sendable {
+        case look, lookAndRun
+
+        var words: String {
+            switch self {
+            case .look: return "Look only"
+            case .lookAndRun: return "Look and run"
+            }
+        }
+    }
+
+    /// How long a new access lasts, in days.
+    nonisolated enum Lifetime: Int, CaseIterable, Sendable {
+        case day = 1, week = 7, month = 30, quarter = 90, year = 365
+
+        var words: String { self == .day ? "1 day" : self == .year ? "1 year" : "\(rawValue) days" }
+        var seconds: TimeInterval { TimeInterval(rawValue) * 86_400 }
+    }
+
+    nonisolated enum Standing: Equatable, Sendable {
+        case active, expired, revoked
+    }
+
+    /// Who asks with the connection command's token, where a named access has its `id`.
+    static let connectionID = "connection"
+
+    let id: String
+    let name: String
+    let scope: Scope
+    let created: Date
+    let expires: Date
+    /// SHA-256 of the key, as hex.
+    let secretHash: String
+    /// To the minute.
+    var lastUsed: Date?
+    var revoked: Date?
+
+    static func hash(_ secret: String) -> String {
+        SHA256.hash(data: Data(secret.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Whether it may be used. Whichever came first is named; a revoked one stays shut whatever the clock says.
+    func standing(at now: Date) -> Standing {
+        if let revoked { return revoked < expires ? .revoked : .expired }
+        return now < expires ? .active : .expired
+    }
+
+    /// The row's second line in Settings.
+    func details(at now: Date) -> String {
+        let day = expires.formatted(date: .abbreviated, time: .omitted)
+        return [scope.words, standing(at: now) == .active ? "expires \(day)" : "expired \(day)", Self.lastUsedWords(lastUsed)]
+            .joined(separator: " \u{00B7} ")
+    }
+
+    static func lastUsedWords(_ lastUsed: Date?) -> String {
+        lastUsed.map { "last used \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "not used yet"
+    }
+}
+
+extension AgentDoor {
+    static let accessesKey = "agentDoor.accesses"
+    /// How many revoked accesses are remembered, so that whoever still holds one is told so; the oldest is forgotten first.
+    static let keptRevoked = 20
+
+    /// The accesses Settings lists: every one the person has not revoked, expired ones too.
+    var accesses: [AgentAccess] { allAccesses.filter { $0.revoked == nil } }
+
+    static func keptAccesses(in defaults: UserDefaults) -> [AgentAccess] {
+        defaults.data(forKey: accessesKey).flatMap { try? JSONDecoder().decode([AgentAccess].self, from: $0) } ?? []
+    }
+
+    /// Makes an access. `secret` is its key, which exists nowhere else: hand it over now.
+    func createAccess(name: String, scope: AgentAccess.Scope,
+                      lifetime: AgentAccess.Lifetime = .month) -> (access: AgentAccess, secret: String) {
+        let secret = Self.makeToken()
+        let created = now()
+        let access = AgentAccess(id: UUID().uuidString, name: name.trimmingCharacters(in: .whitespacesAndNewlines), scope: scope,
+                                 created: created, expires: created.addingTimeInterval(lifetime.seconds),
+                                 secretHash: AgentAccess.hash(secret))
+        reloadAccesses()
+        keep(allAccesses + [access])
+        return (access, secret)
+    }
+
+    /// Shuts out whoever holds this access and ends its jobs; nobody else notices.
+    func revokeAccess(_ id: String) {
+        reloadAccesses()
+        guard let index = allAccesses.firstIndex(where: { $0.id == id }), allAccesses[index].revoked == nil else { return }
+        var list = allAccesses
+        list[index].revoked = now()
+        keep(list)
+        cancelJobs(of: id, message: "The person revoked this access.")
+    }
+
+    /// Reads the list again: a second running copy of the app shares it, and what was revoked there is shut here too.
+    private func reloadAccesses() {
+        let kept = Self.keptAccesses(in: defaults)
+        if kept != allAccesses { allAccesses = kept }
+    }
+
+    private func keep(_ list: [AgentAccess]) {
+        let revoked = list.filter { $0.revoked != nil }.sorted { ($0.revoked ?? .distantPast) < ($1.revoked ?? .distantPast) }
+        let forgotten = Set(revoked.dropLast(Self.keptRevoked).map(\.id))
+        allAccesses = list.filter { !forgotten.contains($0.id) }
+        guard let data = try? JSONEncoder().encode(allAccesses) else { return }
+        defaults.set(data, forKey: Self.accessesKey)
+    }
+
+    // MARK: Who asks
+
+    /// Whose request this is (an access's id, or `AgentAccess.connectionID`), or why it gets no answer.
+    func admit(_ request: AgentHTTPRequest, port: UInt16) -> Result<String, Refusal> {
+        guard let refusal = AgentDoorGate.refusal(for: request, token: token, port: port) else {
+            noteTokenUse()
+            return .success(AgentAccess.connectionID)
+        }
+        // The token is the gate's last check, so a 401 has passed the others.
+        guard refusal.status == 401, let secret = AgentDoorGate.bearerToken(request.headers["authorization"]),
+              let access = accessHeld(by: secret) else { return .failure(Refusal(response: refusal)) }
+        if let why = whyShut(access.id) { return .failure(Refusal(response: .error(401, why))) }
+        noteUse(of: access.id)
+        return .success(access.id)
+    }
+
+    /// The access `secret` is the key of. Every access is compared, each in constant time.
+    private func accessHeld(by secret: String) -> AgentAccess? {
+        reloadAccesses()
+        let hash = AgentAccess.hash(secret)
+        var found: AgentAccess?
+        for access in allAccesses where AgentDoorGate.sameBytes(access.secretHash, hash) { found = access }
+        return found
+    }
+
+    /// Why an access no longer opens the door, in a sentence for its holder; nil while it does. A job asks before each step.
+    func whyShut(_ accessID: String) -> String? {
+        guard accessID != AgentAccess.connectionID else { return nil }
+        reloadAccesses()
+        let renew = "The person can make a new one in \(appName)'s Settings > Agents."
+        guard let access = allAccesses.first(where: { $0.id == accessID }) else { return "This access was revoked. \(renew)" }
+        switch access.standing(at: now()) {
+        case .active: return nil
+        case .expired: return "The access \"\(access.name)\" has expired. \(renew)"
+        case .revoked: return "The access \"\(access.name)\" was revoked. \(renew)"
+        }
+    }
+
+    /// Whether an access may run the tools that act. The switch "Let agents run analyses" (`runsAllowed`) is the limit for all.
+    func mayRun(_ accessID: String) -> Bool {
+        accessID == AgentAccess.connectionID || allAccesses.first { $0.id == accessID }?.scope == .lookAndRun
+    }
+
+    private func noteUse(of id: String) {
+        guard let index = allAccesses.firstIndex(where: { $0.id == id }), isNews(allAccesses[index].lastUsed) else { return }
+        var list = allAccesses
+        list[index].lastUsed = now()
+        keep(list)
+    }
+
+    /// Whether a use now is worth writing down: once a minute, not at every request.
+    func isNews(_ lastUsed: Date?) -> Bool {
+        lastUsed.map { abs(now().timeIntervalSince($0)) >= 60 } ?? true
+    }
+
+    // MARK: The configuration file
+
+    /// The MCP configuration that connects a client with this key; nil while the door is not open.
+    func mcpConfiguration(secret: String) -> Data? {
+        mcpURL.flatMap { Self.mcpConfiguration(serverName: serverName, url: $0, secret: secret) }
+    }
+
+    /// The `mcpServers` file Claude Code (`--mcp-config`, `.mcp.json`) and other clients read.
+    nonisolated static func mcpConfiguration(serverName: String, url: String, secret: String) -> Data? {
+        let server: [String: Any] = ["type": "http", "url": url, "headers": ["Authorization": "Bearer \(secret)"]]
+        return try? JSONSerialization.data(withJSONObject: ["mcpServers": [serverName: server]],
+                                           options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+    }
+}
+
+/// Writes a file that holds a key.
+nonisolated enum AgentKeyFile {
+    /// Writes `data` to `url` with mode 600, set before the first byte is in it. False when the disk keeps no such permission (a
+    /// memory stick, some network disks): the file is written, and others may be able to read it.
+    static func write(_ data: Data, to url: URL) throws -> Bool {
+        let descriptor = open(url.path(percentEncoded: false), O_WRONLY | O_CREAT | O_TRUNC, 0o600)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        // An existing file keeps its own mode through `open`.
+        _ = fchmod(descriptor, 0o600)
+        var status = stat()
+        let isPrivate = fstat(descriptor, &status) == 0 && status.st_mode & 0o077 == 0
+        try file.write(contentsOf: data)
+        try file.close()
+        return isPrivate
+    }
+}

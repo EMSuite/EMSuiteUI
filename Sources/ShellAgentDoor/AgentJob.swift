@@ -8,6 +8,9 @@
 //  that is refused or fails. A tool answers before its run ends, so the app says when a step is done (`AgentJobHost.stepState`); a door
 //  without a host has no jobs and lists none of the three tools. Jobs live in memory, the last `keptJobs` of them.
 //
+//  A job belongs to the access that started it (`AgentAccess.swift`): only that one sees and cancels it, and it ends when the access is
+//  revoked or expires.
+//
 
 import Foundation
 
@@ -56,6 +59,8 @@ final class AgentJob {
     }
 
     let id: String
+    /// Who started it.
+    let accessID: String
     /// Where the next step runs.
     var windowID: String
     var steps: [Step]
@@ -66,8 +71,9 @@ final class AgentJob {
     var endedAt: Date?
     var task: Task<Void, Never>?
 
-    init(id: String, windowID: String, steps: [Step]) {
+    init(id: String, accessID: String, windowID: String, steps: [Step]) {
         self.id = id
+        self.accessID = accessID
         self.windowID = windowID
         self.steps = steps
     }
@@ -158,7 +164,7 @@ extension AgentDoor {
 
     private func withJob(_ call: AgentToolCall, _ body: (AgentJob) -> AgentToolOutput) -> AgentToolOutput {
         let id = call.arguments["job_id"] ?? ""
-        guard let job = jobs.first(where: { $0.id == id }) else {
+        guard let job = jobs.first(where: { $0.id == id && $0.accessID == call.accessID }) else {
             return .refusal(status: 404, message: "No job \(id). \(appName) remembers the last \(Self.keptJobs) jobs since it was opened.")
         }
         return body(job)
@@ -168,14 +174,16 @@ extension AgentDoor {
     private func startJob(_ call: AgentToolCall) -> AgentToolOutput {
         guard let window = call.window else { return .refusal(status: 500, message: "run_steps found no window.") }
         if let other = runningJob(in: window.id) {
-            return .refusal(status: 409, message: "Job \(other.id) is running in \(window.id). Wait for it (get_job) or end it (cancel_job).")
+            return .refusal(status: 409, message: other.accessID == call.accessID
+                ? "Job \(other.id) is running in \(window.id). Wait for it (get_job) or end it (cancel_job)."
+                : "Another agent's job is running in \(window.id). Wait until it has ended.")
         }
         let steps: [AgentJob.Step]
         switch readSteps(call.arguments["steps"] ?? "") {
         case .success(let read): steps = read
         case .failure(let problem): return .refusal(status: 400, message: "Nothing was run. " + problem.words)
         }
-        let job = AgentJob(id: "j\(nextJobNumber)", windowID: window.id, steps: steps)
+        let job = AgentJob(id: "j\(nextJobNumber)", accessID: call.accessID, windowID: window.id, steps: steps)
         nextJobNumber += 1
         jobs.append(job)
         while jobs.count > Self.keptJobs, let old = jobs.firstIndex(where: { $0.state != .running }) { jobs.remove(at: old) }
@@ -236,13 +244,13 @@ extension AgentDoor {
         for index in job.steps.indices {
             // Between two steps the window gets its turn: a list of steps that end at once must not hold it, nor keep cancel_job out.
             if index > 0 { try? await Task.sleep(for: .milliseconds(1)) }
-            guard job.state == .running else { return }
+            guard job.state == .running, !endIfShut(job) else { return }
             job.steps[index].state = .running
             job.steps[index].startedAt = Date()
             let step = job.steps[index]
             var query = step.query
             if step.tool.input != .noWindow { query["window"] = job.windowID }
-            let response = run(step.tool, query: query)
+            let response = run(step.tool, query: query, as: job.accessID)
             let answer = (try? JSONSerialization.jsonObject(with: response.body)) as? [String: Any] ?? [:]
             guard response.status == 200 else {
                 job.end(.failed, message: answer["error"] as? String ?? "\(step.tool.name) was refused (\(response.status)).")
@@ -267,6 +275,7 @@ extension AgentDoor {
     /// Follows an acting step until the app says it is done; false when the job ended instead.
     private func waitForEnd(of index: Int, in job: AgentJob, answer: [String: Any]) async -> Bool {
         while job.state == .running {
+            if endIfShut(job) { return false }
             guard let host = jobHost, let window = liveWindow(job.windowID) else {
                 job.end(.failed, message: "Window \(job.windowID) was closed.")
                 return false
@@ -281,7 +290,8 @@ extension AgentDoor {
                         return false
                     }
                     if next != job.windowID, let other = runningJob(in: next) {
-                        job.end(.failed, message: "The step went on in \(next), where job \(other.id) is running.")
+                        job.end(.failed, message: "The step went on in \(next), where "
+                            + (other.accessID == job.accessID ? "job \(other.id)" : "another agent's job") + " is running.")
                         return false
                     }
                     job.windowID = next
@@ -296,6 +306,13 @@ extension AgentDoor {
         return false
     }
 
+    /// Ends `job` when the access that started it has expired or was revoked since; true when it did.
+    private func endIfShut(_ job: AgentJob) -> Bool {
+        guard let why = whyShut(job.accessID) else { return false }
+        cancel(job, message: why)
+        return true
+    }
+
     /// Ends `job` and stops the step in progress.
     func cancel(_ job: AgentJob, message: String) {
         guard job.state == .running else { return }
@@ -308,8 +325,8 @@ extension AgentDoor {
         host.stop(window)
     }
 
-    /// Ends every running job: the door closes, or whoever started them is shut out.
-    func cancelJobs(message: String) {
-        for job in jobs { cancel(job, message: message) }
+    /// Ends the running jobs of one access, whose holder is shut out; of all when none is named: the door closes.
+    func cancelJobs(of accessID: String? = nil, message: String) {
+        for job in jobs where accessID == nil || job.accessID == accessID { cancel(job, message: message) }
     }
 }

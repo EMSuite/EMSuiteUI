@@ -29,7 +29,7 @@ extension AgentDoor {
     nonisolated static let listTTLMilliseconds = 300_000
 
     /// Answers one request to `/mcp`, the gate passed.
-    func mcpResponse(to request: AgentHTTPRequest) -> AgentHTTPResponse {
+    func mcpResponse(to request: AgentHTTPRequest, as accessID: String) -> AgentHTTPResponse {
         guard request.method == "POST" else {
             return .error(405, "POST one JSON-RPC message to /mcp; this server sends no event stream.")
         }
@@ -47,7 +47,8 @@ extension AgentDoor {
         }
         let params = message["params"] as? [String: Any] ?? [:]
         if method != "initialize", let meta = params["_meta"] as? [String: Any], let asked = meta[Self.metaVersionKey] as? String {
-            return modernResponse(id: id, method: method, params: params, meta: meta, version: asked, headers: request.headers)
+            return modernResponse(id: id, method: method, params: params, meta: meta, version: asked, headers: request.headers,
+                                  as: accessID)
         }
         switch method {
         case "initialize":
@@ -56,7 +57,7 @@ extension AgentDoor {
                 "protocolVersion": Self.mcpProtocolVersions.contains(asked) ? asked : Self.mcpProtocolVersions[0],
                 "capabilities": ["tools": ["listChanged": false]],
                 "serverInfo": ["name": serverName, "title": appName, "version": appVersion],
-                "instructions": mcpInstructions,
+                "instructions": mcpInstructions(for: accessID),
             ]))
         case "ping":
             return .json(Self.rpcResult(id, [String: Any]()))
@@ -67,7 +68,7 @@ extension AgentDoor {
             guard let tool = allTools.first(where: { $0.name == name }) else {
                 return .json(Self.rpcError(id, -32602, "Unknown tool: \(name). tools/list lists them."))
             }
-            return .json(Self.rpcResult(id, callResult(tool, arguments: params["arguments"] as? [String: Any] ?? [:])))
+            return .json(Self.rpcResult(id, callResult(tool, arguments: params["arguments"] as? [String: Any] ?? [:], as: accessID)))
         default:
             return .json(Self.rpcError(id, -32601, "Method not found: \(method)"))
         }
@@ -76,7 +77,7 @@ extension AgentDoor {
     /// A request in the 2026-07-28 shape: its revision checked, its headers checked against its body, then answered with
     /// `resultType`. Refusals of the request itself are 400s with the revision's error codes.
     private func modernResponse(id: Any, method: String, params: [String: Any], meta: [String: Any], version: String,
-                                headers: [String: String]) -> AgentHTTPResponse {
+                                headers: [String: String], as accessID: String) -> AgentHTTPResponse {
         guard Self.mcpModernVersions.contains(version) else {
             return .json(Self.rpcError(id, -32022, "Unsupported protocol version",
                                        data: ["supported": Self.mcpModernVersions + Self.mcpProtocolVersions, "requested": version]),
@@ -95,7 +96,7 @@ extension AgentDoor {
                 "supportedVersions": Self.mcpModernVersions + Self.mcpProtocolVersions,
                 "capabilities": ["tools": [String: Any]()],
                 "_meta": ["io.modelcontextprotocol/serverInfo": ["name": serverName, "title": appName, "version": appVersion]],
-                "instructions": mcpInstructions,
+                "instructions": mcpInstructions(for: accessID),
                 "ttlMs": Self.listTTLMilliseconds, "cacheScope": "private",
             ]))
         case "tools/list":
@@ -106,7 +107,7 @@ extension AgentDoor {
             guard let tool = allTools.first(where: { $0.name == name }) else {
                 return .json(Self.rpcError(id, -32602, "Unknown tool: \(name). tools/list lists them."))
             }
-            var result = callResult(tool, arguments: params["arguments"] as? [String: Any] ?? [:])
+            var result = callResult(tool, arguments: params["arguments"] as? [String: Any] ?? [:], as: accessID)
             result["resultType"] = "complete"
             return .json(Self.rpcResult(id, result))
         default:
@@ -115,7 +116,7 @@ extension AgentDoor {
     }
 
     /// One tool call's result. A list goes only to an input that takes one, as JSON text; anywhere else it is refused.
-    private func callResult(_ tool: AgentTool, arguments: [String: Any]) -> [String: Any] {
+    private func callResult(_ tool: AgentTool, arguments: [String: Any], as accessID: String) -> [String: Any] {
         var arguments = arguments
         for parameter in tool.parameters where parameter.listSchema != nil {
             if let list = arguments[parameter.name] as? [Any], let data = try? JSONSerialization.data(withJSONObject: list) {
@@ -123,7 +124,7 @@ extension AgentDoor {
             }
         }
         if let refusal = Self.wronglyTyped(arguments) { return Self.refusedResult(refusal) }
-        return Self.toolResult(run(tool, query: Self.query(arguments)))
+        return Self.toolResult(run(tool, query: Self.query(arguments), as: accessID))
     }
 
     /// What the 2026-07-28 headers say against the body: the revision, the method and, for a call, the tool. nil when they agree.
@@ -139,6 +140,11 @@ extension AgentDoor {
             guard header == tool else { return "Mcp-Name \(header) is not the request's \(tool)." }
         }
         return nil
+    }
+
+    /// The instructions, and for an access that may only look, that it may.
+    private func mcpInstructions(for accessID: String) -> String {
+        mayRun(accessID) ? mcpInstructions : mcpInstructions + " This access may only look: the tools that are not read-only are refused."
     }
 
     var mcpInstructions: String {
