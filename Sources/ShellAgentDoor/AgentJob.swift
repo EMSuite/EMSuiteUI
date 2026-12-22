@@ -228,7 +228,8 @@ extension AgentDoor {
             guard let arguments = stated as? [String: Any] else { return problem("arguments must be an object.") }
             guard arguments["window"] == nil else { return problem("leave out window: the job's steps run in the job's window.") }
             guard arguments["scale"] == nil else { return problem("\(name) takes no scale.") }
-            if let refusal = Self.wronglyTyped(arguments) { return problem(refusal) }
+            // Here as well as in `problem(with:)`: an unknown input given as null is not in the query.
+            if let refusal = tool.unknownInput(in: arguments.keys) ?? Self.wronglyTyped(arguments) { return problem(refusal) }
             let query = Self.query(arguments)
             if let refusal = tool.problem(with: query) { return problem(refusal) }
             steps.append(AgentJob.Step(tool: tool, query: query))

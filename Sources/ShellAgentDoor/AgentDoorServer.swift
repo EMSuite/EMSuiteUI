@@ -197,7 +197,7 @@ enum AgentPortProbe {
     static func isAnswered(_ port: UInt16) async -> Bool {
         guard port != 0, let endpoint = NWEndpoint.Port(rawValue: port) else { return false }
         let connection = NWConnection(host: .ipv4(.loopback), port: endpoint, using: .tcp)
-        let answered = await withCheckedContinuation { continuation in
+        let answered: Bool = await withCheckedContinuation { continuation in
             let answer = AgentPortAnswer(continuation)
             connection.stateUpdateHandler = { new in
                 onMainQueue {

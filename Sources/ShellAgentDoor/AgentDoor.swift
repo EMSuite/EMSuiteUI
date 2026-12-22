@@ -78,6 +78,10 @@ public final class AgentDoor {
     }
     @ObservationIgnored private var server: AgentDoorServer?
     @ObservationIgnored private var askedForPreferredPort = false
+    /// Counts the openings, so a look at the port that outlives its opening is dropped.
+    @ObservationIgnored private var opening = 0
+    /// This door has listened on the app's port, so its own closing socket may still answer there.
+    @ObservationIgnored private var heldPreferredPort = false
     @ObservationIgnored private var tools: [AgentTool] = []
 
     private struct Enrolled {
@@ -230,6 +234,7 @@ public final class AgentDoor {
 
     private func open() {
         guard server == nil else { return }
+        opening += 1
         requestCount = 0
         portWasTaken = false
         reloadAccesses()
@@ -262,6 +267,7 @@ public final class AgentDoor {
         case .starting:
             status = .starting
         case .listening(let port):
+            if port == preferredPort { heldPreferredPort = true }
             status = .listening(port: port)
         case .failed(let why):
             server?.onStateChange = nil
@@ -283,7 +289,10 @@ public final class AgentDoor {
     /// a program of another account too. So once another program holds the port, every key handed out before is shut out. The commands
     /// that carry them name that port and do not reach the app any more, so nothing that still works is lost.
     private func shutOutIfThePortIsTaken() async {
-        guard await AgentPortProbe.isAnswered(preferredPort) else { return }
+        let asked = opening
+        if heldPreferredPort { try? await Task.sleep(for: .seconds(1)) }   // the door's own old listener has closed by then
+        guard opening == asked, server != nil, await AgentPortProbe.isAnswered(preferredPort) else { return }
+        guard opening == asked, server != nil else { return }
         let reason = "Another program took \(appName)'s port."
         portWasTaken = true
         reloadToken()

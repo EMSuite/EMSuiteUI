@@ -346,6 +346,32 @@ nonisolated final class AgentDoorTests: XCTestCase {
         XCTAssertTrue(AgentDoorSettingsSection.portTakenText(appName: "TestApp", port: port).contains("port \(port)"))
     }
 
+    /// Off and on in quick succession, the door may find its own closing listener on the port. That is no stranger.
+    /// Red under: the look at the port without the wait for the door's own socket, when the second opening loses the race.
+    @MainActor func testTheDoorIsNoStrangerToItself() async throws {
+        let first = AgentDoor(appName: "TestApp", appVersion: "1.0", preferredPort: 0, defaults: Self.freshDefaults())
+        first.setEnabled(true)
+        let free = try await waitUntilOpen(first)
+        first.setEnabled(false)
+        try await Task.sleep(for: .milliseconds(300))
+
+        let door = AgentDoor(appName: "TestApp", appVersion: "1.0", preferredPort: free, defaults: Self.freshDefaults())
+        door.anotherCopyRuns = { false }
+        door.noteTokenHandedOut()
+        let token = door.token
+        defer { door.setEnabled(false) }
+        for _ in 0..<5 {
+            door.setEnabled(true)
+            _ = try await waitUntilOpen(door)
+            door.setEnabled(false)
+        }
+        door.setEnabled(true)
+        _ = try await waitUntilOpen(door)
+        try await Task.sleep(for: .milliseconds(1500))
+        XCTAssertFalse(door.portWasTaken)
+        XCTAssertEqual(door.token, token)
+    }
+
     @MainActor func testAPortIsAnsweredOnlyWhileSomeoneListens() async throws {
         let door = AgentDoor(appName: "TestApp", appVersion: "1.0", preferredPort: 0, defaults: Self.freshDefaults())
         door.setEnabled(true)

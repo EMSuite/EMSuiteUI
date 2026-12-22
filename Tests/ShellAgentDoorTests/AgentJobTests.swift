@@ -131,6 +131,7 @@ nonisolated final class AgentJobTests: XCTestCase {
             (fit(9), "order must be between 1 and 5"),
             (["tool": "run_fit"], "order is required"),
             (["tool": "run_fit", "arguments": ["order": 1, "ordre": 2]], "run_fit takes no ordre"),
+            (["tool": "run_fit", "arguments": ["order": 1, "ordre": NSNull()] as [String: Any]], "run_fit takes no ordre"),
             (["tool": "run_fit", "arguments": ["order": 1, "window": "w1"]], "leave out window"),
             (["tool": "run_steps", "arguments": ["steps": []]], "cannot be a step"),
             (["tool": "get_picture"], "answers with a picture"),

@@ -164,13 +164,18 @@ public struct AgentTool {
         !name.isEmpty && name.allSatisfy { $0.isASCII && ($0.isLowercase || $0.isNumber || $0 == "_") }
     }
 
-    /// The first input `query` names that the tool does not have, else the first of its parameters that `query` leaves out or gets wrong,
-    /// in words; nil when all are fine. `window` and `scale` are the door's own, and do no harm on a tool that needs neither.
-    func problem(with query: [String: String]) -> String? {
+    /// The first of `names` that is no input of the tool, in words; nil when it has them all. `window` and `scale` are the door's own,
+    /// and do no harm on a tool that needs neither.
+    func unknownInput(in names: some Sequence<String>) -> String? {
         let known = Set(parameters.map(\.name)).union(["window", "scale"])
-        if let extra = query.keys.sorted().first(where: { !known.contains($0) }) {
-            return "\(name) takes no \(extra)." + (parameters.isEmpty ? "" : " It takes \(parameters.map(\.name).joined(separator: ", ")).")
-        }
+        guard let extra = names.sorted().first(where: { !known.contains($0) }) else { return nil }
+        return "\(name) takes no \(extra)." + (parameters.isEmpty ? "" : " It takes \(parameters.map(\.name).joined(separator: ", ")).")
+    }
+
+    /// The first input `query` names that the tool does not have, else the first of its parameters that `query` leaves out or gets wrong,
+    /// in words; nil when all are fine.
+    func problem(with query: [String: String]) -> String? {
+        if let unknown = unknownInput(in: query.keys) { return unknown }
         return parameters.lazy.compactMap { $0.problem(with: query[$0.name]) }.first
     }
 

@@ -93,7 +93,7 @@ public struct AgentDoorSettingsSection: View {
     }
 
     static func portTakenText(appName: String, port: UInt16) -> String {
-        "Another program on this Mac uses port \(port), \(appName)'s own. It may have been sent the key of an agent you connected, so "
+        "Another program on this Mac, or \(appName) in another person's login, uses port \(port), \(appName)'s own. It may have been sent the key of an agent you connected, so "
             + "earlier connection commands and accesses no longer work. Quit that program, turn agent access off and on, and connect your agent again."
     }
 

@@ -125,7 +125,8 @@ extension AgentDoor {
                 arguments[parameter.name] = String(decoding: data, as: UTF8.self)
             }
         }
-        if let refusal = Self.wronglyTyped(arguments) { return Self.refusedResult(refusal) }
+        // Here as well as in `run`: an unknown input given as null is not in the query.
+        if let refusal = tool.unknownInput(in: arguments.keys) ?? Self.wronglyTyped(arguments) { return Self.refusedResult(refusal) }
         return Self.toolResult(run(tool, query: Self.query(arguments), as: accessID))
     }
 
