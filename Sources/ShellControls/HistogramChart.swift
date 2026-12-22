@@ -73,6 +73,11 @@ public struct HistogramChart: View {
         return shown.formatted(.number.locale(locale).grouping(.never).precision(.significantDigits(1...4)))
     }
 
+    @Environment(\.roomyControls) private var isRoomy
+
+    /// The numbers under the bars: caption-sized, or a step under body in a roomy inspector (EMSuiteUI#295).
+    private var readoutFont: Font { isRoomy ? .callout.monospacedDigit() : .caption2.monospaced() }
+
     private var isWindowed: Bool { rangeLo.wrappedValue > 0 || rangeHi.wrappedValue < 1 }
 
     public var body: some View {
@@ -106,7 +111,7 @@ public struct HistogramChart: View {
                     Spacer()
                     readout(HistogramWindowRules.statisticsCaptions[2], statistics.maximum)
                 }
-                .font(.caption2.monospaced())
+                .font(readoutFont)
                 .foregroundStyle(.secondary)
 
                 if statistics.maximum > statistics.minimum {
@@ -118,7 +123,7 @@ public struct HistogramChart: View {
                         Spacer()
                         edgeReadout(isLow: false, statistics: statistics)
                     }
-                    .font(.caption2.monospaced())
+                    .font(readoutFont)
                     .foregroundStyle(.secondary)
                 }
             }
@@ -131,8 +136,8 @@ public struct HistogramChart: View {
                     Text(HistogramWindowRules.logSwitchTitle)
                 }
                 .toggleStyle(.switch)
-                .controlSize(.mini)
-                .font(.caption2)
+                .controlSize(isRoomy ? .regular : .mini)
+                .font(isRoomy ? .callout : .caption2)
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("histogram.log")
                 Spacer(minLength: 0)
@@ -140,7 +145,7 @@ public struct HistogramChart: View {
                     Button("Reset Range") {
                         if let reset { reset() } else { rangeLo.wrappedValue = 0; rangeHi.wrappedValue = 1 }
                     }
-                    .font(.caption2)
+                    .font(isRoomy ? .callout : .caption2)
                     .buttonStyle(.link)
                     .help("Show the full range of values again")
                 }
@@ -240,6 +245,8 @@ public struct HistogramChart: View {
                     editingLow = isLow
                 } label: {
                     Text(valueText(edge))
+                        .frame(minWidth: isRoomy ? RoomyMetrics.target : nil, minHeight: isRoomy ? RoomyMetrics.target : nil)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("Click to type the window's \(isLow ? "low" : "high") value")

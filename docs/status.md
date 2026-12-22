@@ -12,7 +12,7 @@ at `github.com/EMSuite/...` (the old org address only redirected).
 - The controls (`ShellControls`, `ShellInspector`): zoom and pan (the wheel zooms or pans by Settings, `ScrollWheelMode`; View > Pan Left, Right, Up, Down with ⌃⌘ and an arrow), `NumericField` (typing the shown text over a finer stored
   value sets it), `PaneFooter`, `ScaleBar`, colorbar, `HistogramChart` (the data's min · mean · max under fixed captions, the window's
   edges beneath them, the Log y-axis switch in its footer), `SegmentedControl` and `SegmentedPicker` (a segment can be
-  disabled, with its reason), the inspector row kit (on/off rows are `InspectorSwitchRow`; a host sets `inspectorDensity` to `.roomy` for 44-pt rows with large controls on one grouped ground, the default `.regular` is the Mac size).
+  disabled, with its reason), the inspector row kit (on/off rows are `InspectorSwitchRow`; a host sets `inspectorDensity` to `.roomy` for 44-pt rows, buttons and segmented controls on one grouped ground and a larger histogram readout, the default `.regular` is the Mac size).
 - Picture tools (`ShellControls`, opt-in per pane; 4DSTEM Studio uses none): `pictureTools(_:selection:)` puts the app's tools beside the
   picture as a strip of icons with words, targets of at least 44 pt, one in hand; `pictureZoomControl(_:)` puts Zoom Out, Fit and Zoom In
   in its trailing bottom corner, and `PaneFooter` keeps the scale bar and the colour key clear of them; `PictureToolLine` names the tool in
@@ -51,6 +51,7 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   histogram and percentiles, the colour mix), `set_eds_display` (named colours, a colour-blind-safe set, colormap, window,
   percentile clip, gamma, Reset Range, the mix, the figure's switches) and `get_eds_figure` (the maps as Maps as PNG… draws them,
   all or a chosen few side by side).
+  An app that sets `AgentDoor.jobHost` also has `run_steps`, `get_job` and `cancel_job`: a list of its tools run as one job.
 - Snapshot tests (`ShellSnapshotTesting`, test support for this package and the apps): a view drawn in light and dark and
   compared with its committed PNG on CI's macos-26 leg; new and changed pictures are attached to the pull request.
 - The Help menu (`ShellHelp`, since 0.14.0; the crash and hang reports since 0.15.0): `HelpCommands` puts the support page, the documentation and Report a Problem… in place of the

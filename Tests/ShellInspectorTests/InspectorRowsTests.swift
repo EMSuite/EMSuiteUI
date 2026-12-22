@@ -1,3 +1,4 @@
+import ShellControls
 import SwiftUI
 import XCTest
 @testable import ShellInspector
@@ -151,6 +152,25 @@ nonisolated final class InspectorDensityTests: XCTestCase {
     @MainActor func testARoomySectionsTitleRowIsATarget() {
         let section = InspectorSection("Display", expanded: .constant(false)) { InspectorValueRow("A", "1") }
         XCTAssertGreaterThanOrEqual(height(section, .roomy), 44)
+    }
+
+    /// The buttons themselves, not only their row: the row less its own padding. Red under: a system-sized button in a tall row.
+    @MainActor func testARoomyButtonIsATarget() {
+        let inset = 2 * InspectorDensity.roomy.notePadding
+        XCTAssertEqual(height(InspectorActionRow { Button("Run") {} }, .roomy) - inset, 44, accuracy: 2)
+        XCTAssertLessThan(height(InspectorActionRow { Button("Run") {} }, .regular), 36)
+    }
+
+    @MainActor func testTheSharedControlsFollowTheDensity() {
+        let picker = SegmentedPicker(label: "Mode", items: [(0, .title("Dark")), (1, .title("Bright"))], selection: .constant(0))
+        XCTAssertGreaterThanOrEqual(height(picker, .roomy), 44)
+        XCTAssertLessThan(height(picker, .regular), 36)
+        var environment = EnvironmentValues()
+        XCTAssertFalse(environment.roomyControls)
+        environment.inspectorDensity = .roomy
+        XCTAssertTrue(environment.roomyControls)
+        environment.inspectorDensity = .regular
+        XCTAssertFalse(environment.roomyControls)
     }
 
     @MainActor func testTheDensitysNumbers() {

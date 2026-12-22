@@ -133,16 +133,46 @@ public struct SegmentedPicker<T: Hashable>: View {
     private let label: String
     private let items: [(T, SegmentedControl.Segment)]
     private let selection: Binding<T>
+    @Environment(\.roomyControls) private var isRoomy
+    @Environment(\.isEnabled) private var isEnabled
 
     public init(label: String, items: [(T, SegmentedControl.Segment)], selection: Binding<T>) {
         self.label = label; self.items = items; self.selection = selection
     }
 
+    /// Roomy (EMSuiteUI#295): the control at its largest size in a 44-pt row, and a tap above or below it picks the segment it is in line
+    /// with, so the target is 44 pt high though AppKit draws the control lower.
     public var body: some View {
-        SegmentedControl(label: label, segments: items.map(\.1),
-                         selection: Binding(get: { SegmentedMapping.index(of: selection.wrappedValue, in: items.map(\.0)) },
-                                            set: { if let value = SegmentedMapping.value(at: $0, in: items.map(\.0)) { selection.wrappedValue = value } }))
-            .frame(maxWidth: .infinity)
+        if isRoomy {
+            control
+                .controlSize(.extraLarge)
+                .frame(maxWidth: .infinity, minHeight: RoomyMetrics.target)
+                .background {
+                    GeometryReader { area in
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture { location in tap(at: location.x, width: area.size.width) }
+                            .allowsHitTesting(isEnabled)
+                    }
+                    .accessibilityHidden(true)
+                }
+        } else {
+            control.frame(maxWidth: .infinity)
+        }
+    }
+
+    private var control: SegmentedControl { SegmentedControl(label: label, segments: items.map(\.1), selection: index) }
+
+    /// The selection as a segment's index.
+    private var index: Binding<Int> {
+        Binding(get: { SegmentedMapping.index(of: selection.wrappedValue, in: items.map(\.0)) },
+                set: { if let value = SegmentedMapping.value(at: $0, in: items.map(\.0)) { selection.wrappedValue = value } })
+    }
+
+    private func tap(at x: CGFloat, width: CGFloat) {
+        guard let segment = SegmentedMapping.segment(at: x, width: width, count: items.count) else { return }
+        let picked = SegmentedMapping.pick(segment, among: items.map(\.1), current: index.wrappedValue)
+        if picked != index.wrappedValue { index.wrappedValue = picked }
     }
 }
 
@@ -150,6 +180,11 @@ public struct SegmentedPicker<T: Hashable>: View {
 nonisolated enum SegmentedMapping {
     /// The segment of `value`, -1 when it is not among `values`.
     static func index<T: Hashable>(of value: T, in values: [T]) -> Int { values.firstIndex(of: value) ?? -1 }
+    /// The segment under `x` in a control `width` wide of `count` equal segments; nil outside it.
+    static func segment(at x: CGFloat, width: CGFloat, count: Int) -> Int? {
+        guard count > 0, width > 0, x >= 0, x < width else { return nil }
+        return min(Int(x / width * CGFloat(count)), count - 1)
+    }
     /// The value of segment `index`; nil for none or out of range.
     static func value<T>(at index: Int, in values: [T]) -> T? { values.indices.contains(index) ? values[index] : nil }
     /// The control's spoken help: each segment that is off, with its reason ("MLLS off: the fit arrives later."); nil when all are on.

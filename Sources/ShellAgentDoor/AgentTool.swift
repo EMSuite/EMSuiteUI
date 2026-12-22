@@ -60,8 +60,18 @@ public struct AgentParameter {
         self.required = required
     }
 
+    /// A list the door itself reads (`run_steps`), which arrives as JSON text; nil for every input an app names.
+    private(set) var listSchema: [String: Any]?
+
+    /// A required list of `item`s (a JSON schema), at most `maximum` of them.
+    init(_ name: String, listOf item: [String: Any], maximum: Int, summary: String) {
+        self.init(name, .text, summary: summary, required: true)
+        listSchema = ["type": "array", "items": item, "minItems": 1, "maxItems": maximum, "description": summary]
+    }
+
     /// The schema of this input.
     var schema: [String: Any] {
+        if let listSchema { return listSchema }
         var schema: [String: Any] = ["description": summary]
         switch kind {
         case .number(let range):
@@ -150,6 +160,11 @@ public struct AgentTool {
 
     nonisolated static func isValidName(_ name: String) -> Bool {
         !name.isEmpty && name.allSatisfy { $0.isASCII && ($0.isLowercase || $0.isNumber || $0 == "_") }
+    }
+
+    /// The first of its parameters that `query` leaves out or gets wrong, in words; nil when all are fine.
+    func problem(with query: [String: String]) -> String? {
+        parameters.lazy.compactMap { $0.problem(with: query[$0.name]) }.first
     }
 
     /// The tool as MCP's `tools/list` describes one: name, title, description, input schema, and annotations (read-only, or acting
