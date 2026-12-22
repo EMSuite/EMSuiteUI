@@ -2,6 +2,13 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). MacEMUI follows semantic versioning; before 1.0.0 a minor version may break the API, and its Migration paragraph says how.
 
+## [0.27.0](https://github.com/EMSuite/EMSuiteUI/compare/0.26.0...0.27.0) (2026-12-22)
+
+
+### Features
+
+* the shared EDS room can put its region tools beside the maps and leave out its Export section, opt-in per app ([#315](https://github.com/EMSuite/EMSuiteUI/issues/315)) ([f451b48](https://github.com/EMSuite/EMSuiteUI/commit/f451b48cf6ab039c31e291a6c48ea84101d60f38))
+
 ## [0.26.0](https://github.com/EMSuite/EMSuiteUI/compare/0.25.0...0.26.0) (2026-12-22)
 
 
