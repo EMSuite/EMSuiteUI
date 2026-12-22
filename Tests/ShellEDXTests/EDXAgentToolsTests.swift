@@ -5,6 +5,7 @@
 //
 
 import XCTest
+import SpectroCore
 import SpectroEDX
 @testable import ShellAgentDoor
 @testable import ShellEDXModel
@@ -77,6 +78,53 @@ nonisolated final class EDXAgentToolsTests: XCTestCase {
         XCTAssertEqual(session.region, .wholeMap)
         withExtendedLifetime(window) {}
         withExtendedLifetime(empty) {}
+    }
+
+    /// The Quantification and Fitting settings through set_eds (EMSuiteUI#313). Mutation: a setting is not written, a refused call
+    /// changes something, or get_eds does not state the method - red.
+    @MainActor func testAnAgentSetsTheQuantificationMethod() async throws {
+        let session = EDXSession(host: .test)
+        await session.bind(EDXSessionTests.source()).value
+        await session.settled()
+        let window = Window(session)
+        let door = door(window)
+        func method(_ answer: (refused: Bool, json: [String: Any], text: String)) throws -> [String: Any] {
+            try XCTUnwrap(answer.json["method"] as? [String: Any], answer.text)
+        }
+        XCTAssertEqual(try method(call(door, "get_eds"))["continuum"] as? String, "polynomial", "the default is stated")
+
+        let before = session.method
+        XCTAssertTrue(try call(door, "set_eds", ["continuum": "al_k_edge", "fit_to_kev": 0.1]).refused, "below the lowest range")
+        XCTAssertTrue(try call(door, "set_eds", ["continuum": "al_k_edge", "thickness_sigma_nm": 5]).refused, "no thickness yet")
+        XCTAssertEqual(session.method, before, "a refused call changes nothing")
+
+        let set = try call(door, "set_eds", ["continuum": "al_k_edge", "beam_energy_kev": 120, "thickness_nm": 80, "thickness_sigma_nm": 5,
+                                             "estimator": "poisson", "lock_axis": true, "fit_to_kev": 9, "absorption": false])
+        XCTAssertFalse(set.refused, set.text)
+        await session.settled()
+        XCTAssertEqual(session.method.background, .empiricalWithAlEdge)
+        XCTAssertEqual(session.beamEnergy, 120)
+        XCTAssertEqual(session.method.thickness, QuantificationMethod.Thickness(nanometres: 80, sigmaNanometres: 5))
+        XCTAssertEqual(session.method.estimator, .poissonMaximumLikelihood)
+        XCTAssertEqual(session.method.lockEnergyAxis, true)
+        XCTAssertEqual(session.method.fitToKeV, 9)
+        XCTAssertFalse(session.method.absorptionCorrection)
+        let stated = try method(set)
+        XCTAssertEqual(stated["continuum"] as? String, "al_k_edge")
+        XCTAssertEqual(stated["fit_to_kev"] as? Double, 9)
+
+        XCTAssertFalse(try call(door, "set_eds", ["beam_energy_kev": 0, "thickness_nm": 0, "fit_to_kev": 0, "lock_axis": false]).refused)
+        await session.settled()
+        XCTAssertNil(session.method.beamEnergyKeV, "back to the file's")
+        XCTAssertNil(session.method.thickness)
+        XCTAssertNil(session.method.fitToKeV)
+        XCTAssertNil(session.method.lockEnergyAxis)
+        XCTAssertEqual(session.method.background, .empiricalWithAlEdge, "a setting not given stays")
+
+        await session.bind(EDXSessionTests.source(origin: .gmsDM4)).value
+        await session.settled()
+        XCTAssertTrue(try call(door, "set_eds", ["absorption": true]).refused, "a GMS file has no detector geometry")
+        withExtendedLifetime(window) {}
     }
 
     /// The Workspace menu's Polygon Region Tool, Line Tool and Pin Region through set_eds (EMSuite/Electron-Microscopy-Studio#885).
