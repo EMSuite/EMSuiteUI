@@ -554,7 +554,7 @@ public struct AdjustmentSlider: View {
             }
         }
         .modifier(InspectorRowDensity(regularControlSize: nil))
-        .inspectorHelpPopover(help, isOpen: $isHelpOpen, reset: defaultValue == nil ? nil : resetToDefault)
+        .inspectorHelpPopover(help, isOpen: $isHelpOpen, reset: offeredReset)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(label)
         .accessibilityValue(Text(value, format: format))
@@ -612,7 +612,7 @@ public struct AdjustmentSlider: View {
                 .fixedSize()
                 .onTapGesture(count: 2, perform: resetToDefault)
             if defaultValue != nil {
-                text.help(InspectorHelp.text(help).map { "\($0)\nDouble-click to reset" } ?? "Double-click to reset")
+                text.help(resetHoverText)
             } else {
                 text
             }
@@ -626,6 +626,19 @@ public struct AdjustmentSlider: View {
         } else {
             Slider(value: $value, in: range)
         }
+    }
+
+    /// The label's hover text where a double click resets it. Typed here: as one expression in the view, with literals that could
+    /// be a `String`, a `LocalizedStringKey` or a `Text`, the compiler gave up on it.
+    private var resetHoverText: String {
+        guard let text = InspectorHelp.text(help) else { return "Double-click to reset" }
+        return "\(text)\nDouble-click to reset"
+    }
+
+    /// The reset, where there is a default to reset to.
+    private var offeredReset: (() -> Void)? {
+        guard defaultValue != nil else { return nil }
+        return { resetToDefault() }
     }
 
     private func resetToDefault() {
