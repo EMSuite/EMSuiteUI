@@ -6,7 +6,8 @@ and the App Store build has the whole door. Tools look; a tool that acts runs on
 
 ## The pieces
 
-- `ShellAgentDoor` (this package): the listener (Network.framework, 127.0.0.1 only), who may ask, the token and the connection command, the list of
+- `ShellAgentDoor` (this package): the listener (Network.framework, 127.0.0.1 only), who may ask, the token and the connection command,
+  named accesses, the list of
   open windows, the routes, and the Settings section. It knows no app: an app registers its tools (`AgentTool`) and enrols each
   window with a one-line summary.
 - `ShellEDXAgent` (this package): the shared EDS room's tools (`get_eds`, `set_eds`, `run_eds`), written once; an app registers
@@ -55,22 +56,64 @@ http_headers = { "Authorization" = "Bearer <token from Settings > Agents>" }
   takes the door's plain JSON answers without an event stream. If pictures do not reach the model, the agent judges by
   numbers: `get_pattern_values`, `get_detected_disks`, `get_window`.
 
+## Named access
+
+An app that passes `accessList: true` to `AgentDoorSettingsSection` shows "Who has access" under the switches: one row each with
+name, scope, end, last use and Revoke. New Access… makes one:
+
+- **Scope.** Look only, or look and run. Look only refuses every tool that acts, `run_steps` included, whatever "Let agents run
+  analyses" says. That switch stays the limit for all.
+- **End.** 1, 7, 30 (the default) or 90 days, or 1 year. There is none without an end.
+- **Key.** 32 random bytes, handed over once, when the access is made: Save Configuration… or Copy Connection Command. The
+  preferences keep its SHA-256 only. No Keychain: a hash is no secret, and there is no prompt to answer.
+- **Refusals.** An expired or revoked key gets a 401 that says which. A wrong one gets the general 401 and learns nothing. The last 20
+  revoked accesses are remembered for this. One seen expired stays shut when the clock is set back.
+- **Jobs.** A job of `run_steps` is seen and cancelled only by the access that started it. Revoke ends its jobs at once and stops the
+  step in progress; so does its end, which a job checks before each step and while one runs.
+
+The connection command's token is the first row once it was copied or used. It looks and runs and has no end, as before named accesses,
+and one from an earlier version stays good. Revoke there does what New Token does: the token is replaced, whoever had it is shut out,
+its jobs end, and the row is gone until the new command is copied. Named accesses are not touched.
+Two running copies of the app share all this: each reads the token and the list again at every request and every step of a job.
+
+Save Configuration… writes a file for Claude Code, read with `--mcp-config` or as a project's `.mcp.json`. The file holds the key:
+**never commit it** (put `.mcp.json` in `.gitignore`).
+
+```json
+{
+  "mcpServers" : {
+    "mac4dstem" : {
+      "headers" : { "Authorization" : "Bearer <key>" },
+      "type" : "http",
+      "url" : "http://127.0.0.1:47811/mcp"
+    }
+  }
+}
+```
+
+It is written with mode 600 (Settings says so when the disk does not keep that) and replaces the file the person picks, whole or not
+at all: it is not merged into a configuration that has other servers. Other clients have formats of their own (VS Code a `servers`
+object, Codex TOML, above): give them the address and the key by hand. It names the port in use, so save it while the app has its
+own. A key also works wherever this page says token: in Codex's file, and in the Claude desktop extension.
+
 ## Security
 
 - Off by default. The switch is in the app's Settings > Agents and says what an agent can and cannot do.
 - Listens on 127.0.0.1 with `acceptLocalOnly`: no other computer reaches it.
 - A bearer token, 32 random bytes, made once and kept in the app's preferences until the person presses New Token (which shuts
-  out every copy of the old). The person hands it to the agent with Settings > Agents > Copy Connection Command, as sandboxed
+  out every copy of the old). Beside it, named accesses that expire, of which only hashes are kept (above). The person hands it to the agent with Settings > Agents > Copy Connection Command, as sandboxed
   Mac apps hand out an API key. Nothing is written for a helper to find: a sandboxed app's container is closed to other
   programs (macOS answers "Operation not permitted").
 - The app's own port first (mac4DSTEM 47811, macTEM 47812), so the command stays good; another when it is taken, shown in the pane.
 - A request with an `Origin` header (a web page) is refused, and so is one whose `Host` is not `127.0.0.1:<port>` or
-  `localhost:<port>` (DNS rebinding). The token is compared in constant time.
+  `localhost:<port>` (DNS rebinding). The token and the hashes of the named keys are compared in constant time.
 - Tools that act (an app passes `acts: true`) change a window as its own controls do. They run only while the second switch
   ("Let agents run analyses", `AgentDoor.runsAllowed`, off by default) is on, only through `/mcp`, never from a GET, and only
   with inputs that pass their `AgentParameter` schema. MCP lists them with `readOnlyHint: false` and `destructiveHint: false`,
-  so the agent's client asks the person before each call. The app keeps one run at a time (it refuses while busy), lets Stop
+  so the agent's client can ask the person before each call; whether it does is the client's setting, not the door's. The app keeps one run at a time (it refuses while busy), lets Stop
   cancel it, and never deletes or overwrites a file.
+- A copied command is marked concealed (`org.nspasteboard.ConcealedType`, which clipboard managers skip) and stays off Universal
+  Clipboard. It is not cleared after a while.
 - The `/v1` routes are GETs and `/mcp` takes one JSON-RPC message per POST. One request per connection, headers capped at 16 KB, bodies at 1 MB, chunked
   bodies refused, at most 16 connections, each closed after 20 s.
 
@@ -115,7 +158,8 @@ AgentTool(name: "run_disk_detection", title: "Run disk detection", summary: "Det
 }
 ```
 
-The app sets `door.runsAllowed` from its own preference and passes `runs:` and `canRun:` to `AgentDoorSettingsSection`.
+The app sets `door.runsAllowed` from its own preference and passes `runs:` and `canRun:` to `AgentDoorSettingsSection`
+(and `accessList: true` for the list of named accesses).
 
 ## A list of steps as one job
 
@@ -135,7 +179,8 @@ The rules:
   and the picture tools (`.windowPicture`) cannot be steps; a step whose answer turns out to be a picture fails the job.
 - The job stops at the first step that is refused or fails, and says why. Stop in the window ends the step, and so the job.
 - The steps name no window. They run in the job's window; when a step opens a new one and the app says so, the job goes on there.
-- One job per window (a step that goes on in another job's window ends its job), at most 100 steps, the last 20 jobs remembered until the app quits. Closing the door or New Token ends the jobs.
+- One job per window (a step that goes on in another job's window ends its job), at most 100 steps, the last 20 jobs remembered until the app quits. Closing the door ends the
+  jobs; New Token, a revoke or an access's end ends those of that access.
 
 ```swift
 door.jobHost = AgentJobHost(stepState: { window, answer in

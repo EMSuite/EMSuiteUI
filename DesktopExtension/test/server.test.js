@@ -12,7 +12,7 @@ const { doorFrom, serve } = require('../server/index.js');
 const token = 'ab'.repeat(32);
 
 /// A door that answers like the app's: 401 without the token, 202 for a notification, else the method echoed back.
-function standInDoor() {
+function standInDoor(refusal = '') {
   const seen = [];
   const server = http.createServer((request, response) => {
     let body = '';
@@ -20,7 +20,7 @@ function standInDoor() {
     request.on('end', () => {
       seen.push({ headers: request.headers, body });
       if (request.headers.authorization !== `Bearer ${token}`) {
-        response.writeHead(401).end('{"error":"token"}');
+        response.writeHead(401).end(refusal);
         return;
       }
       const message = JSON.parse(body);
@@ -85,6 +85,15 @@ test('a wrong token, a closed door and no connection each answer with what to do
 
   const quiet = await exchange({ token, port }, [JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })]);
   assert.deepEqual(quiet, [], 'a notification gets no answer, even when the door is closed');
+});
+
+test("the door's reason for a refusal reaches the person", async () => {
+  const why = 'The access "Lab" has expired. The person can make a new one in macEM\'s Settings > Agents.';
+  const { server, port } = await standInDoor(JSON.stringify({ error: why }));
+  const [refused] = await exchange({ token: 'cd'.repeat(32), port }, [JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })]);
+  server.close();
+  assert.ok(refused.error.message.includes(why), refused.error.message);
+  assert.doesNotMatch(refused.error.message, /press Copy Connection Command/, 'not sent to the token without an end');
 });
 
 test('a line that is not JSON gets a parse error', async () => {

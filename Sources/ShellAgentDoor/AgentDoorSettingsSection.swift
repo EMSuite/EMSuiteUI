@@ -6,10 +6,9 @@
 //
 //  Copy Connection Command puts the line that registers the app with Claude Code as an MCP server, address and token included,
 //  on the clipboard (`AgentDoor.connectionCommand`): the person pastes it into Terminal once. New Token shuts out whoever had the old.
-//  AppKit: `NSPasteboard`, the clipboard, which SwiftUI cannot write on macOS.
+//  An app that passes `accessList: true` also shows who has access, one row each, and makes named ones (`AgentAccessSection`).
 //
 
-import AppKit
 import SwiftUI
 
 public struct AgentDoorSettingsSection: View {
@@ -18,16 +17,20 @@ public struct AgentDoorSettingsSection: View {
     private let canSee: String
     private let runs: Binding<Bool>?
     private let canRun: String?
+    private let accessList: Bool
     @State private var copied = false
 
     /// `canSee` finishes "an agent you run on this Mac can read what <app>'s windows show: ...", in the app's words. An app with
     /// tools that act passes `runs` (its preference for `AgentDoor.runsAllowed`) and `canRun`, which finishes "it can also ...".
-    public init(door: AgentDoor, isOn: Binding<Bool>, canSee: String, runs: Binding<Bool>? = nil, canRun: String? = nil) {
+    /// `accessList` adds the list of who has access, with New Access…; without it the section is the switches and the one token.
+    public init(door: AgentDoor, isOn: Binding<Bool>, canSee: String, runs: Binding<Bool>? = nil, canRun: String? = nil,
+                accessList: Bool = false) {
         self.door = door
         _isOn = isOn
         self.canSee = canSee
         self.runs = runs
         self.canRun = canRun
+        self.accessList = accessList
     }
 
     public var body: some View {
@@ -46,9 +49,10 @@ public struct AgentDoorSettingsSection: View {
             LabeledContent("Connect Claude Code") {
                 HStack {
                     Button(copied ? "Copied" : "Copy Connection Command") {
+                        door.reloadToken()
                         guard let command = door.connectionCommand() else { return }
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(command, forType: .string)
+                        AgentClipboard.copy(command)
+                        door.noteTokenHandedOut()
                         copied = true
                     }
                     .disabled(door.connectionCommand() == nil)
@@ -60,11 +64,14 @@ public struct AgentDoorSettingsSection: View {
                     .accessibilityIdentifier("settings.agents.newToken")
                 }
             }
-            Text(Self.explanation(appName: door.appName, canSee: canSee, canRun: runs == nil ? nil : canRun, lists: door.jobHost != nil))
+            Text(Self.explanation(appName: door.appName, canSee: canSee, canRun: runs == nil ? nil : canRun, lists: door.jobHost != nil,
+                                  accessList: accessList))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
         .onChange(of: door.status) { copied = false }
+        .onChange(of: door.token) { copied = false }   // the list's Revoke makes a new token too
+        if accessList { AgentAccessSection(door: door) }
     }
 
     /// The status row's words. Pure, so it is tested.
@@ -79,15 +86,20 @@ public struct AgentDoorSettingsSection: View {
         }
     }
 
-    static func explanation(appName: String, canSee: String, canRun: String? = nil, lists: Bool = false) -> String {
-        let asks = lists ? "step, or once for a whole list of steps; " : "step, "
+    static func explanation(appName: String, canSee: String, canRun: String? = nil, lists: Bool = false,
+                            accessList: Bool = false) -> String {
+        // The door marks which tools act; whether the agent then asks is its client's choice, so nothing is promised here.
+        let asks = lists ? "step, or once for a whole list of steps, " : "step "
         let reach = canRun.map {
-            "With \"Let agents run analyses\" on, it can also \($0), as the window's own controls do: your agent asks you before each "
-                + asks + "one runs at a time, Stop in the window cancels it, and no file is deleted or overwritten. "
+            "With \"Let agents run analyses\" on, it can also \($0), as the window's own controls do. Whether your agent asks you before each "
+                + asks + "is the agent's own setting, not \(appName)'s; one runs at a time, Stop in the window cancels it, and no file is deleted or overwritten. "
         } ?? "It cannot change anything. "
+        // With the list, New Token shuts out the connection command only.
+        let shutOut = accessList ? "press Revoke in the list below to shut out an agent you gave access. "
+            : "press New Token to shut out a command you gave away. "
         return "While this is on, an agent you run on this Mac (Claude, Codex) can read what \(appName)'s windows show through MCP: "
             + "\(canSee). " + reach + "Copy the connection command and paste it into Terminal once; "
-            + "it holds the door's token, so keep it to yourself, and press New Token to shut out a command you gave away. "
+            + "it holds the door's token, so keep it to yourself, and " + shutOut
             + "Nothing leaves this Mac, and other computers cannot reach the app."
     }
 }

@@ -6,8 +6,8 @@
 //
 //  Most tools look at a window and answer; they change nothing. A tool that `acts` runs something in a window as the window's own
 //  controls do (starts an analysis, sets a parameter): the door runs it only while the person allows it (`AgentDoor.runsAllowed`,
-//  the second switch in Settings > Agents), only through MCP, and lists it as not read-only, so the agent's client asks the person
-//  before each call. No tool deletes or overwrites a file.
+//  the second switch in Settings > Agents), only through MCP, and lists it as not read-only, so the agent's client can ask the
+//  person before each call (whether it does is the client's setting). No tool deletes or overwrites a file.
 //
 
 import CoreGraphics
@@ -30,6 +30,8 @@ public struct AgentToolCall {
     public let scale: Int
     /// Every query item of the call, as sent.
     public let arguments: [String: String]
+    /// Who asks: a named access, or the connection command's token.
+    var accessID = AgentAccess.connectionID
 }
 
 /// One input a tool takes besides `window` and `scale`, in MCP's schema: what an agent may send, checked before the tool runs.

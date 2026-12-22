@@ -61,6 +61,16 @@ function rpcError(id, message) {
   return { jsonrpc: '2.0', id, error: { code: -32000, message } };
 }
 
+/// The reason in a refusal's body, `{"error": "..."}`; null when there is none.
+function refusalIn(body) {
+  try {
+    const { error } = JSON.parse(body);
+    return typeof error === 'string' && error ? error : null;
+  } catch {
+    return null;
+  }
+}
+
 /// What to write back for one message the client sent: a JSON-RPC answer, or null (a notification, or the client's response).
 async function answer(door, line) {
   let message;
@@ -82,6 +92,9 @@ async function answer(door, line) {
     return rpcError(id, `${app} is not answering on port ${door.port}: open ${app} and turn on Settings > Agents.`);
   }
   if (reply.status === 401) {
+    // The door says why (an access that expired or was revoked, a wrong token).
+    const why = refusalIn(reply.body);
+    if (why) return rpcError(id, `${app}: ${why} Then paste its connection command into this extension's settings in Claude.`);
     return rpcError(id, `${app} refused the token. In ${app}, Settings > Agents, press Copy Connection Command and paste it into this extension's settings in Claude again (New Token changes it).`);
   }
   try {

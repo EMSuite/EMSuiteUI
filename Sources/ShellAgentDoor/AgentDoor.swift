@@ -8,7 +8,8 @@
 //  Off until the person turns it on (`AgentDoorSettingsSection`, bound to a preference the app keeps). While on, the app listens
 //  on 127.0.0.1 only, on the app's own port (`preferredPort`, another when that one is taken), and answers only requests that
 //  carry its token. The token is made once and kept in the app's preferences, so a connection command stays good; the person
-//  makes a new one in Settings, which shuts out whoever had the old. The app is an MCP server itself (`/mcp`, MCP's Streamable
+//  makes a new one in Settings, which shuts out whoever had the old. Beside it the person can make named keys that expire, look only
+//  or look and run, each revoked by itself (`AgentAccess.swift`). The app is an MCP server itself (`/mcp`, MCP's Streamable
 //  HTTP transport, `AgentMCP.swift`): the Settings section's Copy Connection Command (`connectionCommand`) registers its address
 //  and token with Claude Code, and nothing is installed beside the app, so the App Store build has the whole door. Nothing
 //  leaves the Mac and the app sends nothing by itself.
@@ -52,6 +53,11 @@ public final class AgentDoor {
     public let preferredPort: UInt16
     /// The token a request must carry: 32 random bytes as hex, made once and kept (`defaults`) until `makeNewToken`.
     public private(set) var token: String
+    /// Whether the token has left the app: its command was copied, or a request came with it. A token nobody holds is not listed.
+    private(set) var tokenHandedOut: Bool
+    private(set) var tokenLastUsed: Date?
+    /// The named accesses, revoked ones too (`AgentAccess.swift`).
+    var allAccesses: [AgentAccess]
     /// Whether a tool that acts may run: the second switch in Settings > Agents, off until the person turns it on (the app keeps
     /// the preference and sets this). Off, such a tool is listed but refused with a sentence that says how to allow it.
     public var runsAllowed = false
@@ -59,7 +65,7 @@ public final class AgentDoor {
     /// door has no jobs.
     @ObservationIgnored public var jobHost: AgentJobHost?
 
-    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored private var server: AgentDoorServer?
     @ObservationIgnored private var askedForPreferredPort = false
     @ObservationIgnored private var tools: [AgentTool] = []
@@ -76,7 +82,12 @@ public final class AgentDoor {
     /// How often a job asks the app whether its step is done; a test asks faster.
     @ObservationIgnored var jobPollInterval: Duration = .milliseconds(250)
 
+    /// The clock, for what expires; a test sets its own.
+    @ObservationIgnored var now: () -> Date = { Date() }
+
     static let tokenKey = "agentDoor.token"
+    static let tokenUnusedKey = "agentDoor.token.notHandedOut"
+    static let tokenLastUsedKey = "agentDoor.token.lastUsed"
 
     /// `defaults` keeps the token (the app's own preferences; a test passes its own suite).
     public init(appName: String, appVersion: String, preferredPort: UInt16, defaults: UserDefaults = .standard) {
@@ -84,19 +95,56 @@ public final class AgentDoor {
         self.appVersion = appVersion
         self.preferredPort = preferredPort
         self.defaults = defaults
+        allAccesses = Self.keptAccesses(in: defaults)
         if let kept = defaults.string(forKey: Self.tokenKey), Self.isToken(kept) {
             token = kept
+            // No mark: a token from before the marks, which someone may hold.
+            tokenHandedOut = !defaults.bool(forKey: Self.tokenUnusedKey)
+            tokenLastUsed = defaults.object(forKey: Self.tokenLastUsedKey) as? Date
         } else {
-            token = Self.makeToken()
-            defaults.set(token, forKey: Self.tokenKey)
+            let made = Self.makeToken()
+            token = made
+            tokenHandedOut = false
+            tokenLastUsed = nil
+            defaults.set(made, forKey: Self.tokenKey)
+            defaults.set(true, forKey: Self.tokenUnusedKey)
         }
     }
 
-    /// A new token: whoever had the old one is shut out, their jobs end, and the connection command must be copied again.
+    /// A new token: whoever had the old one is shut out, their jobs end, and the connection command must be copied again. The named
+    /// accesses stay.
     public func makeNewToken() {
-        cancelJobs(message: "The person made a new token.")
+        cancelJobs(of: AgentAccess.connectionID, message: "The person made a new token.")
         token = Self.makeToken()
+        tokenHandedOut = false
+        tokenLastUsed = nil
         defaults.set(token, forKey: Self.tokenKey)
+        defaults.set(true, forKey: Self.tokenUnusedKey)
+        defaults.removeObject(forKey: Self.tokenLastUsedKey)
+    }
+
+    /// Reads the token again: New Token or Revoke in a second running copy of the app shuts the old one out here too, and ends its jobs.
+    func reloadToken() {
+        guard let kept = defaults.string(forKey: Self.tokenKey), Self.isToken(kept), kept != token else { return }
+        token = kept
+        tokenHandedOut = !defaults.bool(forKey: Self.tokenUnusedKey)
+        tokenLastUsed = defaults.object(forKey: Self.tokenLastUsedKey) as? Date
+        cancelJobs(of: AgentAccess.connectionID, message: "The person made a new token.")
+    }
+
+    /// The connection command was copied: from now on someone may hold the token.
+    func noteTokenHandedOut() {
+        guard !tokenHandedOut else { return }
+        tokenHandedOut = true
+        defaults.removeObject(forKey: Self.tokenUnusedKey)
+    }
+
+    func noteTokenUse() {
+        noteTokenHandedOut()
+        guard isNews(tokenLastUsed) else { return }
+        let used = now()
+        tokenLastUsed = used
+        defaults.set(used, forKey: Self.tokenLastUsedKey)
     }
 
     nonisolated static func isToken(_ text: String) -> Bool {
@@ -129,9 +177,12 @@ public final class AgentDoor {
 
     /// What registers this app with Claude Code as an MCP server over HTTP, with the door's address and token; nil while the door
     /// is not open. Nothing else is installed: the app is the server.
-    public func connectionCommand() -> String? {
+    public func connectionCommand() -> String? { connectionCommand(secret: token) }
+
+    /// The same with the key of a named access.
+    func connectionCommand(secret: String) -> String? {
         guard let mcpURL else { return nil }
-        return "claude mcp add --transport http \(serverName) \(mcpURL) --header \"Authorization: Bearer \(token)\""
+        return "claude mcp add --transport http \(serverName) \(mcpURL) --header \"Authorization: Bearer \(secret)\""
     }
 
     // MARK: Tools
@@ -168,6 +219,7 @@ public final class AgentDoor {
     private func open() {
         guard server == nil else { return }
         requestCount = 0
+        reloadAccesses()
         askedForPreferredPort = true
         listen(on: preferredPort)
     }
@@ -259,21 +311,29 @@ public final class AgentDoor {
     /// Answers one request: the gate first, then the route.
     func respond(to request: AgentHTTPRequest) -> AgentHTTPResponse {
         guard case .listening(let port) = status else { return .error(503, "The agent door is closed.") }
-        if let refusal = AgentDoorGate.refusal(for: request, token: token, port: port) { return refusal }
-        requestCount += 1
-        return route(request)
+        return answer(request, port: port)
     }
 
-    /// Which answer a request gets, the gate passed.
-    func route(_ request: AgentHTTPRequest) -> AgentHTTPResponse {
-        if request.path == "/mcp" { return mcpResponse(to: request) }
+    func answer(_ request: AgentHTTPRequest, port: UInt16) -> AgentHTTPResponse {
+        switch admit(request, port: port) {
+        case .success(let accessID):
+            requestCount += 1
+            return route(request, as: accessID)
+        case .failure(let refusal):
+            return refusal.response
+        }
+    }
+
+    /// Which answer a request gets, the gate passed. `accessID` says who asks; left out (tests), the connection command's token.
+    func route(_ request: AgentHTTPRequest, as accessID: String = AgentAccess.connectionID) -> AgentHTTPResponse {
+        if request.path == "/mcp" { return mcpResponse(to: request, as: accessID) }
         guard request.method == "GET" else { return .error(405, "Every /v1 route is a GET; tools that act run through MCP (POST /mcp).") }
         let parts = request.path.split(separator: "/").map(String.init)
         let tools = allTools
         switch parts {
         case ["v1"]:
             return .json(["app": appName, "app_version": appVersion, "api": Self.apiVersion,
-                          "access": tools.contains(where: \.acts) && runsAllowed ? "look and run" : "read-only",
+                          "access": tools.contains(where: \.acts) && runsAllowed && mayRun(accessID) ? "look and run" : "read-only",
                           "tools": tools.map(\.name)])
         case ["v1", "tools"]:
             return .json(["tools": tools.map(\.descriptor)])
@@ -282,13 +342,17 @@ public final class AgentDoor {
                 return .error(404, "No tool \(path[2]). GET /v1/tools lists them.")
             }
             guard !tool.acts else { return .error(405, "\(tool.name) changes a window, so it runs through MCP (POST /mcp), not a GET.") }
-            return run(tool, query: request.query)
+            return run(tool, query: request.query, as: accessID)
         default:
             return .error(404, "Unknown path. GET /v1 says what this door answers.")
         }
     }
 
-    func run(_ tool: AgentTool, query: [String: String]) -> AgentHTTPResponse {
+    func run(_ tool: AgentTool, query: [String: String], as accessID: String) -> AgentHTTPResponse {
+        if tool.acts, !mayRun(accessID) {
+            return .error(403, "This access lets an agent look but not run analyses, so \(tool.name) was not run. The person can make "
+                + "one that runs in \(appName)'s Settings > Agents.")
+        }
         // Ending a job is always allowed: the switch may have gone off while it ran.
         if tool.acts, !runsAllowed, tool.name != Self.cancelJobName {
             return .error(403, "\(appName) lets agents look but not run analyses. The person can allow it with "
@@ -302,7 +366,7 @@ public final class AgentDoor {
             case .failure(let refusal): return refusal.response
             }
         }
-        let call = AgentToolCall(window: window, scale: Self.scale(query["scale"]), arguments: query)
+        let call = AgentToolCall(window: window, scale: Self.scale(query["scale"]), arguments: query, accessID: accessID)
         switch tool.run(call) {
         case .json(let object): return .json(object)
         case .encodedJSON(let data): return .json(encoded: data)
