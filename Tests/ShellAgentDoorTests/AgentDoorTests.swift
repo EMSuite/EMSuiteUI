@@ -3,6 +3,7 @@
 
 import CoreGraphics
 import Foundation
+import Network
 import XCTest
 @testable import ShellAgentDoor
 
@@ -54,6 +55,12 @@ nonisolated final class AgentDoorTests: XCTestCase {
         XCTAssertTrue(malformed("POST / HTTP/1.1\r\nContent-Length: many\r\n\r\n"))
         XCTAssertTrue(malformed("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"))
         XCTAssertTrue(malformed("POST / HTTP/1.1\r\nContent-Length: \(AgentHTTP.maximumBodyBytes + 1)\r\n\r\n"))
+        // Two of a header that decides who may ask or where the request ends (EMSuiteUI#128); two of another are nobody's business.
+        for twice in ["Host: a\r\nhost: b", "Authorization: Bearer a\r\nAuthorization: Bearer b", "Origin:\r\nOrigin: a",
+                      "Content-Length: 0\r\nContent-Length: 0"] {
+            XCTAssertTrue(malformed("GET / HTTP/1.1\r\n\(twice)\r\n\r\n"), twice)
+        }
+        XCTAssertFalse(malformed("GET / HTTP/1.1\r\nAccept: a\r\nAccept: b\r\n\r\n"))
         XCTAssertTrue(malformed("GET /" + String(repeating: "a", count: AgentHTTP.maximumHeaderBytes + 10)), "headers that never end are cut off")
     }
 
@@ -82,6 +89,7 @@ nonisolated final class AgentDoorTests: XCTestCase {
         func status(_ request: AgentHTTPRequest) -> Int? { AgentDoorGate.refusal(for: request, token: "secret", port: 5000)?.status }
         XCTAssertNil(status(request()))
         XCTAssertNil(status(request(host: "localhost:5000")))
+        XCTAssertNil(status(request(host: "LocalHost:5000")), "a host name has no case")
         XCTAssertEqual(status(request(token: nil)), 401)
         XCTAssertEqual(status(request(token: "secreT")), 401)
         XCTAssertEqual(status(request(token: "secret-and-more")), 401)
@@ -164,6 +172,21 @@ nonisolated final class AgentDoorTests: XCTestCase {
         let list = try XCTUnwrap(try object(two.route(request("/v1/tools/list_windows")))["windows"] as? [[String: Any]])
         XCTAssertEqual(list.map { $0["id"] as? String }, ["w1", "w2"])
         XCTAssertEqual(list.map { $0["file_name"] as? String }, ["a.h5", "b.h5"])
+    }
+
+    /// A misspelt input is named, never ignored: the call would run with a setting the agent did not choose (EMSuiteUI#128).
+    /// `window` and `scale` are the door's own and pass everywhere, as clients add them to every call.
+    /// Red under: `AgentTool.problem(with:)` without its first check.
+    @MainActor func testAnInputTheToolDoesNotHaveIsRefused() throws {
+        let door = door([Probe("a.h5")])
+        let wrong = door.route(request("/v1/tools/get_file", query: ["file": "b.h5"]))
+        XCTAssertEqual(wrong.status, 400)
+        XCTAssertEqual(try object(wrong)["error"] as? String, "get_file takes no file.")
+        XCTAssertEqual(door.route(request("/v1/tools/list_windows", query: ["window": "w1", "scale": "2"])).status, 200)
+        let tool = AgentTool(name: "run_fit", title: "Fit", summary: "Fits.", input: .window,
+                             parameters: [AgentParameter("order", .number(1...5), summary: "The order.")], acts: true) { _ in .json([:]) }
+        XCTAssertEqual(tool.problem(with: ["ordre": "2"]), "run_fit takes no ordre. It takes order.")
+        XCTAssertNil(tool.problem(with: ["order": "2", "window": "w1"]))
     }
 
     @MainActor func testAPictureScaleIsOneTwoOrThree() throws {
@@ -295,6 +318,68 @@ nonisolated final class AgentDoorTests: XCTestCase {
         XCTAssertNotEqual(other, free)
     }
 
+    /// Another program on the app's port may have been sent the keys given out before: they are shut out and the pane says so. A second
+    /// copy of the same app is no stranger, and a port nobody answers on was taken by nobody (EMSuite#202).
+    /// Red under: the fallback to another port without `shutOutIfThePortIsTaken`, or that without `anotherCopyRuns`.
+    @MainActor func testAStrangerOnTheAppsPortShutsOutTheKeysGivenOut() async throws {
+        let stranger = AgentDoor(appName: "Other", appVersion: "1.0", preferredPort: 0, defaults: Self.freshDefaults())
+        stranger.setEnabled(true)
+        defer { stranger.setEnabled(false) }
+        let port = try await waitUntilOpen(stranger)
+
+        for copyRuns in [true, false] {
+            let door = AgentDoor(appName: "TestApp", appVersion: "1.0", preferredPort: port, defaults: Self.freshDefaults())
+            door.anotherCopyRuns = { copyRuns }
+            door.noteTokenHandedOut()
+            let token = door.token
+            let access = door.createAccess(name: "Reader", scope: .look).access
+            door.setEnabled(true)
+            defer { door.setEnabled(false) }
+            let other = try await waitUntilOpen(door)
+            XCTAssertNotEqual(other, port)
+            for _ in 0..<(copyRuns ? 25 : 250) where !door.portWasTaken { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertEqual(door.portWasTaken, !copyRuns)
+            XCTAssertEqual(door.token == token, copyRuns)
+            XCTAssertEqual(door.tokenHandedOut, copyRuns)
+            XCTAssertEqual(door.accesses.first { $0.id == access.id }?.standing(at: Date()) == .active, copyRuns)
+        }
+        XCTAssertTrue(AgentDoorSettingsSection.portTakenText(appName: "TestApp", port: port).contains("port \(port)"))
+    }
+
+    @MainActor func testAPortIsAnsweredOnlyWhileSomeoneListens() async throws {
+        let door = AgentDoor(appName: "TestApp", appVersion: "1.0", preferredPort: 0, defaults: Self.freshDefaults())
+        door.setEnabled(true)
+        let port = try await waitUntilOpen(door)
+        let open = await AgentPortProbe.isAnswered(port)
+        XCTAssertTrue(open)
+        door.setEnabled(false)
+        try await Task.sleep(for: .milliseconds(300))
+        let shut = await AgentPortProbe.isAnswered(port)
+        XCTAssertFalse(shut)
+    }
+
+    /// A program that opens connections and says nothing does not keep an agent out (EMSuiteUI#128).
+    /// Red under: the newcomer turned away at the cap, as before.
+    @MainActor func testSilentConnectionsMakeRoomForAnAgent() async throws {
+        let server = AgentDoorServer { _ in .json(["here": true]) }
+        server.start()
+        defer { server.stop() }
+        for _ in 0..<250 where server.state == .starting { try await Task.sleep(for: .milliseconds(20)) }
+        guard case .listening(let port) = server.state else { throw DoorDidNotOpen(status: "\(server.state)") }
+        let silent = try (0..<AgentDoorServer.maximumConnections).map { _ in
+            NWConnection(host: .ipv4(.loopback), port: try XCTUnwrap(NWEndpoint.Port(rawValue: port)), using: .tcp)
+        }
+        defer { silent.forEach { $0.cancel() } }
+        silent.forEach { $0.start(queue: .main) }
+        for _ in 0..<250 where server.connectionCount < silent.count { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(server.connectionCount, silent.count)
+
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/v1"))
+        let (_, response) = try await URLSession(configuration: .ephemeral).data(from: url)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertLessThanOrEqual(server.connectionCount, AgentDoorServer.maximumConnections)
+    }
+
     /// The command registers the app itself as an HTTP MCP server: its address on the port in use and the token; none while the
     /// door is shut.
     @MainActor func testTheConnectionCommandCarriesPortAndToken() async throws {
@@ -405,6 +490,9 @@ nonisolated final class AgentDoorTests: XCTestCase {
         XCTAssertEqual(try code(try modern("tools/list", version: "2099-01-01")), -32022)
         let unsupported = try object(try modern("tools/list", version: "2099-01-01"))
         XCTAssertNotNil(((unsupported["error"] as? [String: Any])?["data"] as? [String: Any])?["supported"])
+        let older = try object(try modern("tools/list", version: "2025-06-18"))
+        let offered = ((older["error"] as? [String: Any])?["data"] as? [String: Any])?["supported"] as? [String]
+        XCTAssertEqual(offered, ["2026-07-28", "2025-11-25", "2025-03-26"], "a revision just refused is not offered again")
         XCTAssertEqual(try code(try modern("tools/list", capabilities: false)), -32602)
         XCTAssertEqual(try code(try modern("tools/list", headers: ["mcp-method": "tools/list"])), -32020, "no revision header")
         XCTAssertEqual(try code(try modern("tools/list", headers: ["mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call"])),

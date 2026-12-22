@@ -77,7 +77,8 @@ its jobs end, and the row is gone until the new command is copied. Named accesse
 Two running copies of the app share all this: each reads the token and the list again at every request and every step of a job.
 
 Save Configuration… writes a file for Claude Code, read with `--mcp-config` or as a project's `.mcp.json`. The file holds the key:
-**never commit it** (put `.mcp.json` in `.gitignore`).
+**never commit it** (put `.mcp.json` in `.gitignore`). It is also the way in where Terminal does not find `claude`: a sandboxed app cannot
+see the person's PATH, so the copied command always says plain `claude`.
 
 ```json
 {
@@ -105,8 +106,13 @@ own. A key also works wherever this page says token: in Codex's file, and in the
   Mac apps hand out an API key. Nothing is written for a helper to find: a sandboxed app's container is closed to other
   programs (macOS answers "Operation not permitted").
 - The app's own port first (mac4DSTEM 47811, macTEM 47812), so the command stays good; another when it is taken, shown in the pane.
+- An agent sends its key to that port whoever listens there. So when another program holds it (a connection is answered, and no other
+  copy of the app runs), the token and every named access given out before are shut out and the pane says so. This closes the key for
+  later; it cannot take back what was sent.
+- The loopback address is the whole Mac's, not one account's: on a Mac where several people are signed in at once, another person's program
+  can take the port or call it. The key keeps it from reading; Settings says to leave the door off there.
 - A request with an `Origin` header (a web page) is refused, and so is one whose `Host` is not `127.0.0.1:<port>` or
-  `localhost:<port>` (DNS rebinding). The token and the hashes of the named keys are compared in constant time.
+  `localhost:<port>` in any case (DNS rebinding), and so is one that gives `Host`, `Origin`, `Authorization` or `Content-Length` twice. The token and the hashes of the named keys are compared in constant time.
 - Tools that act (an app passes `acts: true`) change a window as its own controls do. They run only while the second switch
   ("Let agents run analyses", `AgentDoor.runsAllowed`, off by default) is on, only through `/mcp`, never from a GET, and only
   with inputs that pass their `AgentParameter` schema. MCP lists them with `readOnlyHint: false` and `destructiveHint: false`,
@@ -115,7 +121,9 @@ own. A key also works wherever this page says token: in Codex's file, and in the
 - A copied command is marked concealed (`org.nspasteboard.ConcealedType`, which clipboard managers skip) and stays off Universal
   Clipboard. It is not cleared after a while.
 - The `/v1` routes are GETs and `/mcp` takes one JSON-RPC message per POST. One request per connection, headers capped at 16 KB, bodies at 1 MB, chunked
-  bodies refused, at most 16 connections, each closed after 20 s.
+  bodies refused, at most 16 connections, each closed after 20 s; one more takes the place of the oldest that has not sent its request.
+- An input a tool does not have is refused by name, in a call as in a job's step; `window` and `scale` pass on every tool.
+- Tools run on the main actor, one at a time, while the window waits: a tool that takes longer starts a run and answers at once.
 
 ## Routes
 

@@ -28,7 +28,8 @@ final class AgentDoorServer {
         case failed(String)
     }
 
-    /// More than this many connections at once are turned away (one agent asks one question at a time).
+    /// At most this many connections at once (one agent asks one question at a time). One more takes the place of the oldest that has
+    /// not sent its request, so a program that only opens connections cannot keep an agent out.
     static let maximumConnections = 16
 
     private(set) var state: State = .stopped
@@ -36,6 +37,9 @@ final class AgentDoorServer {
 
     private var listener: NWListener?
     private var connections: [ObjectIdentifier: AgentDoorConnection] = [:]
+    /// The connections open now, oldest first.
+    private var order: [ObjectIdentifier] = []
+    var connectionCount: Int { connections.count }
     private let handler: (AgentHTTPRequest) -> AgentHTTPResponse
 
     /// `handler` answers one request; it is called on the main actor.
@@ -73,6 +77,7 @@ final class AgentDoorServer {
         listener = nil
         for connection in Array(connections.values) { connection.close() }
         connections.removeAll()
+        order.removeAll()
         set(.stopped)
     }
 
@@ -98,11 +103,16 @@ final class AgentDoorServer {
     }
 
     private func accept(_ connection: NWConnection) {
-        guard connections.count < Self.maximumConnections else { connection.cancel(); return }
+        if connections.count >= Self.maximumConnections {
+            guard let idle = order.lazy.compactMap({ self.connections[$0] }).first(where: { !$0.answered }) else { connection.cancel(); return }
+            idle.close()
+        }
         let handled = AgentDoorConnection(connection, respond: handler) { [weak self] closed in
             self?.connections[ObjectIdentifier(closed)] = nil
+            self?.order.removeAll { $0 == ObjectIdentifier(closed) }
         }
         connections[ObjectIdentifier(handled)] = handled
+        order.append(ObjectIdentifier(handled))
         handled.start()
     }
 }
@@ -115,7 +125,7 @@ final class AgentDoorConnection {
     private let respond: (AgentHTTPRequest) -> AgentHTTPResponse
     private let onClose: (AgentDoorConnection) -> Void
     private var buffer = Data()
-    private var answered = false
+    private(set) var answered = false
     private var closed = false
 
     init(_ connection: NWConnection, respond: @escaping (AgentHTTPRequest) -> AgentHTTPResponse,
@@ -176,5 +186,45 @@ final class AgentDoorConnection {
         connection.send(content: response.serialized(), completion: .contentProcessed { [weak self] _ in
             onMainQueue { self?.close() }
         })
+    }
+}
+
+/// Whether a program on this Mac listens on a loopback port. A port can also be refused to the app while its own last connections run out,
+/// with nobody on it.
+enum AgentPortProbe {
+    static let timeout: TimeInterval = 2
+
+    static func isAnswered(_ port: UInt16) async -> Bool {
+        guard port != 0, let endpoint = NWEndpoint.Port(rawValue: port) else { return false }
+        let connection = NWConnection(host: .ipv4(.loopback), port: endpoint, using: .tcp)
+        let answered = await withCheckedContinuation { continuation in
+            let answer = AgentPortAnswer(continuation)
+            connection.stateUpdateHandler = { new in
+                onMainQueue {
+                    switch new {
+                    case .ready: answer.give(true)
+                    case .waiting, .failed, .cancelled: answer.give(false)
+                    default: break
+                    }
+                }
+            }
+            connection.start(queue: .main)
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { onMainQueue { answer.give(false) } }
+        }
+        connection.stateUpdateHandler = nil
+        connection.cancel()
+        return answered
+    }
+}
+
+/// Answers a continuation once, whichever comes first.
+private final class AgentPortAnswer {
+    private var continuation: CheckedContinuation<Bool, Never>?
+
+    init(_ continuation: CheckedContinuation<Bool, Never>) { self.continuation = continuation }
+
+    func give(_ answered: Bool) {
+        continuation?.resume(returning: answered)
+        continuation = nil
     }
 }

@@ -466,5 +466,6 @@ nonisolated final class AgentAccessTests: XCTestCase {
         let listed = AgentDoorSettingsSection.explanation(appName: "TestApp", canSee: "maps", accessList: true)
         XCTAssertTrue(listed.contains("press Revoke in the list below"))
         XCTAssertFalse(listed.contains("New Token"))
+        XCTAssertTrue(listed.contains("shared Mac"), "who else reaches the port is said (EMSuite#202)")
     }
 }

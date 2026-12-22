@@ -27,6 +27,7 @@
 //  The sandbox needs `com.apple.security.network.server` for the listener.
 //
 
+import AppKit
 import Foundation
 import Observation
 
@@ -65,7 +66,16 @@ public final class AgentDoor {
     /// door has no jobs.
     @ObservationIgnored public var jobHost: AgentJobHost?
 
+    /// Another program holds the app's port, so what an agent sent there may be known to it: the token and the accesses given out
+    /// before are shut out (EMSuite#202). True until the door opens again.
+    public private(set) var portWasTaken = false
+
     @ObservationIgnored let defaults: UserDefaults
+    /// Whether the app's port is held by another copy of this app (the same person's, with the same keys); a test sets its own.
+    @ObservationIgnored var anotherCopyRuns: () -> Bool = {
+        guard let id = Bundle.main.bundleIdentifier else { return false }
+        return NSRunningApplication.runningApplications(withBundleIdentifier: id).contains { $0 != .current }
+    }
     @ObservationIgnored private var server: AgentDoorServer?
     @ObservationIgnored private var askedForPreferredPort = false
     @ObservationIgnored private var tools: [AgentTool] = []
@@ -113,8 +123,10 @@ public final class AgentDoor {
 
     /// A new token: whoever had the old one is shut out, their jobs end, and the connection command must be copied again. The named
     /// accesses stay.
-    public func makeNewToken() {
-        cancelJobs(of: AgentAccess.connectionID, message: "The person made a new token.")
+    public func makeNewToken() { makeNewToken(because: "The person made a new token.") }
+
+    private func makeNewToken(because reason: String) {
+        cancelJobs(of: AgentAccess.connectionID, message: reason)
         token = Self.makeToken()
         tokenHandedOut = false
         tokenLastUsed = nil
@@ -219,6 +231,7 @@ public final class AgentDoor {
     private func open() {
         guard server == nil else { return }
         requestCount = 0
+        portWasTaken = false
         reloadAccesses()
         askedForPreferredPort = true
         listen(on: preferredPort)
@@ -258,11 +271,25 @@ public final class AgentDoor {
             if askedForPreferredPort {
                 askedForPreferredPort = false
                 listen(on: nil)
+                if !anotherCopyRuns() { Task { await shutOutIfThePortIsTaken() } }
                 return
             }
             cancelJobs(message: "The agent door closed.")
             status = .failed(why)
         }
+    }
+
+    /// An agent sends its key to the app's port with its first request, whoever listens there: on a Mac with several people signed in,
+    /// a program of another account too. So once another program holds the port, every key handed out before is shut out. The commands
+    /// that carry them name that port and do not reach the app any more, so nothing that still works is lost.
+    private func shutOutIfThePortIsTaken() async {
+        guard await AgentPortProbe.isAnswered(preferredPort) else { return }
+        let reason = "Another program took \(appName)'s port."
+        portWasTaken = true
+        reloadToken()
+        if tokenHandedOut { makeNewToken(because: reason) }
+        reloadAccesses()
+        for access in accesses where access.standing(at: now()) == .active { revokeAccess(access.id, because: reason) }
     }
 
     /// 32 random bytes as hex, from the system's generator.

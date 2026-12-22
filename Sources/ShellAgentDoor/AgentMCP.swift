@@ -80,7 +80,9 @@ extension AgentDoor {
                                 headers: [String: String], as accessID: String) -> AgentHTTPResponse {
         guard Self.mcpModernVersions.contains(version) else {
             return .json(Self.rpcError(id, -32022, "Unsupported protocol version",
-                                       data: ["supported": Self.mcpModernVersions + Self.mcpProtocolVersions, "requested": version]),
+                                       // An older revision asked for in the new shape is refused, so it is not offered again.
+                                       data: ["supported": (Self.mcpModernVersions + Self.mcpProtocolVersions).filter { $0 != version },
+                                              "requested": version]),
                          status: 400)
         }
         guard meta[Self.metaCapabilitiesKey] is [String: Any] else {
