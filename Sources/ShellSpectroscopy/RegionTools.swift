@@ -1,0 +1,44 @@
+//
+//  RegionTools.swift
+//  Role: the region tools as a strip beside a room's maps (EMSuiteUI#314): the mapping from `RegionTool` to the picture tools of
+//        `ShellControls`, and the maps with the strip at their leading edge and the tool in hand named above them. The EDS room hosts
+//        it when the app sets `EDXRoomState.toolsBesideMaps`; an app's own map room (EELS) hosts it with `regionTools`.
+//
+
+import ShellControls
+import ShellLayout
+import SwiftUI
+
+extension RegionTool {
+    /// The tool as a picture's strip draws it: its word, symbol and hint, on ⌃⌘0 (Select) to ⌃⌘4 (Line).
+    ///
+    /// - Parameters:
+    ///   - room: The room's prefix in the accessibility identifier: "edx" gives "edx.tool.rectangle".
+    public func pictureTool(room: String) -> PictureTool<RegionTool> {
+        let key: KeyEquivalent = switch self {
+        case .pointer: "0"
+        case .rectangle: "1"
+        case .ellipse: "2"
+        case .polygon: "3"
+        case .line: "4"
+        }
+        return PictureTool(id: self, title: title, systemImage: symbolName, instruction: hint,
+                           shortcut: KeyboardShortcut(key, modifiers: [.command, .control]), accessibilityIdentifier: "\(room).tool.\(rawValue)")
+    }
+}
+
+extension View {
+    /// Puts the region tools beside these maps, and the tool in hand with its instruction in a line above them.
+    ///
+    /// - Parameters:
+    ///   - room: See `RegionTool.pictureTool(room:)`.
+    ///   - answersShortcuts: See `PictureToolStrip`: false where a menu has the same keys.
+    public func regionTools(_ selection: Binding<RegionTool>, room: String, answersShortcuts: Bool = true) -> some View {
+        VStack(spacing: 0) {
+            PictureToolLine(selection.wrappedValue.pictureTool(room: room))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: LayoutPolicy.paneHeaderHeight)
+            self.pictureTools(RegionTool.allCases.map { $0.pictureTool(room: room) }, selection: selection, answersShortcuts: answersShortcuts)
+        }
+    }
+}
