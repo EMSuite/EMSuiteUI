@@ -342,6 +342,7 @@ public struct InspectorRow<Content: View>: View {
     private let content: Content
     /// Pairs the label with the control, so VoiceOver reads the control by the row's label (EMSuiteUI#126).
     @Namespace private var pair
+    @State private var isHelpOpen = false
 
     public init(_ label: String, help: String? = nil, emphasized: Bool = false, @ViewBuilder content: () -> Content) {
         self.label = label
@@ -357,7 +358,7 @@ public struct InspectorRow<Content: View>: View {
             // when this shared a fixed width with the control. Labels are
             // short by design; the control adapts instead (`ViewThatFits`,
             // compressing pickers).
-            InspectorRowLabel(name: label, help: help) {
+            InspectorRowLabel(name: label, help: help, isOpen: $isHelpOpen) {
                 Text(label)
                     .fontWeight(emphasized ? .semibold : .regular)
                     .fixedSize()
@@ -365,10 +366,10 @@ public struct InspectorRow<Content: View>: View {
             }
             Spacer(minLength: 0)
             content
-                .inspectorHint(help)
                 .accessibilityLabeledPair(role: .content, id: "row", in: pair)
         }
         .modifier(InspectorRowDensity(regularControlSize: .regular))
+        .inspectorHelpPopover(help, isOpen: $isHelpOpen)
         .inspectorHelp(help)
     }
 }
@@ -424,6 +425,8 @@ public struct InspectorValueRow: View {
     private let value: String
     private let help: String?
     private let mono: Bool
+    @State private var isHelpOpen = false
+    @Environment(\.inspectorDensity) private var density
 
     public init(_ label: String, _ value: String, help: String? = nil, mono: Bool = false) {
         self.label = label
@@ -435,7 +438,7 @@ public struct InspectorValueRow: View {
     public var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                InspectorRowLabel(name: label, help: help) { Text(label) }
+                InspectorRowLabel(name: label, help: help, isOpen: $isHelpOpen) { Text(label) }
                     .fixedSize()
                 Spacer(minLength: 0)
                 // Ahead of the spacer, or the row splits evenly and a value
@@ -444,15 +447,18 @@ public struct InspectorValueRow: View {
                     .layoutPriority(1)
             }
             VStack(alignment: .leading, spacing: 2) {
-                InspectorRowLabel(name: label, help: help) { Text(label) }
+                InspectorRowLabel(name: label, help: help, isOpen: $isHelpOpen) { Text(label) }
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    // The label's own line is its target here, so it does not reach into the value or the row above.
+                    .frame(minHeight: InspectorHelp.opens(help, density: density) ? 44 : nil)
                     .help(InspectorHelp.text(help).map { "\(label): \($0)" } ?? label)
                 valueText
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .modifier(InspectorRowDensity(regularControlSize: nil))
+        .inspectorHelpPopover(help, isOpen: $isHelpOpen)
         .inspectorHelp(help)
     }
 
@@ -461,7 +467,7 @@ public struct InspectorValueRow: View {
         // exact text on hover.
         let shown = mono ? ProvenanceValueText.display(value) : value
         return Text(shown)
-            .inspectorHelp(mono ? value : nil)
+            .hoverText(mono ? value : nil)
             // Identifiers and provenance values stay on one line (middle
             // truncation keeps both ends); the full text is on hover.
             .lineLimit(mono ? 1 : nil)
@@ -496,6 +502,7 @@ public struct AdjustmentSlider: View {
     private let format: FloatingPointFormatStyle<Double>
     private let unit: String?
     private let defaultValue: Double?
+    @State private var isHelpOpen = false
     @Environment(\.inspectorDensity) private var density
 
     public init(
@@ -547,11 +554,14 @@ public struct AdjustmentSlider: View {
             }
         }
         .modifier(InspectorRowDensity(regularControlSize: nil))
-        .inspectorHelp(help)
+        .inspectorHelpPopover(help, isOpen: $isHelpOpen, reset: defaultValue == nil ? nil : resetToDefault)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(label)
         .accessibilityValue(Text(value, format: format))
-        .inspectorHint(help)
+        .inspectorHelp(help)
+        .modifier(NamedActionModifier(name: InspectorHelp.buttonName(label), isOffered: InspectorHelp.opens(help, density: density)) {
+            isHelpOpen = true
+        })
         // The combined element is not the slider: it takes the slider's increment and decrement
         // itself (VoiceOver's VO-Up/Down, the Accessibility Keyboard), one step or a tenth of
         // the range at a time (EMSuiteUI#126).
@@ -565,7 +575,7 @@ public struct AdjustmentSlider: View {
         // Double-clicking the label was the only way to reset; this is the
         // same reset for VoiceOver and the keyboard. Present only when there
         // is a default to reset to.
-        .modifier(ResetActionModifier(isOffered: defaultValue != nil, reset: resetToDefault))
+        .modifier(NamedActionModifier(name: "Reset to default", isOffered: defaultValue != nil, action: resetToDefault))
     }
 
     /// One accessibility increment or decrement: by `step` when the slider has one, else by a
@@ -595,7 +605,8 @@ public struct AdjustmentSlider: View {
     @ViewBuilder
     private var labelView: some View {
         if InspectorHelp.opens(help, density: density) {
-            InspectorRowLabel(name: label, help: help, reset: defaultValue == nil ? nil : resetToDefault) { Text(label).fixedSize() }
+            InspectorRowLabel(name: label, help: help, isOpen: $isHelpOpen) { Text(label).fixedSize() }
+                .accessibilityHidden(true)   // the combined slider element has the name, and "About …" as an action
         } else {
             let text = Text(label)
                 .fixedSize()
@@ -630,15 +641,16 @@ public struct AdjustmentSlider: View {
     }
 }
 
-/// "Reset to default" as an accessibility action, attached only when offered.
-private struct ResetActionModifier: ViewModifier {
+/// A named accessibility action, attached only when offered.
+private struct NamedActionModifier: ViewModifier {
+    let name: String
     let isOffered: Bool
-    let reset: () -> Void
+    let action: () -> Void
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if isOffered {
-            content.accessibilityAction(named: "Reset to default", reset)
+            content.accessibilityAction(named: Text(name), action)
         } else {
             content
         }

@@ -111,14 +111,15 @@ nonisolated final class SharedViewSnapshotTests: XCTestCase {
                 InspectorRow("Sigma", help: help) { Text("0.02 Å⁻¹").foregroundStyle(.secondary) }
                 InspectorSwitchRow("Frozen phonons", help: help, isOn: .constant(true))
                 InspectorValueRow("Wavelength", "2.51 pm", help: help)
+                InspectorValueRow("Relative reference minimum radius", "3.92 px of the detector", help: help)
                 AdjustmentSlider("Gamma", help: help, value: .constant(1), in: 0.2...3, defaultValue: 1)
                 InspectorRow("No text") { Text("Off").foregroundStyle(.secondary) }
             }
         }
-        try check("inspector-help-roomy", size: CGSize(width: 320, height: 330)) {
+        try check("inspector-help-roomy", size: CGSize(width: 320, height: 410)) {
             rows().environment(\.inspectorDensity, .roomy).padding()
         }
-        try check("inspector-help-regular", size: CGSize(width: 320, height: 230)) { rows().padding() }
+        try check("inspector-help-regular", size: CGSize(width: 320, height: 270)) { rows().padding() }
         try check("inspector-help-text", size: CGSize(width: 320, height: 150)) { InspectorHelpText(text: help, reset: {}) }
     }
 

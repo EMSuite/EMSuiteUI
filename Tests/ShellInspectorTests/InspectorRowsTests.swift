@@ -198,6 +198,14 @@ nonisolated final class InspectorDensityTests: XCTestCase {
         XCTAssertEqual(InspectorHelp.buttonName("Gamma"), "About Gamma")
     }
 
+    /// A stacked value row gives its label a line of 44 pt, so the press target stays inside the row (EMSuiteUI#322).
+    @MainActor func testAStackedValueRowHoldsItsTarget() {
+        let long = String(repeating: "relative reference ", count: 4)
+        let row = InspectorValueRow(long, long, help: "What it means.")
+        XCTAssertGreaterThanOrEqual(height(row, .roomy), 44 + 14)
+        XCTAssertEqual(height(row, .regular), height(InspectorValueRow(long, long), .regular))
+    }
+
     @MainActor func testTheDensitysNumbers() {
         XCTAssertNil(InspectorDensity.regular.minRowHeight)
         XCTAssertEqual(InspectorDensity.roomy.minRowHeight, 44)

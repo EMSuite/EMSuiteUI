@@ -21,25 +21,25 @@ nonisolated enum InspectorHelp {
     static func buttonName(_ label: String) -> String { "About \(label)" }
 }
 
-/// A row's label. With a help text and in `.roomy` it carries an `info.circle` and opens the text in a popover; otherwise it is the
-/// text it always was. `reset` is offered under the text (the adjustment slider's double click, which a finger cannot find).
+/// A row's label. With a help text and in `.roomy` it carries an `info.circle` and a press on it opens the text; otherwise it is the
+/// text it always was. The row holds `isOpen` and the popover (`inspectorHelpPopover`), so a label drawn in two arrangements
+/// (`InspectorValueRow`) does not close it when the row changes between them.
 struct InspectorRowLabel<Words: View>: View {
     private let name: String
     private let help: String?
-    private let reset: (() -> Void)?
+    private let isOpen: Binding<Bool>
     private let label: Words
     @Environment(\.inspectorDensity) private var density
-    @State private var isOpen = false
 
-    init(name: String, help: String?, reset: (() -> Void)? = nil, @ViewBuilder label: () -> Words) {
+    init(name: String, help: String?, isOpen: Binding<Bool>, @ViewBuilder label: () -> Words) {
         self.name = name
         self.help = help
-        self.reset = reset
+        self.isOpen = isOpen
         self.label = label()
     }
 
     var body: some View {
-        if InspectorHelp.opens(help, density: density), let text = InspectorHelp.text(help) {
+        if InspectorHelp.opens(help, density: density) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 label
                 Image(systemName: "info.circle")
@@ -47,9 +47,9 @@ struct InspectorRowLabel<Words: View>: View {
                     .accessibilityHidden(true)
             }
             // Over the label, not around it: the label stays the text that names the control for VoiceOver, the button beside it is
-            // "About …", and the target is 44 pt high without making the row taller.
+            // "About …", and the target is 44 pt high without making a one-line row taller.
             .overlay {
-                Button { isOpen = true } label: {
+                Button { isOpen.wrappedValue = true } label: {
                     Color.clear
                         .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
@@ -57,9 +57,6 @@ struct InspectorRowLabel<Words: View>: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(InspectorHelp.buttonName(name))
                 .environment(\.isEnabled, true)   // a dimmed setting can still be read about, as it can on hover
-            }
-            .popover(isPresented: $isOpen, arrowEdge: .bottom) {
-                InspectorHelpText(text: text, reset: reset.map { action in { action(); isOpen = false } })
             }
         } else {
             label
@@ -93,15 +90,33 @@ struct InspectorHelpText: View {
 }
 
 extension View {
-    /// The row's text on hover, in either density; a row without one is left as it is.
+    /// Hover text where there is one; else the view as it is (an empty `.help("")` would hide the row's own).
     @ViewBuilder
-    func inspectorHelp(_ help: String?) -> some View {
-        if let text = InspectorHelp.text(help) { self.help(text) } else { self }
+    func hoverText(_ text: String?) -> some View {
+        if let text { self.help(text) } else { self }
     }
 
-    /// The row's text as its control's VoiceOver hint, cut to a phrase as every hint here is.
+    /// The row's text on hover, in either density, and its first phrase as the VoiceOver hint: outermost, because `.help` sets a hint
+    /// of its own, the whole text.
     @ViewBuilder
-    func inspectorHint(_ help: String?) -> some View {
-        if let text = InspectorHelp.text(help) { accessibilityHint(RoomAccessibilityText.briefHint(from: text)) } else { self }
+    func inspectorHelp(_ help: String?) -> some View {
+        if let text = InspectorHelp.text(help) {
+            self.help(text).accessibilityHint(RoomAccessibilityText.briefHint(from: text))
+        } else {
+            self
+        }
+    }
+
+    /// The popover a row's label opens. `reset` is offered under the text (the adjustment slider's double click, which a finger
+    /// cannot find).
+    @ViewBuilder
+    func inspectorHelpPopover(_ help: String?, isOpen: Binding<Bool>, reset: (() -> Void)? = nil) -> some View {
+        if let text = InspectorHelp.text(help) {
+            popover(isPresented: isOpen, arrowEdge: .bottom) {
+                InspectorHelpText(text: text, reset: reset.map { action in { action(); isOpen.wrappedValue = false } })
+            }
+        } else {
+            self
+        }
     }
 }
