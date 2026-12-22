@@ -113,6 +113,14 @@ nonisolated final class EDXRoomTests: XCTestCase {
         XCTAssertTrue(room.contains("room: \"edx\", answersShortcuts: false)"), "the app's menu has the keys")
     }
 
+    /// The inspector's Export section stays unless the app lists the files itself (EMSuiteUI#316). Red under: off by default; the section drawn anyway.
+    @MainActor func testTheExportSectionIsTheAppsChoice() throws {
+        XCTAssertTrue(EDXRoomState().showsExportSection, "4DSTEM Studio's inspector is as it was")
+        let inspector = squeezed(try source("Sources/ShellSpectroscopy/EDX/EDXRoomInspector.swift"))
+        XCTAssertTrue(inspector.contains("if state.showsExportSection { EDXExportSection("))
+        XCTAssertEqual(inspector.components(separatedBy: "EDXExportSection(").count, 2, "drawn in one place, under the switch")
+    }
+
     /// The maps start in the elements' own colours (distinct per element, black to the colour) and the scan image in grey; a new file resets the choice.
     /// A tile carries no chip and no hover colour scale (the status line has the value); its popover is MacEMUI's display popover; the display filter is
     /// applied to composition tiles only (never the net maps, never the HAADF) and a filtered tile says so. Red under: the chip or the old sliders back; the

@@ -37,7 +37,7 @@ public struct EDXRoomSettings: View {
             EDXToolsSection(session: session, state: state)
             EDXElementsSection(session: session)
             EDXQuantificationSection(session: session)
-            EDXExportSection(session: session, state: state, actions: actions)
+            if state.showsExportSection { EDXExportSection(session: session, state: state, actions: actions) }
         } else {
             ContentUnavailableView(EDXRoomFormat.emptyTitle, systemImage: "waveform.path.ecg",
                                    description: Text("Open a spectrum image. Its controls appear here."))

@@ -89,6 +89,9 @@ public final class EDXRoomState {
     /// Puts the region tools beside the maps instead of in the inspector (EMSuiteUI#314). Off unless the app sets it when it makes the
     /// window's state. The strip shows the keys ⌃⌘0 to ⌃⌘4 and leaves them to the app's menu.
     public var toolsBesideMaps = false
+    /// Whether the inspector has its Export section (EMSuiteUI#316). An app whose own menu lists the room's files turns it off when it makes
+    /// the window's state, and draws the switches of the maps figure from `exportScaleBar` and `exportRegions`.
+    public var showsExportSection = true
     /// The tile shown alone after a double click (nil: the grid).
     public var soloTile: String?
     /// The zoom and position every map shares (pinch, scroll, drag; a double click resets).
