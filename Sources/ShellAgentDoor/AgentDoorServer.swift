@@ -53,7 +53,10 @@ final class AgentDoorServer {
         let parameters = NWParameters.tcp
         let endpointPort = port.flatMap { NWEndpoint.Port(rawValue: $0) } ?? NWEndpoint.Port.any
         parameters.requiredLocalEndpoint = NWEndpoint.hostPort(host: NWEndpoint.Host.ipv4(IPv4Address.loopback), port: endpointPort)
+        // The iPad Simulator refuses every connection with this set (measured on iOS 27.2). The address above keeps others out there too.
+        #if !targetEnvironment(simulator)
         parameters.acceptLocalOnly = true
+        #endif
         do {
             let made = try NWListener(using: parameters)
             made.stateUpdateHandler = { [weak self] new in

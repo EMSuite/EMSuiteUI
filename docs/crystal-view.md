@@ -23,7 +23,7 @@ room after Index and the Add Phase preview (plan 5.1, design 5.4). EMSuiteUI iss
 | Input | Turn |
 |---|---|
 | Drag | Tilts about the screen axes (right turns the near side right; 400 pt = 180°) |
-| ⌥ drag | Rotates in the plane about the beam |
+| ⌥ drag (Mac; iPad: #294) | Rotates in the plane about the beam |
 | ← → ↑ ↓ | Tilt by 1° |
 | ⌥ ← ⌥ → | Rotate in the plane by 1° |
 | VoiceOver | One element: the app's label (phase, zone axis, tilt), the view's value (atoms per element, bonds, cell); actions Tilt Left, Right, Up, Down, Rotate Clockwise, Counterclockwise, Return to Zone Axis |
@@ -54,6 +54,7 @@ a key light from the upper left with a shadow and a fill from the lower right, b
 - `generateSphere` has 8 064 triangles; atoms use an icosphere of 1 280.
 - `simd_quatf()` is the zero quaternion, not the identity.
 - `OrthographicCameraComponent.scale` is the half-height of the view volume.
+- On iPadOS a `RealityView` shows the device's own camera behind the scene unless its content's camera is `.virtual`; the view sets it.
 - `RealityRenderer` has no default light; the view carries its own lights, so window and snapshot match.
 - The camera stands 2 r + 0.1 from the centre (at least 2) with its far plane 2 r + 1 beyond (at least 10), r the scene's radius,
   so a long block or a slab is never clipped (#232). A slab's outline is drawn in place of the cell.
