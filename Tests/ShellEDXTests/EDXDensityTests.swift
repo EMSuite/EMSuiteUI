@@ -63,12 +63,14 @@ nonisolated final class EDXDensityTests: XCTestCase {
         let mean = try XCTUnwrap(EDXRoomFormat.density(of: fit))
         XCTAssertFalse(mean.isTyped)
         XCTAssertLessThan(try XCTUnwrap(Double(mean.text)), 1.74, "O as a gas pulls the mean below Mg's own density")
+        let taken = Num.sig(try XCTUnwrap(Double(mean.text)), 3, locale: Locale(identifier: "de_DE"))
+        XCTAssertEqual(EDXRoomFormat.shortDensityCaveat(fit, locale: Locale(identifier: "de_DE")), "Density not typed, using \(taken) g/cm³")
         let before = try oxygen(session)
 
         session.changeMethod { $0.densityGPerCm3 = 3.58 }
         await session.settled()
         fit = try XCTUnwrap(session.fit, session.fitFailure ?? "no fit")
-        XCTAssertNil(EDXRoomFormat.densityCaveat(fit))
+        XCTAssertNil(EDXRoomFormat.densityCaveat(fit)); XCTAssertNil(EDXRoomFormat.shortDensityCaveat(fit))
         XCTAssertFalse(fit.warnings.contains { $0.contains("density") }, "\(fit.warnings)")
         XCTAssertEqual(EDXRoomFormat.densityUsed(fit, locale: Locale(identifier: "de_DE")), "3,58 g/cm³ typed")
         XCTAssertGreaterThan(try oxygen(session), before, "O is absorbed most, so more of it comes back")
