@@ -62,18 +62,21 @@ nonisolated final class AgentDoorForTestsTests: XCTestCase {
         }
     }
 
-    /// The test's key opens it, the kept token does not, nothing of the test's is kept, and the app's preference cannot shut it.
+    /// The test's key opens it, the kept token and a named access do not, nothing of the test's is kept, and the app's preference cannot shut it.
     /// Red under: `reloadToken` or `setEnabled` without the look at `servesATest`.
     @MainActor func testTheTestsKeyIsTheOnlyOne() async throws {
         let door = try makeDoor()
         let kept = door.token
+        let named = door.createAccess(name: "Reader", scope: .look).secret
         XCTAssertTrue(door.openForTest(environment: [AgentDoor.testKeyVariable: Self.key]))
         defer { door.close() }
         let port = try await waitUntilOpen(door)
         let mine = try await answer(on: port, key: Self.key)
         let old = try await answer(on: port, key: kept)
         XCTAssertEqual(mine, 200)
+        let other = try await answer(on: port, key: named)
         XCTAssertEqual(old, 401)
+        XCTAssertEqual(other, 401)
         XCTAssertEqual(door.defaults.string(forKey: AgentDoor.tokenKey), kept)
         door.setEnabled(false)
         XCTAssertEqual(door.status, .listening(port: port))

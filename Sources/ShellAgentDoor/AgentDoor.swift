@@ -92,7 +92,7 @@ public final class AgentDoor {
     #endif
     /// Whether the test that opened the door lets tools act; nil: no test did. Then neither a key nor a switch the app keeps counts.
     @ObservationIgnored private var testAllowsRuns: Bool?
-    private var servesATest: Bool { testAllowsRuns != nil }
+    var servesATest: Bool { testAllowsRuns != nil }
     /// Whether a tool that acts may run now.
     var allowsRuns: Bool { testAllowsRuns ?? runsAllowed }
     @ObservationIgnored private var askedForPreferredPort = false
@@ -455,6 +455,13 @@ public final class AgentDoor {
         }
     }
 
+    private var howToAllowRuns: String {
+        #if DEBUG && !os(macOS)
+        if servesATest { return "The test that opened the door allows it with \(Self.testRunsVariable)=1." }
+        #endif
+        return "The person can allow it with \"Let agents run analyses\" in \(appName)'s Settings > Agents."
+    }
+
     func run(_ tool: AgentTool, query: [String: String], as accessID: String) -> AgentHTTPResponse {
         if tool.acts, !mayRun(accessID) {
             return .error(403, "This access lets an agent look but not run analyses, so \(tool.name) was not run. The person can make "
@@ -462,8 +469,7 @@ public final class AgentDoor {
         }
         // Ending a job is always allowed: the switch may have gone off while it ran.
         if tool.acts, !allowsRuns, tool.name != Self.cancelJobName {
-            return .error(403, "\(appName) lets agents look but not run analyses. The person can allow it with "
-                + "\"Let agents run analyses\" in \(appName)'s Settings > Agents.")
+            return .error(403, "\(appName) lets agents look but not run analyses. \(howToAllowRuns)")
         }
         if let problem = tool.problem(with: query) { return .error(400, problem) }
         var window: AgentWindow?

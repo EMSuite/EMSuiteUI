@@ -29,6 +29,7 @@ nonisolated struct CrystalHandTurn {
     private var part: Part?
     /// Where the part that counts began.
     private var start = matrix_identity_double3x3
+    /// Where the drag that is down began, whether it counts yet or not.
     private var dragOrigin: CGPoint?
     /// The drag's translation when it began to count.
     private var slack = CGSize.zero
@@ -42,10 +43,10 @@ nonisolated struct CrystalHandTurn {
         if part == .twist { spentDrag = origin }
         guard origin != spentDrag else { return nil }
         if part == nil {
+            dragOrigin = origin
             guard Double(hypot(translation.width, translation.height)) >= slop else { return nil }
             part = .drag
             start = orientation
-            dragOrigin = origin
             slack = slop > 0 ? translation : .zero
         }
         let travelled = SIMD2(Double(translation.width - slack.width), Double(translation.height - slack.height))
@@ -57,8 +58,8 @@ nonisolated struct CrystalHandTurn {
     /// The fingers have turned by `angle` radians, clockwise on screen, since they landed; the crystal turns by the same angle.
     mutating func twist(by angle: Double, of orientation: simd_double3x3) -> simd_double3x3 {
         if part != .twist {
-            // A tilt that is still running stays, and the turn goes on from it.
-            if part == .drag { spentDrag = dragOrigin }
+            // A tilt that is still running stays, and the turn goes on from it. A drag that did not count yet never will.
+            if let dragOrigin { spentDrag = dragOrigin }
             start = live ?? orientation
             part = .twist
         }
@@ -70,6 +71,7 @@ nonisolated struct CrystalHandTurn {
     /// The drag ended or the system cancelled it. The final orientation, or nil when the drag did not count.
     mutating func endDrag() -> simd_double3x3? {
         spentDrag = nil
+        dragOrigin = nil
         return part == .drag ? finish() : nil
     }
 

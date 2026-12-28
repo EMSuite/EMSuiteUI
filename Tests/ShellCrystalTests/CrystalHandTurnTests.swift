@@ -90,6 +90,17 @@ nonisolated final class CrystalHandTurnTests: XCTestCase {
         XCTAssertNil(hand.drag(from: finger, translation: CGSize(width: 70, height: 0), rotatesInPlane: false, of: turned))
     }
 
+    /// A finger that had not counted when the turn began, and is not heard of until after it, does not count later.
+    /// Red before: only a drag that had counted was spent.
+    func testAFingerThatRestedDoesNotTiltAfterTheTurn() throws {
+        var hand = CrystalHandTurn(slop: 10)
+        XCTAssertNil(hand.drag(from: finger, translation: CGSize(width: 4, height: 0), rotatesInPlane: false, of: from))
+        let turned = hand.twist(by: 0.3, of: from)
+        try assertSame(hand.endTwist(), turned)
+        XCTAssertNil(hand.drag(from: finger, translation: CGSize(width: 40, height: 0), rotatesInPlane: false, of: turned))
+        XCTAssertNil(hand.endDrag())
+    }
+
     /// A tilt that was meant stays when a second finger then turns.
     func testARealTiltIsKept() throws {
         var hand = CrystalHandTurn(slop: 0)

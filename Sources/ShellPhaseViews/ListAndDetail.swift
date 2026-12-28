@@ -5,6 +5,7 @@
 //        On the Mac the sheet has a least width that holds both, so there it is the two columns.
 //
 
+import Accessibility
 import SwiftUI
 
 struct ListAndDetail<ListContent: View, DetailContent: View>: View {
@@ -67,6 +68,7 @@ struct ListAndDetail<ListContent: View, DetailContent: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityLabel("Back to \(listName)")
         .accessibilityIdentifier("listAndDetail.back")
+        .onAppear { AccessibilityNotification.ScreenChanged().post() }   // VoiceOver goes on in the entry, not in the covered list
     }
     #endif
 }
