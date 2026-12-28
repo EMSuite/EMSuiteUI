@@ -47,7 +47,8 @@ struct InspectorRowLabel<Words: View>: View {
                     .accessibilityHidden(true)
             }
             // Over the label, not around it: the label stays the text that names the control for VoiceOver, the button beside it is
-            // "About …", and the target is 44 pt high without making a one-line row taller.
+            // "About …", and the target is 44 pt high without making a one-line row taller. In a row whose control is taller than that the
+            // label stands at the top, so the target reaches up to 14 pt over the row's upper edge.
             .overlay {
                 Button { isOpen.wrappedValue = true } label: {
                     Color.clear
@@ -96,12 +97,14 @@ extension View {
         if let text { self.help(text) } else { self }
     }
 
-    /// The row's text on hover, in either density, and its first phrase as the VoiceOver hint: outermost, because `.help` sets a hint
-    /// of its own, the whole text.
+    /// The row's text on hover, in either density, and its first phrase, where it is short, as the VoiceOver hint: outermost, because
+    /// `.help` sets a hint of its own, the whole text.
     @ViewBuilder
     func inspectorHelp(_ help: String?) -> some View {
         if let text = InspectorHelp.text(help) {
-            self.help(text).accessibilityHint(RoomAccessibilityText.briefHint(from: text))
+            // Without a short first phrase the whole text stays the hint: an empty one would leave VoiceOver with nothing.
+            let brief = RoomAccessibilityText.briefHint(from: text)
+            if brief.isEmpty { self.help(text) } else { self.help(text).accessibilityHint(brief) }
         } else {
             self
         }
