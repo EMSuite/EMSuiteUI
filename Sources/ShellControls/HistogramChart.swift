@@ -286,8 +286,8 @@ public struct HistogramChart: View {
         .accessibilityIdentifier(isLow ? "histogram.min.field" : "histogram.max.field")
     }
 
-    /// The counts as every plot draws what was measured, a line on a soft fill: in its ink inside the window, grey and fainter outside it,
-    /// where the picture is all black or all white.
+    /// The counts as every plot draws what was measured, a line on a soft fill: in its ink inside the window. Outside it, where the picture is
+    /// all black or all white, they are pale and gray on a ground one shade off, which shows the window also where there is nothing to count.
     private func draw(context: GraphicsContext, size: CGSize, window: (low: CGFloat, high: CGFloat)) {
         let scheme = context.environment.colorScheme, increased = contrast == .increased
         let line = outline(in: size), base = size.height - PlotLook.baseWidth
@@ -297,10 +297,11 @@ public struct HistogramChart: View {
         var kept = context, cut = context
         kept.clip(to: inside)
         cut.clip(to: inside, options: .inverse)
-        for (part, ink, fill) in [(kept, PlotInk.measured, 0.4), (cut, .background, 0.2)] {
+        cut.fill(Path(CGRect(x: 0, y: 0, width: size.width, height: base)), with: .color(.primary.opacity(increased ? 0.09 : 0.05)))
+        for (part, ink, fill, stroke) in [(kept, PlotInk.measured, 0.4, 1.0), (cut, .background, 0.2, 0.7)] {
             let color = ink.color(in: scheme)
             part.fill(area, with: .color(color.opacity(increased ? fill * 1.5 : fill)))
-            part.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: increased ? 1.5 : 1, lineJoin: .round))
+            part.stroke(line, with: .color(color.opacity(increased ? 1 : stroke)), style: StrokeStyle(lineWidth: increased ? 1.5 : 1, lineJoin: .round))
         }
         context.stroke(
             Path { $0.move(to: CGPoint(x: 0, y: base + PlotLook.baseWidth / 2)); $0.addLine(to: CGPoint(x: size.width, y: base + PlotLook.baseWidth / 2)) },
