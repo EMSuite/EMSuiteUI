@@ -103,8 +103,10 @@ public struct PadPictureContext: Identifiable {
     public let pane: CGRect
     private let slot: PadPictureSlot
     private let clearSlot: PadPictureSlot
+    let marks: PadMarkBoard
 
-    init(slot: PadPictureSlot, glassBottom: CGFloat = .infinity, zoom: PaneZoomModel, isActive: Bool) {
+    init(slot: PadPictureSlot, glassBottom: CGFloat = .infinity, zoom: PaneZoomModel, isActive: Bool, marks: PadMarkBoard) {
+        self.marks = marks
         let clearSlot = slot.under(glassAt: glassBottom)
         self.id = slot.id
         self.slot = slot

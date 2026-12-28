@@ -507,6 +507,69 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
         }
     }
 
+    /// A switch over the pictures puts another figure in the same place: the buttons stay. Another step or document decides anew.
+    func testTheZoomButtonsStayWhenAnotherFigureComes() {
+        let wide = PadPicture(id: "wide", name: "", size: CGSize(width: 400, height: 100)), unread = PadPicture(id: "unread", name: "", size: .zero)
+        for window in PadFrameLayoutTests.windows {
+            for trayOpen in [false, true] {
+                let layout = layout(window, trayOpen: trayOpen), what = "\(window), tray \(trayOpen)"
+                for figures in [[image, wide, upright], [wide, image, upright], [upright, wide, image]] {
+                    let places = PadZoomPlaces()
+                    func shown(_ picture: PadPicture, step: String = "a", in layout: PadFrameLayout) -> PadPictureLayout.Arrangement {
+                        places.arrange([picture], keyed: nil, buttons: buttons, step: step, document: nil, isSwapped: false, in: layout)
+                    }
+                    _ = shown(unread, in: layout)
+                    let first = shown(figures[0], in: layout)
+                    XCTAssertEqual(first, PadPictureLayout.arrange([figures[0]], buttons: buttons, in: layout), "an unread picture decides nothing: \(what)")
+                    for figure in figures {
+                        let now = shown(figure, in: layout), fit = now.slots[0].fit
+                        // But for a narrow figure whose scale bar stands just there: a number is never covered, and they go no further than off it.
+                        let bar = CGRect(x: fit.minX, y: fit.maxY - PadMetrics.scaleBar.height, width: PadMetrics.scaleBar.width, height: PadMetrics.scaleBar.height)
+                        if bar.isApart(from: first.zoomButtons) {
+                            XCTAssertEqual(now.zoomButtons, first.zoomButtons, "\(figure.id) in \(what)")
+                        } else {
+                            XCTAssertTrue(bar.isApart(from: now.zoomButtons), "\(figure.id) in \(what)")
+                            XCTAssertLessThanOrEqual(abs(now.zoomButtons.minX - first.zoomButtons.minX) + abs(now.zoomButtons.minY - first.zoomButtons.minY),
+                                                     PadMetrics.scaleBar.height, "\(figure.id) in \(what)")
+                        }
+                    }
+                    // The tray opens and closes over the last figure, and the first one comes back.
+                    _ = shown(figures[2], in: self.layout(window, trayOpen: !trayOpen))
+                    XCTAssertEqual(shown(figures[0], in: layout), first, what)
+                    XCTAssertEqual(shown(figures[1], step: "b", in: layout), PadPictureLayout.arrange([figures[1]], buttons: buttons, in: layout), what)
+                }
+            }
+        }
+    }
+
+    /// Buttons on a picture give way to a handle under or near them and to a finger that draws; buttons beside it stay.
+    func testTheZoomButtonsGiveWayToAHandle() {
+        let place = CGRect(x: 300, y: 400, width: 148, height: 44), picture = CGRect(x: 0, y: 0, width: 500, height: 500)
+        func givesWay(_ handles: [CGPoint], isDrawing: Bool = false, on shown: CGRect) -> Bool {
+            PadHeldMarks(handles: handles, isDrawing: isDrawing).isHidden(by: place, shown: shown)
+        }
+        XCTAssertTrue(givesWay([CGPoint(x: 10, y: 10), CGPoint(x: 350, y: 420)], on: picture))
+        XCTAssertTrue(givesWay([CGPoint(x: 285, y: 390)], on: picture), "within a finger's reach")
+        XCTAssertFalse(givesWay([CGPoint(x: 270, y: 390)], on: picture))
+        XCTAssertFalse(givesWay([], on: picture))
+        XCTAssertTrue(givesWay([], isDrawing: true, on: picture))
+        let beside = CGRect(x: 0, y: 0, width: 500, height: 390)
+        XCTAssertFalse(givesWay([CGPoint(x: 350, y: 389)], isDrawing: true, on: beside))
+        XCTAssertFalse(givesWay([CGPoint(x: 350, y: 420)], on: CGRect(x: 0, y: 0, width: 320, height: 500)), "a handle that is not on screen")
+        XCTAssertFalse(givesWay([CGPoint(x: 350, y: 420)], isDrawing: true, on: .zero))
+    }
+
+    /// A view that goes away takes its own marks with it, not those of the one that came in its place.
+    @MainActor func testMarksGoWithTheirView() {
+        let board = PadMarkBoard(), old = PadMarkBoard.Owner(), new = PadMarkBoard.Owner()
+        board.set(PadHeldMarks(isDrawing: true), on: "image", by: old)
+        board.set(PadHeldMarks(handles: [.zero]), on: "image", by: new)
+        board.remove(from: "image", by: old)
+        XCTAssertEqual(board.marks(on: "image"), PadHeldMarks(handles: [.zero]))
+        board.remove(from: "image", by: new)
+        XCTAssertEqual(board.marks(on: "image"), PadHeldMarks())
+    }
+
     /// A narrow picture's bar goes to the area's corner when the picture is zoomed: the buttons keep off its whole way, not only off its place now.
     func testTheZoomButtonsKeepOffTheBarOfAZoomedPicture() {
         let narrow = PadPicture(id: "narrow", name: "", size: CGSize(width: 60, height: 100))

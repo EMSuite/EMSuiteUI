@@ -46,6 +46,32 @@ extension View {
     }
 }
 
+extension View {
+    /// Tells the frame which handles of a mark can be taken on this picture, so the zoom buttons never keep a finger from one. In a low window, or
+    /// when the picture is zoomed, the buttons can stand on the picture: while a handle is under or near them, or somebody draws, they
+    /// fade and let touches through.
+    ///
+    /// - Parameters:
+    ///   - handles: The handles of the selected mark, in the coordinates of the picture's view; none without a selection.
+    ///   - isDrawing: Whether a finger or the Pencil draws or drags now.
+    public func padHandles(_ handles: [CGPoint], isDrawing: Bool = false, in context: PadPictureContext) -> some View {
+        modifier(PadHandlesNotice(marks: PadHeldMarks(handles: handles, isDrawing: isDrawing), picture: context.id, board: context.marks))
+    }
+}
+
+private struct PadHandlesNotice: ViewModifier {
+    let marks: PadHeldMarks
+    let picture: PadPicture.ID
+    let board: PadMarkBoard
+    @State private var owner = PadMarkBoard.Owner()
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: marks, initial: true) { board.set(marks, on: picture, by: owner) }
+            .onDisappear { board.remove(from: picture, by: owner) }
+    }
+}
+
 /// A view of its own, so a pinch re-evaluates the corner and not the picture's owner.
 private struct PadPictureCorner<Content: View>: View {
     let context: PadPictureContext

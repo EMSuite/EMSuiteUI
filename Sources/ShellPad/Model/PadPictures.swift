@@ -255,12 +255,21 @@ public nonisolated enum PadPictureLayout {
         return CGRect(x: layout.free.minX, y: top, width: max(0, end - layout.free.minX), height: PadMetrics.keyHeight)
     }
 
+    /// A place for the zoom buttons that is kept while other pictures come into the same area.
+    struct ZoomPlace: Equatable, Sendable {
+        let rect: CGRect
+        /// Whether the pictures end above it.
+        let isRow: Bool
+    }
+
     /// The places of a step's pictures and of the zoom buttons over them.
     public struct Arrangement: Equatable, Sendable {
         /// As `slots(_:keyed:in:)` gives them.
         public let slots: [PadPictureSlot]
         /// Where the zoom buttons stand. It does not follow the zoom: the buttons stay under the finger that presses them.
         public let zoomButtons: CGRect
+        /// The place that was picked for them among the pictures, before the bottom line grew; nil where the layout or a spectrum gives it.
+        var place: ZoomPlace?
 
         /// Where a note on a wait or a fault stands: over the zoom buttons, or under them where they are at the top. Where none are, it has the
         /// whole area.
@@ -279,6 +288,11 @@ public nonisolated enum PadPictureLayout {
     /// finger: in the free area's bottom right corner where that is ground, or in a row under pictures that hardly get smaller for it. In low
     /// windows, where that row would cost too much, they are in the main picture's corner, or where they cover no scale bar and no small picture.
     public static func arrange(_ pictures: [PadPicture], keyed: PadPicture.ID? = nil, buttons: CGSize, in layout: PadFrameLayout) -> Arrangement {
+        arrange(pictures, keyed: keyed, buttons: buttons, held: nil, in: layout)
+    }
+
+    /// - Parameter held: The place the buttons have had with other pictures in the same area. They stay there, off the scale bars.
+    static func arrange(_ pictures: [PadPicture], keyed: PadPicture.ID?, buttons: CGSize, held: ZoomPlace?, in layout: PadFrameLayout) -> Arrangement {
         let slots = slots(pictures, keyed: keyed, in: layout), free = layout.free, edge = PadMetrics.cornerInset
         if let row = layout.zoomButtons { return Arrangement(slots: slots, zoomButtons: row) }
         func place(in area: CGRect, atTop: Bool = false) -> CGRect {
@@ -286,12 +300,15 @@ public nonisolated enum PadPictureLayout {
                    y: atTop ? min(area.minY + edge, free.maxY - buttons.height) : max(free.minY, area.maxY - edge - buttons.height),
                    width: buttons.width, height: buttons.height)
         }
-        func arranged(_ slots: [PadPictureSlot], _ buttons: CGRect) -> Arrangement {
-            Arrangement(slots: slots, zoomButtons: risen(buttons, over: slots, keyed: keyed, in: layout))
+        func arranged(_ slots: [PadPictureSlot], _ buttons: CGRect, isRow: Bool = false) -> Arrangement {
+            Arrangement(slots: slots, zoomButtons: risen(buttons, over: slots, keyed: keyed, in: layout), place: ZoomPlace(rect: buttons, isRow: isRow))
         }
         let corner = place(in: free)
         guard buttons.width > 0, let main = slots.first else { return Arrangement(slots: slots, zoomButtons: corner) }
-        if main.kind == .spectrum { return arranged(slots, place(in: slots.count > 1 ? main.fit : free, atTop: true)) }
+        if main.kind == .spectrum {
+            let top = place(in: slots.count > 1 ? main.fit : free, atTop: true)
+            return Arrangement(slots: slots, zoomButtons: risen(top, over: slots, keyed: keyed, in: layout))
+        }
 
         let numbers = numbers(on: slots, keyed: keyed, isZoomed: true, in: layout)
         func isClear(_ place: CGRect, of pictures: [PadPictureSlot]) -> Bool {
@@ -299,7 +316,12 @@ public nonisolated enum PadPictureLayout {
         }
         func inRow() -> Arrangement {
             let row = CGRect(x: corner.minX, y: free.maxY - buttons.height, width: buttons.width, height: buttons.height)
-            return arranged(Self.slots(pictures, keyed: keyed, in: layout.withFree(to: row.minY - edge)), row)
+            return arranged(Self.slots(pictures, keyed: keyed, in: layout.withFree(to: row.minY - edge)), row, isRow: true)
+        }
+        if let held, held.isRow { return inRow() }
+        if let held {
+            // Off a scale bar where that stands now; where a zoomed picture may bring it is no reason to move.
+            return arranged(slots, nearest(to: held.rect, clearOf: Self.numbers(on: slots, keyed: keyed, isZoomed: false, in: layout), in: free))
         }
         if !slots.contains(where: { $0.kind == .spectrum }) {
             if isClear(corner, of: slots) { return arranged(slots, corner) }

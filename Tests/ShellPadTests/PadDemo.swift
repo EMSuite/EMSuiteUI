@@ -37,6 +37,8 @@ struct PadDemo: View {
                 .frame(fit: context.fit.size).zoomPanPlacement(zoom)
             }
             .padPictureCorner(context) { ScaleBar(unitsPerPoint: 0.4, unitLabel: "nm") }
+            // The end of a line in the picture's corner, which the zoom buttons never cover.
+            .padHandles(scene == .measure ? [CGPoint(x: context.fit.maxX - 4, y: context.fit.maxY - 4)] : [], in: context)
         } colourKey: {
             HStack(spacing: 10) {
                 Text("−2 %")
