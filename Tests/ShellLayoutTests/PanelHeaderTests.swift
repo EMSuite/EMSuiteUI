@@ -58,6 +58,23 @@ nonisolated final class PanelHeaderTests: XCTestCase {
         XCTAssertEqual(frame.width, 180 - 2 * LayoutPolicy.centrePanelPadding)
     }
 
+    /// A file's name shortens before a value goes. Mutation: the title asked before the readout -> the readout is not there.
+    @MainActor func testALongNameLeavesTheReadoutItsPlace() {
+        for width in stride(from: CGFloat(360), through: 600, by: 40) {
+            let readout = PlatformProbe(frame: .zero)
+            let stage = ProbeStage(size: CGSize(width: width, height: 240)) {
+                CentrePanel(title: String(repeating: "twinned_nanowire_", count: 8) + "0042.dm4") {
+                    Color.clear
+                } readout: {
+                    ProbeView(view: readout).frame(width: 120, height: 12)
+                }
+            }
+            XCTAssertTrue(stage.shows(readout), "\(width) pt")
+            XCTAssertEqual(stage.frame(of: readout).width, 120, "\(width) pt")
+            XCTAssertLessThanOrEqual(stage.frame(of: readout).maxX, width - LayoutPolicy.centrePanelPadding, "\(width) pt")
+        }
+    }
+
     /// Mutation: the readout outside its `ViewThatFits` -> it is squeezed instead of left out.
     @MainActor func testTheReadoutIsWholeOrNotThere() {
         var seen: [Bool] = []

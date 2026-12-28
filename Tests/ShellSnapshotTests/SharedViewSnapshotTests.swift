@@ -201,7 +201,7 @@ nonisolated final class SharedViewSnapshotTests: XCTestCase {
         }
     }
 
-    /// A tight header with a file's name: it shortens in the middle, down to the share no neighbour can take.
+    /// A tight header with a file's name: the name shortens in the middle, the readout stays whole.
     @MainActor func testPanelHeaderWithALongTitle() throws {
         let tools = Self.diffractionTools()
         try check("panel-header-long-title", size: CGSize(width: 420, height: 90)) {

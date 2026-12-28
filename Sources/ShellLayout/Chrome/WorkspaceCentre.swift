@@ -87,11 +87,11 @@ extension WorkspaceCentre where Trailing == EmptyView {
 /// digits and the secondary colour, an 8-pt inset and 6 pt between header and content, no wash of its own.
 ///
 /// Everything in the header is one line on purpose: a wrapping title or readout would change the header's height and
-/// move the picture under it, and two panels' headers at one height start their pictures at one height. The title
-/// yields first (the window already names the room), then the tool line, then the readout, so a long file name never
-/// hides a value and a pointer moving in never pushes the controls; the panel clips, so what still does not fit stays
-/// inside it instead of overprinting the divider. None of it announces a minimum upward (the constraint-loop rule in
-/// `PaneSplit`).
+/// move the picture under it, and two panels' headers at one height start their pictures at one height. A long title, a
+/// file's name, shortens first, down to `LayoutPolicy.centrePanelNameWidth`, so it never hides a value; a shorter one is
+/// always whole. Then the tool line goes, then the readout, each as a whole. A pointer moving in never pushes the
+/// controls; the panel clips, so what still does not fit stays inside it instead of overprinting the divider. None of it
+/// announces a minimum upward (the constraint-loop rule in `PaneSplit`).
 public struct CentrePanel<Content: View, Controls: View, Readout: View>: View {
     private let title: String
     private let toolLine: PictureToolLine?
@@ -132,9 +132,9 @@ public struct CentrePanel<Content: View, Controls: View, Readout: View>: View {
         .clipped()
     }
 
-    /// What goes when the header is tight, whole parts and never half words: the tool's instruction, its name, the readout. The controls
-    /// stay, because a control that goes away can't be reached, and the title stays whole beside them (`PanelNameLayout`). The gap is greedy,
-    /// so it comes last.
+    /// Who is asked first when the header is tight, by priority: the controls take what they need, because a control that goes away can't be
+    /// reached; then the readout, then the tool line, each whole or not there; the title gets the rest. Its least width (`PanelNameLayout`)
+    /// is set aside before anyone is asked, so it is the last to be cut. The gap is greedy, so it comes last.
     private var header: some View {
         HStack {
             PanelNameLayout(keeps: nameWidth) {
@@ -145,14 +145,14 @@ public struct CentrePanel<Content: View, Controls: View, Readout: View>: View {
                     .help(title)
                     .accessibilityAddTraits(.isHeader)
             }
-            .layoutPriority(-1)
+            .layoutPriority(-3)
             if let toolLine {
                 ViewThatFits(in: .horizontal) {
                     toolLine
                     toolLine.nameOnly
                     nothing
                 }
-                .layoutPriority(-3)
+                .layoutPriority(-2)
             }
             Spacer(minLength: LayoutPolicy.centrePanelReadoutGap)
                 .layoutPriority(-4)
@@ -164,7 +164,7 @@ public struct CentrePanel<Content: View, Controls: View, Readout: View>: View {
             .foregroundStyle(.secondary)
             .lineLimit(1)
             .allowsHitTesting(false)
-            .layoutPriority(-2)
+            .layoutPriority(-1)
             controls
                 .controlSize(LayoutPolicy.stripControlSize)
         }

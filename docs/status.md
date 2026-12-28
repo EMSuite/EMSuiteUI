@@ -5,7 +5,7 @@ at `github.com/EMSuite/...` (the old org address only redirected).
 
 - The window shell (`ShellLayout`): rooms, toolbar, sidebar and inspector frames, the centre column, the centre's one or two
   panels (`WorkspaceCentre`: a remembered divider that a double click resets; `CentrePanel`: title, controls, readout; in a tight
-  header the tool line and then the readout go as wholes, the title stays), `LayoutPolicy`, `MenuActionRelay`, `ActivityLog` (each recorded event is also said to VoiceOver), `UITestingPlacement`; `InspectorSection` can start closed and draws a status glyph.
+  header a long title shortens to 160 pt, then the tool line and then the readout go as wholes; a short title stays whole), `LayoutPolicy`, `MenuActionRelay`, `ActivityLog` (each recorded event is also said to VoiceOver), `UITestingPlacement`; `InspectorSection` can start closed and draws a status glyph.
   The centre column's bottom area (`WorkspaceColumn`) shows its panes side by side with a toggle each (`ProcessAreaStyle.panes`, the
   default, 4DSTEM Studio) or as tabs, one at full width under a segmented header with one toggle for the area (`.tabs`, Electron
   Microscopy Studio; the selection is `PanelNavigation.selectedProcessPane`, `selectProcessPane` opens a shut area).

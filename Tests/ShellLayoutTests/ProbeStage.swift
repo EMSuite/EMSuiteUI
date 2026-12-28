@@ -31,17 +31,22 @@ import UIKit
 
     /// The probe's frame in the window's content, whole points.
     func frame(of probe: PlatformProbe) -> CGRect {
-        lay()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-        lay()
+        settle()
         let frame = probe.convert(probe.bounds, to: host)
         return CGRect(x: frame.minX.rounded(), y: frame.minY.rounded(), width: frame.width.rounded(), height: frame.height.rounded())
     }
 
     /// Whether the probe is drawn at all.
     func shows(_ probe: PlatformProbe) -> Bool {
-        lay()
+        settle()
         return probe.window != nil && !probe.isHidden && probe.bounds.width > 0
+    }
+
+    /// SwiftUI may add or move a platform view a turn of the run loop after the layout.
+    private func settle() {
+        lay()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        lay()
     }
 
     private func lay() {
