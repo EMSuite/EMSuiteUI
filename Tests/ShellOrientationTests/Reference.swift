@@ -23,15 +23,14 @@ nonisolated struct Reference: Decodable {
         let lattice: [Double]
         let polePoints: [[Double]]
         let inversePolePoints: [[Double]]
+        /// orix's pole figure, in the bins that are as wide as high.
+        let squareBins: [[Double]]
+        let squareBinDensities: [Double]
+        /// Smoothed on the sphere, summed pole by pole in Python.
         let poleDirections: [[Double]]
         let poleDensities: [Double]
-        let poleMaximum: Double
         let inverseDirections: [[Double]]
         let inverseDensities: [Double]
-        /// What orix gives in the same bins for a sample without texture.
-        let inverseFlat: [Double]
-        let inverseMaximum: Double
-        let inverseMaximumOverFlat: Double
 
         var orientations: Orientations {
             Orientations.fromEuler(euler.map(vector), symmetry: PointGroup.named(group)!, degrees: true)

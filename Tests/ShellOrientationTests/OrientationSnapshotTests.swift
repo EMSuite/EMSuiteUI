@@ -23,7 +23,7 @@ nonisolated final class OrientationSnapshotTests: XCTestCase {
                                       drawing: SphereDrawing(raster: made.raster, lines: made.lines, points: figure.points))
     }
 
-    private func skipUnlessCompared() throws {
+    @MainActor private func skipUnlessCompared() throws {
         try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set (CI's macos-26 leg)")
     }
 
@@ -31,7 +31,7 @@ nonisolated final class OrientationSnapshotTests: XCTestCase {
         try skipUnlessCompared()
         let texture = try Reference.load().textures[0]
         let figures = try [[1, 0, 0], [1, 1, 1]].map { try OrientationFigure.pole(texture.orientations, family: $0, lattice: texture.cell) }
-            + [OrientationFigure.inversePole(texture.orientations, direction: SIMD3(0, 0, 1), name: "Z", content: .points)]
+            + [try OrientationFigure.inversePole(texture.orientations, direction: SIMD3(0, 0, 1), name: "Z", content: .points)]
         let top = OrientationFigure.sharedPeak(figures)
         let view = VStack(alignment: .leading, spacing: 20) {
             HStack(alignment: .top, spacing: 28) {

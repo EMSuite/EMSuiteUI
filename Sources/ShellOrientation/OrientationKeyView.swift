@@ -32,7 +32,8 @@ public struct OrientationKeyView: View {
     }
 
     public var body: some View {
-        let ring = touched ?? selected.flatMap(key.place(of:)), place = pointer ?? ring
+        // A place touched on another key can lie outside this one's sector.
+        let ring = touched.flatMap { key.direction(at: $0) == nil ? nil : $0 } ?? selected.flatMap(key.place(of:)), place = pointer ?? ring
         VStack(alignment: .leading, spacing: 8) {
             if let title { Text(title).font(.headline) }
             SphereFigure(region: key.region, drawing: drawing, probe: Binding { ring } set: { touched = $0 }, pointer: $pointer, cornerColours: cornerColours)

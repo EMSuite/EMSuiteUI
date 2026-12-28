@@ -5,6 +5,7 @@
 //        give way too far, the names go and the caller writes them elsewhere (`showsNames`).
 //
 
+import CoreGraphics
 import Foundation
 
 public nonisolated struct FigureFit: Sendable, Equatable {

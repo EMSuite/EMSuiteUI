@@ -14,38 +14,33 @@ nonisolated final class OrientationFigureTests: XCTestCase {
     private func figures(_ texture: Reference.Texture, _ content: OrientationFigure.Content = .density()) throws
         -> (pole: OrientationFigure, inverse: OrientationFigure) {
         (try OrientationFigure.pole(texture.orientations, family: texture.family, lattice: texture.cell, content: content),
-         OrientationFigure.inversePole(texture.orientations, direction: vector(texture.axis), name: "Z", lattice: texture.cell, content: content))
+         try OrientationFigure.inversePole(texture.orientations, direction: vector(texture.axis), name: "Z", lattice: texture.cell, content: content))
     }
 
-    // MARK: orix's numbers
+    // MARK: Python's numbers
 
-    func testAPoleFigureReadsOrixsDensityAtEveryBin() throws {
+    /// Smoothed on the sphere pole by pole, with orix's poles and symmetry: the gathering in cells and the grid may take 1 % of it.
+    func testTheDensityIsTheSumOverOrixsPoles() throws {
         for texture in try Reference.load().textures {
-            let field = try XCTUnwrap(figures(texture).pole.density)
-            XCTAssertEqual(field.peak, texture.poleMaximum, accuracy: 1e-6)
-            for (direction, density) in zip(texture.poleDirections, texture.poleDensities) {
-                XCTAssertEqual(field.value(at: vector(direction)), density, accuracy: 1e-6)
+            let (pole, inverse) = try figures(texture)
+            for (field, directions, densities) in [(pole.density!, texture.poleDirections, texture.poleDensities),
+                                                   (inverse.density!, texture.inverseDirections, texture.inverseDensities)] {
+                for (direction, density) in zip(directions, densities) {
+                    XCTAssertEqual(field.value(at: vector(direction)), density, accuracy: 0.01 * max(density, 1), "\(texture.group) \(direction)")
+                }
+                XCTAssertGreaterThan(field.peak, 0.99 * densities.max()!)
             }
         }
     }
 
-    /// The figure is orix's density over what orix itself gives a sample without texture in the same bin; where that is 1, nearly
-    /// everywhere, it is orix's density. (At the rolling texture's strongest bin, on the curved side, orix reads 7.99, a smoothing on the
-    /// sphere itself 4.97, this 6.40.)
-    func testAnInversePoleFigureIsOrixsDensityOverAnEvenSamples() throws {
+    /// orix smooths by 5 bins of azimuth and 5 of the cosine of the tilt. 53 degrees from the middle both are 4 degrees on the sphere, and its
+    /// density is this one with 4 degrees, but for the bins growing narrower or lower over the kernel's reach: up to 0.06 here.
+    func testTheDensityIsOrixsWhereItsBinsAreSquare() throws {
         for texture in try Reference.load().textures {
-            let field = try XCTUnwrap(figures(texture).inverse.density)
-            var whole = 0
-            for (n, direction) in texture.inverseDirections.enumerated() where texture.inverseFlat[n] > 0.25 {
-                let made = field.value(at: vector(direction)), density = texture.inverseDensities[n], flat = texture.inverseFlat[n]
-                XCTAssertEqual(made, density / flat, accuracy: 0.03 * max(density, 1), "\(texture.group) \(direction)")
-                if abs(flat - 1) < 0.01 {
-                    XCTAssertEqual(made, density, accuracy: 0.015 * max(density, 1), "\(texture.group) \(direction)")
-                    whole += 1
-                }
+            let field = try XCTUnwrap(figures(texture, .density(sigma: 4)).pole.density)
+            for (direction, density) in zip(texture.squareBins, texture.squareBinDensities) {
+                XCTAssertEqual(field.value(at: vector(direction)), density, accuracy: 0.08 * max(density, 1), "\(texture.group) \(direction)")
             }
-            XCTAssertGreaterThan(whole, texture.inverseDirections.count / 2)
-            XCTAssertEqual(field.peak, texture.inverseMaximumOverFlat, accuracy: 0.02 * field.peak)
         }
     }
 
@@ -54,7 +49,7 @@ nonisolated final class OrientationFigureTests: XCTestCase {
             var few = texture.orientations
             few.quaternions = Array(few.quaternions.prefix(3))
             let pole = try OrientationFigure.pole(few, family: texture.family, lattice: texture.cell, content: .points)
-            let inverse = OrientationFigure.inversePole(few, direction: vector(texture.axis), name: "Z", content: .points)
+            let inverse = try OrientationFigure.inversePole(few, direction: vector(texture.axis), name: "Z", content: .points)
             for (made, expected) in [(pole.points, texture.polePoints), (inverse.points, texture.inversePolePoints)] {
                 XCTAssertEqual(made.count, expected.count)
                 for point in expected { XCTAssertTrue(made.contains { distance($0, SIMD2(point[0], point[1])) < 1e-6 }) }
@@ -65,8 +60,21 @@ nonisolated final class OrientationFigureTests: XCTestCase {
 
     // MARK: What a texture is
 
-    /// 60 000 directions spread evenly over the sphere, as a sample without texture has them, read 1 up to the border in all eleven
-    /// sectors. orix's own bins read 0.5 to 1.25 along m-3m's curved side.
+    /// One direction alone: the kernel's height, which is known, falling off as a normal distribution of its width.
+    func testOneDirectionIsTheKernel() {
+        for (sigma, tilt) in [(5.0, 0.0), (5, 18), (5, 90), (2, 40), (12, 70)] {
+            let axis = Vector3.fromPolar(azimuth: 0.7, polar: tilt * .pi / 180), width = sigma * .pi / 180, height = 1 / (width * width)
+            let field = DensityField([axis], in: .hemisphere(), sigma: sigma)
+            XCTAssertEqual(field.peak, height, accuracy: 0.005 * height)
+            XCTAssertLessThan(min(Vector3.angle(field.peakDirection!, axis), Vector3.angle(field.peakDirection!, -axis)), 0.02 * width)
+            let beside = Rotation.fromAxisAngle(Vector3.unit(SIMD3(-axis.y, axis.x, axis.x * axis.y + 0.001)), sigma, degrees: true) * axis
+            let expected = height * exp((Vector3.dot(beside, axis) - 1) * height)
+            XCTAssertEqual(field.value(at: beside), expected, accuracy: 0.005 * height, "\(sigma) \(tilt)")
+        }
+    }
+
+    /// 60 000 directions spread evenly over the sphere, as a sample without texture has them, read 1 up to the border in the pole figure and
+    /// in all eleven sectors. orix's bins read 0.5 to 1.25 along m-3m's curved side.
     func testNoTextureIsOneEverywhere() {
         let count = 60_000
         // The Fibonacci lattice: no random numbers, so no noise of theirs.
@@ -75,23 +83,30 @@ nonisolated final class OrientationFigureTests: XCTestCase {
             return Vector3.fromPolar(azimuth: azimuth, polar: acos(z))
         }
         for name in laueNames {
-            let laue = PointGroup.named(name)!, region = SphereRegion.sector(laue)
-            let field = DensityField(PoleDensityFunction.compute(even, symmetry: laue), sigma: 5)
-            XCTAssertEqual(field.peak, 1, accuracy: 0.05, name)
+            let laue = PointGroup.named(name)!, region = SphereRegion.sector(laue), field = DensityField(even, symmetry: laue, in: region)
+            XCTAssertEqual(field.peak, 1, accuracy: 0.02, name)
             let places = Directions().prefix(300).map { laue.projectToFundamentalSector([$0])[0] }
                 + region.outline.map { region.nearestDirection(to: $0) }
-            for direction in places { XCTAssertEqual(field.value(at: direction), 1, accuracy: 0.05, "\(name) \(direction)") }
+            for direction in places { XCTAssertEqual(field.value(at: direction), 1, accuracy: 0.02, "\(name) \(direction)") }
         }
+        let field = DensityField(even, in: .hemisphere())
+        for direction in Directions().prefix(300) { XCTAssertEqual(field.value(at: direction), 1, accuracy: 0.02) }
     }
 
-    /// The bins are wedges that meet in the centre: across it the picture must not jump.
-    func testTheDensityIsContinuousThroughTheCentre() throws {
-        let field = try XCTUnwrap(figures(Reference.load().textures[0]).pole.density)
-        let middle = field.value(at: Vector3.z)
-        for step in 0..<36 {
-            let azimuth = Double(step) * 10 * .pi / 180
-            let near = Vector3.fromPolar(azimuth: azimuth, polar: 1e-4)
-            XCTAssertEqual(field.value(at: near), middle, accuracy: 1e-2 * max(field.peak, 1))
+    /// The five {100} poles of a cube texture are one pole seen five times. orix reads 4.7 in the middle and 26 at the rim.
+    func testAPoleReadsTheSameInTheMiddleAndAtTheRim() throws {
+        let cube = scattered(round: Vector3.z, 0, symmetry: .oh), cell = CrystalLattice.defaultLattice(system: "cubic")
+        let field = try XCTUnwrap(OrientationFigure.pole(cube, family: [1, 0, 0], lattice: cell).density), middle = field.value(at: Vector3.z)
+        for rim in [Vector3.x, -Vector3.x, Vector3.y, -Vector3.y] { XCTAssertEqual(field.value(at: rim), middle, accuracy: 0.1 * middle) }
+    }
+
+    /// Nothing, or nothing that can be used, is no density and no place.
+    func testNoDirectionsAreNoDensity() {
+        for none in [[], [SIMD3<Double>.zero], [SIMD3(.nan, 0, 1)]] {
+            let field = DensityField(none, symmetry: .oh, in: .sector(PointGroup.oh))
+            XCTAssertEqual(field.peak, 0)
+            XCTAssertNil(field.peakDirection)
+            XCTAssertEqual(field.value(at: Vector3.z), 0)
         }
     }
 
@@ -182,34 +197,43 @@ nonisolated final class OrientationFigureTests: XCTestCase {
         return Orientations(quaternions: all, symmetry: symmetry)
     }
 
-    /// The line under a figure names the direction the texture was made with, not the middle of the bin it was counted in ([109]).
-    func testTheSummaryNamesTheTexturesOwnDirection() {
+    /// The line under a figure names the direction the texture was made with, near the middle too, where the maximum of orix's bins is
+    /// drawn at [001] for all of [103], [104], [105] and [115]. The density it prints is the one the probe reads there.
+    func testTheSummaryNamesTheTexturesOwnDirection() throws {
         let titanium = CrystalLattice(a: 2.95, b: 2.95, c: 4.684, alpha: 90, beta: 90, gamma: 120)
-        // The crystal axis along Z: none turned, [110] and [111] of a cube turned up, and the basal and prism planes of titanium.
+        func tilt(_ h: Double, _ l: Double) -> Double { atan2(h, l) * 180 / .pi }
+        let alongX = SIMD3(0.0, -1, 0), alongXY = SIMD3(1.0, -1, 0), diagonal = 2.0.squareRoot()
         let cases: [(SIMD3<Double>, Double, PointGroup, CrystalLattice?, String)] = [
-            (SIMD3(0, 0, 1), 0, .oh, nil, "[001]"),
-            (SIMD3(0, 1, 0), 45, .oh, nil, "[101]"),
-            (SIMD3(1, -1, 0), 54.7356, .oh, nil, "[111]"),
-            (SIMD3(0, 0, 1), 0, .d6h, titanium, "[0001]"),
-            (SIMD3(0, 1, 0), 90, .d6h, titanium, "[21\u{0305}1\u{0305}0]"),
+            (Vector3.z, 0, .oh, nil, "[001]"), (alongX, tilt(1, 5), .oh, nil, "[105]"), (alongX, tilt(1, 4), .oh, nil, "[104]"),
+            (alongX, tilt(1, 3), .oh, nil, "[103]"), (alongX, tilt(1, 2), .oh, nil, "[102]"), (alongX, 45, .oh, nil, "[101]"),
+            (alongXY, tilt(diagonal, 5), .oh, nil, "[115]"), (alongXY, tilt(diagonal, 1), .oh, nil, "[111]"),
+            (Vector3.z, 0, .d6h, titanium, "[0001]"), (alongX, 90, .d6h, titanium, "[21\u{0305}1\u{0305}0]"),
         ]
         for (axis, angle, group, lattice, name) in cases {
-            let figure = OrientationFigure.inversePole(scattered(round: axis, angle, symmetry: group), direction: Vector3.z, name: "Z", lattice: lattice)
+            let figure = try OrientationFigure.inversePole(scattered(round: axis, angle, symmetry: group), direction: Vector3.z, name: "Z", lattice: lattice)
             XCTAssertTrue(figure.summary.hasSuffix(" at \(name)"), "\(figure.summary), made as \(name)")
+            let density = try XCTUnwrap(figure.density)
+            XCTAssertEqual(density.value(at: density.peakDirection!), density.peak, accuracy: 1e-6)
         }
     }
 
-    /// orix's smoothing thins out a pole in the middle; a figure with one there says so, others do not.
-    func testAPoleInTheMiddleIsMarkedAsTooLow() throws {
+    /// A basal pole tilted a little, as in rolled magnesium and titanium, is found where it is.
+    func testTheStrongestPlaceOfATiltedPole() throws {
+        let titanium = CrystalLattice(a: 2.95, b: 2.95, c: 4.684, alpha: 90, beta: 90, gamma: 120)
+        for tilt in [5.0, 10, 15, 20, 25] {
+            let texture = scattered(round: Vector3.x, tilt, symmetry: .d6h)
+            let field = try XCTUnwrap(OrientationFigure.pole(texture, family: [0, 0, 0, 1], lattice: titanium).density)
+            let own = Rotation.fromAxisAngle(Vector3.x, tilt, degrees: true).inverse * Vector3.z
+            XCTAssertLessThan(Vector3.angle(field.peakDirection!, own) * 180 / .pi, 1)
+        }
+    }
+
+    func testTheCaptionSaysHowTheDensityWasMade() throws {
         let cube = scattered(round: Vector3.z, 0, symmetry: .oh), cell = CrystalLattice.defaultLattice(system: "cubic")
-        let poles = try [[1, 0, 0], [1, 1, 1]].map { try OrientationFigure.pole(cube, family: $0, lattice: cell) }
-        let middle = try XCTUnwrap(poles[0].density).value(at: Vector3.z), rim = try XCTUnwrap(poles[0].density).value(at: Vector3.x)
-        XCTAssertGreaterThan(rim, 3 * middle, "the reason for the note: both are the same pole")
-        XCTAssertTrue(try XCTUnwrap(OrientationFigure.centreNote([poles[0]])).contains("the centre of the pole figures"))
-        XCTAssertNil(OrientationFigure.centreNote([poles[1]]), "{111} of a cube has nothing in the middle")
-        XCTAssertTrue(try XCTUnwrap(OrientationFigure.centreNote([.inversePole(cube, direction: Vector3.z, name: "Z")])).contains("[001]"))
-        XCTAssertEqual(OrientationFigure.caption(poles, contours: false), "\(3000.formatted()) orientations, smoothed by 5°")
-        XCTAssertNil(OrientationFigure.caption([.inversePole(cube, direction: Vector3.z, name: "Z", content: .points)], contours: true))
+        let pole = try OrientationFigure.pole(cube, family: [1, 0, 0], lattice: cell)
+        XCTAssertEqual(OrientationFigure.caption([pole], contours: false), "\(3000.formatted()) orientations, smoothed by 5° on the sphere")
+        XCTAssertTrue(try XCTUnwrap(OrientationFigure.caption([pole], contours: true)).contains(", contours at 1, 2, 4, 8, 16"))
+        XCTAssertNil(OrientationFigure.caption([try .inversePole(cube, direction: Vector3.z, name: "Z", content: .points)], contours: true))
     }
 
     // MARK: 4DSTEM Studio's crystal frame
@@ -222,7 +246,7 @@ nonisolated final class OrientationFigureTests: XCTestCase {
         for laue in LaueClass.allCases {
             for setting in [ThreeBarMSetting.threeBarOneM, .threeBarMOne] {
                 let crystal = CrystalFrame(laueClass: laue, setting: setting), key = OrientationKey(crystal)
-                let figure = OrientationFigure.inversePole(turned, direction: Vector3.x, name: "X", crystal: crystal, content: .points)
+                let figure = try OrientationFigure.inversePole(turned, direction: Vector3.x, name: "X", crystal: crystal, content: .points)
                 XCTAssertEqual(figure.points.count, 40)
                 XCTAssertEqual(figure.region.corners, key.region.corners)
                 for (point, q) in zip(figure.points, turned.quaternions) {
@@ -245,8 +269,13 @@ nonisolated final class OrientationFigureTests: XCTestCase {
         // In orix's frame the twofold axis is along c, where this cell has none: refused, not drawn wrong.
         let orixs = Orientations(quaternions: [tilt.q], symmetry: .named("2/m")!)
         XCTAssertThrowsError(try OrientationFigure.pole(orixs, family: [1, 1, 0], lattice: cell)) {
-            XCTAssertEqual($0 as? CrystalFrame.Refusal, .monoclinicAxis)
+            XCTAssertEqual($0 as? CrystalFrame.Refusal, .cellLacksSymmetry)
         }
+        XCTAssertThrowsError(try OrientationFigure.inversePole(orixs, direction: Vector3.z, name: "Z", lattice: cell))
+        // Neither does any other cell under a symmetry it lacks; a cell measured a little off its symmetry is drawn.
+        let rhombohedral = CrystalLattice(a: 5, b: 5, c: 5, alpha: 55, beta: 55, gamma: 55), nearly = CrystalLattice(a: 4.05, b: 4.06, c: 4.05, alpha: 90, beta: 90.1, gamma: 90)
+        XCTAssertThrowsError(try OrientationFigure.pole(one, family: [1, 0, 0], lattice: rhombohedral, crystal: CrystalFrame(laueClass: .threeBarM)))
+        XCTAssertNoThrow(try OrientationFigure.pole(one, family: [1, 0, 0], lattice: nearly, crystal: CrystalFrame(PointGroup.oh)))
     }
 
     /// The {10-10} poles of a -3m crystal in the kit's default setting are the lattice's own, not turned by the 30 degrees between settings.
@@ -262,18 +291,18 @@ nonisolated final class OrientationFigureTests: XCTestCase {
     func testUnindexedPointsAreLeftOut() throws {
         let some = Orientations(quaternions: [SIMD4(1, 0, 0, 0), SIMD4(repeating: .nan), .zero], symmetry: .oh)
         for content in [OrientationFigure.Content.points, .density()] {
-            let inverse = OrientationFigure.inversePole(some, direction: Vector3.z, name: "Z", content: content)
+            let inverse = try OrientationFigure.inversePole(some, direction: Vector3.z, name: "Z", content: content)
             XCTAssertEqual(inverse.totalOrientations, 1)
             XCTAssertTrue(inverse.points.allSatisfy { $0.x.isFinite && $0.y.isFinite })
             XCTAssertEqual(try OrientationFigure.pole(some, family: [1, 1, 1], lattice: .defaultLattice(system: "cubic"), content: content).totalOrientations, 1)
         }
-        XCTAssertEqual(OrientationFigure.inversePole(some, direction: Vector3.z, name: "Z").density?.value(at: SIMD3(.nan, 0, 1)), 0)
+        XCTAssertEqual(try OrientationFigure.inversePole(some, direction: Vector3.z, name: "Z").density?.value(at: SIMD3(.nan, 0, 1)), 0)
     }
 
     func testALargeMapIsSampledAndSaysSo() throws {
         let count = 20_000
         let many = Orientations(quaternions: Directions().prefix(count).map { SIMD4(1, $0.x, $0.y, $0.z) / 2.0.squareRoot() }, symmetry: .oh)
-        let figure = OrientationFigure.inversePole(many, direction: Vector3.z, name: "Z", content: .points)
+        let figure = try OrientationFigure.inversePole(many, direction: Vector3.z, name: "Z", content: .points)
         XCTAssertEqual(figure.points.count, OrientationFigure.pointLimit)
         XCTAssertEqual(figure.shownOrientations, OrientationFigure.pointLimit)
         XCTAssertTrue(figure.pointCaption.contains(" of "))

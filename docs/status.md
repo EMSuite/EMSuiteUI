@@ -59,14 +59,15 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   (`OrientationFigures`), the misorientation chart (`MisorientationChart`), and all of them as `FigureScene`s to export
   (`OrientationScene`). The mathematics is DiffractoKit's (orix 0.15.0); this target draws it. A tap reads a place, a drag moves the
   probe. Checked against orix 0.15.0 and pyxem 0.21.0 (`tools/shell_orientation_reference.py`): colours to 1e-7, corner names and
-  places, points, densities. Maps with orix's point groups and maps in DiffractoKit's standard setting (`CrystalFrame`) are both
-  drawn; a pole figure of a monoclinic cell with b unique under a point group with c unique is refused. One intended difference: the
-  bins of an inverse pole figure are divided by what orix gives a sample without texture in the same bins. That is 1 except along the
-  curved border of m-3m and m-3 (0.51 to 1.25 there), so the top of the scale can be lower than orix's (6.4 for 8.0 in the test's
-  rolling texture; 5.0 when smoothed on the sphere). Known limit, orix's own: it smooths in steps of azimuth, not on the sphere, so
-  densities within about 10° of the middle of a figure, [001] or [0001] in an inverse pole figure, read too low and spread in
-  spokes: for a cube texture of 5° spread 4.7 in the centre of {100} and 26 at the rim, 22 at both when smoothed on the sphere. The
-  figures say so under the scale when they have density there. The views have not been seen on a screen yet.
+  places, points. Maps with orix's point groups and maps in DiffractoKit's standard setting (`CrystalFrame`) are both
+  drawn; a cell that lacks the map's symmetry in its frame, such as a monoclinic one with b unique under a point group with c unique, is refused. One
+  intended difference: densities are smoothed on the sphere (von Mises-Fisher kernel, 5°), as MTEX does, not in orix's bins of
+  azimuth and of the cosine of the tilt. orix's bins read a pole near the middle of a figure too low and in the wrong place: a cube
+  texture of 5° spread 4.7 in the centre of {100} and 26 at the rim, which is the same pole (22 at both here), and a texture at [103]
+  has its maximum at [001]. Along the curved border of m-3m and m-3 they read a sample without texture as 0.5 to 1.25. Checked
+  against a sum over orix's poles, one by one, in Python (1 %), and against orix itself where its bins are square, 53° from the
+  middle. DiffractoKit still gives orix's numbers; when it has the sum on the sphere (DiffractoKit#309), `DensityField` reads that.
+  The views have not been seen on a screen yet.
 - The agent door (`ShellAgentDoor`, since 0.6.0): a local API, off until the person turns it on in Settings, through which
   an agent on this Mac looks at the app's open windows; each app registers its own tools. The app is the MCP server itself,
   over HTTP at `/mcp`; Claude desktop connects through the extension in `DesktopExtension/` (`docs/agent-door.md`). Since

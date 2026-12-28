@@ -38,7 +38,7 @@ public struct OrientationFigures: View {
             if top > 0 {
                 VStack(alignment: .leading, spacing: 6) {
                     DensityBar(top: top, colormap: colormap)
-                    ForEach([OrientationFigure.caption(figures, contours: showsContours), OrientationFigure.centreNote(figures)].compactMap(\.self), id: \.self) { line in
+                    if let line = OrientationFigure.caption(figures, contours: showsContours) {
                         Text(line).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -47,8 +47,10 @@ public struct OrientationFigures: View {
     }
 
     private func probe(of figure: OrientationFigure) -> Binding<SIMD2<Double>?> {
+        // After a change of phase the place can lie outside the new sector; it is not shown there.
         Binding {
-            probed?.figure == figure.id ? probed?.place : nil
+            guard let probed, probed.figure == figure.id, figure.region.direction(at: probed.place) != nil else { return nil }
+            return probed.place
         } set: { place in
             if let place {
                 probed = Probe(figure: figure.id, place: place)
@@ -102,8 +104,10 @@ struct OrientationFigurePanel: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(figure.spokenTitle)
         .accessibilityValue(probe.flatMap { figure.reading(at: $0)?.spoken } ?? figure.spokenSummary)
-        .accessibilityAction(named: "Go to the strongest place") {
-            if let peak = figure.density?.peakDirection { probe = SphereRegion.place(of: peak) }
+        .accessibilityActions {
+            if let peak = figure.density?.peakDirection {
+                Button("Go to the strongest place") { probe = SphereRegion.place(of: peak) }
+            }
         }
         .modifier(SphereSteps(region: figure.region, probe: $probe, canClear: probe != nil))
         .task(id: Request(revision: figure.revision, top: top, colormap: colormap, showsContours: showsContours)) {

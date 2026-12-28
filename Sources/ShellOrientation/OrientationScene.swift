@@ -4,6 +4,7 @@
 //        side with one colour bar, a colour key, the misorientation chart. Lines and names stay vector; the density is a picture.
 //
 
+import CoreGraphics
 import Foundation
 import ShellExport
 
@@ -49,7 +50,7 @@ public nonisolated enum OrientationScene {
             layers.append(.text(FigureText("× random", at: FigurePoint(x: barWidth + 0.6 * t, y: y + 0.85 * t), color: grey)))
             y += 2.6 * t
         }
-        for line in [OrientationFigure.caption(figures, contours: contours), OrientationFigure.centreNote(figures)].compactMap(\.self) {
+        if let line = OrientationFigure.caption(figures, contours: contours) {
             for part in wrapped(line, width: width, size: t) {
                 y += 1.2 * t
                 layers.append(.text(FigureText(part, at: FigurePoint(x: 0, y: y), color: grey)))

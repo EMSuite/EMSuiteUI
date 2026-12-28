@@ -1,14 +1,17 @@
 //
 //  DensityField.swift
-//  Role: a pole density made drawable. DiffractoKit counts poles in orix's bins (equal steps of azimuth and of the cosine of the
-//        tilt), which seen from above are long thin wedges round the centre. This reads the density between the bin centres, so the
-//        picture is smooth where the numbers are, and equals the kit's number at every bin centre.
+//  Role: the density of poles or crystal directions over a figure, in multiples of a random distribution, ready to draw and to read.
 //
-//  AN INVERSE POLE FIGURE'S BORDER. orix folds the directions into the sector, counts and smooths them there, and folds what the
-//  smoothing carried across the border back in, bin by bin. In m-3m and m-3 the bins folded back over the curved border do not fall
-//  one to one: a sample with NO texture reads 0.5 to 1.25 along it instead of 1. Each bin is therefore divided by what a sample
-//  without texture gives in the same steps: 1 inside the sector, where the figure stays orix's, and within 4 % of it along the
-//  straight borders of the other nine groups. Pole figures are not folded and are drawn as they are.
+//  THE SMOOTHING IS ON THE SPHERE, as in MTEX, not in orix's bins. Each direction is spread by the von Mises-Fisher kernel, the normal
+//  distribution of the sphere, with 1/sigma^2 as its concentration, at both ends of its axis and at every place the Laue group takes it to.
+//  Its mean over the sphere is known, so a sample without texture reads 1 everywhere, the borders of a sector included.
+//
+//  orix 0.15.0, and DiffractoKit's port of it, smooth over bins of azimuth and of the cosine of the tilt. Near the middle those are slivers
+//  up to 8.5 degrees long: a cube texture's {100} pole reads 4.7 there and 26 at the rim, 22 at both here; a texture at [103] has its
+//  maximum drawn at [001]. Along the curved border of m-3m and m-3 a sample without texture reads 0.5 to 1.25. Where orix's bins are as
+//  wide as high, 53 degrees from the middle, both agree (`testTheDensityIsOrixsWhereItsBinsAreSquare`).
+//
+//  Delete the sum at the DiffractoKit version that has it (DiffractoKit issue 309); this type then only reads the kit's.
 //
 
 import DiffractoGeometry
@@ -16,125 +19,141 @@ import DiffractoOrientation
 import Foundation
 
 public nonisolated struct DensityField: Sendable {
-    /// The largest density of a bin, the top of the colour scale.
-    public let peak: Double
-    /// The middle of that bin, or the middle of the figure for a bin of the innermost ring; nil without a density.
-    public let peakDirection: SIMD3<Double>?
-    /// How far that bin reaches from there, in radians.
-    let peakReach: Double
-    /// Whether much of the density lies within 15° of the middle. The kit smooths in steps of azimuth, as orix does, and there a step is
-    /// much less than a degree on the sphere: a pole of 5° spread reads 4.7 in the middle and 26 at the rim, 22 at both if smoothed on
-    /// the sphere.
-    let isThinnedInTheMiddle: Bool
-    private let grid: EqualAreaGrid
-    /// Azimuth-major, as the kit's: the density, and what a sample without texture gives the bin (1 everywhere in a pole figure).
-    private let density: [Double]
-    private let flat: [Double]
-    /// The two in the middle of the figure, over the whole innermost ring.
-    private let centre: (density: Double, flat: Double)
+    /// The largest density in the region, the top of the colour scale.
+    public private(set) var peak = 0.0
+    /// Where it is; nil without a density.
+    public private(set) var peakDirection: SIMD3<Double>?
 
-    /// A bin that a sample without texture fills less than this is a sliver outside the sector; it does not set the scale.
-    private static let sliver = 0.25
+    /// The density on a square grid of the stereographic plane, row by row from the lower left, two steps beyond the region each way.
+    private let samples: [Double]
+    private let columns: Int
+    private let rows: Int
+    private let origin: SIMD2<Double>
+    private let step: Double
 
-    /// `sigma` is the smoothing `map` was made with, in degrees.
-    public init(_ map: PoleDensityMap, sigma: Double) {
-        grid = map.grid
-        density = map.values.map { $0.isFinite ? $0 : 0 }
-        if let symmetry = map.symmetry {
-            flat = PoleDensityFunction.density(counts: Self.shares(of: symmetry, resolution: map.grid.resolution / 2, hemisphere: map.grid.hemisphere),
-                                               resolution: map.grid.resolution, sigma: sigma, hemisphere: map.grid.hemisphere, symmetry: symmetry).values
-        } else {
-            flat = [Double](repeating: 1, count: map.values.count)
-        }
-        var peak = 0.0, strongest: Int?
-        for k in density.indices where !map.mask[k] && flat[k] > Self.sliver && density[k] / flat[k] > peak {
-            peak = density[k] / flat[k]
-            strongest = k
-        }
-        self.peak = peak
-        if let strongest {
-            let i = strongest / grid.polarBins, j = strongest % grid.polarBins
-            let azimuth = (grid.azimuthEdges[i] + grid.azimuthEdges[i + 1]) / 2, polar = (grid.polarEdges[j] + grid.polarEdges[j + 1]) / 2
-            let direction = j == 0 ? Vector3.z : Vector3.fromPolar(azimuth: azimuth, polar: polar)
-            peakDirection = direction
-            peakReach = Vector3.angle(direction, Vector3.fromPolar(azimuth: grid.azimuthEdges[i], polar: grid.polarEdges[j + 1]))
-        } else {
-            peakDirection = nil
-            peakReach = 0
-        }
-        var thinned = false
-        for k in density.indices where !map.mask[k] && flat[k] > Self.sliver && density[k] / flat[k] > 2 {
-            if grid.polarEdges[k % grid.polarBins] < 15 * .pi / 180 { thinned = true }
-        }
-        isThinnedInTheMiddle = thinned
-        var middle = (density: 0.0, flat: 0.0)
-        for i in 0..<grid.azimuthBins {
-            middle.density += density[i * grid.polarBins]
-            middle.flat += flat[i * grid.polarBins]
-        }
-        centre = (middle.density / Double(grid.azimuthBins), middle.flat / Double(grid.azimuthBins))
+    /// The smoothing a figure can have, in degrees.
+    public static let sigmaRange = 1.0...30.0
+
+    /// - Parameters:
+    ///   - directions: The poles in the sample, or the sample direction in the crystals; either end of an axis.
+    ///   - symmetry: The Laue group whose copies of every direction count too, for an inverse pole figure; nil for a pole figure, whose
+    ///     poles are already the whole family.
+    ///   - sigma: The kernel's width in degrees, within `sigmaRange`.
+    public init(_ directions: [SIMD3<Double>], symmetry: PointGroup? = nil, in region: SphereRegion, sigma: Double = 5) {
+        let width = min(max(sigma, Self.sigmaRange.lowerBound), Self.sigmaRange.upperBound) * .pi / 180
+        // A quarter of the kernel in the middle of the figure, an eighth of it at the rim, where the plane is stretched twofold.
+        let step = width / 8
+        let columns = Int((region.width / step).rounded(.up)) + 5, rows = Int((region.height / step).rounded(.up)) + 5
+        let origin = SIMD2(region.x.lowerBound - 2 * step, region.y.lowerBound - 2 * step)
+        self.step = step
+        self.columns = columns
+        self.rows = rows
+        self.origin = origin
+        samples = Self.sum(Self.gathered(directions, symmetry: symmetry, cell: width / 5), turns: symmetry?.properSubgroup.elements ?? [.identity],
+                           width: width, origin: origin, step: step, columns: columns, rows: rows)
+        if let strongest = strongest(in: region) { (peak, peakDirection) = strongest }
     }
 
-    /// How much of each bin lies in the sector, 0 to 1: what an even sample counts there.
-    private static func shares(of symmetry: PointGroup, resolution: Double, hemisphere: EqualAreaGrid.Hemisphere) -> [Double] {
-        let grid = EqualAreaGrid(resolution: resolution, hemisphere: hemisphere), normals = symmetry.fundamentalSector.normals
-        let first = cos(grid.polarEdges[0]), step = (cos(grid.polarEdges[grid.polarBins]) - first) / Double(grid.polarBins)
-        // Azimuth and cosine of the tilt in bins: equal steps of both are equal areas.
-        func inside(_ i: Double, _ j: Double) -> Bool {
-            let azimuth = i / Double(grid.azimuthBins) * 2 * .pi, z = first + j * step, ring = max(1 - z * z, 0).squareRoot()
-            let v = SIMD3(ring * cos(azimuth), ring * sin(azimuth), z)
-            return normals.allSatisfy { Vector3.dot($0, v) >= 0 }
+    // MARK: The sum
+
+    /// Directions gathered in cells of about `cell` radians, each with its count and mean direction, so a large map costs no more than a full
+    /// sphere of cells. The cell is a fifth of the kernel: it widens the kernel by less than 1 %.
+    private static func gathered(_ directions: [SIMD3<Double>], symmetry: PointGroup?, cell: Double) -> [(direction: SIMD3<Double>, count: Double)] {
+        let rings = max(Int((.pi / 2 / cell).rounded(.up)), 1)
+        let sizes = (0..<rings).map { max(Int((2 * .pi * sin((Double($0) + 0.5) * .pi / 2 / Double(rings)) / cell).rounded(.up)), 1) }
+        var starts = [0]
+        for size in sizes { starts.append(starts[starts.count - 1] + size) }
+        var sums = [SIMD4<Double>](repeating: .zero, count: starts[rings])
+        let finite = directions.filter { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite && Vector3.dot($0, $0) > 0 }
+        // Copies of one direction fall into one cell when they are first taken to the sector.
+        for direction in symmetry?.projectToFundamentalSector(finite) ?? finite {
+            let v = Vector3.unit(direction.z < 0 ? -direction : direction)
+            let ring = min(Int(acos(min(v.z, 1)) / (.pi / 2) * Double(rings)), rings - 1)
+            let turn = atan2(v.y, v.x) / (2 * .pi), place = min(Int((turn < 0 ? turn + 1 : turn) * Double(sizes[ring])), sizes[ring] - 1)
+            sums[starts[ring] + place] += SIMD4(v, 1)
         }
-        let columns = grid.polarBins + 1
-        let nodes = (0...grid.azimuthBins).flatMap { i in (0..<columns).map { inside(Double(i), Double($0)) } }
-        var out = [Double](repeating: 0, count: grid.binCount)
-        for i in 0..<grid.azimuthBins {
-            for j in 0..<grid.polarBins {
-                let corners = [nodes[i * columns + j], nodes[i * columns + j + 1], nodes[(i + 1) * columns + j], nodes[(i + 1) * columns + j + 1]]
-                if corners.allSatisfy(\.self) {
-                    out[i * grid.polarBins + j] = 1
-                } else if corners.contains(true) || inside(Double(i) + 0.5, Double(j) + 0.5) {
-                    let parts = 8
-                    let hits = (0..<parts * parts).count {
-                        inside(Double(i) + (Double($0 % parts) + 0.5) / Double(parts), Double(j) + (Double($0 / parts) + 0.5) / Double(parts))
+        return sums.filter { $0.w > 0 }.map { (Vector3.unit(SIMD3($0.x, $0.y, $0.z)), $0.w) }
+    }
+
+    /// The kernel of every cell at every place of the grid. The part of the sphere a kernel reaches is a circle in the stereographic plane,
+    /// so only the places in the square round that circle are visited. Beyond four widths lie 0.03 % of the kernel.
+    private static func sum(_ cells: [(direction: SIMD3<Double>, count: Double)], turns: [Rotation], width: Double, origin: SIMD2<Double>, step: Double,
+                            columns: Int, rows: Int) -> [Double] {
+        var out = [Double](repeating: 0, count: columns * rows)
+        let total = cells.reduce(0) { $0 + $1.count } * Double(turns.count)
+        guard total > 0 else { return out }
+        let concentration = 1 / (width * width), reach = min(4 * width, .pi)
+        // The kernel over its mean on the sphere, half at each end of the axis.
+        let height = concentration / (1 - exp(-2 * concentration)) / total, limit = cos(reach)
+        let nodes = (0..<columns * rows).map { SphereRegion.anyDirection(at: origin + step * SIMD2(Double($0 % columns), Double($0 / columns))) }
+        for cell in cells {
+            for turn in turns {
+                let axis = turn * cell.direction
+                for end in [axis, -axis] {
+                    let tilt = Vector3.polar(end)
+                    var across = 0..<columns, up = 0..<rows
+                    if tilt + reach < 0.95 * .pi {
+                        let near = tan((tilt - reach) / 2), far = tan((tilt + reach) / 2), ring = (end.x * end.x + end.y * end.y).squareRoot()
+                        let way = ring > 0 ? SIMD2(end.x, end.y) / ring : .zero
+                        let middle = ((near + far) / 2 * way - origin) / step, radius = (far - near) / 2 / step
+                        across = across.clamped(to: Int(max(middle.x - radius, 0))..<Int(max(middle.x + radius + 1, 0)) + 1)
+                        up = up.clamped(to: Int(max(middle.y - radius, 0))..<Int(max(middle.y + radius + 1, 0)) + 1)
                     }
-                    out[i * grid.polarBins + j] = Double(hits) / Double(parts * parts)
+                    for row in up {
+                        for k in row * columns + across.lowerBound..<row * columns + across.upperBound {
+                            let cosine = Vector3.dot(nodes[k], end)
+                            if cosine > limit { out[k] += cell.count * height * exp(concentration * (cosine - 1)) }
+                        }
+                    }
                 }
             }
         }
         return out
     }
 
-    /// The density at a direction of the figure, in multiples of a random distribution; 0 where nothing was counted.
-    public func value(at direction: SIMD3<Double>) -> Double {
-        let (azimuth, polar) = EqualAreaGrid.angles(direction)
-        guard azimuth.isFinite, polar.isFinite else { return 0 }
-        let columns = grid.polarBins, rows = grid.azimuthBins
-        // The place among the bin centres: across in azimuth, outwards in the cosine of the tilt.
-        let across = azimuth / (2 * .pi) * Double(rows) - 0.5
-        let out = (1 - abs(cos(polar))) * Double(columns) - 0.5
-        let left = Int(across.rounded(.down)), weight = across - Double(left)
-        let i0 = (left % rows + rows) % rows, i1 = (i0 + 1) % rows
+    /// The largest density of the region and its place, between the grid's places too.
+    private func strongest(in region: SphereRegion) -> (density: Double, direction: SIMD3<Double>)? {
+        var best = (density: 0.0, place: SIMD2<Double>.zero)
+        for k in samples.indices where samples[k] > best.density {
+            let place = origin + step * SIMD2(Double(k % columns), Double(k / columns))
+            if region.direction(at: place) != nil { best = (samples[k], place) }
+        }
+        for place in region.outline {
+            let density = value(at: place)
+            if density > best.density { best = (density, place) }
+        }
+        guard best.density > 0 else { return nil }
+        var stride = step / 2
+        while stride > step / 200 {
+            let around = [SIMD2(stride, 0), SIMD2(-stride, 0), SIMD2(0, stride), SIMD2(0, -stride)].map { region.nearestPlace(to: best.place + $0) }
+            let next = around.map { (density: value(at: $0), place: $0) }.max { $0.density < $1.density }
+            if let next, next.density > best.density { best = next } else { stride /= 2 }
+        }
+        return (best.density, region.nearestDirection(to: best.place))
+    }
 
-        func ring(_ j: Int) -> (density: Double, flat: Double) {
-            let a = i0 * columns + j, b = i1 * columns + j
-            return (density[a] * (1 - weight) + density[b] * weight, flat[a] * (1 - weight) + flat[b] * weight)
+    // MARK: Reading it
+
+    /// The density at a direction of the figure, or at the other end of its axis; 0 outside.
+    public func value(at direction: SIMD3<Double>) -> Double {
+        value(at: SphereRegion.place(of: direction.z < 0 ? -direction : direction))
+    }
+
+    /// Between the grid's places by cubic convolution (Catmull-Rom), which passes through them.
+    private func value(at place: SIMD2<Double>) -> Double {
+        let at = (place - origin) / step
+        guard at.x >= 1, at.y >= 1, at.x < Double(columns - 2), at.y < Double(rows - 2) else { return 0 }
+        let column = Int(at.x), row = Int(at.y)
+        func weights(_ t: Double) -> SIMD4<Double> {
+            SIMD4(((2 - t) * t - 1) * t, (3 * t - 5) * t * t + 2, ((4 - 3 * t) * t + 1) * t, (t - 1) * t * t) / 2
         }
-        let inner: (density: Double, flat: Double), outer: (density: Double, flat: Double), share: Double
-        if out < 0 {
-            // Inside the innermost ring every azimuth runs together: from the ring to its mean, along the tilt.
-            inner = centre
-            outer = ring(0)
-            share = min(acos(min(abs(cos(polar)), 1)) / acos(1 - 0.5 / Double(columns)), 1)
-        } else {
-            let j = min(Int(out), columns - 1)
-            inner = ring(j)
-            outer = ring(min(j + 1, columns - 1))
-            share = min(out - Double(j), 1)
+        let across = weights(at.x - Double(column)), up = weights(at.y - Double(row))
+        var sum = 0.0
+        for j in 0..<4 {
+            let k = (row + j - 1) * columns + column - 1
+            sum += up[j] * (across * SIMD4(samples[k], samples[k + 1], samples[k + 2], samples[k + 3])).sum()
         }
-        let below = inner.flat * (1 - share) + outer.flat * share
-        guard below > 1e-9 else { return 0 }
-        return (inner.density * (1 - share) + outer.density * share) / below
+        return max(sum, 0)
     }
 
     // MARK: Contours

@@ -40,12 +40,6 @@ public nonisolated struct CrystalFrame: Sendable {
 
     var takesFourIndices: Bool { laue.system == "trigonal" || laue.system == "hexagonal" }
 
-    /// The direction in the middle of the projection, "[001]", "[0001]".
-    var nameOfTheMiddle: String {
-        if isUniqueB { return MillerText.text([0, 1, 0]) }
-        return MillerText.text(takesFourIndices ? [0, 0, 0, 1] : [0, 0, 1], laue.name == "-1" ? .plane : .direction)
-    }
-
     /// Orientations that turn sample directions into this frame, as ones that turn them into orix's; points without one (zero or not
     /// finite, as an unindexed point has) are left out.
     func inOrixFrame(_ orientations: Orientations) -> Orientations {
@@ -60,8 +54,7 @@ public nonisolated struct CrystalFrame: Sendable {
 
     /// The normals of a family of planes in orix's frame, made whole by the Laue group.
     func poles(family: [Int], lattice: CrystalLattice) throws -> [SIMD3<Double>] {
-        // A monoclinic cell with an oblique beta has its axis along b. Turned about c its planes would land where the crystal has none.
-        if laue.name == "2/m", !isUniqueB, abs(lattice.beta - 90) > 1e-6 { throw Refusal.monoclinicAxis }
+        try check(lattice)
         let one = try PoleFigures.poles(family: family.map(Double.init), lattice: lattice, group: PointGroup.named("1") ?? .ci)
         // The kit tells images apart by ten rounded decimals, and a turned normal can fall on either side of a rounding: a pole counted twice
         // would weigh twice.
@@ -70,11 +63,24 @@ public nonisolated struct CrystalFrame: Sendable {
         }
     }
 
+    /// Refuses a cell that lacks the Laue group's symmetry in this frame: turned about axes the cell does not have, its planes would land where
+    /// the crystal has none. Up to a degree is taken as the cell's measuring error.
+    func check(_ lattice: CrystalLattice) throws {
+        for plane in [SIMD3(1.0, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)] {
+            let normal = Miller(hkl: [plane], lattice: lattice).xyz[0]
+            for element in laue.elements {
+                let turned = turn * (element * (turn.inverse * normal)), hkl = lattice.hkl(cartesian: turned)
+                let nearest = Miller(hkl: [SIMD3(hkl.x.rounded(), hkl.y.rounded(), hkl.z.rounded())], lattice: lattice).xyz[0]
+                guard Vector3.dot(nearest, nearest) > 0, Vector3.angle(nearest, turned) < .pi / 180 else { throw Refusal.cellLacksSymmetry }
+            }
+        }
+    }
+
     public enum Refusal: Error, Equatable, Sendable, LocalizedError {
-        case monoclinicAxis
+        case cellLacksSymmetry
 
         public var errorDescription: String? {
-            "This monoclinic cell has its axis along b, and the map's symmetry has it along c. A pole figure would show planes the crystal does not have."
+            "The unit cell does not have the crystal symmetry of the map, so the figure would show planes the crystal does not have. Check the phase's cell, for a monoclinic one whether its axis is b or c."
         }
     }
 }

@@ -131,7 +131,7 @@ nonisolated final class FigureLayoutTests: XCTestCase {
     func testExportedFiguresStayOnThePage() throws {
         let texture = try Reference.load().textures[0], lut = Colormaps.lutRGBA(.inferno, count: 256)
         let poles = try [[1, 0, 0], [1, 1, 0], [1, 1, 1]].map { try OrientationFigure.pole(texture.orientations, family: $0, lattice: texture.cell) }
-        let points = OrientationFigure.inversePole(texture.orientations, direction: SIMD3(0, 0, 1), name: "Z", content: .points)
+        let points = try OrientationFigure.inversePole(texture.orientations, direction: SIMD3(0, 0, 1), name: "Z", content: .points)
         let angles = Directions().prefix(3000).map { 30 + 30 * $0.z }
         let scenes: [(String, FigureScene)] = [
             ("pole-figures", OrientationScene.figures(poles, title: "Rolling texture", lut: lut, style: FigureStyle(width: .mm140))),

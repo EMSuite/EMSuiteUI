@@ -117,17 +117,18 @@ struct SphereLayout: Layout {
         var height: CGFloat
     }
 
-    private func placement(in room: CGSize, _ subviews: Subviews) -> Placement {
+    private func placement(in room: CGSize, isHighAsNeeded: Bool, _ subviews: Subviews) -> Placement {
         let sizes = subviews.dropFirst().dropLast().map { $0.sizeThatFits(.unspecified) }
         func fit(_ height: CGFloat) -> FigureFit {
             FigureFit(region, sizes: sizes, in: CGSize(width: max(room.width - 2 * Self.margin, 0), height: max(height - 2 * Self.margin, 0)))
         }
-        let named = fit(room.height)
+        // Never higher than wide, so the names are in or out for the same width whether the height is asked for or already given.
+        let named = fit(min(room.height, room.width))
         guard !named.showsNames, let list = subviews.last?.sizeThatFits(.unspecified) else {
             return Placement(fit: named, list: nil, height: named.used.height + 2 * Self.margin)
         }
         // Less height does not bring the names back: they are given up for want of width or height, and both only shrink.
-        let bare = fit(max(room.height - list.height - Self.listGap, room.height / 2))
+        let bare = isHighAsNeeded ? named : fit(max(room.height - list.height - Self.listGap, room.height / 2))
         return Placement(fit: bare, list: list, height: bare.used.height + 2 * Self.margin + Self.listGap + list.height)
     }
 
@@ -138,14 +139,14 @@ struct SphereLayout: Layout {
         let width = min(proposal.width ?? Self.usualWidth, Self.widest)
         // A figure is about as high as wide; the list, where it shows, comes on top of that.
         let height = min(proposal.height ?? width, Self.widest)
-        return CGSize(width: width, height: placement(in: CGSize(width: width, height: height), subviews).height)
+        return CGSize(width: width, height: placement(in: CGSize(width: width, height: height), isHighAsNeeded: proposal.height == nil, subviews).height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let picture = subviews.first, let list = subviews.last else { return }
         // Worked out for the room `sizeThatFits` was asked about, so both agree; the figure then starts at the top.
         let room = CGSize(width: bounds.width, height: min(proposal.height ?? bounds.width, Self.widest))
-        let placed = placement(in: room, subviews), fit = placed.fit, up = fit.used.minY
+        let placed = placement(in: room, isHighAsNeeded: proposal.height == nil, subviews), fit = placed.fit, up = fit.used.minY
         // `fit` starts at the inside of the margin; the picture's own frame includes it.
         picture.place(at: CGPoint(x: bounds.minX + fit.picture.minX, y: bounds.minY + fit.picture.minY - up),
                       proposal: ProposedViewSize(width: fit.picture.width + 2 * Self.margin, height: fit.picture.height + 2 * Self.margin))

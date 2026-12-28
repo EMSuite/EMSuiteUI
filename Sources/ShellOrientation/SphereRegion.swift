@@ -135,6 +135,9 @@ public nonisolated struct SphereRegion: Sendable {
         return normals.allSatisfy { Vector3.dot($0, v) > -1e-9 } ? v : nil
     }
 
+    /// The unit direction at any place of the plane; beyond the circle it is on the lower hemisphere.
+    static func anyDirection(at place: SIMD2<Double>) -> SIMD3<Double> { projection.xyToVector(place) }
+
     /// The direction at a place, or the nearest one inside for a place beyond the edge: what the pixels along the edge are coloured by,
     /// so a smooth edge never blends in a colour that is not the figure's.
     func nearestDirection(to place: SIMD2<Double>) -> SIMD3<Double> {
