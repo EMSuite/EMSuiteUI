@@ -134,6 +134,12 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
         return true
     }
 
+    /// A finger that is no first one: the next beside it zooms and takes no mark, also once the Pencil has lifted.
+    mutating func rests(_ contact: CanvasContact) {
+        fingers.insert(contact.id)
+        if fingers.count > 1 { fingersZoom = true }
+    }
+
     public mutating func moved(_ contact: CanvasContact, in geometry: CanvasGeometry) {
         if let tap, tap.id == contact.id, hypot(contact.location.x - tap.start.x, contact.location.y - tap.start.y) >= Self.slop { self.tap = nil }
         guard let current = active, current.contact.id == contact.id else { return }

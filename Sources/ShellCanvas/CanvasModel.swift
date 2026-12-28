@@ -123,10 +123,12 @@ public final class CanvasModel {
     }
 
     func began(_ contact: CanvasContact) {
-        if contact.source == .finger { fingers.land(contact, whilePencilDraws: touch.contact?.source == .pencil) }
-        if contact.source == .pencil { fingers.pencilLands() }
+        if contact.source == .finger { fingers.land(contact, whilePenDraws: touch.contact.map { $0.source != .finger } ?? false) }
+        if contact.source != .finger { fingers.penLands() }
+        // A hand beside a Pencil that moves the picture is no first finger: it takes no mark and draws none.
+        if contact.source == .finger, fingers.hasPen { touch.rests(contact); return moveFingers() }
         let takes = touch.began(contact, in: geometry)
-        if !takes, contact.source != .finger { fingers.land(contact, whilePencilDraws: false) }
+        if !takes, contact.source != .finger { fingers.land(contact, whilePenDraws: false) }
         moveFingers()
     }
 
@@ -185,7 +187,7 @@ nonisolated struct CanvasFingers {
     private var pens: Set<Int> = []
     /// Fingers of a hand that holds or rests beside the Pencil: alone they do nothing, two that landed after it zoom.
     private var resting: Set<Int> = []
-    /// Fingers that lay there when the Pencil landed: the hand that holds it. They do nothing until they lift.
+    /// Fingers that lay there when the Pencil or a pointer landed: the hand that holds it. They do nothing until they lift.
     private var hand: Set<Int> = []
     private var grip: Grip?
 
@@ -199,17 +201,19 @@ nonisolated struct CanvasFingers {
         var hasMoved = false
     }
 
-    mutating func land(_ contact: CanvasContact, whilePencilDraws: Bool) {
+    mutating func land(_ contact: CanvasContact, whilePenDraws: Bool) {
         locations[contact.id] = contact.location
-        if contact.source != .finger { pens.insert(contact.id) } else if whilePencilDraws || !pens.isEmpty { resting.insert(contact.id) }
+        if contact.source != .finger { pens.insert(contact.id) } else if whilePenDraws || !pens.isEmpty { resting.insert(contact.id) }
     }
 
     /// Every finger already there is a hand at rest, but for two that are zooming: they go on.
-    mutating func pencilLands() {
+    mutating func penLands() {
         let there = Set(locations.keys).subtracting(pens)
         resting.formUnion(there)
         if let grip, grip.ids.count == 2, grip.hasMoved { hand.formUnion(there.subtracting(grip.ids)) } else { hand.formUnion(there) }
     }
+
+    var hasPen: Bool { !pens.isEmpty }
 
     func isResting(_ id: Int) -> Bool { resting.contains(id) }
 
