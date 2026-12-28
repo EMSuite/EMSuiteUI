@@ -20,8 +20,8 @@ import SwiftUI
 public struct SteadyRow<Content: View>: View {
     private let isReserved: Bool
     private let content: Content
-    /// Grows with the text size, so two lines still fit; never with the text.
-    @ScaledMetric(relativeTo: .callout) private var height = LayoutPolicy.steadyRowHeight
+    /// Follows the text size, so two lines still fit; never the text.
+    @ScaledMetric(relativeTo: .callout) private var scaledHeight = LayoutPolicy.steadyRowHeight
 
     public init(isReserved: Bool, @ViewBuilder content: () -> Content) {
         self.isReserved = isReserved
@@ -32,7 +32,8 @@ public struct SteadyRow<Content: View>: View {
         if isReserved {
             Color.clear
                 .frame(maxWidth: .infinity)
-                .frame(height: height)
+                // Small text sizes shrink the metric; a finger still needs the whole target.
+                .frame(height: max(scaledHeight, LayoutPolicy.steadyRowHeight))
                 .overlay { content.frame(maxWidth: .infinity, maxHeight: .infinity) }
                 .clipped()
                 .overlay(alignment: .bottom) { Divider() }

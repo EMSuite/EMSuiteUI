@@ -298,7 +298,7 @@ public nonisolated enum LayoutPolicy {
 
     /// Where a fitted picture stands in its pane: at the top, centred across. The bottom area, the status strip and the divider above them
     /// take their height from a pane's bottom edge; a picture centred in its pane moves by half of every such change, this one only once
-    /// there is no room left under it. Every picture pane of both apps uses it.
+    /// there is no room left under it. Meant for every picture pane of both apps.
     public static let pictureAlignment = Alignment.top
 
     /// A fitted picture's rectangle in a pane of `size`, by `fitted(in:aspect:)` and `pictureAlignment`: for marks and shaders that are

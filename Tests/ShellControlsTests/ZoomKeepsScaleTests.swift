@@ -50,6 +50,46 @@ nonisolated final class ZoomKeepsScaleTests: XCTestCase {
         XCTAssertEqual(zoomed(1.2, 10, 10).keepingScale(from: low, to: tall), ZoomPan())
     }
 
+    /// Mutation: the offset as if the zoom had no limit.
+    func testAtTheLargestZoomThePictureShrinksTowardsThePanesTopCentre() {
+        let state = zoomed(64, 9000, 300), after = state.keepingScale(from: tall, to: low)
+        XCTAssertEqual(after.zoom, ZoomPan.maximumZoom)
+        for point in [CGPoint(x: 0, y: 0), CGPoint(x: -0.5, y: -0.5), CGPoint(x: 0.3, y: 0.5)] {
+            let a = onScreen(point, state, tall), b = onScreen(point, after, low)
+            XCTAssertEqual(b.x, a.x * low.height / tall.height, accuracy: 1e-6)
+            XCTAssertEqual(b.y, a.y * low.height / tall.height, accuracy: 1e-6)
+        }
+    }
+
+    /// Mutation: each size counted from the one before -> red, at the limit and at the fit.
+    func testADragThroughEverySizeGivesTheViewBack() {
+        for state in [zoomed(4, 100, -50), zoomed(64, 9000, 300), zoomed(1.2, 10, 10)] {
+            var keeper = ZoomScaleKeeper(), view = state, box = tall
+            for side in [CGFloat(300), 60, 5, 0, 5, 900, 600] {
+                let next = CGSize(width: side, height: side)
+                view = keeper.follow(view, from: box, to: next)
+                box = next
+            }
+            XCTAssertEqual(view, state)
+        }
+    }
+
+    func testAZoomDuringTheDragCountsFromThere() {
+        var keeper = ZoomScaleKeeper()
+        _ = keeper.follow(zoomed(4, 0, 0), from: tall, to: low)
+        let mine = zoomed(2, 30, 40)
+        XCTAssertEqual(keeper.follow(mine, from: low, to: tall), mine.keepingScale(from: low, to: tall))
+    }
+
+    /// Mutation: the view left in the other picture is kept.
+    func testAnotherPictureStartsAfresh() {
+        var keeper = ZoomScaleKeeper()
+        let wide = CGSize(width: 600, height: 300), narrow = CGSize(width: 400, height: 200)
+        let state = keeper.follow(zoomed(4, 0, 0), from: tall, to: low)
+        XCTAssertEqual(keeper.follow(state, from: low, to: wide), state)
+        XCTAssertEqual(keeper.follow(state, from: wide, to: narrow), state.keepingScale(from: wide, to: narrow))
+    }
+
     func testAnotherPictureAndAGestureInFlightChangeNothing() {
         let state = zoomed(4, 100, -50)
         XCTAssertEqual(state.keepingScale(from: tall, to: CGSize(width: 600, height: 450)), state, "another shape is another picture")

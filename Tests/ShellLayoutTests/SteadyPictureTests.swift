@@ -162,10 +162,12 @@ nonisolated final class SteadyPictureColumnTests: XCTestCase {
 @MainActor private final class Stage {
     private let probe = PlatformProbe(frame: .zero)
     private let window: PlatformWindow
+    private let controller: PlatformViewController
     private let host: PlatformView
 
     init<Content: View>(size: CGSize, @ViewBuilder content: (PlatformProbe) -> Content) {
         let controller = PlatformHostingController(rootView: content(probe).frame(width: size.width, height: size.height))
+        self.controller = controller
         host = controller.view
         #if os(macOS)
         _ = NSApplication.shared
@@ -202,6 +204,7 @@ nonisolated final class SteadyPictureColumnTests: XCTestCase {
 #if os(macOS)
 private typealias PlatformWindow = NSWindow
 private typealias PlatformView = NSView
+private typealias PlatformViewController = NSViewController
 private typealias PlatformProbe = NSView
 
 private struct ProbeView: NSViewRepresentable {
@@ -212,6 +215,7 @@ private struct ProbeView: NSViewRepresentable {
 #else
 private typealias PlatformWindow = UIWindow
 private typealias PlatformView = UIView
+private typealias PlatformViewController = UIViewController
 private typealias PlatformProbe = UIView
 
 private struct ProbeView: UIViewRepresentable {

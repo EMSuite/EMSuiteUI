@@ -99,7 +99,8 @@ public final class PanelNavigation {
 
     /// The app has something to show in a tab: the tab comes to the front of the area. For what the person did not ask for (a table that
     /// filled, a run that ended); `selectProcessPane` is for what they pressed. A shut area stays shut, because opening it takes height
-    /// from the picture they are working on, and the infobar's toggle says that something waits.
+    /// from the picture they are working on, and the infobar's toggle says that something waits. For the `.tabs` style only: `.panes` does not
+    /// read the selection.
     public func offerProcessPane(_ id: ProcessPaneID) {
         if selectedProcessPane != id { selectedProcessPane = id }
         if !showProcessArea, waitingProcessPane != id { waitingProcessPane = id }

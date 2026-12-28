@@ -57,9 +57,10 @@ public nonisolated enum ProcessAreaStyle: Sendable {
 /// process area's height depends on nothing but that fraction and the column,
 /// so switching its panes can never move the bar.
 ///
-/// **What moves the picture.** The canvas gets its place and size from the column and the process area's fraction alone; no text, run or tab
-/// enters. Only a person opens or drags the area: an app that has something new to show calls `PanelNavigation.offerProcessPane`. Words an
-/// app puts above its panes go in a `SteadyRow`, and a fitted picture hangs from the top of its pane (`LayoutPolicy.pictureAlignment`).
+/// **What moves the picture.** The canvas gets its height from the column and the process area's fraction alone; no text, run or tab enters.
+/// The rest is a rule for the apps: only a person opens or drags the area, so an app that has something new to show calls
+/// `PanelNavigation.offerProcessPane`; words above the panes go in a `SteadyRow`; a fitted picture hangs from the top of its pane
+/// (`LayoutPolicy.pictureAlignment`).
 public struct WorkspaceColumn<Canvas: View, Run: View, Glance: View>: View {
     private let navigation: PanelNavigation
     private let tabs: [ProcessTab]
@@ -405,7 +406,6 @@ struct Infobar<Run: View, Glance: View>: View {
                     .toggleStyle(.button)
                     .help(areaToggleHelp)
                     .accessibilityLabel("Toggle bottom pane")
-                    .accessibilityHint(waitingTitle.map { "\($0) is new" } ?? "")
                     .accessibilityIdentifier("status.footer.toggleLog")
                 }
                 .fixedSize()
