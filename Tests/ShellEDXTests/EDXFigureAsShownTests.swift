@@ -58,21 +58,32 @@ nonisolated final class EDXFigureAsShownTests: XCTestCase {
         XCTAssertEqual(content.footer(of: tile), "picture from each pixel's counts, negative ones as 0 \u{00B7} the numbers: 1 failed px")
     }
 
-    /// An app that lays the maps into a figure of its own gets the room's pictures with them (EMSuiteUI#357). Red under: a content without
-    /// rasters, which the figure draws from each pixel's own numbers.
+    /// An app that lays the maps into a figure of its own gets the room's pictures with them, and what they were made from (EMSuiteUI#357).
+    /// Red under: a content without rasters, which the figure draws from each pixel's own numbers; its notes left out.
     @MainActor func testAContentMadeNowCarriesTheRoomsPictures() async throws {
         let session = EDXSession(host: .test)
         await session.bind(EDXSessionTests.source()).value
         await session.settled()
+        var draft = EDXTypedKDraft(elements: session.quantifiedSymbols, current: session.method)
+        for i in draft.rows.indices { draft.rows[i].k = 1 }
+        draft.source = "test"
+        session.commitTypedK(draft, date: "2026-12-28")
+        session.setMapMode(.weight)
+        await session.settled()
+        let tile = try XCTUnwrap(session.shownTiles.first)
+        XCTAssertNotNil(tile.drawing, "precondition: a composition drawn from the counts")
+
         let state = EDXRoomState()
-        let tile = try XCTUnwrap(session.shownTiles.first, "precondition: a map to draw")
         let content = try XCTUnwrap(state.mapsContentNow(of: session, mix: false))
         XCTAssertEqual(content.tiles.map(\.symbol), session.shownTiles.map(\.symbol))
         XCTAssertTrue(content.mix.isEmpty, "no colour mix where the app draws none")
+        XCTAssertEqual(Set(content.rasters.keys), Set(content.tiles.map(\.symbol)), "a picture for every map and none it does not draw")
         let room = EDXMapTileHost.spec(for: EDXGridItem(id: tile.symbol, kind: .map(tile)), appearance: state.appearance, filter: state.mapFilter,
                                        width: tile.width, memo: session.filteredMaps).raster()
         XCTAssertEqual(content.rasters[tile.symbol], room, "the figure's map is the room's tile")
+        XCTAssertEqual(content.footer(of: tile)?.contains("picture from"), true, "its words name the counts")
         XCTAssertNil(state.mapsContentNow(of: session, maps: [], mix: false), "no map asked for, no figure")
+        XCTAssertNotNil(state.mapsContentNow(of: session)?.rasters[EDXFigureContent.mixKey], "with the mix its picture too")
     }
 
     /// The app's finishing step gets the bytes made, the kind and the session, and what it returns is what is written. Red before:

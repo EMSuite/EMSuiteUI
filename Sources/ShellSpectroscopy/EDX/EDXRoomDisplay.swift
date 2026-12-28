@@ -79,7 +79,9 @@ extension EDXRoomState {
         if let maps { content.keepTiles(maps) }
         guard !content.tiles.isEmpty || !content.mix.isEmpty else { return nil }
         var rasters: [String: [UInt8]] = [:]
-        for job in Self.figureRasterJobs(of: session, appearance: appearance, filter: mapFilter) where rasters[job.key] == nil {
+        // Only the pictures this figure draws: they are made on the main actor.
+        let drawn = Set(content.tiles.map(\.symbol) + (content.mix.isEmpty ? [] : [EDXFigureContent.mixKey]))
+        for job in Self.figureRasterJobs(of: session, appearance: appearance, filter: mapFilter) where drawn.contains(job.key) && rasters[job.key] == nil {
             rasters[job.key] = job.raster()
         }
         content.rasters = rasters
