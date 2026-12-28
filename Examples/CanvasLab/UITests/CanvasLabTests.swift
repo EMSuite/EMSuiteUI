@@ -32,8 +32,8 @@ final class CanvasLabTests: XCTestCase {
 
     override func setUp() async throws { continueAfterFailure = true }
 
-    private func launch(_ arguments: [String] = []) {
-        XCUIDevice.shared.orientation = .landscapeLeft
+    private func launch(_ arguments: [String] = [], turned orientation: UIDeviceOrientation = .landscapeLeft) {
+        XCUIDevice.shared.orientation = orientation
         app.launchArguments = arguments
         app.launch()
         XCTAssert(pane.waitForExistence(timeout: 30))
@@ -106,6 +106,20 @@ final class CanvasLabTests: XCTestCase {
         shot("3-marks")
         app.buttons["Undo"].firstMatch.tap()
         XCTAssertEqual(state.count, 2)
+    }
+
+    func testTheMarksInDark() {
+        XCUIDevice.shared.appearance = .dark
+        defer { XCUIDevice.shared.appearance = .light }
+        for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
+            launch(turned: orientation)
+            let size = pane.frame.size
+            app.buttons["Line tool"].firstMatch.tap()
+            at(CGPoint(x: size.width * 0.25, y: size.height * 0.4))
+                .press(forDuration: 0.05, thenDragTo: at(CGPoint(x: size.width * 0.6, y: size.height * 0.55)), withVelocity: .slow, thenHoldForDuration: 0.2)
+            XCTAssertEqual(state.count, 1)
+            shot(orientation == .portrait ? "6-dark-portrait" : "6-dark-landscape")
+        }
     }
 
     func testAnAngleTakesADragAndATapAndItsButtonsWork() {

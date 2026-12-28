@@ -41,9 +41,9 @@ move outward until it encloses the area that was drawn: for circles and ellipses
 
 | Input | Does |
 |---|---|
-| One finger | Draws with the tool; takes the selected mark by a handle (22 pt reach). Without a tool it moves the picture, or the selected mark when it starts on its outline. A loupe shows what the finger hides |
+| One finger | Draws with the tool; takes the selected mark by a handle (22 pt reach). Without a tool it moves the picture, or the selected mark when it starts on its outline. Where handles stand close, as on a freehand outline or a small box, such a drag nearly always takes a handle and changes the shape. A loupe shows what the finger hides |
 | Two fingers | Zoom and move the picture; a mark the first finger had begun is dropped |
-| Pencil | Draws, also while two fingers zoom. A hand that lies there when the Pencil lands does nothing until it lifts, and neither does one contact that lands during the stroke. Two contacts that land during a stroke and move apart zoom, and a hand that touches after the stroke counts as a finger |
+| Pencil | Draws, also while two fingers zoom. A hand that lies there when the Pencil lands does nothing until it lifts, except two contacts that moved 4 pt or more before: they count as fingers that zoom and go on. One contact that lands while the Pencil draws or moves the picture does nothing. Two that land then and move zoom, and a hand that touches after the stroke counts as a finger |
 | Double tap or squeeze of the Pencil | What the person chose in Settings: the tool before, the tool down and up again (there is no eraser), or `model.onPalette` for the app's tools |
 | Only Draw with Apple Pencil (Settings) | One finger does what it does without a tool |
 | Tap | Selects the mark under it, or nothing |
