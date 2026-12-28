@@ -206,6 +206,9 @@ nonisolated final class InspectorDensityTests: XCTestCase {
         let row = InspectorValueRow(long, long, help: "What it means.")
         XCTAssertGreaterThanOrEqual(height(row, .roomy), 44 + 14)
         XCTAssertEqual(height(row, .regular), height(InspectorValueRow(long, long), .regular))
+        // One line of value under the label, and the row still keeps clear of the hairline below it.
+        XCTAssertGreaterThanOrEqual(height(InspectorValueRow(long, "3.92 px", help: "What it means."), .roomy), 44 + 14 + 8)
+        XCTAssertGreaterThan(height(InspectorValueRow(long, "3.92 px"), .roomy), 44)
         func tall(_ help: String?) -> some View { InspectorRow("Mode", help: help) { VStack { Text("Fast"); Color.clear.frame(width: 40, height: 80) } } }
         XCTAssertGreaterThan(height(tall("What it means."), .roomy), height(tall(nil), .roomy) + 6)
     }
@@ -215,7 +218,7 @@ nonisolated final class InspectorDensityTests: XCTestCase {
     /// Red under: a branch on the text around the row, on hover, in the popover or among the VoiceOver actions.
     @MainActor func testAChangingHelpTextKeepsTheRow() {
         final class Help: ObservableObject { @Published var text = "" }
-        final class Seen { var ids: Set<UUID> = [] }
+        final class Seen { var ids: Set<UUID> = []; var texts: [String] = [] }
         struct Probe: View {
             let seen: Seen
             @State private var id = UUID()
@@ -224,17 +227,19 @@ nonisolated final class InspectorDensityTests: XCTestCase {
         struct Host: View {
             @ObservedObject var help: Help
             let seen: Seen
-            var body: some View { InspectorRow("Mode", help: help.text) { Probe(seen: seen) } }
+            var body: some View { seen.texts.append(help.text); return InspectorRow("Mode", help: help.text) { Probe(seen: seen) } }
         }
         for density in InspectorDensity.allCases {
             let help = Help(), seen = Seen()
             let host = NSHostingView(rootView: Host(help: help, seen: seen).environment(\.inspectorDensity, density))
             host.layoutSubtreeIfNeeded()
-            for text in ["Short: what it means.", String(repeating: "A long first phrase with no end ", count: 5), "", "Again."] {
+            let texts = ["Short: what it means.", String(repeating: "A long first phrase with no end ", count: 5), "", "Again."]
+            for text in texts {
                 help.text = text
                 RunLoop.main.run(until: .now + 0.05)
                 host.layoutSubtreeIfNeeded()
             }
+            XCTAssertTrue(Set(seen.texts).isSuperset(of: texts), "every text reached the hosted row, \(density)")
             XCTAssertEqual(seen.ids.count, 1, "\(density)")
         }
     }

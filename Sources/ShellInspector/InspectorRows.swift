@@ -426,6 +426,7 @@ public struct InspectorValueRow: View {
     private let help: String?
     private let mono: Bool
     @State private var isHelpOpen = false
+    @Environment(\.inspectorDensity) private var density
 
     public init(_ label: String, _ value: String, help: String? = nil, mono: Bool = false) {
         self.label = label
@@ -453,6 +454,10 @@ public struct InspectorValueRow: View {
                 valueText
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
+            // Two lines fill a roomy row, so they keep clear of the hairlines themselves. A label that opens a text is 44 pt high and has
+            // its room above the words already.
+            .padding(.top, InspectorHelp.opens(help, density: density) ? 0 : density.notePadding)
+            .padding(.bottom, density.notePadding)
         }
         .modifier(InspectorRowDensity(regularControlSize: nil))
         .inspectorHelpPopover(help, isOpen: $isHelpOpen)
