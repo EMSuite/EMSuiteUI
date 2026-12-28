@@ -30,6 +30,9 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   display transfer drawn in the shader; `sampling: .linear` draws a coarse simulated scan smooth, its values blended
   bilinearly in the shader, while recorded data stay `.nearest`, the default; RGBA and figure exports stay nearest), `MetalDisplayTransform`, the shared colormaps and their shader (compiled from source
   when the bundle has no metallib); `ImageViewport`, one zoomable container for every room picture.
+- On iPad (`ShellMetal`, `ShellControls`, `ShellInspector`, `ShellLayout`, `ShellHelp`; seen in the Simulator, not on a real iPad): two fingers
+  zoom and move a picture together and one drags it (`TouchZoomPan`), a trackpad and a mouse work as on the Mac, controls and inspector
+  rows are 44 pt high by default, the divider between two panels has a handle. The Mac's code stands beside it unchanged.
 - The spectroscopy room (`ShellSpectroscopy`): map tiles (with an overlay slot) and the fitted map grid, the colour mix, regions
   (draw, edit, list, a keyboard route; Esc returns to the arrow tool), spectrum and profile panes, the periodic table, the map display popover.
 - The shared EDS room (`ShellEDXModel` and `EDXRoom` in `ShellSpectroscopy`, 0.4.0): the model and session (`EDXSession`, regions,
@@ -38,7 +41,7 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   factors sheets read either decimal separator and keep their accessibility identifiers. An app can mark a spectrum
   intensities-only (`setIntensitiesOnly`, an SEM spectrum as exSpy treats it): the fit shows net counts and no at%.
   `EDXSession.work` is what a person did on a file (elements, regions, lines, settings; no results) as a Codable value, and
-  `open(url:restoring:)` or `restore(_:)` starts the room on it; `onBind` tells the app of each image the room begins on, whichever
+  `open(url:restoring:)` or `restore(_:on:)` starts the room on it; `onBind` tells the app of each image the room begins on, whichever
   button opened it, `onWillReplace` is called before it goes, `startOver()` clears it, `workLeftOut` says what a
   restore could not use, and work of a newer version comes back unchanged (#325).
 - The crystal view (`ShellCrystal`, `docs/crystal-view.md`): a phase's unit cell in 3D with RealityKit, seen down the beam in
@@ -68,9 +71,10 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   Named accesses (unreleased): a key per agent that looks only or looks and runs, expires and is revoked by itself, with the MCP
   configuration written to a file; an app shows them with `AgentDoorSettingsSection(accessList: true)`. The one token stays good.
 - Snapshot tests (`ShellSnapshotTesting`, test support for this package and the apps): a view drawn in light and dark and
-  compared with its committed PNG on CI's macos-26 leg; new and changed pictures are attached to the pull request.
+  compared with its committed PNG on CI's macos-26 leg; new and changed pictures are attached to the pull request. In the
+  iPad Simulator a view has a picture of its own, `<name>.ipad.<light|dark>.png` (run by hand, no CI leg yet).
 - The Help menu (`ShellHelp`, since 0.14.0; the crash and hang reports since 0.15.0): `HelpCommands` puts the support page, the documentation and Report a Problem… in place of the
-  missing help book; `FeedbackWindow` shows the person's report with a diagnostics summary (version, channel, macOS, Mac model,
+  missing help book; `FeedbackWindow` shows the person's report with a diagnostics summary (version, channel, macOS or iPadOS, model,
   memory) and opens it as an email or a GitHub issue draft in their own apps; `DiagnosticReportCollector` keeps the system's
   crash and hang reports in the app's own folder, which the window shows. The app sends nothing.
 - Quick Look (`ShellQuickLook`, unreleased): 4DSTEM Studio's thumbnail pixels and preview card moved here for both apps'

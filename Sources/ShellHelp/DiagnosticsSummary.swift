@@ -1,8 +1,9 @@
 //
 //  DiagnosticsSummary.swift
-//  Role: the few facts a problem report needs to name its build and its Mac: the app's version and build, where it came from (the
-//        website or the App Store), macOS, the Mac's model and its memory. Read on this Mac and shown to the person before any of it
-//        leaves (`FeedbackComposer`, `FeedbackView`); nothing about their files, their data or their use is in it.
+//  Role: the few facts a problem report needs to name its build and its Mac or iPad: the app's version and build, where it
+//        came from (the website or the App Store), the system, the model and its memory. Read on this device and shown to the
+//        person before any of it leaves (`FeedbackComposer`, `FeedbackView`); nothing about their files, their data or their
+//        use is in it.
 //
 
 import Darwin
@@ -26,9 +27,9 @@ public nonisolated struct DiagnosticsSummary: Equatable, Sendable {
     /// "2.3.0 (52)": the marketing version and the build.
     public var appVersion: String
     public var channel: DistributionChannel
-    /// "26.1.0".
+    /// "26.1.0": macOS on a Mac, iPadOS on an iPad.
     public var macOSVersion: String
-    /// The model identifier, "Mac16,7"; "unknown" when the system does not say.
+    /// The model identifier, "Mac16,7" or "iPad16,3"; "unknown" when the system does not say.
     public var macModel: String
     public var memoryBytes: UInt64
 
@@ -37,12 +38,18 @@ public nonisolated struct DiagnosticsSummary: Equatable, Sendable {
         self.macOSVersion = macOSVersion; self.macModel = macModel; self.memoryBytes = memoryBytes
     }
 
-    /// This Mac and this app, read now.
+    #if os(macOS)
+    private static let system = "macOS", device = "Mac", modelKey = "hw.model"
+    #else
+    private static let system = "iPadOS", device = "iPad", modelKey = "hw.machine"   // there "hw.model" is the board's code name
+    #endif
+
+    /// This device and this app, read now.
     public static func current(appName: String, channel: DistributionChannel, bundle: Bundle = .main) -> DiagnosticsSummary {
         let os = ProcessInfo.processInfo.operatingSystemVersion
         return DiagnosticsSummary(appName: appName, appVersion: version(of: bundle), channel: channel,
                                   macOSVersion: "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)",
-                                  macModel: sysctlString("hw.model") ?? "unknown",
+                                  macModel: sysctlString(modelKey) ?? "unknown",
                                   memoryBytes: ProcessInfo.processInfo.physicalMemory)
     }
 
@@ -54,15 +61,16 @@ public nonisolated struct DiagnosticsSummary: Equatable, Sendable {
         return "\(version) (\(build))"
     }
 
-    /// The memory in whole gigabytes, as the Mac's About window states it ("36 GB").
-    public var memoryText: String { "\(memoryBytes / (1 << 30)) GB" }
+    /// The memory in whole gigabytes, as the Mac's About window states it ("36 GB"). Rounded up: a Mac reports whole
+    /// gigabytes, an iPad a little less than it was sold with.
+    public var memoryText: String { "\((memoryBytes + (1 << 30) - 1) / (1 << 30)) GB" }
 
     /// The summary as lines a person reads and a report carries, in a fixed order.
     public var lines: [String] {
         [
             "\(appName) \(appVersion) (\(channel.title))",
-            "macOS \(macOSVersion)",
-            "Mac \(macModel), \(memoryText) memory",
+            "\(Self.system) \(macOSVersion)",
+            "\(Self.device) \(macModel), \(memoryText) memory",
         ]
     }
 

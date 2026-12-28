@@ -81,8 +81,8 @@ public struct WorkspaceColumn<Canvas: View, Run: View, Glance: View>: View {
     ///     dragged fraction is NOT reset for it — reopening restores the same split).
     ///   - statusText: The infobar's status line. Events only: the app clears it when the room or the document changes
     ///    .
-    ///   - isRunning: A run is in flight. It decides the run slot's width priority: the run's numbers keep their
-    ///     width longest, the idle "Last run" line gives way first.
+    ///   - isRunning: A run is in flight. It decides who gives way before the status words in a narrow window: first the glance, then the
+    ///     run's numbers; while idle the "Last run" line and the glance together (`LayoutPolicy.infobarPriorities`).
     ///   - canvas: The science. Always in the hierarchy, even at fraction 1 where its height is 0: an `if` here
     ///     tore down both Metal views every time the infobar reached the top and rebuilt them on the way back
     ///     (mac4DSTEM, 2026-09-22). `MetalImageView` already declines to draw without a drawable, so a 0-pt, clipped
@@ -213,7 +213,7 @@ public struct WorkspaceColumn<Canvas: View, Run: View, Glance: View>: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
-                .controlSize(.small)
+                .controlSize(LayoutPolicy.stripControlSize)
                 .accessibilityLabel("Bottom area")
                 .accessibilityIdentifier("process.tabs")
             }
@@ -324,6 +324,7 @@ struct Infobar<Run: View, Glance: View>: View {
         ForEach(tabs, id: \.id) { tab in
             Toggle(isOn: paneBinding(tab.id)) {
                 Image(systemName: tab.systemImage)
+                    .frame(minHeight: LayoutPolicy.stripToggleLabelHeight)
             }
             .toggleStyle(.button)
             .help("\(tab.title) pane")
@@ -347,7 +348,10 @@ struct Infobar<Run: View, Glance: View>: View {
 
     private var priorities: (status: Double, run: Double, glance: Double) { LayoutPolicy.infobarPriorities(isRunning: isRunning) }
 
-    var body: some View {
+    /// What stands in the strip. Offered the strip's width it takes no more, down to the parts that cannot shrink: the toggles, the glance's
+    /// icon, the gaps, and the run slot at its narrowest (the "Last run" line's floor, an app's buttons, the run's bar and Cancel). Apart from
+    /// `body` so that a test can measure it before the strip cuts it.
+    var row: some View {
         HStack(spacing: LayoutPolicy.infobarItemSpacing) {
             // One line, truncating — the message never dictates the bar's
             // height; `.help` carries the rest of a long line.
@@ -355,6 +359,7 @@ struct Infobar<Run: View, Glance: View>: View {
                 .font(.callout)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .frame(minWidth: LayoutPolicy.compressibleSlotMinimum, alignment: .leading)
                 .help(statusText)
                 // The message is the line that says what is happening, so it keeps its width longest (Paul, 2026-11-14, over the
                 // 2026-10-21 order that put the run's numbers first): under compression the run's numbers give way first, ETA, then
@@ -381,6 +386,7 @@ struct Infobar<Run: View, Glance: View>: View {
                     if processAreaStyle == .panes { paneToggles }
                     Toggle(isOn: processAreaToggleBinding) {
                         Image(systemName: "rectangle.bottomthird.inset.filled")
+                            .frame(minHeight: LayoutPolicy.stripToggleLabelHeight)
                     }
                     .toggleStyle(.button)
                     .help(navigation.showProcessArea
@@ -392,10 +398,21 @@ struct Infobar<Run: View, Glance: View>: View {
                 .layoutPriority(2)
             }
         }
-        .controlSize(.small)
+        .controlSize(LayoutPolicy.stripControlSize)
         .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding)
+    }
+
+    var body: some View {
+        row
         .frame(height: LayoutPolicy.statusStripHeight)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        #if !os(macOS)
+        // One line of a fixed height, like a toolbar: past this text size its buttons would overprint each other.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        #endif
+        // Exactly the column's width, whatever the row needs: without the minimum a row that was too wide widened the whole column, and the
+        // inspector then covered the edge of the science (#330). What does not fit is cut at the leading side; the toggles stay.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
+        .clipped()
         .overlay(alignment: .top) { Divider() }
         .overlay(alignment: .bottom) { Divider() }
         .contentShape(Rectangle())
@@ -409,7 +426,7 @@ struct Infobar<Run: View, Glance: View>: View {
         .accessibilityAction(named: "Make the bottom pane taller") { nudgeProcessArea(taller: true) }
         .accessibilityAction(named: "Make the bottom pane shorter") { nudgeProcessArea(taller: false) }
         .focusable(interactions: .activate)   // a keyboard-navigation stop only; see `PaneSplit.divider` for why not a click target
-        .onMoveCommand { direction in
+        .onArrowKey { direction in
             switch direction {
             case .up: nudgeProcessArea(taller: true)
             case .down: nudgeProcessArea(taller: false)
@@ -423,6 +440,17 @@ struct Infobar<Run: View, Glance: View>: View {
         navigation.processFraction = DividerNudge.processFraction(
             from: navigation.processFraction, taller: taller,
             last: navigation.lastProcessFraction, available: availableHeight)
+    }
+}
+
+extension View {
+    /// The label of a button in the strip, on iPad at least 44 pt each way; on the Mac as it is.
+    @ViewBuilder fileprivate func stripTarget() -> some View {
+        if let side = LayoutPolicy.stripTarget {
+            frame(minWidth: side, minHeight: side).contentShape(Rectangle())
+        } else {
+            self
+        }
     }
 }
 
@@ -486,7 +514,7 @@ public struct InfobarRunReadout: View {
                     // it collapsed to a blank ~9pt pill with a zero-width
                     // label when the metrics text was near its own longest
                     // content.
-                    Button("Cancel", role: .cancel, action: onCancel)
+                    Button(role: .cancel, action: onCancel) { Text("Cancel").stripTarget() }
                         .fixedSize()
                         .layoutPriority(1)
                         .accessibilityLabel("Cancel \(operation ?? "the running operation")")
@@ -497,7 +525,7 @@ public struct InfobarRunReadout: View {
     }
 }
 
-/// The idle "Last run" line (`OperationMetricsFormat.lastRun` is its wording): secondary text that gives way first.
+/// The idle "Last run" line (`OperationMetricsFormat.lastRun` is its wording): secondary text that gives way with the glance.
 public struct InfobarLastRun: View {
     private let text: String
 
@@ -512,6 +540,7 @@ public struct InfobarLastRun: View {
             .foregroundStyle(.secondary)
             .lineLimit(1)
             .truncationMode(.tail)
+            .frame(minWidth: LayoutPolicy.infobarLastRunMinimumWidth, alignment: .leading)
             .accessibilityIdentifier("status.footer.lastRun")
     }
 }

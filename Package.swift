@@ -49,6 +49,7 @@ let package = Package(
         .library(name: "ShellOrientation", targets: ["ShellOrientation"]),
         .library(name: "ShellMemory", targets: ["ShellMemory"]),
         .library(name: "ShellUndo", targets: ["ShellUndo"]),
+        .library(name: "ShellCanvas", targets: ["ShellCanvas"]),
     ],
     dependencies: [
         // On the branch `integration` every kit comes from its own branch of that name. A release takes them
@@ -94,8 +95,8 @@ let package = Package(
                 dependencies: ["ShellAgentDoor", "ShellEDXModel", "ShellSpectroscopy", "ShellMetal",
                                .product(name: "SpectroCore", package: "SpectroKit"), .product(name: "SpectroEDX", package: "SpectroKit")],
                 swiftSettings: shellSettings),
-        // Snapshot tests: a view drawn in light and dark and compared with the PNG committed beside its test. AppKit hosts the view
-        // (NSHostingView) so AppKit-backed controls draw; no XCTest, so app targets may link it.
+        // Snapshot tests: a view drawn in light and dark and compared with the PNG committed beside its test. AppKit hosts the view on
+        // the Mac and UIKit on iPad, so the system's controls draw; no XCTest, so app targets may link it.
         .target(name: "ShellSnapshotTesting", swiftSettings: shellSettings),
         // The crystal view (docs/crystal-view.md): plain atoms, a cell and an orientation in, drawn with RealityKit. Imports no
         // kit: the app maps its structure and DiffractoKit's bonds into plain data.
@@ -136,13 +137,16 @@ let package = Package(
                 swiftSettings: shellSettings),
         // Colour keys of the Laue groups, pole figures, inverse pole figures and the misorientation chart (plan 2.23).
         .target(name: "ShellOrientation",
-                dependencies: ["ShellControls", "ShellExport", .product(name: "DiffractoCore", package: "DiffractoKit"),
+                dependencies: ["ShellControls", "ShellExport", "ShellMetal", .product(name: "DiffractoCore", package: "DiffractoKit"),
+                               .product(name: "DiffractoGeometry", package: "DiffractoKit"),
                                .product(name: "DiffractoOrientation", package: "DiffractoKit")],
                 swiftSettings: shellSettings),
         // The memory budget the apps give the kits, and a simulated limit for tests (plan 2.16). No SwiftUI.
         .target(name: "ShellMemory", swiftSettings: modelSettings),
         // One undo for every change a room makes; a drag is one step (plan 2.25).
         .target(name: "ShellUndo", swiftSettings: shellSettings),
+        // Touch, Pencil and pointer on a picture: one gesture owner for pan, zoom and drawing.
+        .target(name: "ShellCanvas", dependencies: ["ShellControls"], swiftSettings: shellSettings),
         .testTarget(name: "ShellMetalTests", dependencies: ["ShellMetal"], swiftSettings: shellSettings),
         .testTarget(name: "ShellControlsTests", dependencies: ["ShellControls"], swiftSettings: shellSettings),
         .testTarget(name: "ShellInspectorTests", dependencies: ["ShellInspector", "ShellLayout"], swiftSettings: shellSettings),
@@ -152,6 +156,7 @@ let package = Package(
                     dependencies: ["ShellSnapshotTesting", "ShellControls", "ShellInspector", "ShellLayout", "ShellMetal", "ShellSpectroscopy"],
                     exclude: ["__Snapshots__"],
                     swiftSettings: shellSettings),
+        .testTarget(name: "ShellSnapshotTestingTests", dependencies: ["ShellSnapshotTesting"], swiftSettings: shellSettings),
         .testTarget(name: "ShellCrystalTests", dependencies: ["ShellCrystal"], swiftSettings: shellSettings),
         .testTarget(name: "ShellExportTests",
                     dependencies: ["ShellExport", .product(name: "FormatoCore", package: "FormatoKit")],
@@ -180,8 +185,14 @@ let package = Package(
         .testTarget(name: "ShellPadTests", dependencies: ["ShellPad", "ShellSnapshotTesting"], exclude: ["__Snapshots__"], swiftSettings: shellSettings),
         .testTarget(name: "ShellLibraryTests", dependencies: ["ShellLibrary", "ShellSnapshotTesting"], exclude: ["__Snapshots__"], swiftSettings: shellSettings),
         .testTarget(name: "ShellStatesTests", dependencies: ["ShellStates", "ShellSnapshotTesting"], exclude: ["__Snapshots__"], swiftSettings: shellSettings),
-        .testTarget(name: "ShellOrientationTests", dependencies: ["ShellOrientation", "ShellSnapshotTesting"], exclude: ["__Snapshots__"], swiftSettings: shellSettings),
+        .testTarget(name: "ShellOrientationTests",
+                    dependencies: ["ShellOrientation", "ShellSnapshotTesting", "ShellMetal", "ShellExport",
+                                   .product(name: "DiffractoCore", package: "DiffractoKit"),
+                                   .product(name: "DiffractoGeometry", package: "DiffractoKit"),
+                                   .product(name: "DiffractoOrientation", package: "DiffractoKit")],
+                    exclude: ["__Snapshots__", "Fixtures"], swiftSettings: shellSettings),
         .testTarget(name: "ShellMemoryTests", dependencies: ["ShellMemory"], swiftSettings: modelSettings),
         .testTarget(name: "ShellUndoTests", dependencies: ["ShellUndo"], swiftSettings: shellSettings),
+        .testTarget(name: "ShellCanvasTests", dependencies: ["ShellCanvas", "ShellControls"], swiftSettings: shellSettings),
     ]
 )

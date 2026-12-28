@@ -8,6 +8,7 @@ import SwiftUI
 /// reported `.ended`). What is left:
 /// - `MagnifyGesture`: a trackpad pinch. It zooms ABOUT THE POINTER, the point the pinch began at, so the pixel you are looking
 ///   at stays under it.
+///   On iPad the pinch follows the fingers too, and two fingers pan (`TouchZoomPan`).
 /// - View > Zoom In, Zoom Out, Zoom to Fit (`ZoomCommands`), with the shortcuts, for the keyboard and a mouse: about the pointer
 ///   when it is over the pane, else about the pane's centre.
 /// - VoiceOver's zoom and pan actions, and a double-click, which fits the image to the pane again.
@@ -126,6 +127,29 @@ public nonisolated struct ZoomPan: Equatable, Sendable {
         liveZoom = 1
         liveOffset = .zero
         step(by: magnification, in: box, anchor: anchor)
+    }
+
+    // MARK: Touch
+
+    /// Two fingers in flight: `anchor` is where they landed (screen points from the box's centre) and `translation` how far their
+    /// midpoint has moved since. The image point under the landing point stays under the fingers, up to the clamps.
+    public mutating func touch(magnification: CGFloat, anchor: CGPoint, translation: CGSize, in box: CGSize) {
+        guard magnification.isFinite, magnification > 0, zoom > 0 else { return }
+        let target = Self.clampZoom(zoom * magnification)
+        let anchored = Self.anchoredOffset(offset, from: zoom, to: target, anchor: anchor)
+        let moved = Self.clampedOffset(
+            CGSize(width: anchored.width + translation.width, height: anchored.height + translation.height), zoom: target, in: box)
+        liveZoom = target / zoom
+        liveOffset = CGSize(width: moved.width - offset.width, height: moved.height - offset.height)
+    }
+
+    /// Keeps what a gesture in flight shows: its end, its cancellation, or a second finger taking over from a drag.
+    public mutating func settle(in box: CGSize) {
+        let target = Self.clampZoom(effectiveZoom)
+        offset = Self.clampedOffset(effectiveOffset, zoom: target, in: box)
+        zoom = target
+        liveZoom = 1
+        liveOffset = .zero
     }
 
     // MARK: Badge
@@ -248,6 +272,7 @@ private struct ZoomPanModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            #if os(macOS)
             .gesture(
                 SimultaneousGesture(
                     MagnifyGesture()
@@ -296,6 +321,9 @@ private struct ZoomPanModifier: ViewModifier {
                         }
                 )
             )
+            #else
+            .modifier(TouchZoomPan(model: model, box: box))
+            #endif
             .onTapGesture(count: 2) {
                 resetZoom(model: model, reduceMotion: reduceMotion)
             }
