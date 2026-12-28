@@ -18,6 +18,9 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   disabled, with its reason), the inspector row kit (on/off rows are `InspectorSwitchRow`; a host sets `inspectorDensity` to `.roomy` for 44-pt rows, buttons and segmented controls on one grouped ground and a larger histogram readout, the default `.regular` is the Mac size; a row's `help` text is its hover help, and in `.roomy` a press on its label opens it).
 - `zoomKeepsScale(_:box:)` (`ShellControls`, opt-in per pane): a zoomed picture keeps its size on screen, and its place
   under the pane's top centre, when its pane changes size, within the limits of zoom and pan.
+- Words for units and code names (`ShellControls`, unreleased; no room uses them yet): `UnitWords` gives a stored unit its label, its name and what
+  VoiceOver says ("detector_px" is "detector px", "nm^-1" is "nm⁻¹"); `CodeNames` turns a stored key into a row title; `CodeNameCheck` finds code
+  names, workshop terms, program numbers and foreign decimal marks in a text, for tests and UI journeys. Stored names and files do not change.
 - Picture tools (`ShellControls`, opt-in per pane; 4DSTEM Studio uses none): `pictureTools(_:selection:)` puts the app's tools beside the
   picture as a strip of icons with words, targets of at least 44 pt, one in hand; `pictureZoomControl(_:)` puts Zoom Out, Fit and Zoom In
   in its trailing bottom corner, and `PaneFooter` keeps the scale bar and the colour key clear of them; `PictureToolLine` names the tool in
@@ -26,6 +29,11 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   Under the region tools stand Zoom In, Fit and Zoom Out for all maps at once; an app's own room gets them by handing in `zoom`.
   An app whose own menu lists the EDS room's files sets `EDXRoomState.showsExportSection` to false (default true), and the inspector
   has no Export section.
+- One undo for every change (`ShellUndo`): `UndoRecorder` puts what a person changes by hand (marks, the FFT box, a detector, a
+  calibration ring) on the window's own `UndoManager`, for the Edit menu, ⌘Z and iPad's three fingers. A drag is one step, and so is a
+  held arrow key; a cancelled drag is none. A step runs only where the state is as it left it, on the same file, and
+  tells the app when it can't. `UndoName` words the steps ("Move FFT Box", "Remove All Spots"); `UndoButtons` with `UndoAvailability` are the toolbar's pair.
+  The rooms do not call it yet.
 - The Metal image view (`ShellMetal`): `MetalEngine`, `MetalImageView` (raw pixels at their own bit depth, a linear or log
   display transfer drawn in the shader; `sampling: .linear` draws a coarse simulated scan smooth, its values blended
   bilinearly in the shader, while recorded data stay `.nearest`, the default; RGBA and figure exports stay nearest), `MetalDisplayTransform`, the shared colormaps and their shader (compiled from source
@@ -71,9 +79,10 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   Named accesses (unreleased): a key per agent that looks only or looks and runs, expires and is revoked by itself, with the MCP
   configuration written to a file; an app shows them with `AgentDoorSettingsSection(accessList: true)`. The one token stays good.
 - Snapshot tests (`ShellSnapshotTesting`, test support for this package and the apps): a view drawn in light and dark and
-  compared with its committed PNG on CI's macos-26 leg; new and changed pictures are attached to the pull request.
+  compared with its committed PNG on CI's macos-26 leg; new and changed pictures are attached to the pull request. In the
+  iPad Simulator a view has a picture of its own, `<name>.ipad.<light|dark>.png` (run by hand, no CI leg yet).
 - The Help menu (`ShellHelp`, since 0.14.0; the crash and hang reports since 0.15.0): `HelpCommands` puts the support page, the documentation and Report a Problem… in place of the
-  missing help book; `FeedbackWindow` shows the person's report with a diagnostics summary (version, channel, macOS, Mac model,
+  missing help book; `FeedbackWindow` shows the person's report with a diagnostics summary (version, channel, macOS or iPadOS, model,
   memory) and opens it as an email or a GitHub issue draft in their own apps; `DiagnosticReportCollector` keeps the system's
   crash and hang reports in the app's own folder, which the window shows. The app sends nothing.
 - Quick Look (`ShellQuickLook`, unreleased): 4DSTEM Studio's thumbnail pixels and preview card moved here for both apps'

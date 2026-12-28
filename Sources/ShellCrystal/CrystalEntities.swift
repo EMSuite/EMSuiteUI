@@ -1,13 +1,17 @@
 //
 //  CrystalEntities.swift
 //  Role: the RealityKit entity tree of a CrystalScene. One sphere mesh instanced per element (MeshInstancesComponent with
-//        LowLevelInstanceData, macOS 26), one cylinder mesh instanced per element for half-bonds (each bond is drawn as two halves in
-//        the colours of its two atoms, as VESTA does), twelve unlit edges for the cell. Scene units: 1 Å = 1 cm, so lights and
+//        LowLevelInstanceData, macOS 26 and iPadOS 26), one cylinder mesh instanced per element for half-bonds (each bond is
+//        drawn as two halves in the colours of its two atoms, as VESTA does), twelve unlit edges for the cell. Scene units: 1 Å = 1 cm, so lights and
 //        shadows behave at a table-top scale. Lights hang on the root, not on the pivot: they stay with the camera while the
 //        crystal turns, so the light always comes from the upper left as the user sees it.
 //
 
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import RealityKit
 import simd
 
@@ -25,9 +29,18 @@ struct CrystalEntities {
     /// Cell edge radius in Å; heavier under Increase Contrast.
     static func edgeRadius(increasedContrast: Bool) -> Float { increasedContrast ? 0.06 : 0.035 }
 
+    /// An sRGB colour as RealityKit takes it: AppKit's on the Mac, UIKit's on iPad.
+    private static func color(_ c: SIMD3<Double>) -> RealityKit.Material.Color {
+        #if os(macOS)
+        NSColor(srgbRed: c.x, green: c.y, blue: c.z, alpha: 1)
+        #else
+        UIColor(red: c.x, green: c.y, blue: c.z, alpha: 1)
+        #endif
+    }
+
     static func material(_ c: SIMD3<Double>) -> RealityKit.Material {
         var m = PhysicallyBasedMaterial()
-        m.baseColor = .init(tint: NSColor(srgbRed: c.x, green: c.y, blue: c.z, alpha: 1))
+        m.baseColor = .init(tint: color(c))
         m.roughness = .init(floatLiteral: 0.38)
         m.metallic = .init(floatLiteral: 0)
         m.clearcoat = .init(floatLiteral: 0.35)
@@ -74,8 +87,7 @@ struct CrystalEntities {
 
         // The unit cell, or a slab's outline in its place (#232).
         if showsUnitCell, let cell = scene.box {
-            let e = CrystalPalette.cellEdge
-            var edgeMaterial = UnlitMaterial(color: NSColor(srgbRed: e.x, green: e.y, blue: e.z, alpha: 1))
+            var edgeMaterial = UnlitMaterial(color: color(CrystalPalette.cellEdge))
             edgeMaterial.blending = .transparent(opacity: .init(floatLiteral: increasedContrast ? 1.0 : 0.75))
             let corners = CrystalScene.unitCorners.map { SIMD3<Float>(cell * $0) * unit }
             let er = edgeRadius(increasedContrast: increasedContrast) * unit
