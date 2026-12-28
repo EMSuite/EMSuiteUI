@@ -1339,7 +1339,7 @@ import Testing
         // Another file found for the row brings its own.
         model.openFile = nil
         await model.find(model.recents.files[0], at: world.pick(scans + "/b.dm4")[0])?.value
-        try? await Task.sleep(for: .milliseconds(80))
+        for _ in 0..<5000 where pictures.png(for: id) == nil { try? await Task.sleep(for: .milliseconds(1)) }   // a busy Mac took longer than 80 ms
         #expect(pictures.png(for: id) == Data([1]))
         app.closeAll()
         await settle(world)
