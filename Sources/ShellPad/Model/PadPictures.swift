@@ -288,40 +288,46 @@ public nonisolated enum PadPictureLayout {
         guard let main = slots.first else { return Arrangement(slots: slots, zoomButtons: corner) }
         if main.kind == .spectrum { return arranged(slots, place(in: slots.count > 1 ? main.fit : free, atTop: true)) }
 
-        let numbers = numbers(on: slots, keyed: keyed, in: layout)
+        let numbers = numbers(on: slots, keyed: keyed, isZoomed: true, in: layout)
         guard slots.count > 1 else { return arranged(slots, nearest(to: corner, clearOf: numbers, in: free)) }
-        func isRoomy(_ slot: PadPictureSlot) -> Bool {
-            slot.fit.width >= buttons.width + 2 * edge && slot.fit.height >= PadMetrics.zoomPictureLeastHeight
-        }
         func isClear(_ place: CGRect, of pictures: [PadPictureSlot]) -> Bool {
             !(numbers + pictures.map(\.fit)).contains { $0.intersects(place) }
         }
         let onMain = place(in: main.fit)
-        if isRoomy(main), isClear(onMain, of: Array(slots.dropFirst())) { return arranged(slots, onMain) }
+        if isRoomy(main, for: buttons), isClear(onMain, of: Array(slots.dropFirst())) { return arranged(slots, onMain) }
         // Never on a spectrum's axis, also where the picture above it is too small.
         if let spectrum = slots.first(where: { $0.kind == .spectrum }) { return arranged(slots, place(in: spectrum.fit, atTop: true)) }
-        if isClear(corner, of: slots.filter { !isRoomy($0) }) { return arranged(slots, corner) }
+        if isClear(corner, of: slots.filter { !isRoomy($0, for: buttons) }) { return arranged(slots, corner) }
         if free.height >= PadMetrics.zoomRowLeastArea {
             let row = CGRect(x: corner.minX, y: free.maxY - buttons.height, width: buttons.width, height: buttons.height)
             return arranged(Self.slots(pictures, keyed: keyed, in: layout.withFree(to: row.minY - edge)), row)
         }
         // The open tray of a low window leaves no height for a row.
-        return arranged(slots, nearest(to: corner, clearOf: numbers, others: slots.dropFirst().map(\.fit), in: free))
+        return arranged(slots, nearest(to: corner, clearOf: numbers, others: slots.dropFirst().map { Hindrance(rect: $0.fit, reach: 10_000) }, in: free))
     }
 
-    /// The buttons over a bottom line that has grown: higher, and clear of the scale bars, which have moved up as well.
+    /// The buttons over a bottom line that has grown: moved up with it and no further, unless they come to lie on a number (the scale bars have
+    /// moved up as well) or on a picture too small to carry them, and a free place is near.
     private static func risen(_ buttons: CGRect, over slots: [PadPictureSlot], keyed: PadPicture.ID?, in layout: PadFrameLayout) -> CGRect {
-        let free = layout.free.cut(at: layout.glassBottom)
-        guard free.height < layout.free.height, slots.first?.kind != .spectrum else { return buttons.raised(to: layout.glassBottom, notAbove: free.minY) }
-        let numbers = numbers(on: slots.map { $0.under(glassAt: layout.glassBottom) }, keyed: keyed, in: layout)
-        return nearest(to: buttons.raised(to: layout.glassBottom, notAbove: free.minY), clearOf: numbers, others: slots.dropFirst().map(\.fit), in: free)
+        let free = layout.free.cut(at: layout.glassBottom), raised = buttons.raised(to: layout.glassBottom, notAbove: free.minY)
+        guard free.height < layout.free.height, slots.first?.kind != .spectrum else { return raised }
+        let shown = slots.map { $0.under(glassAt: layout.glassBottom) }
+        let small = slots.filter { $0.kind != .spectrum && !isRoomy($0, for: buttons.size) }.map { Hindrance(rect: $0.fit, reach: 3 * buttons.height) }
+        // Where a zoomed picture may bring its bar: a corner of that is no reason to go far.
+        let zoomed = numbers(on: shown, keyed: keyed, isZoomed: true, in: layout).map { Hindrance(rect: $0, reach: 1500) }
+        return nearest(to: raised, clearOf: numbers(on: shown, keyed: keyed, isZoomed: false, in: layout), others: small + zoomed, in: free)
     }
 
-    /// What the buttons never cover: numbers, which are the scale bars and the key's. A bar goes with the picture's visible corner, from the
-    /// fitted picture's to the cell's.
-    private static func numbers(on slots: [PadPictureSlot], keyed: PadPicture.ID?, in layout: PadFrameLayout) -> [CGRect] {
+    /// Whether a picture is large enough to carry the zoom buttons.
+    private static func isRoomy(_ slot: PadPictureSlot, for buttons: CGSize) -> Bool {
+        slot.fit.width >= buttons.width + 2 * PadMetrics.cornerInset && slot.fit.height >= PadMetrics.zoomPictureLeastHeight
+    }
+
+    /// What the buttons should not cover: numbers, which are the scale bars and the key's. A bar goes with the picture's visible corner: from the
+    /// fitted picture's to the cell's, if the picture is to be zoomed.
+    private static func numbers(on slots: [PadPictureSlot], keyed: PadPicture.ID?, isZoomed: Bool, in layout: PadFrameLayout) -> [CGRect] {
         let bars = slots.filter { $0.kind != .spectrum }.map { slot in
-            let fit = slot.visible(), last = slot.kind == .image ? slot.clear : fit, top = fit.maxY - PadMetrics.scaleBar.height
+            let fit = slot.visible(), last = slot.kind == .image && isZoomed ? slot.clear : fit, top = fit.maxY - PadMetrics.scaleBar.height
             return CGRect(x: last.minX, y: top, width: fit.minX - last.minX + PadMetrics.scaleBar.width, height: last.maxY - top)
         }
         let keys = slots.filter { layout.key != nil && $0.id == keyed ?? slots.first?.id }.map { slot in
@@ -331,24 +337,28 @@ public nonisolated enum PadPictureLayout {
         return bars + keys
     }
 
-    /// The place that covers least of `numbers`, then least of the `others`, and of those the nearest to `wanted`: there, at an edge of the area
+    /// What the buttons should not lie on, and how far they go at most so as not to cover it wholly.
+    private struct Hindrance {
+        let rect: CGRect
+        let reach: CGFloat
+    }
+
+    /// The place near `wanted` that covers hardly any of `numbers`, and little of the `others`: there, at an edge of the area
     /// or right beside one of them.
-    private static func nearest(to wanted: CGRect, clearOf numbers: [CGRect], others: [CGRect] = [], in free: CGRect) -> CGRect {
-        func covered(_ place: CGRect, of parts: [CGRect]) -> CGFloat {
-            parts.map { $0.intersection(place) }.reduce(0) { $1.isNull ? $0 : $0 + $1.width * $1.height }
+    private static func nearest(to wanted: CGRect, clearOf numbers: [CGRect], others: [Hindrance] = [], in free: CGRect) -> CGRect {
+        let parts = numbers.map { Hindrance(rect: $0, reach: 100_000) } + others
+        func cost(_ place: CGRect) -> CGFloat {
+            parts.reduce(hypot(place.minX - wanted.minX, place.minY - wanted.minY)) { sum, part in
+                let shared = part.rect.part(in: place)
+                return sum + part.reach * shared.width * shared.height / max(1, place.width * place.height)
+            }
         }
-        let edge = PadMetrics.cornerInset, size = wanted.size, parts = numbers + others
-        let xs = [free.minX + edge] + parts.flatMap { [$0.maxX, $0.minX - size.width] } + [wanted.minX]
-        let ys = [free.minY + edge] + parts.flatMap { [$0.minY - size.height, $0.maxY] } + [wanted.minY]
+        let edge = PadMetrics.cornerInset, size = wanted.size
+        let xs = [free.minX + edge] + parts.flatMap { [$0.rect.maxX, $0.rect.minX - size.width] } + [wanted.minX]
+        let ys = [free.minY + edge] + parts.flatMap { [$0.rect.minY - size.height, $0.rect.maxY] } + [wanted.minY]
         let places = ys.flatMap { y in xs.map { x in CGRect(origin: CGPoint(x: x, y: y), size: size) } }
             .filter { $0.minX >= free.minX && $0.maxX <= free.maxX && $0.minY >= free.minY && $0.maxY <= free.maxY }
-        return places.min { one, other in
-            for parts in [numbers, others] {
-                let first = covered(one, of: parts), second = covered(other, of: parts)
-                if abs(first - second) >= 1 { return first < second }
-            }
-            return hypot(one.minX - wanted.minX, one.minY - wanted.minY) < hypot(other.minX - wanted.minX, other.minY - wanted.minY)
-        } ?? wanted
+        return places.min { cost($0) < cost($1) } ?? wanted
     }
 
     /// The pan of a zoomed picture whose fitted size has changed from `old` to `new` (the tray opened, the window turned), so the same part

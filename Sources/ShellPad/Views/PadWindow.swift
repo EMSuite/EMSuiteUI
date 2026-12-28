@@ -166,11 +166,19 @@ private struct PadPictures<Picture: View>: View {
                         .accessibilityLabel(pane.picture.name)
                         .accessibilityIdentifier(identifierPrefix + slot.id)
                         .offset(x: slot.cell.minX, y: slot.cell.minY)
-                        .onChange(of: slot.fit.size, initial: true) { _, size in sizes.picture(pane.zoom, isFittedAt: size) }
+                        .onChange(of: PadFitted(zoom: ObjectIdentifier(pane.zoom), size: slot.fit.size), initial: true) { _, fitted in
+                            sizes.picture(pane.zoom, isFittedAt: fitted.size)
+                        }
                 }
             }
         }
     }
+}
+
+/// What `PadFittedSizes` is told: also when another step has another zoom at the same size.
+private struct PadFitted: Equatable {
+    let zoom: ObjectIdentifier
+    let size: CGSize
 }
 
 /// The size each picture was last fitted at, kept while another step is open: a zoomed picture keeps its middle when that changes.

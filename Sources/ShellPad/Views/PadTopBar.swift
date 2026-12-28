@@ -166,7 +166,8 @@ private enum PadWords {
     }
 }
 
-/// Undo, and Redo beside it where the row has it. Its own view, so an undo step re-evaluates only this.
+/// Undo, and Redo beside it where the row has it. Its own view, so an undo step re-evaluates only this (in a window
+/// under 440 pt also the steps menu, which has Redo in it).
 private struct PadUndoButtons: View {
     let undo: () -> PadUndo
     let window: CGFloat

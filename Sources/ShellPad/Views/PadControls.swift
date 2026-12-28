@@ -112,6 +112,7 @@ struct PadZoomControl: View {
             .buttonStyle(.plain)
             .padPointer()
             .accessibilityLabel(spoken("Zoom to Fit"))
+            .accessibilityShowsLargeContentViewer { Text(verbatim: ZoomPan.badgeNumber(zoom: state.drawZoom).map { "\($0)×" } ?? "Fit") }
             .accessibilityValue(ZoomPan.badgeSpoken(zoom: state.drawZoom) ?? "Fitted")
             .accessibilityIdentifier(identifiers.zoomFit)
             button("Zoom In", systemImage: "plus", identifier: identifiers.zoomIn, isOff: state.zoom >= ZoomPan.maximumZoom) {

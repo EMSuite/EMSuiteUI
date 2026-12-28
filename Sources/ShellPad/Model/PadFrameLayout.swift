@@ -55,7 +55,7 @@ public nonisolated enum PadMetrics {
     /// The least height of the free area where small pictures leave the zoom buttons a row of their own.
     static let zoomRowLeastArea: CGFloat = 180
     /// What a scale bar on its plate takes of a picture's bottom left corner, the margin included. The zoom buttons keep off it.
-    static let scaleBar = CGSize(width: 112, height: 54)
+    static let scaleBar = CGSize(width: 126, height: 54)
     /// What the open tray must leave of a small window for the picture.
     static let leastPictureHeight: CGFloat = 120
 }

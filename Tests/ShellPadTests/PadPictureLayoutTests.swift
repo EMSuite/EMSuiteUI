@@ -236,11 +236,11 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
     }
 
     /// A scale bar stands in the lower left corner of what can be seen of its picture, wherever a pinch has brought that.
-    private func checkBars(_ slots: [PadPictureSlot], clearOf buttons: CGRect, _ what: String) {
+    private func checkBars(_ slots: [PadPictureSlot], clearOf buttons: CGRect, zooms: [CGFloat] = [1, 1.1, 1.3, 1.7, 2.5, 6, 20], _ what: String) {
         for slot in slots where slot.kind != .spectrum {
-            for zoom in [1, 1.1, 1.3, 1.7, 2.5, 6, 20] as [CGFloat] {
+            for zoom in zooms {
                 let seen = slot.visible(zoom: zoom)
-                let bar = CGRect(x: seen.minX, y: seen.maxY - 54, width: min(112, seen.width), height: 54)
+                let bar = CGRect(x: seen.minX, y: seen.maxY - 54, width: min(126, seen.width), height: 54)
                 XCTAssertTrue(bar.isApart(from: buttons), "buttons on the bar of \(slot.id) at \(zoom): \(what)")
             }
         }
@@ -302,25 +302,33 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
                         XCTAssertTrue(notice.isApart(from: place), what)
                         XCTAssertGreaterThanOrEqual(notice.height, (room - 44 - 24) / 2 - 1e-6, what)
                         for slot in shown where slot.clear.height > 0 { XCTAssertLessThanOrEqual(slot.visible(zoom: 3).maxY, layout.glassBottom + 1e-6, what) }
-                        if step.count == 1 || room >= PadMetrics.zoomRowLeastArea { checkBars(shown.filter { $0.visible().height >= 54 }, clearOf: place, what) }
+                        if step.count == 1 || room >= PadMetrics.zoomRowLeastArea { checkBars(shown.filter { $0.visible().height >= 54 }, clearOf: place, zooms: [1], what) }
                     }
                 }
             }
         }
     }
 
-    /// Under a grown line the buttons keep off the other pictures and the colour key too, wherever there is height for them.
-    func testUnderAGrownLineTheButtonsKeepOffTheOtherPicturesAndTheKey() {
-        for window in windows where window.width >= 375 && window.height > 700 {
+    /// Under a grown line the buttons go up with it, keep off the colour key, and do not wander: a free place is taken only where it is near.
+    func testUnderAGrownLineTheButtonsStayNearTheirPlace() {
+        let steps = [[map, small, overview], [mean, small, overview], [flat, small, overview], [mean, overview], [flat, overview], [map, pattern],
+                     [flat, small], [flat, flat.at(.equal)], [flat, spectrum], [map, spectrum]]
+        for window in windows where window.height > 700 {
             for (trayOpen, hasKey) in [(false, false), (true, false), (false, true), (true, true)] {
-                for step in [[map, small, overview], [mean, small, overview], [flat, small, overview], [mean, overview], [flat, overview], [map, pattern], [flat, flat.at(.inset)]] {
-                    for line in [60, 79, 119, 160] as [CGFloat] {
-                        let layout = layout(window, trayOpen: trayOpen, key: hasKey, line: line)
+                for step in steps {
+                    let resting = PadPictureLayout.arrange(step, buttons: buttons, in: layout(window, trayOpen: trayOpen, key: hasKey)).zoomButtons
+                    for grown in [1, 12, 20, 59, 100] as [CGFloat] {
+                        let layout = layout(window, trayOpen: trayOpen, key: hasKey, line: 60 + grown)
                         guard layout.glassBottom - layout.free.minY >= 260 else { continue }
                         let arrangement = PadPictureLayout.arrange(step, buttons: buttons, in: layout), place = arrangement.zoomButtons
-                        let what = "\(step.map(\.id)) in \(window), tray \(trayOpen), key \(hasKey), line \(line)"
-                        for slot in arrangement.slots.dropFirst() where slot.fit.width < 218 || slot.fit.height < 130 {
-                            XCTAssertTrue(slot.fit.isApart(from: place), "\(slot.id): \(what)")
+                        let what = "\(step.map(\.id)) in \(window), tray \(trayOpen), key \(hasKey), line + \(grown)"
+                        let least = max(0, resting.maxY - layout.glassBottom), way = hypot(place.minX - resting.minX, place.minY - resting.minY)
+                        XCTAssertLessThanOrEqual(way, least + 132 + 54, what)
+                        if step.contains(where: { $0.kind == .spectrum }), least == 0 { XCTAssertEqual(place, resting, what) }
+                        // Never wholly on a picture that is too small for them.
+                        for slot in arrangement.slots where slot.kind == .image && (slot.fit.width < 218 || slot.fit.height < 130) {
+                            let shared = slot.fit.intersection(place)
+                            if !shared.isNull { XCTAssertLessThan(shared.width * shared.height, 0.75 * 198 * 44, "\(slot.id): \(what)") }
                         }
                         guard hasKey else { continue }
                         let key = PadPictureLayout.key(above: arrangement.slots[0], among: arrangement.slots, in: layout)
