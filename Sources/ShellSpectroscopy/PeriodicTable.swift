@@ -135,11 +135,16 @@ public struct PeriodicTable: View {
     @State private var symbolSize = PeriodicTableGrid.symbolSize(width: PeriodicTableGrid.idealWidth)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.roomyControls) private var isRoomy
     @Namespace private var rotorSpace
 
     public init(actions: PeriodicTableActions) { self.actions = actions }
 
     public var body: some View {
+        if isRoomy { PeriodicTouchPicker(actions: actions) } else { table }
+    }
+
+    private var table: some View {
         VStack(alignment: .leading, spacing: PeriodicTableGrid.gap) {
             PeriodicGridLayout {
                 ForEach(Array(PeriodicTableGrid.rows.joined().enumerated()), id: \.offset) { _, z in
@@ -189,27 +194,7 @@ public struct PeriodicTable: View {
         }
         .buttonStyle(.plain)
         .onHover { inside in actions.hover(inside ? z : nil) }
-        .contextMenu {
-            if case .unavailable(let reason) = state { Text(reason) } else {
-                ForEach(ElementRoleChoice.allCases) { r in
-                    Toggle(r.title, isOn: Binding(get: { actions.role(z) == r }, set: { _ in actions.setRole(z, r) }))
-                }
-                let families = actions.families(z)
-                if !families.isEmpty {
-                    Divider()
-                    Menu("Lines") {
-                        ForEach(families) { f in
-                            Toggle("\(f.family) lines", isOn: Binding(get: { f.isSelected }, set: { _ in actions.setFamily(z, f.family) }))
-                            ForEach(f.lines) { line in
-                                Toggle(line.title, isOn: Binding(get: { line.isChecked }, set: { _ in actions.toggleLine(z, line.id) }))
-                            }
-                            Divider()
-                        }
-                        Button("Default lines") { actions.resetLines(z) }.disabled(!actions.hasChosenLines(z))
-                    }
-                }
-            }
-        }
+        .contextMenu { PeriodicElementMenu(z: z, state: state, actions: actions) }
         .help(Self.help(state, sym))
         .accessibilityLabel(sym)
         .accessibilityValue(Self.describe(state))

@@ -37,6 +37,34 @@ extension View {
     }
 }
 
+extension View {
+    /// Digits and the decimal separator on the keyboard on screen; a Mac has none.
+    func numberKeyboard() -> some View {
+        #if os(macOS)
+        self
+        #else
+        keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
+        #endif
+    }
+}
+
+/// The frame of a sheet that types factors: the Mac's fixed width; on iPad the sheet's own, scrolling where the keyboard leaves less
+/// than the rows need.
+struct FactorSheetFrame: ViewModifier {
+    let width: CGFloat
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content.frame(width: width)
+        #else
+        ScrollView { content.frame(maxWidth: 560).frame(maxWidth: .infinity) }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
+            .controlSize(.large)
+        #endif
+    }
+}
+
 extension Color {
     /// The ring around what has the keyboard focus, where the view draws it itself.
     static var keyboardFocus: Color {

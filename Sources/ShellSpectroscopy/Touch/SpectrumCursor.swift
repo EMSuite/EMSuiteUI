@@ -1,0 +1,44 @@
+//
+//  SpectrumCursor.swift
+//  Role: the energy a finger reads on the spectrum: where a tap puts it, when a drag takes hold of it, and its words. No SwiftUI, so
+//        tests hold it.
+//
+
+import CoreGraphics
+import Foundation
+import ShellEDXModel
+
+nonisolated enum SpectrumCursor {
+    /// How near a drag must begin to move the cursor and not the spectrum, in points.
+    static let reach: CGFloat = 24
+
+    /// The energy under `x` of a plot that begins at `left` and is `width` wide; nil beside the plot.
+    static func energy(at x: CGFloat, left: CGFloat, width: CGFloat, window: ClosedRange<Double>) -> Double? {
+        guard width > 0, x >= left, x <= left + width else { return nil }
+        return window.lowerBound + Double((x - left) / width) * (window.upperBound - window.lowerBound)
+    }
+
+    /// As above, a finger that has left the plot staying at its edge.
+    static func draggedEnergy(at x: CGFloat, left: CGFloat, width: CGFloat, window: ClosedRange<Double>) -> Double {
+        energy(at: min(max(x, left), left + width), left: left, width: width, window: window) ?? window.lowerBound
+    }
+
+    static func position(of energy: Double, left: CGFloat, width: CGFloat, window: ClosedRange<Double>) -> CGFloat? {
+        let span = window.upperBound - window.lowerBound
+        guard span > 0, window.contains(energy) else { return nil }
+        return left + CGFloat((energy - window.lowerBound) / span) * width
+    }
+
+    static func isHeld(cursor: Double?, startX: CGFloat, left: CGFloat, width: CGFloat, window: ClosedRange<Double>) -> Bool {
+        guard let cursor, let x = position(of: cursor, left: left, width: width, window: window) else { return false }
+        return abs(x - startX) <= reach
+    }
+
+    /// "1.487 keV" and "3582 counts" of the channel the energy is in; nil outside the spectrum.
+    static func reading(at energy: Double, in plot: EDXPlot) -> (energy: String, counts: String)? {
+        guard plot.energyStep > 0 else { return nil }
+        let channel = ((energy - plot.energyStart) / plot.energyStep).rounded(.down)
+        guard channel >= 0, channel < Double(plot.data.count) else { return nil }
+        return ("\(Num.sig(energy, 4)) keV", "\(EDXRoomFormat.counts(plot.data[Int(channel)])) counts")
+    }
+}

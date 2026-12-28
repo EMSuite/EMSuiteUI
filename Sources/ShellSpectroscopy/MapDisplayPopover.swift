@@ -75,36 +75,86 @@ public struct MapDisplayPopover: View {
     }
 
     public var body: some View {
+        #if os(macOS)
+        form
+        #else
+        list
+        #endif
+    }
+
+    #if !os(macOS)
+    /// iPad: plain rows. A `Form` is a scrolling list there and has no height of its own, so a popover around one comes out a strip.
+    private var list: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 4) {
+                switch kind {
+                case .element(let color):
+                    ColorPicker("Colour", selection: picked(color), supportsOpacity: false)
+                        .frame(minHeight: PictureControlMetrics.target)
+                        .accessibilityIdentifier("maps.color")
+                case .reference(let colormap):
+                    LabeledContent("Colormap") { colormapPicker(colormap) }
+                        .frame(minHeight: PictureControlMetrics.target)
+                case .mix(let items, let isIn, let toggle):
+                    Text("Maps in the colour mix").font(.headline).accessibilityAddTraits(.isHeader)
+                    mixToggles(items, isIn: isIn, toggle: toggle).frame(minHeight: PictureControlMetrics.target)
+                }
+                if let histogram {
+                    Divider().padding(.vertical, 4)
+                    Text(histogram.title).font(.headline).accessibilityAddTraits(.isHeader)
+                    chart(histogram)
+                    AdjustmentSlider("Gamma", value: gamma, in: 0.2...3, defaultValue: 1)
+                }
+            }
+            .padding(4)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+    #endif
+
+    private func picked(_ color: Binding<RegionColor>) -> Binding<Color> {
+        Binding(get: { color.wrappedValue.color }, set: { color.wrappedValue = RegionColor($0, resolvedIn: Self.resolving(colorScheme)) })
+    }
+
+    private func colormapPicker(_ colormap: Binding<ColormapKind>) -> some View {
+        Picker("Colormap", selection: colormap) {
+            ForEach(ColormapKind.allCases) { kind in
+                Label { Text(kind.displayName) } icon: { Colormaps.swatch(kind).clipShape(RoundedRectangle(cornerRadius: 2)) }.tag(kind)
+            }
+        }
+        .pickerStyle(.menu)
+        .accessibilityIdentifier("maps.colormap")
+    }
+
+    private func mixToggles(_ items: [MapColorItem], isIn: @escaping (String) -> Bool, toggle: @escaping (String) -> Void) -> some View {
+        ForEach(items) { item in
+            Toggle(item.title, isOn: Binding(get: { isIn(item.id) }, set: { _ in toggle(item.id) }))
+                .listToggleStyle()
+                .accessibilityIdentifier("maps.mix.\(item.id)")
+        }
+    }
+
+    private func chart(_ histogram: MapDisplayHistogram) -> some View {
+        HistogramChart(counts: histogram.counts, statistics: histogram.statistics,
+                       rangeLo: Binding(get: { Float(low.wrappedValue) }, set: { low.wrappedValue = Double($0) }),
+                       rangeHi: Binding(get: { Float(high.wrappedValue) }, set: { high.wrappedValue = Double($0) }),
+                       scale: histogram.scale, reset: reset)
+    }
+
+    private var form: some View {
         Form {
             Section {
                 switch kind {
-                case .element(let color):
-                    ColorPicker("Colour", selection: Binding(get: { color.wrappedValue.color }, set: { color.wrappedValue = RegionColor($0, resolvedIn: Self.resolving(colorScheme)) }), supportsOpacity: false)
-                        .accessibilityIdentifier("maps.color")
-                case .reference(let colormap):
-                    Picker("Colormap", selection: colormap) {
-                        ForEach(ColormapKind.allCases) { kind in
-                            Label { Text(kind.displayName) } icon: { Colormaps.swatch(kind).clipShape(RoundedRectangle(cornerRadius: 2)) }.tag(kind)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .accessibilityIdentifier("maps.colormap")
-                case .mix(let items, let isIn, let toggle):
-                    ForEach(items) { item in
-                        Toggle(item.title, isOn: Binding(get: { isIn(item.id) }, set: { _ in toggle(item.id) }))
-                            .listToggleStyle()
-                            .accessibilityIdentifier("maps.mix.\(item.id)")
-                    }
+                case .element(let color): ColorPicker("Colour", selection: picked(color), supportsOpacity: false).accessibilityIdentifier("maps.color")
+                case .reference(let colormap): colormapPicker(colormap)
+                case .mix(let items, let isIn, let toggle): mixToggles(items, isIn: isIn, toggle: toggle)
                 }
             } header: {
                 if case .mix = kind { Text("Maps in the colour mix") }
             }
             if let histogram {
                 Section(histogram.title) {
-                    HistogramChart(counts: histogram.counts, statistics: histogram.statistics,
-                                   rangeLo: Binding(get: { Float(low.wrappedValue) }, set: { low.wrappedValue = Double($0) }),
-                                   rangeHi: Binding(get: { Float(high.wrappedValue) }, set: { high.wrappedValue = Double($0) }),
-                                   scale: histogram.scale, reset: reset)
+                    chart(histogram)
                         .help("Drag the handles to set this map's contrast window.")
                     AdjustmentSlider("Gamma", value: gamma, in: 0.2...3, defaultValue: 1)
                 }

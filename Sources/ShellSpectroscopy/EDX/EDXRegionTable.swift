@@ -11,6 +11,7 @@ import ShellEDXModel
 
 struct EDXRegionTable: View {
     let rows: [EDXPins.Row]
+    @Environment(\.roomyControls) private var isRoomy
 
     var body: some View {
         if rows.isEmpty {
@@ -21,7 +22,7 @@ struct EDXRegionTable: View {
             let elements = rows.first?.elements ?? []
             let hasComposition = rows.contains { $0.atomicPercent != nil }
             ScrollView([.horizontal, .vertical]) {
-                Grid(alignment: .trailing, horizontalSpacing: 14, verticalSpacing: 4) {
+                Grid(alignment: .trailing, horizontalSpacing: 14, verticalSpacing: isRoomy ? 10 : 4) {
                     GridRow {
                         Text("Region").gridColumnAlignment(.leading)
                         Text("Pixels"); Text("Counts")

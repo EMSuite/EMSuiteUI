@@ -24,7 +24,25 @@ public nonisolated enum RegionTool: String, CaseIterable, Identifiable, Sendable
         }
     }
     public var hint: String {
-        switch self {
+        #if os(macOS)
+        hint(byTouch: false)
+        #else
+        hint(byTouch: true)
+        #endif
+    }
+
+    /// What the tool does, in the words of a finger or of a mouse and a keyboard.
+    func hint(byTouch: Bool) -> String {
+        if byTouch {
+            switch self {
+            case .pointer: return "Tap a region to select it, or a pixel to read it. Drag to move the view."
+            case .rectangle: return "Drag a rectangle on the colour mix to sum its pixels."
+            case .ellipse: return "Drag on the colour mix to draw an ellipse."
+            case .polygon: return "Tap the corners on the colour mix. The check mark closes the polygon."
+            case .line: return "Drag a line on the colour mix to plot each map along it."
+            }
+        }
+        return switch self {
         case .pointer: "Click a region to select it, drag to move the view; ⌫ deletes the selected region, the arrow keys move it. Pick a shape to draw."
         case .rectangle: "Drag a rectangle on any map to sum its pixels, or press Return to draw one in the middle."
         case .ellipse: "Drag to draw the ellipse inscribed in a rectangle, or press Return to draw one in the middle."
@@ -100,13 +118,27 @@ public struct RegionDrawingLayer: View {
     /// A handle or the body of the selected region being dragged: the region, where it started, what the press landed on and the geometry shown meanwhile.
     @State private var editing: (id: UUID, original: RegionGeometry, hit: RegionHit, shown: RegionGeometry)?
     @State private var draggingLine: (CGPoint, CGPoint)?
-    @State private var vertices: [RegionPoint] = []
+    @State private var ownSketch = PolygonSketch()
+    /// The tile's sketch, where buttons beside the picture act on it too (`touch`); else the layer's own.
+    private var tileSketch: PolygonSketch?
+    private var sketch: PolygonSketch { tileSketch ?? ownSketch }
+    private var vertices: [RegionPoint] { sketch.corners }
+    /// Two fingers are zooming the picture: a drag that was drawing is given up.
+    private var isPinching = false
+    private var onProbe: ((Int, Int) -> Void)?
+    /// A double tap, in the tile's points; nil leaves it to the tile.
+    private var onDoubleTap: ((CGPoint) -> Void)?
+    /// The tools whose taps are the layer's own.
+    private var takesTaps: Bool { tool == .polygon || tool == .pointer }
+    @State private var claim = DragClaim()
+    @GestureState private var isDragging = false
+    @Environment(\.roomyControls) private var isRoomy
 
     private static let vertexSize: CGFloat = 7
     private static let firstVertexSize: CGFloat = 11
-    private static let closeRadius: CGFloat = 9
-    private static let handleSize: CGFloat = 7
-    private static let handleRadius: CGFloat = 8
+    private var closeRadius: CGFloat { isRoomy ? RegionReach.touch : RegionReach.closing }
+    private var handleSize: CGFloat { isRoomy ? 11 : 7 }
+    private var handleRadius: CGFloat { isRoomy ? RegionReach.touch : RegionReach.handle }
 
     /// The set with the region being edited at its dragged geometry.
     private var shownSet: SpectralRegionSet {
@@ -131,6 +163,14 @@ public struct RegionDrawingLayer: View {
         self.onRectangle = onRectangle; self.onEllipse = onEllipse; self.onPolygon = onPolygon; self.onLine = onLine; self.onHover = onHover; self.onEdit = onEdit; self.onDrag = onDrag; self.view = view; self.tileSpace = tileSpace; self.onPan = onPan; self.onSelect = onSelect
     }
 
+    /// What a tile worked by touch adds: its own polygon sketch, whether two fingers are on the picture, what a tap beside the
+    /// regions reads, and what a double tap does.
+    func touch(sketch: PolygonSketch, isPinching: Bool, onProbe: ((Int, Int) -> Void)?, onDoubleTap: ((CGPoint) -> Void)?) -> RegionDrawingLayer {
+        var layer = self
+        layer.tileSketch = sketch; layer.isPinching = isPinching; layer.onProbe = onProbe; layer.onDoubleTap = onDoubleTap
+        return layer
+    }
+
     public var body: some View {
         GeometryReader { geo in
             let size = geo.size
@@ -138,11 +178,12 @@ public struct RegionDrawingLayer: View {
             ZStack {
                 Color.clear.contentShape(Rectangle())
                     .gesture(drag(size: size))
-                    .gesture(tap(size: size), including: tool == .polygon || tool == .pointer ? .all : .none)
+                    .gesture(tap(size: size), including: onDoubleTap == nil && takesTaps ? .all : .none)
+                    .gesture(doubleTap.exclusively(before: tap(size: size)), including: onDoubleTap != nil && takesTaps ? .all : .none)
                 RegionOverlay(set: shownSet, scanWidth: scanWidth, scanHeight: scanHeight, pixel: pointer, strokeScale: 1 / view.zoom)
                 if let region = shownSelected {
                     ForEach(Array(RegionEditing.handles(of: region.geometry).enumerated()), id: \.offset) { _, h in
-                        Rectangle().fill(.white).frame(width: Self.handleSize / view.zoom, height: Self.handleSize / view.zoom)
+                        Rectangle().fill(.white).frame(width: handleSize / view.zoom, height: handleSize / view.zoom)
                             .overlay { Rectangle().stroke(.black.opacity(0.7), lineWidth: 1 / view.zoom) }
                             .position(x: h.point.x * sx, y: h.point.y * sy).allowsHitTesting(false)
                     }
@@ -178,17 +219,31 @@ public struct RegionDrawingLayer: View {
                 case .ended: onHover(nil)
                 }
             }
-            .onChange(of: tool) { vertices = [] }
+            .onChange(of: tool) { sketch.clear() }
+            // A drag the system cancels has no `onEnded`, and one that a second finger took over must not draw on.
+            .onChange(of: isDragging) { _, dragging in if !dragging { claim = DragClaim(); giveUpDrag() } }
+            .onChange(of: isPinching) { _, pinching in if pinching { giveUpDrag() } }
         }
+    }
+
+    /// Nothing is left of a drag that ended without its end; after a drag that did end there is nothing to give up.
+    private func giveUpDrag() {
+        lastPan = .zero
+        guard editing != nil || dragging != nil || draggingLine != nil else { return }
+        editing = nil; dragging = nil; draggingLine = nil
+        onDrag(nil)
     }
 
     private func drag(size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 4, coordinateSpace: .named(tileSpace))
+            .updating($isDragging) { _, dragging, _ in dragging = true }
             .onChanged { v0 in
+                guard claim.takes(v0.startLocation, whileTwoFingers: isPinching) else { return }
                 let v = Converted(start: local(v0.startLocation, size), location: local(v0.location, size), translation: v0.translation)
                 let sx = size.width / CGFloat(max(scanWidth, 1)), sy = size.height / CGFloat(max(scanHeight, 1))
                 if editing == nil, dragging == nil, draggingLine == nil, let selected = shownSelected,
-                   let hit = RegionEditing.hit(selected.geometry, at: v.start, sx: sx, sy: sy, radius: Self.handleRadius / view.zoom) {
+                   let hit = isRoomy ? RegionReach.hit(selected.geometry, at: v.start, sx: sx, sy: sy, radius: handleRadius / view.zoom)
+                       : RegionEditing.hit(selected.geometry, at: v.start, sx: sx, sy: sy, radius: handleRadius / view.zoom) {
                     editing = (selected.id, selected.geometry, hit, selected.geometry)
                 }
                 if let current = editing {
@@ -225,6 +280,7 @@ public struct RegionDrawingLayer: View {
                 }
             }
             .onEnded { v0 in
+                guard claim.takes(v0.startLocation, whileTwoFingers: isPinching) else { return }
                 let v = Converted(start: local(v0.startLocation, size), location: local(v0.location, size), translation: v0.translation)
                 onDrag(nil)
                 lastPan = .zero
@@ -244,23 +300,30 @@ public struct RegionDrawingLayer: View {
             }
     }
 
+    private var doubleTap: some Gesture {
+        SpatialTapGesture(count: 2, coordinateSpace: .named(tileSpace)).onEnded { onDoubleTap?($0.location) }
+    }
+
     /// The polygon tool: a click adds a vertex; a click on the first vertex (once there are three) closes the polygon.
     private func tap(size: CGSize) -> some Gesture {
         SpatialTapGesture(coordinateSpace: .named(tileSpace)).onEnded { t0 in
             let t = (location: local(t0.location, size), 0)
             if tool == .pointer {
                 let p = RegionDrawing.scanPoint(t.location, in: size, scanWidth: scanWidth, scanHeight: scanHeight)
-                let tolerance = Double(Self.handleRadius / view.zoom / max(min(size.width / CGFloat(max(scanWidth, 1)), size.height / CGFloat(max(scanHeight, 1))), 0.001))
-                onSelect(set.visible.last { RegionEditing.contains($0.geometry, p, tolerance: tolerance) }?.id)
+                let tolerance = Double(handleRadius / view.zoom / max(min(size.width / CGFloat(max(scanWidth, 1)), size.height / CGFloat(max(scanHeight, 1))), 0.001))
+                let tapped = set.visible.last { RegionEditing.contains($0.geometry, p, tolerance: tolerance) }?.id
+                onSelect(tapped)
+                if tapped == nil, let onProbe, let pixel = RegionDrawing.pixel(at: t.location, in: size, scanWidth: scanWidth, scanHeight: scanHeight) {
+                    onProbe(pixel.x, pixel.y)
+                }
                 return
             }
             if RegionDrawing.closesPolygon(vertices, click: t.location, in: size, scanWidth: scanWidth, scanHeight: scanHeight,
-                                           radius: Self.closeRadius, zoom: view.zoom) {
-                onPolygon(vertices)
-                vertices = []
+                                           radius: closeRadius, zoom: view.zoom) {
+                if let corners = sketch.close() { onPolygon(corners) }
                 return
             }
-            vertices.append(RegionDrawing.scanPoint(t.location, in: size, scanWidth: scanWidth, scanHeight: scanHeight))
+            sketch.add(RegionDrawing.scanPoint(t.location, in: size, scanWidth: scanWidth, scanHeight: scanHeight))
         }
     }
 

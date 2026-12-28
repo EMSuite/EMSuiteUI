@@ -1,0 +1,66 @@
+// How the spectroscopy rooms lie in a window of any shape: the panes' shares, the mix beside or above the maps, the lower pane, and
+// the periodic table with cells a finger can hit.
+
+import CoreGraphics
+import XCTest
+@testable import ShellSpectroscopy
+
+nonisolated final class RoomArrangementTests: XCTestCase {
+    func testTheDividerFollowsTheFingerFromWhereItIsDrawn() {
+        let limits: PaneShare.Limits = (0.2, 0.7)
+        XCTAssertEqual(PaneShare.moved(0.5, by: 100, usable: 1000, limits: limits), 0.6, accuracy: 1e-9)
+        XCTAssertEqual(PaneShare.moved(0.5, by: 900, usable: 1000, limits: limits), 0.7, accuracy: 1e-9)
+        XCTAssertEqual(PaneShare.moved(0.9, by: -100, usable: 1000, limits: limits), 0.6, accuracy: 1e-9, "stored at 0.9, drawn at 0.7")
+        XCTAssertEqual(PaneShare.moved(0.5, by: 100, usable: 0, limits: limits), 0.5)
+        XCTAssertEqual(PaneShare.percent(0.9, limits: limits), 70)
+    }
+
+    func testTheDividersZoneIsAFingerWideAtItsHandle() {
+        let side = PaneDividerZone.rects(.sideBySide, in: CGRect(x: 300, y: 0, width: 1, height: 600))
+        XCTAssertTrue(side.contains { $0.contains(CGPoint(x: 280, y: 300)) }, "22 pt either side of the handle")
+        XCTAssertFalse(side.contains { $0.contains(CGPoint(x: 280, y: 50)) }, "away from it the panes keep their own drags")
+        XCTAssertTrue(side.contains { $0.contains(CGPoint(x: 292, y: 50)) })
+        let stacked = PaneDividerZone.rects(.stacked, in: CGRect(x: 0, y: 400, width: 800, height: 1))
+        XCTAssertTrue(stacked.contains { $0.contains(CGPoint(x: 360, y: 381)) })
+        XCTAssertFalse(stacked.contains { $0.contains(CGPoint(x: 100, y: 381)) })
+        XCTAssertTrue(stacked.contains { $0.width >= 44 && $0.height >= 44 })
+    }
+
+    func testTheMixStandsAboveTheMapsInAnUprightWindow() {
+        XCTAssertFalse(MapsArrangement.isStacked(count: 4, aspect: 1, in: CGSize(width: 1100, height: 450)))
+        XCTAssertTrue(MapsArrangement.isStacked(count: 4, aspect: 1, in: CGSize(width: 500, height: 800)))
+        XCTAssertFalse(MapsArrangement.isStacked(count: 0, aspect: 1, in: CGSize(width: 500, height: 800)))
+        XCTAssertFalse(MapsArrangement.isStacked(count: 4, aspect: 1, in: .zero))
+    }
+
+    func testTheSpectrumAndTheResultsNeedTheirLeastWidths() {
+        XCTAssertTrue(LowerPane.showsBoth(width: 581, spectrum: 280, results: 300))
+        XCTAssertFalse(LowerPane.showsBoth(width: 580, spectrum: 280, results: 300))
+    }
+
+    /// Every element once in either form, each row as wide as its block, no cell under 44 pt where the sheet has room.
+    func testEveryElementIsOnTheTableOnceAtAnyWidth() {
+        for width in [CGFloat(300), 458, 700, 826, 1200] {
+            let blocks = PeriodicTouchTable.blocks(width: width)
+            XCTAssertEqual(blocks.flatMap { $0.rows.joined().compactMap { $0 } }.sorted(), Array(1...118), "width \(width)")
+            for block in blocks {
+                XCTAssertTrue(block.rows.allSatisfy { $0.count == block.columns }, "\(block.id) at \(width)")
+                let cell = PeriodicTouchTable.cellWidth(available: width, columns: block.columns)
+                if width >= 458 { XCTAssertEqual(cell, 44, "\(block.id) at \(width)") } else { XCTAssertGreaterThanOrEqual(cell, 24) }
+                XCTAssertLessThanOrEqual(PeriodicTouchTable.width(columns: block.columns, cell: cell), width)
+            }
+            XCTAssertEqual(Set(blocks.map(\.id)).count, blocks.count)
+        }
+        XCTAssertEqual(PeriodicTouchTable.blocks(width: 826).first?.columns, 18)
+        XCTAssertEqual(PeriodicTouchTable.blocks(width: 825).first?.columns, 8)
+    }
+
+    func testTheChipsWrap() {
+        let chip = CGSize(width: 50, height: 44)
+        let placed = FlowLines.place([chip, chip, chip], width: 110, spacing: 8)
+        XCTAssertEqual(placed.origins, [CGPoint(x: 0, y: 0), CGPoint(x: 58, y: 0), CGPoint(x: 0, y: 52)])
+        XCTAssertEqual(placed.size, CGSize(width: 108, height: 96))
+        XCTAssertEqual(FlowLines.place([], width: 100, spacing: 8).size, .zero)
+        XCTAssertEqual(FlowLines.place([CGSize(width: 200, height: 44), chip], width: 100, spacing: 8).origins, [.zero, CGPoint(x: 0, y: 52)])
+    }
+}

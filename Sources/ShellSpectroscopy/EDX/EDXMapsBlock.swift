@@ -117,6 +117,7 @@ struct EDXMapTileHost: View {
     @Bindable var state: EDXRoomState
     let overlay: ((_ tileID: String, _ context: MapTileOverlayContext) -> AnyView)?
     @State private var image: CGImage?
+    @Environment(\.roomyControls) private var isRoomy
 
     private var appearance: MapAppearance { state.appearance }
 
@@ -130,6 +131,15 @@ struct EDXMapTileHost: View {
     private var toggleMix: (() -> Void)? {
         guard let id = tileID else { return nil }
         return { EDXMapsComposition.toggle(id, in: &state.appearance.mix, scan: session.source?.scanImage, tiles: session.shownTiles) }
+    }
+
+    /// The pixel read on all tiles, with this one's value; only where the maps are worked by touch, so a Mac's tile does not follow the
+    /// pointer over its neighbours.
+    private func probe(_ spec: Spec) -> MapTileProbe? {
+        guard isRoomy else { return nil }
+        let pixel = state.readPixel
+        return MapTileProbe(pixel: pixel.map { (x: $0.x, y: $0.y) }, reading: pixel.flatMap { p in spec.valueText(p.x, p.y).map { tileID == "haadf" ? "HAADF " + $0 : $0 } },
+                            onTap: { state.probe(x: $0, y: $1) })
     }
 
     var body: some View {
@@ -149,6 +159,7 @@ struct EDXMapTileHost: View {
                     },
                     filteredTag: spec.filtered,
                     inMix: inMix, onToggleMix: toggleMix, placeholder: isMix ? EDXMapsComposition.placeholder : nil, transform: $state.mapView,
+                    probe: probe(spec),
                     onHover: { pixel in
                         state.hoverPixel = pixel.map { EDXHoverPixel(x: $0.x, y: $0.y) }
                         state.readout = pixel.map { p in ["x \(p.x), y \(p.y)", spec.valueText(p.x, p.y)].compactMap { $0 }.joined(separator: " · ") }
@@ -316,7 +327,7 @@ private struct EDXMapPopover: View {
         ShellSpectroscopy.MapDisplayPopover(kind: kind(scan: scan, tiles: tiles), histogram: shown.map { MapDisplayHistogram(counts: $0.counts, statistics: $0.statistics, title: $0.title) },
                           low: binding(\.low), high: binding(\.high), gamma: binding(\.gamma),
                           reset: { if let id { state.appearance.adjustments[id] = nil } })
-            .formStyle(.grouped).scrollContentBackground(.hidden).fixedSize(horizontal: false, vertical: true)
+            .modifier(PopoverForm())
             .task(id: key) {
                 let made = await Self.histogram(of: item.kind, filter: state.mapFilter, memo: session.filteredMaps)
                 guard !Task.isCancelled else { return }
@@ -373,6 +384,17 @@ private struct EDXMapPopover: View {
         guard top > 0, !finite.isEmpty else { return nil }
         let statistics = HistogramStatistics(minimum: 0, maximum: Float(top), mean: Float(finite.reduce(0, +) / Double(finite.count)))
         return Shown(counts: MapHistogram.bins(values: values, range: 0...top), statistics: statistics, title: title, fallback: fallback)
+    }
+}
+
+/// The Mac's grouped form at its content's height; iPad's rows have their own look and scroll in a popover that is too low.
+private struct PopoverForm: ViewModifier {
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content.formStyle(.grouped).scrollContentBackground(.hidden).fixedSize(horizontal: false, vertical: true)
+        #else
+        content
+        #endif
     }
 }
 

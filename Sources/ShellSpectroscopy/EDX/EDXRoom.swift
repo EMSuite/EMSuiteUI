@@ -24,6 +24,7 @@ public struct EDXRoom: View {
     let actions: EDXRoomActions
     let openExtensions: [String]
     @State private var showImporter = false
+    @Environment(\.roomyControls) private var isRoomy
 
     /// `openExtensions`: the file extensions the Open panel offers and the empty room names ("emd", "dm4", "msa"), the ones the
     /// app's opener reads.
@@ -58,7 +59,7 @@ public struct EDXRoom: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         VerticalPaneSplit(storageKey: "edx.lowerSplit", defaultFraction: 0.6, resizeLabel: "Resize the maps and the spectrum",
-                                          topName: "Maps", minimumTop: EDXLayout.lowerPaneMinimumHeight, minimumBottom: EDXLayout.lowerPaneMinimumHeight) {
+                                          topName: "Maps", minimumTop: EDXLayout.lowerPaneMinimumHeight, minimumBottom: isRoomy ? EDXLayout.touchLowerPaneMinimumHeight : EDXLayout.lowerPaneMinimumHeight) {
                             let maps = EDXMapsBlock(session: session, state: state, overlay: actions.mapOverlay)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                             if state.toolsBesideMaps {
@@ -85,7 +86,7 @@ public struct EDXRoom: View {
             }
         }
         .onChange(of: state.importRequest) { showImporter = true }
-        .onChange(of: session.fileName) { state.window = nil; state.soloTile = nil; state.appearance = MapAppearance() }
+        .onChange(of: session.fileName) { state.resetForNewFile() }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: Self.importTypes(for: openExtensions), allowsMultipleSelection: false) { result in
             switch result {
             case .success(let urls): if let url = urls.first { actions.openPicked(url, in: session) }
@@ -123,27 +124,67 @@ public struct EDXRoom: View {
 private struct EDXLowerPane: View {
     let session: EDXSession
     let state: EDXRoomState
+    /// What a pane too narrow for both shows (iPad).
+    @State private var shown = LowerPane.spectrum
+    @Environment(\.roomyControls) private var isRoomy
 
     var body: some View {
         // The pointer's pixel is read only inside `EDXHoverSpectrum`, so a mouse move redraws the spectrum and nothing here: the line profiles
         // are made when the line or the maps change, never per hover (EMSuiteUI#125).
         let profile = session.isSingleSpectrum ? [] : EDXRegionBridge.series(session)
+        if isRoomy {
+            GeometryReader { geo in
+                if LowerPane.showsBoth(width: geo.size.width, spectrum: EDXLayout.spectrumMinimumWidth, results: EDXLayout.resultsWidth.min) {
+                    both(profile)
+                } else {
+                    one(profile)
+                }
+            }
+        } else {
+            both(profile)
+        }
+    }
+
+    private func both(_ profile: [ProfileSeries]) -> some View {
         HorizontalPaneSplit(storageKey: "edx.resultsSplit", defaultFraction: 0.6, resizeLabel: "Resize the spectrum and the results", leadingName: "Spectrum",
                             minimumLeading: EDXLayout.spectrumMinimumWidth, minimumTrailing: EDXLayout.resultsWidth.min) {
-            EDXHoverSpectrum(session: session, state: state)
-                .overlay(alignment: .topTrailing) {
-                    if !profile.isEmpty {
-                        // The profile along the selected line, over the spectrum: its own colours on a faint plate, so the spectrum stays visible.
-                        ProfileChart(series: profile, unit: session.scanPixel?.unit ?? "px", valueTitle: session.mapMode.title)
-                            .frame(width: 240, height: 120)   // science: an inset chart
-                            .padding(6)
-                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 6))
-                            .padding(8)
-                    }
-                }
+            spectrum(profile)
         } trailing: {
             EDXResultsPanel(session: session)
         }
+    }
+
+    private func one(_ profile: [ProfileSeries]) -> some View {
+        VStack(spacing: 0) {
+            Picker("Below the maps", selection: $shown) {
+                ForEach(LowerPane.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            .controlSize(.large)
+            .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, 4)
+            .accessibilityIdentifier("edx.lowerPane")
+            switch shown {
+            case .spectrum: spectrum(profile)
+            case .results: EDXResultsPanel(session: session)
+            }
+        }
+    }
+
+    private func spectrum(_ profile: [ProfileSeries]) -> some View {
+        EDXHoverSpectrum(session: session, state: state)
+            .overlay(alignment: .topTrailing) {
+                if !profile.isEmpty {
+                    // The profile along the selected line, over the spectrum: its own colours on a faint plate, so the spectrum stays visible.
+                    ProfileChart(series: profile, unit: session.scanPixel?.unit ?? "px", valueTitle: session.mapMode.title)
+                        .frame(width: 240, height: 120)   // science: an inset chart
+                        .padding(6)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 6))
+                        .padding(8)
+                        // Under the spectrum's own header, where it has one.
+                        .padding(.top, isRoomy ? EDXSpectrumHeader.height : 0)
+                        .allowsHitTesting(!isRoomy)
+                }
+            }
     }
 }
 
@@ -154,16 +195,21 @@ private struct EDXHoverSpectrum: View {
     let session: EDXSession
     let state: EDXRoomState
     @State private var hover: EDXHoverSpectrumValue?
+    @Environment(\.roomyControls) private var isRoomy
 
     var body: some View {
-        let pixel = EDXHoverSpectrumValue.shown(hover, for: state.hoverPixel)
+        let pixel = EDXHoverSpectrumValue.shown(hover, for: state.readPixel)
         let layers = EDXRegionBridge.layers(session, pixel: pixel, plot: session.plot)
-        EDXSpectrumView(plot: session.plot, markers: session.markers, hasFit: session.fit != nil, layers: layers, state: state)
-            .overlay(alignment: .topLeading) {
-                SpectrumLayerLegend(layers: layers.filter { !$0.isTemporary }).padding(.leading, 56).padding(.top, 2)
-            }
-            .task(id: state.hoverPixel) {
-                guard let at = state.hoverPixel, let source = session.source else { hover = nil; return }
+        VStack(spacing: 0) {
+            if isRoomy { EDXSpectrumHeader(plot: session.plot, markers: session.markers, state: state) }
+            EDXSpectrumView(plot: session.plot, markers: session.markers, hasFit: session.fit != nil, layers: layers, state: state)
+                .overlay(alignment: .topLeading) {
+                    SpectrumLayerLegend(layers: layers.filter { !$0.isTemporary }).padding(.leading, 56).padding(.top, 2)
+                        .allowsHitTesting(false)
+                }
+        }
+            .task(id: state.readPixel) {
+                guard let at = state.readPixel, let source = session.source else { hover = nil; return }
                 let (x, y) = (at.x, at.y)
                 let spectrum = await Task.detached(priority: .userInitiated) { EDXSession.pixelSpectrum(of: source, x: x, y: y) }.value
                 guard !Task.isCancelled else { return }

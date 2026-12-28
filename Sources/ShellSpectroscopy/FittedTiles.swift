@@ -140,6 +140,7 @@ public struct AnchoredMapsBlock<Item: Identifiable, Tile: View>: View {
     @Binding private var solo: Item.ID?
     private let soloEnabled: Bool
     private let tile: (Item, CGSize, Bool) -> Tile
+    @Environment(\.roomyControls) private var isRoomy
 
     public init(anchor: Item?, items: [Item], aspect: CGFloat, storageKey: String, solo: Binding<Item.ID?>, soloEnabled: Bool = true,
                 @ViewBuilder tile: @escaping (Item, CGSize, Bool) -> Tile) {
@@ -150,14 +151,34 @@ public struct AnchoredMapsBlock<Item: Identifiable, Tile: View>: View {
         if let id = solo, let item = ([anchor].compactMap { $0 } + items).first(where: { $0.id == id }) {
             FittedMapGrid(items: [item], aspect: aspect, solo: $solo, soloEnabled: soloEnabled) { item, size in tile(item, size, item.id == anchor?.id) }
         } else if let anchor {
-            HorizontalPaneSplit(storageKey: storageKey, defaultFraction: 0.32, resizeLabel: "Resize the colour mix and the maps", leadingName: "Colour mix",
-                                minimumLeading: 160, minimumTrailing: 260) {
-                FittedMapGrid(items: [anchor], aspect: aspect, solo: $solo, soloEnabled: soloEnabled) { item, size in tile(item, size, true) }
-            } trailing: {
-                FittedMapGrid(items: items, aspect: aspect, solo: $solo, soloEnabled: soloEnabled) { item, size in tile(item, size, false) }
+            if isRoomy {
+                // An iPad's window is upright as often as wide: the mix stands above the maps where that shows more of them.
+                GeometryReader { geo in
+                    if MapsArrangement.isStacked(count: items.count, aspect: aspect, in: geo.size) { stacked(anchor) } else { sideBySide(anchor) }
+                }
+            } else {
+                sideBySide(anchor)
             }
         } else {
             FittedMapGrid(items: items, aspect: aspect, solo: $solo, soloEnabled: soloEnabled) { item, size in tile(item, size, false) }
         }
+    }
+
+    private func mix(_ anchor: Item) -> some View {
+        FittedMapGrid(items: [anchor], aspect: aspect, solo: $solo, soloEnabled: soloEnabled) { item, size in tile(item, size, true) }
+    }
+
+    private var maps: some View {
+        FittedMapGrid(items: items, aspect: aspect, solo: $solo, soloEnabled: soloEnabled) { item, size in tile(item, size, false) }
+    }
+
+    private func sideBySide(_ anchor: Item) -> some View {
+        HorizontalPaneSplit(storageKey: storageKey, defaultFraction: MapsArrangement.sideShare, resizeLabel: "Resize the colour mix and the maps",
+                            leadingName: "Colour mix", minimumLeading: 160, minimumTrailing: 260) { mix(anchor) } trailing: { maps }
+    }
+
+    private func stacked(_ anchor: Item) -> some View {
+        VerticalPaneSplit(storageKey: storageKey + ".stacked", defaultFraction: MapsArrangement.topShare, resizeLabel: "Resize the colour mix and the maps",
+                          topName: "Colour mix", minimumTop: 140, minimumBottom: 140) { mix(anchor) } bottom: { maps }
     }
 }

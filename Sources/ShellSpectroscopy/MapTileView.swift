@@ -72,6 +72,7 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
     private let regions: MapTileRegions?
     private let inMix: Bool?
     private let onToggleMix: (() -> Void)?
+    private let probe: MapTileProbe?
     private let onHover: ((x: Int, y: Int)?) -> Void
     private let controls: Controls
     private let overlay: (MapTileOverlayContext) -> Overlay
@@ -83,29 +84,38 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
     @State private var local: MapPixel?
     @FocusState private var focused: Bool
     @State private var showControls = false
+    @State private var sketch = PolygonSketch()
+    @Environment(\.roomyControls) private var isRoomy
 
     /// - `pixelSize` / `pixelUnit`: the scan's real-space step ("nm") for the scale bar; nil draws the bar in scan pixels.
     /// - `inMix` / `onToggleMix`: on an element map, whether the map is in the colour mix (a ring on the tile) and the click that adds it or takes it out; nil on tiles that are not selectable.
     /// - `regions`: set on the anchor tile only. `filteredTag`: the picture is drawn through a display filter; a small tag beside the name says so.
     /// - `transform`: the room's one zoom and pan, shared by every tile.
+    /// - `probe`: for a map worked by touch (`roomyControls`): a tap reads the pixel instead of toggling the mix, which gets a button of its
+    ///   own in the corner, and the pixel is marked on every map with that map's value. nil, or on a Mac that is not roomy: as before.
     /// - `controls`: the content of the popover the scale bar opens (the map's colour, histogram and gamma).
     /// - `overlay`: the app's marks over the picture, under the regions; it zooms with the picture and takes no clicks (`MapTileOverlayContext`).
     public init(title: String, detail: String? = nil, image: CGImage?, size: CGSize, scanWidth: Int, scanHeight: Int,
                 pixelSize: Double? = nil, pixelUnit: String? = nil, regions: MapTileRegions? = nil, filteredTag: Bool = false,
                 inMix: Bool? = nil, onToggleMix: (() -> Void)? = nil, placeholder: String? = nil, transform: Binding<MapViewTransform> = .constant(MapViewTransform()),
-                onHover: @escaping ((x: Int, y: Int)?) -> Void,
+                probe: MapTileProbe? = nil, onHover: @escaping ((x: Int, y: Int)?) -> Void,
                 @ViewBuilder controls: () -> Controls,
                 @ViewBuilder overlay: @escaping (MapTileOverlayContext) -> Overlay) {
         self.placeholder = placeholder; self._transform = transform
         self.title = title; self.detail = detail; self.image = image; self.size = size; self.scanWidth = scanWidth; self.scanHeight = scanHeight
         self.pixelSize = pixelSize; self.pixelUnit = pixelUnit; self.filteredTag = filteredTag; self.regions = regions; self.inMix = inMix; self.onToggleMix = onToggleMix
-        self.onHover = onHover; self.controls = controls(); self.overlay = overlay
+        self.probe = probe; self.onHover = onHover; self.controls = controls(); self.overlay = overlay
         // The first state is the shared transform already, so the first frame draws it (the sync below keeps it so). Made once, when the tile
         // first appears: `@StateObject` takes an autoclosure, where `State(initialValue:)` built a model on every init of every tile and
         // SwiftUI kept only the first (MacEMUI#158).
         let first = transform.wrappedValue.paneState(in: size)
         self._zoomHolder = StateObject(wrappedValue: PaneZoomHolder(state: first))
     }
+
+    /// The probe where the tile is worked by touch; nil leaves every gesture as the Mac has it.
+    private var touchProbe: MapTileProbe? { isRoomy ? probe : nil }
+    /// The marked pixel: the pointer's on this tile, else the one read on all of them.
+    private var markedPixel: (x: Int, y: Int)? { local.map { (x: $0.x, y: $0.y) } ?? touchProbe?.pixel }
 
     public var body: some View {
         ZStack(alignment: .topLeading) {
@@ -123,21 +133,26 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
                         .allowsHitTesting(false)
                     // The regions and their tools (anchor tile) or just the hover (every other tile). Only the tile under the pointer draws the cursor.
                     if let regions {
-                        RegionDrawingLayer(tool: regions.tool, set: regions.set, scanWidth: scanWidth, scanHeight: scanHeight, pointer: local.map { (x: $0.x, y: $0.y) },
+                        RegionDrawingLayer(tool: regions.tool, set: regions.set, scanWidth: scanWidth, scanHeight: scanHeight, pointer: markedPixel,
                                            onRectangle: regions.onRectangle, onEllipse: regions.onEllipse, onPolygon: regions.onPolygon, onLine: regions.onLine,
                                            onHover: { setPointer($0) }, onEdit: regions.onEdit, onDrag: regions.onDrag, view: view,
                                            onPan: { transform.pan(by: $0, in: size) }, onSelect: { focused = true; regions.onSelect($0) })
+                            .touch(sketch: sketch, isPinching: MapTileZoomSync.inFlight(zoom), onProbe: touchProbe?.onTap,
+                                   onDoubleTap: touchProbe == nil ? nil : { zoomByTap(at: $0) })
                     } else {
                         HoverReader(scanWidth: scanWidth, scanHeight: scanHeight) { setPointer($0) }
-                        RegionOverlay(set: SpectralRegionSet(), scanWidth: scanWidth, scanHeight: scanHeight, pixel: local.map { (x: $0.x, y: $0.y) }, strokeScale: 1 / view.zoom)
+                        RegionOverlay(set: SpectralRegionSet(), scanWidth: scanWidth, scanHeight: scanHeight, pixel: markedPixel, strokeScale: 1 / view.zoom)
+                    }
+                    if let pixel = touchProbe?.pixel {
+                        ProbeCross(pixel: pixel, scanWidth: scanWidth, scanHeight: scanHeight, zoom: view.zoom)
                     }
                 }
                 .frame(width: size.width, height: size.height)
                 .contentShape(Rectangle())
                 // The tile's clicks, inside the viewport so they come before its own double click: one gesture, the double click tried first, so it
                 // never also fires the single click (the single click waits for the double-click interval, as in Finder and Preview).
-                .gesture(TapGesture(count: 2).onEnded { perform(TileClickAction.effects(clickCount: 2, selectable: onToggleMix != nil)) }
-                    .exclusively(before: TapGesture().onEnded { perform(TileClickAction.effects(clickCount: 1, selectable: onToggleMix != nil)) }))
+                .gesture(clicks, isEnabled: touchProbe == nil)
+                .gesture(taps(in: view), isEnabled: touchProbe != nil)
                 .zoomPanPlacement(view.paneState(in: size))
             }
             if image == nil, let placeholder {
@@ -147,7 +162,7 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
             }
             HStack(spacing: 6) {
                 // On a dark plate: a shadow alone left the name unreadable on a white map (a diverging map near 0, macTEM#563).
-                Text("\(Text(title).fontWeight(.semibold))\(Text(detail.map { " · \($0)" } ?? "").foregroundStyle(.white.opacity(PictureLook.secondaryOpacity)))")
+                name
                     .lineLimit(1)
                     .pictureLabelPlate()
                 if filteredTag {
@@ -159,12 +174,15 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
                 }
             }
             .padding(6)
+            // The corner buttons' room, so a long name ends before them.
+            .padding(.trailing, touchProbe == nil ? 0 : PictureControlMetrics.target)
             .allowsHitTesting(false)
         }
         .frame(width: size.width, height: size.height)
         .coordinateSpace(.named("mapTile"))
         .clipped()
         .overlay(alignment: .bottomLeading) { scaleBar }
+        .overlay(alignment: .topTrailing) { if touchProbe != nil { cornerButtons } }
         .clipShape(RoundedRectangle(cornerRadius: 3))
         // A hairline edge: a bright map would otherwise run into a light window.
         .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(.separator) }
@@ -203,13 +221,64 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
             onToggleMix()
             return .handled
         }
-        .help(onToggleMix == nil ? "" : (inMix == true ? "Shown in the colour mix: click to take it out" : "Click to show this map in the colour mix"))
+        .help(onToggleMix == nil || touchProbe != nil ? "" : (inMix == true ? "Shown in the colour mix: click to take it out" : "Click to show this map in the colour mix"))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityName)
         // VoiceOver's zoom and pan actions, the viewport's, listed once, on the labelled tile.
         .zoomPanAccessibilityActions(zoomModel, box: size)
         .modifier(MixAccessibilityAction(name: TileClickAction.mixActionName(inMix: inMix), toggle: onToggleMix))
         .accessibilityAction(named: "Colour Controls") { showControls = true }
+    }
+
+    /// The map's name on its plate; its value takes the place while a pixel is read.
+    private var name: Text {
+        if let reading = touchProbe?.reading { return Text(reading).fontWeight(.semibold) }
+        let rest = Text(detail.map { " · \($0)" } ?? "").foregroundStyle(.white.opacity(PictureLook.secondaryOpacity))
+        return Text("\(Text(title).fontWeight(.semibold))\(rest)")
+    }
+
+    /// What the keyboard and the click do on a Mac, as buttons: the mix, the polygon in hand, the selected region.
+    @ViewBuilder private var cornerButtons: some View {
+        if let onToggleMix {
+            PictureButton(inMix == true ? "checkmark.circle.fill" : "circle", label: "Show in the colour mix", action: onToggleMix)
+                .accessibilityAddTraits(inMix == true ? .isSelected : [])
+                .accessibilityIdentifier("maps.inMix.\(title)")
+        } else if let regions {
+            if regions.tool == .polygon, !sketch.isEmpty {
+                HStack(spacing: 0) {
+                    PictureButton("xmark", label: "Discard the polygon") { sketch.clear() }
+                    PictureButton("arrow.uturn.backward", label: "Take back the last corner") { sketch.removeLast() }
+                    PictureButton("checkmark", label: "Close the polygon") { if let corners = sketch.close() { regions.onPolygon(corners) } }
+                        .disabled(!sketch.canClose)
+                        .accessibilityIdentifier("maps.polygon.close")
+                }
+            } else if let selected = regions.set.selected {
+                PictureButton("trash", label: "Delete \(selected.name)", action: regions.onDelete)
+                    .accessibilityIdentifier("maps.region.delete")
+            }
+        }
+    }
+
+    private var clicks: some Gesture {
+        TapGesture(count: 2).onEnded { perform(TileClickAction.effects(clickCount: 2, selectable: onToggleMix != nil)) }
+            .exclusively(before: TapGesture().onEnded { perform(TileClickAction.effects(clickCount: 1, selectable: onToggleMix != nil)) })
+    }
+
+    private func taps(in view: MapViewTransform) -> some Gesture {
+        SpatialTapGesture(count: 2, coordinateSpace: .named("mapTile")).onEnded { zoomByTap(at: $0.location) }
+            .exclusively(before: SpatialTapGesture(coordinateSpace: .named("mapTile")).onEnded { readPixel(at: $0.location, view: view) })
+    }
+
+    /// A tap reads the pixel under it; the same pixel again is for the app to answer (it takes the mark away).
+    private func readPixel(at point: CGPoint, view: MapViewTransform) {
+        focused = true
+        guard let pixel = RegionDrawing.pixel(at: view.contentPoint(forTile: point, in: size), in: size, scanWidth: scanWidth, scanHeight: scanHeight) else { return }
+        touchProbe?.onTap(pixel.x, pixel.y)
+    }
+
+    private func zoomByTap(at point: CGPoint) {
+        focused = true
+        transform.zoomByDoubleTap(at: point, in: size)
     }
 
     private var accessibilityName: String {
@@ -237,11 +306,12 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
         return Button { showControls.toggle() } label: {
             ScaleBar(unitsPerPoint: perPoint, unitLabel: pixelUnit ?? "px")
                 .padding(4)
+                .frame(minWidth: isRoomy ? PictureControlMetrics.target : nil, minHeight: isRoomy ? PictureControlMetrics.target : nil, alignment: .bottomLeading)
                 .contentShape(Rectangle())
         }
             .buttonStyle(.plain)
             .help("Colour, range and gamma of this map")
-            .popover(isPresented: $showControls, arrowEdge: .top) { controls.padding(12).frame(width: 260) }
+            .popover(isPresented: $showControls, arrowEdge: .top) { controls.padding(12).frame(width: isRoomy ? 340 : 260).presentationCompactAdaptation(.popover) }
             .accessibilityHint("Opens the colour controls of this map")
             .accessibilityIdentifier("maps.scaleBar.\(title)")
     }
@@ -295,11 +365,11 @@ extension MapTileView where Overlay == EmptyView {
     public init(title: String, detail: String? = nil, image: CGImage?, size: CGSize, scanWidth: Int, scanHeight: Int,
                 pixelSize: Double? = nil, pixelUnit: String? = nil, regions: MapTileRegions? = nil, filteredTag: Bool = false,
                 inMix: Bool? = nil, onToggleMix: (() -> Void)? = nil, placeholder: String? = nil, transform: Binding<MapViewTransform> = .constant(MapViewTransform()),
-                onHover: @escaping ((x: Int, y: Int)?) -> Void,
+                probe: MapTileProbe? = nil, onHover: @escaping ((x: Int, y: Int)?) -> Void,
                 @ViewBuilder controls: () -> Controls) {
         self.init(title: title, detail: detail, image: image, size: size, scanWidth: scanWidth, scanHeight: scanHeight, pixelSize: pixelSize, pixelUnit: pixelUnit,
                   regions: regions, filteredTag: filteredTag, inMix: inMix, onToggleMix: onToggleMix, placeholder: placeholder, transform: transform,
-                  onHover: onHover, controls: controls, overlay: { _ in EmptyView() })
+                  probe: probe, onHover: onHover, controls: controls, overlay: { _ in EmptyView() })
     }
 }
 

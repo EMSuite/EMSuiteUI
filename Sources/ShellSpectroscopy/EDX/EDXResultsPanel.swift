@@ -25,6 +25,7 @@ nonisolated enum EDXResultsColumns {
 
 struct EDXResultsPanel: View {
     let session: EDXSession
+    @Environment(\.roomyControls) private var isRoomy
 
     var body: some View {
         // One read of each observed property, here.
@@ -60,6 +61,7 @@ struct EDXResultsPanel: View {
                         .accessibilityLabel(fit.abundanceRefusal.map { "at% not computed: \($0)" } ?? "at% not computed")
                         .accessibilityIdentifier("edx.atPercentRefused")
                 }
+                if isRoomy, let reason = Self.reason(fit: fit, intensitiesOnly: session.intensitiesOnly) { ReasonButton(reason, about: "the composition", symbol: "info.circle") }
                 if isFitting { ProgressView().controlSize(.small).accessibilityLabel("Fitting the spectrum") }
             }
             .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding)
@@ -68,10 +70,16 @@ struct EDXResultsPanel: View {
             // The table keeps the room: whatever the fit says about itself is one line below it, opening a popover.
             Group {
                 if let fit {
-                    FitTable(fit: fit)
+                    if isRoomy {
+                        EDXResultGrid(titles: ["Net", "at%", "wt%"], rows: EDXResultRow.rows(of: EDXRoomFormat.fitRows(fit))).accessibilityIdentifier("edx.compositionTable")
+                    } else {
+                        FitTable(fit: fit)
+                    }
                 } else if rows.isEmpty {
                     ContentUnavailableView("No results yet", systemImage: "list.bullet.rectangle",
                                            description: Text(EDXRoomFormat.noElementsDetail))
+                } else if isRoomy {
+                    EDXResultGrid(titles: ["Net counts"], rows: EDXResultRow.rows(of: rows)).accessibilityIdentifier("edx.results.table")
                 } else {
                     WindowTable(rows: rows)
                 }
@@ -84,7 +92,7 @@ struct EDXResultsPanel: View {
                     .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.top, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 EDXRegionTable(rows: session.pinRows)
-                    .frame(height: min(CGFloat(session.pinRows.count) * 22 + 34, 170))   // science: a table's rows
+                    .frame(height: min(CGFloat(session.pinRows.count) * (isRoomy ? 32 : 22) + (isRoomy ? 44 : 34), 170))   // science: a table's rows
             }
             if let failure {
                 InspectorWarning(failure, systemImage: "xmark.octagon.fill")
@@ -95,6 +103,15 @@ struct EDXResultsPanel: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("edx.results")
+    }
+
+    /// What the header's caption says on hover, for a reader without a pointer: where at% and wt% come from, or why there is none.
+    static func reason(fit: PooledQuantification?, intensitiesOnly: String?) -> String? {
+        guard let fit else { return nil }
+        if let intensitiesOnly { return "Line intensities only: \(intensitiesOnly)" }
+        guard fit.hasAbundance else { return fit.abundanceRefusal.map { "at% not computed: \($0)" } }
+        let source = fit.method.kSource
+        return EDXRoomFormat.methodCaption(fit.method) + (source.isEmpty ? "" : "\nk-factors: \(EDXQuantMaps.sourceWithoutValidationClause(source))")
     }
 }
 
@@ -152,6 +169,7 @@ private struct FitFooter: View {
     let autoID: EDXCompute.AutoIDOutcome?
     let isChecking: Bool
     @State private var open = false
+    @Environment(\.roomyControls) private var isRoomy
 
     /// What the fit says about its abundances and its lines, each the kit's own sentence (the method is in the panel header), then what the last Auto ID run found and doubted.
     private static func notes(of fit: PooledQuantification?, autoID: EDXCompute.AutoIDOutcome?) -> [String] {
@@ -181,7 +199,7 @@ private struct FitFooter: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up").font(.caption2)
             }
-            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            .font(isRoomy ? .callout : .caption).foregroundStyle(.secondary).lineLimit(1)
             .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding)
             .frame(height: LayoutPolicy.paneHeaderHeight)
             .contentShape(Rectangle())
@@ -197,7 +215,10 @@ private struct FitFooter: View {
                         ForEach(autoID.suggestions, id: \.symbol) { InspectorNote("\($0.symbol): \($0.reason)") }
                     }
                     if let fit {
-                        if let check = fit.unlistedCheck { InspectorNote(check.line).help(check.summary) }
+                        if let check = fit.unlistedCheck {
+                            InspectorNote(check.line).help(check.summary)
+                            if isRoomy, check.summary != check.line { InspectorNote(check.summary) }
+                        }
                         Text("Fit · \(EDXRoomFormat.fitQuality(fit))").font(.caption.weight(.semibold))
                         ForEach(fit.footerLines, id: \.self) { InspectorNote($0) }
                     }

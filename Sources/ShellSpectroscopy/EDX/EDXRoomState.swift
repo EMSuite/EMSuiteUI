@@ -102,6 +102,25 @@ public final class EDXRoomState {
     package var mapFilter: EDXMapFilter = .mean3x3
     /// The pixel under the pointer on any map (its spectrum is the temporary layer); nil off the maps.
     package var hoverPixel: EDXHoverPixel?
+    /// The pixel a tap left the mark on (iPad); it stays until the same pixel is tapped again, its chip is closed or another file opens.
+    package var probePixel: EDXHoverPixel?
+    /// The pixel whose spectrum and map values are shown: the pointer's, else the tapped one.
+    package var readPixel: EDXHoverPixel? { hoverPixel ?? probePixel }
+    /// The energy read on the spectrum (iPad), keV; nil for none.
+    package var energyCursor: Double?
+
+    /// A tap on a map: the mark goes to the pixel, or goes away when it was there.
+    package func probe(x: Int, y: Int) {
+        let tapped = EDXHoverPixel(x: x, y: y)
+        probePixel = probePixel == tapped ? nil : tapped
+    }
+
+    /// What a new file starts with: nothing of the last one's pixels, energies and colours.
+    func resetForNewFile() {
+        window = nil; soloTile = nil; appearance = MapAppearance()
+        hoverPixel = nil; probePixel = nil; energyCursor = nil
+    }
+
     /// The status line's cursor readout: the pixel and its value over a map, the energy and counts over the spectrum; nil when the pointer is elsewhere.
     public var readout: String?
     /// Whether the Regions list's selection (and the heavier outline) belongs to a line, the last thing the person drew or picked, or to a region.

@@ -58,6 +58,19 @@ public nonisolated enum EDXSpectrumWindow {
         }
     }
 
+    /// The whole axis of a spectrum.
+    static func domain(of plot: EDXPlot) -> ClosedRange<Double> {
+        let end = plot.energyStart + plot.energyStep * Double(plot.data.count)
+        return plot.energyStart...max(end, plot.energyStart + plot.energyStep)
+    }
+
+    static func minimumSpan(of plot: EDXPlot) -> Double { 2 * plot.energyStep }
+
+    /// The window drawn: the chosen one inside the spectrum, or the automatic one.
+    static func shown(_ window: ClosedRange<Double>?, plot: EDXPlot, markers: [EDXMarker]) -> ClosedRange<Double> {
+        clamp(window ?? EDXRoomFormat.autoWindow(plot: plot, markers: markers), domain: domain(of: plot), minimumSpan: minimumSpan(of: plot))
+    }
+
     /// Channels below this energy are the detector's strobe peak and do not set the count axis' scale.
     public static let strobeCeilingKeV = 0.1
 
@@ -79,8 +92,11 @@ public nonisolated enum EDXSpectrumWindow {
 public nonisolated enum EDXSpectrumDrag {
     public enum Zone: Equatable { case energyAxis, countsAxis, plot }
 
-    public static func zone(start: CGPoint, size: CGSize) -> Zone {
-        if start.y > size.height - EDXSpectrumView.bottom { return .energyAxis }
+    public static func zone(start: CGPoint, size: CGSize) -> Zone { zone(start: start, size: size, axisHeight: EDXSpectrumView.bottom) }
+
+    /// `axisHeight`: how much of the bottom is the energy axis; more under a finger than is drawn.
+    static func zone(start: CGPoint, size: CGSize, axisHeight: CGFloat) -> Zone {
+        if start.y > size.height - axisHeight { return .energyAxis }
         if start.x < EDXSpectrumView.left { return .countsAxis }
         return .plot
     }
@@ -129,17 +145,18 @@ struct EDXSpectrumView: View {
     @State private var pinchStart: ClosedRange<Double>?
     @State private var panStart: ClosedRange<Double>?
     @State private var yStart: Double?
+    @State private var claim = DragClaim()
+    /// The drag under way moves the energy cursor (iPad).
+    @State private var movesCursor = false
+    @GestureState private var isDragging = false
+    @GestureState private var isPinching = false
     @FocusState private var focused: Bool
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.roomyControls) private var isRoomy
 
-    private var domain: ClosedRange<Double> {
-        let end = plot.energyStart + plot.energyStep * Double(plot.data.count)
-        return plot.energyStart...max(end, plot.energyStart + plot.energyStep)
-    }
-    private var minimumSpan: Double { 2 * plot.energyStep }
-    private var window: ClosedRange<Double> {
-        EDXSpectrumWindow.clamp(state.window ?? EDXRoomFormat.autoWindow(plot: plot, markers: markers), domain: domain, minimumSpan: minimumSpan)
-    }
+    private var domain: ClosedRange<Double> { EDXSpectrumWindow.domain(of: plot) }
+    private var minimumSpan: Double { EDXSpectrumWindow.minimumSpan(of: plot) }
+    private var window: ClosedRange<Double> { EDXSpectrumWindow.shown(state.window, plot: plot, markers: markers) }
 
     var body: some View {
         // Both are read here, in the body, so a change redraws the canvas while the pointer moves; `draw` takes them as values.
@@ -148,16 +165,9 @@ struct EDXSpectrumView: View {
         GeometryReader { geo in
             let plotWidth = max(geo.size.width - Self.left - Self.right, 1)
             // The canvas is a view of its own with the window and the counts zoom as stored values: a change of either is a change of the view.
-            EDXSpectrumCanvas(window: w, yZoom: yZoom, increasedContrast: contrast == .increased, spectrum: self)
+            EDXSpectrumCanvas(window: w, yZoom: yZoom, increasedContrast: contrast == .increased, cursor: isRoomy ? state.energyCursor : nil, spectrum: self)
                 .contentShape(Rectangle())
-                .gesture(MagnifyGesture()
-                    .onChanged { v in
-                        let start = pinchStart ?? w
-                        if pinchStart == nil { pinchStart = start }
-                        let anchor = min(max((v.startLocation.x - Self.left) / plotWidth, 0), 1)
-                        state.window = EDXSpectrumWindow.zoomed(start, factor: v.magnification, anchor: anchor, domain: domain, minimumSpan: minimumSpan)
-                    }
-                    .onEnded { _ in pinchStart = nil })
+                .modifier(SpectrumGestures(pinch: pinch(w, plotWidth: plotWidth), drag: drag(w, size: geo.size, plotWidth: plotWidth)))
                 .onContinuousHover { phase in
                     switch phase {
                     case .active(let p):
@@ -172,30 +182,13 @@ struct EDXSpectrumView: View {
                     let anchor = min(max((event.location.x - Self.left) / plotWidth, 0), 1)
                     state.window = EDXSpectrumWindow.zoomed(w, factor: ScrollZoom.factor(delta: event.delta, isPrecise: event.isPrecise), anchor: anchor, domain: domain, minimumSpan: minimumSpan)
                 }
-                // High priority: as a plain `.gesture`, a vertical drag on the counts axis reached `onChanged` only on release (measured on screen,
-                // drive 2026-10-23: the energy axis was live, the counts axis jumped at the end).
-                .highPriorityGesture(DragGesture(minimumDistance: 3)
-                    .onChanged { v in
-                        switch EDXSpectrumDrag.zone(start: v.startLocation, size: geo.size) {
-                        case .energyAxis:
-                            // Along the energy axis: right zooms in about where the drag began.
-                            let start = panStart ?? w
-                            if panStart == nil { panStart = start }
-                            let anchor = min(max((v.startLocation.x - Self.left) / plotWidth, 0), 1)
-                            state.window = EDXSpectrumWindow.zoomed(start, factor: exp(Double(v.translation.width) / 150), anchor: anchor, domain: domain, minimumSpan: minimumSpan)
-                        case .countsAxis:
-                            // Along the counts axis: up zooms in.
-                            let start = yStart ?? state.yZoom
-                            if yStart == nil { yStart = start }
-                            state.yZoom = EDXSpectrumDrag.yZoom(start: start, dy: Double(v.translation.height))
-                        case .plot:
-                            let start = panStart ?? w
-                            if panStart == nil { panStart = start }
-                            state.window = EDXSpectrumWindow.panned(start, byFraction: -v.translation.width / plotWidth, domain: domain, minimumSpan: minimumSpan)
-                        }
-                    }
-                    .onEnded { _ in panStart = nil; yStart = nil })
-                .onTapGesture(count: 2) { state.window = nil; state.yZoom = 1 }
+                .onChange(of: isDragging) { _, dragging in
+                    // A drag the system cancels has no `onEnded`: the next one would go on from where this one began.
+                    if !dragging { panStart = nil; yStart = nil; movesCursor = false; claim = DragClaim() }
+                }
+                .onChange(of: isPinching) { _, pinching in if !pinching { pinchStart = nil } }
+                .gesture(TapGesture(count: 2).onEnded { showAll() }, isEnabled: !isRoomy)
+                .gesture(taps(w, plotWidth: plotWidth), isEnabled: isRoomy)
                 // The keyboard's route to what the pointer does (EMSuiteUI#126): + and − zoom about the middle, ← and → pan, 0 returns to
                 // the automatic window, as the double click does. A click focuses the spectrum.
                 .focusable()
@@ -204,7 +197,7 @@ struct EDXSpectrumView: View {
                     switch press.characters {
                     case "+", "=": step(.zoomIn, from: w)
                     case "-": step(.zoomOut, from: w)
-                    default: state.window = nil; state.yZoom = 1
+                    default: showAll()
                     }
                     return .handled
                 }
@@ -219,9 +212,69 @@ struct EDXSpectrumView: View {
                 .accessibilityAction(named: EDXSpectrumWindow.Step.zoomOut.name) { step(.zoomOut, from: w) }
                 .accessibilityAction(named: EDXSpectrumWindow.Step.panToLower.name) { step(.panToLower, from: w) }
                 .accessibilityAction(named: EDXSpectrumWindow.Step.panToHigher.name) { step(.panToHigher, from: w) }
-                .accessibilityAction(named: "Show Whole Spectrum") { state.window = nil; state.yZoom = 1 }
+                .accessibilityAction(named: "Show Whole Spectrum") { showAll() }
         }
     }
+
+    private func showAll() { state.window = nil; state.yZoom = 1 }
+
+    /// Under a finger one tap reads an energy and two show the whole spectrum.
+    private func taps(_ w: ClosedRange<Double>, plotWidth: CGFloat) -> some Gesture {
+        TapGesture(count: 2).onEnded { showAll() }.exclusively(before: SpatialTapGesture().onEnded { tap in
+            focused = true
+            state.energyCursor = SpectrumCursor.energy(at: tap.location.x, left: Self.left, width: plotWidth, window: w)
+        })
+    }
+
+    private func pinch(_ w: ClosedRange<Double>, plotWidth: CGFloat) -> some Gesture {
+        MagnifyGesture()
+            .updating($isPinching) { _, pinching, _ in pinching = true }
+            .onChanged { v in
+                let start = pinchStart ?? w
+                if pinchStart == nil { pinchStart = start }
+                let anchor = min(max((v.startLocation.x - Self.left) / plotWidth, 0), 1)
+                state.window = EDXSpectrumWindow.zoomed(start, factor: v.magnification, anchor: anchor, domain: domain, minimumSpan: minimumSpan)
+            }
+            .onEnded { _ in pinchStart = nil }
+    }
+
+    private func drag(_ w: ClosedRange<Double>, size: CGSize, plotWidth: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 3)
+            .updating($isDragging) { _, dragging, _ in dragging = true }
+            .onChanged { v in
+                // Both gestures write the window: while two fingers zoom it, the drag under the first of them does nothing, to its end.
+                guard claim.takes(v.startLocation, whileTwoFingers: pinchStart != nil) else { return }
+                if isRoomy, panStart == nil, yStart == nil, !movesCursor {
+                    movesCursor = v.startLocation.y <= size.height - axisHeight
+                        && SpectrumCursor.isHeld(cursor: state.energyCursor, startX: v.startLocation.x, left: Self.left, width: plotWidth, window: w)
+                }
+                if movesCursor {
+                    state.energyCursor = SpectrumCursor.draggedEnergy(at: v.location.x, left: Self.left, width: plotWidth, window: w)
+                    return
+                }
+                switch EDXSpectrumDrag.zone(start: v.startLocation, size: size, axisHeight: axisHeight) {
+                case .energyAxis:
+                    // Along the energy axis: right zooms in about where the drag began.
+                    let start = panStart ?? w
+                    if panStart == nil { panStart = start }
+                    let anchor = min(max((v.startLocation.x - Self.left) / plotWidth, 0), 1)
+                    state.window = EDXSpectrumWindow.zoomed(start, factor: exp(Double(v.translation.width) / 150), anchor: anchor, domain: domain, minimumSpan: minimumSpan)
+                case .countsAxis:
+                    // Along the counts axis: up zooms in.
+                    let start = yStart ?? state.yZoom
+                    if yStart == nil { yStart = start }
+                    state.yZoom = EDXSpectrumDrag.yZoom(start: start, dy: Double(v.translation.height))
+                case .plot:
+                    let start = panStart ?? w
+                    if panStart == nil { panStart = start }
+                    state.window = EDXSpectrumWindow.panned(start, byFraction: -v.translation.width / plotWidth, domain: domain, minimumSpan: minimumSpan)
+                }
+            }
+            .onEnded { _ in panStart = nil; yStart = nil; movesCursor = false }
+    }
+
+    /// The part of the bottom a finger zooms the energy axis on.
+    private var axisHeight: CGFloat { isRoomy ? max(Self.bottom, PictureControlMetrics.target) : Self.bottom }
 
     private func step(_ step: EDXSpectrumWindow.Step, from w: ClosedRange<Double>) {
         state.window = EDXSpectrumWindow.stepped(w, step, domain: domain, minimumSpan: minimumSpan)
@@ -229,7 +282,8 @@ struct EDXSpectrumView: View {
 
     nonisolated static let left: CGFloat = 52, bottom: CGFloat = 36, top: CGFloat = 16, right: CGFloat = 8   // read by the nonisolated gesture rule (macTEM's module is nonisolated by default)
 
-    fileprivate func draw(_ context: inout GraphicsContext, size: CGSize, window w: ClosedRange<Double>, yZoom: Double, increasedContrast: Bool = false) {
+    fileprivate func draw(_ context: inout GraphicsContext, size: CGSize, window w: ClosedRange<Double>, yZoom: Double, increasedContrast: Bool = false,
+                          cursor: Double? = nil) {
         let lineWidth = EDXSpectrumSeries.lineWidth(increasedContrast: increasedContrast)
         let showsFit = hasFit && !plot.model.isEmpty
         let area = CGRect(x: Self.left, y: Self.top, width: max(size.width - Self.left - Self.right, 1),
@@ -342,6 +396,13 @@ struct EDXSpectrumView: View {
             context.draw(text, at: CGPoint(x: left + width / 2, y: area.minY + 4 + CGFloat(row) * 11))
         }
         context.stroke(Path(area), with: .color(.secondary.opacity(0.4)), lineWidth: 0.5)
+
+        // The energy being read: a solid rule with a knob at its foot, where a finger takes hold of it. Its numbers are in the header.
+        if let cursor, let at = SpectrumCursor.position(of: cursor, left: area.minX, width: area.width, window: w) {
+            var p = Path(); p.move(to: CGPoint(x: at, y: area.minY)); p.addLine(to: CGPoint(x: at, y: area.maxY))
+            context.stroke(p, with: .color(.primary), lineWidth: 1.5)
+            context.fill(Path(ellipseIn: CGRect(x: at - 6, y: area.maxY - 6, width: 12, height: 12)), with: .color(.primary))
+        }
     }
 }
 
@@ -376,9 +437,27 @@ private struct EDXSpectrumCanvas: View {
     let window: ClosedRange<Double>
     let yZoom: Double
     let increasedContrast: Bool
+    let cursor: Double?
     let spectrum: EDXSpectrumView
 
     var body: some View {
-        Canvas { context, size in spectrum.draw(&context, size: size, window: window, yZoom: yZoom, increasedContrast: increasedContrast) }
+        Canvas { context, size in spectrum.draw(&context, size: size, window: window, yZoom: yZoom, increasedContrast: increasedContrast, cursor: cursor) }
+    }
+}
+
+/// The spectrum's pinch and drag as each platform lets them share the view.
+private struct SpectrumGestures<Pinch: Gesture, Drag: Gesture>: ViewModifier {
+    let pinch: Pinch
+    let drag: Drag
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        // High priority: as a plain `.gesture`, a vertical drag on the counts axis reached `onChanged` only on release (measured on screen,
+        // drive 2026-10-23: the energy axis was live, the counts axis jumped at the end).
+        content.gesture(pinch).highPriorityGesture(drag)
+        #else
+        // Together: the first finger of a pinch begins a drag, which would keep the pinch from ever beginning.
+        content.gesture(pinch.simultaneously(with: drag))
+        #endif
     }
 }

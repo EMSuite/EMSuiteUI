@@ -30,6 +30,8 @@ public nonisolated enum EDXLayout {
     public static let openingBarWidth: CGFloat = 260
     /// The lower pane (spectrum and results) is never less than 230 pt, so the maps keep the rest.
     public static let lowerPaneMinimumHeight: CGFloat = 230
+    /// The same with the spectrum's line of buttons and, in a narrow window, the switch between the spectrum and the results over it.
+    static let touchLowerPaneMinimumHeight: CGFloat = 320
     /// The spectrum needs 280 pt to read; the results table 300, ideally 420, at most 520.
     public static let spectrumMinimumWidth: CGFloat = 280
     public static let resultsWidth: (min: CGFloat, ideal: CGFloat, max: CGFloat) = (300, 420, 520)
