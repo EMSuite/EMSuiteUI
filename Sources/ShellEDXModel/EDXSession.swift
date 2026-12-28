@@ -391,6 +391,8 @@ public final class EDXSession {
 
     private func start(on source: any SpectrumImageSource, restoring work: EDXWork?, intensitiesOnly reason: String? = nil) -> Task<Void, Never> {
         cancelWork()
+        // Thickness and density are the specimen's: on another file they would correct the new at% for the old specimen, without a word.
+        if let before = self.source, before.metadata.filePath != source.metadata.filePath { method.thickness = nil; method.densityGPerCm3 = nil }
         self.source = source
         scanRange = source.scanImage.flatMap { values in
             let finite = values.filter(\.isFinite)
@@ -1457,9 +1459,12 @@ public final class EDXSession {
         }
         if let mass = result.massThickness {
             tileVersion += 1
+            // One thickness and one density for all: the map is a number the person typed, not a measurement.
+            let isTyped = prepared.setup.densityGPerCm3 != nil
             var tile = EDXMapTile(symbol: EDXMapMode.massThickness.title, width: source.nx, height: source.ny, values: mass, version: tileVersion,
                                   line: "mass thickness", note: nil, mode: .massThickness,
-                                  footer: EDXQuantMaps.footer(mode: .massThickness, factorText: prepared.factorText, absorptionText: prepared.absorptionText,
+                                  footer: EDXQuantMaps.footer(mode: .massThickness, factorText: prepared.factorText,
+                                                              absorptionText: prepared.absorptionText + (isTyped ? ", so the same in every pixel" : ""),
                                                               dose: prepared.setup.beamCurrentNA == nil ? nil : usedDose, result: result, masked: 0))
             tile.drawing = EDXTileDrawing(composition: drawn, element: 0, mode: .massThickness)
             byMode[.massThickness] = [tile]

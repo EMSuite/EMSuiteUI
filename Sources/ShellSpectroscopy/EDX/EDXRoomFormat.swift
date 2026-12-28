@@ -235,7 +235,8 @@ public nonisolated enum EDXRoomFormat {
 
     /// The density beside the fit's quality: "3,58 g/cm³ typed", or that it is only the elements' mean.
     static func densityUsed(_ fit: PooledQuantification, locale: Locale = .autoupdatingCurrent) -> String? {
-        density(of: fit).flatMap { used in
+        guard fit.hasAbundance else { return nil }
+        return density(of: fit).flatMap { used in
             Double(used.text).map { "\(Num.sig($0, 4, locale: locale)) g/cm³ \(used.isTyped ? "typed" : "from the elements")" }
         }
     }
@@ -247,9 +248,14 @@ public nonisolated enum EDXRoomFormat {
         return fit.warnings.first { $0.contains("Type the specimen's density") }
     }
 
-    /// The same in few words, with the density taken where it is known: "Type the density: 1,05 g/cm³ from the elements".
-    static func shortDensityCaveat(_ used: String?) -> String {
-        used.map { "Type the density: \($0)" } ?? "Type the density"
+    /// The densest element is osmium with 22.6 g/cm³: a larger number is kg/m³, or a slip.
+    package static let densityMaximum = 25.0
+
+    /// What a density entry does: zero and less clear it (nil, no note), a number no specimen has is refused and the note says so.
+    package static func density(entered v: Double, locale: Locale = .autoupdatingCurrent) -> (gPerCm3: Double?, refusal: String?) {
+        guard v.isFinite, v > 0 else { return (nil, nil) }
+        if v <= densityMaximum { return (v, nil) }
+        return (nil, "No specimen has a density above \(Num.sig(densityMaximum, 2, locale: locale)) g/cm³: none is used.")
     }
 
     static func absorptionCaveat(lines: [(element: String, keV: Double)], isComputedK: Bool) -> String {

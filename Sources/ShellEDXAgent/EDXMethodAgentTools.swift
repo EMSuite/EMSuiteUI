@@ -20,7 +20,7 @@ extension EDXAgentTools {
             AgentParameter("absorption", .boolean, summary: "The absorption correction; it also needs the thickness."),
             AgentParameter("thickness_nm", .number(0...1_000_000), summary: "The specimen's thickness; 0 clears it."),
             AgentParameter("thickness_sigma_nm", .number(0...1_000_000), summary: "The thickness's uncertainty."),
-            AgentParameter("density_g_per_cm3", .number(0...100),
+            AgentParameter("density_g_per_cm3", .number(0...EDXRoomFormat.densityMaximum),
                            summary: "The specimen's density, for the absorption correction (MgO 3.58); 0 clears it: the weight mean of the elements, wrong for oxides and nitrides."),
             AgentParameter("estimator", .choice(["least_squares", "poisson"]), summary: "How the spectrum is fitted."),
             AgentParameter("lock_axis", .boolean, summary: "true: keep the file's energy axis, no refinement of offset, gain and width."),

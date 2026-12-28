@@ -328,8 +328,9 @@ private struct FitFooter: View {
                 // The notes before the fit's quality where there is no room for both: the popover has it.
                 if let caveat {
                     Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
-                    let short = uncorrected.map { EDXRoomFormat.shortAbsorptionCaveat($0) } ?? EDXRoomFormat.shortDensityCaveat(density)
+                    let short = uncorrected.map { EDXRoomFormat.shortAbsorptionCaveat($0) } ?? "Density not typed"
                     ViewThatFits(in: .horizontal) {
+                        Text([short, density, count, summary].compactMap { $0 }.joined(separator: " · "))
                         Text([short, count, summary].compactMap { $0 }.joined(separator: " · "))
                         Text([short, count].compactMap { $0 }.joined(separator: " · "))
                         Text(short)

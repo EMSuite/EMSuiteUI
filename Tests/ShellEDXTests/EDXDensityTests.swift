@@ -13,18 +13,18 @@ import SpectroEDX
 
 nonisolated final class EDXDensityTests: XCTestCase {
     /// Two pixels of a noise-free Mg-O spectrum on a low background, with a detector the correction can use.
-    private static func oxide() -> LoadedSpectrumImage {
+    private static func oxide(_ path: String = "/data/MgO.emd") -> LoadedSpectrumImage {
         let channels = 1024, offset = -0.2, scale = 0.01, sigma = 0.035
         let counts: [UInt32] = (0 ..< channels).map { channel in
             let energy = offset + Double(channel) * scale
             guard energy > 0.1 else { return 0 }
-            let lines = [(0.525, 60_000.0), (1.254, 100_000.0)].reduce(0) { sum, line in
+            let lines = [(0.525, 60_000.0), (1.254, 100_000.0)].reduce(0.0) { sum, line in
                 let away = (energy - line.0) / sigma
                 return sum + line.1 * scale / (sigma * (2 * Double.pi).squareRoot()) * exp(-away * away / 2)
             }
             return UInt32((lines + 60 * exp(-energy / 4)).rounded())
         }
-        var meta = SpectrumImageMetadata(fileName: "MgO.emd", filePath: "/data/MgO.emd", scanWidth: 2, scanHeight: 1, channelCount: channels,
+        var meta = SpectrumImageMetadata(fileName: "MgO.emd", filePath: path, scanWidth: 2, scanHeight: 1, channelCount: channels,
                                          energyOffsetEV: offset * 1000, energyDispersionEV: scale * 1000)
         meta.origin = .veloxEMD
         meta.beamEnergyKeV = 200
@@ -95,6 +95,50 @@ nonisolated final class EDXDensityTests: XCTestCase {
         await session.settled()
         XCTAssertTrue(try XCTUnwrap(session.shownTiles.first?.footer).contains("density 3.58 g/cm³ (typed)"))
         XCTAssertGreaterThan(try oxygenMap(), before)
+        session.setMapMode(.massThickness)
+        XCTAssertTrue(try XCTUnwrap(session.shownTiles.first?.footer).contains("(typed), so the same in every pixel"))
+    }
+
+    /// Zeta factors and cross sections measure the mass thickness, and a density needs a thickness: elsewhere the kit refuses it, for every map.
+    func testTheDensityGoesOnlyWhereTheKitTakesIt() throws {
+        var method = QuantificationMethod()
+        method.densityGPerCm3 = 3.58
+        method.kFactorSource = .typed; method.kSource = "test"; method.kDate = "2026"
+        method.typedK = [.init(element: "Mg", k: 1), .init(element: "O", k: 1)]
+        let energies = ["Mg": 1.254, "O": 0.525], metadata = Self.oxide().metadata
+        func density(_ mapMethod: EDXMapMethod) throws -> Double? {
+            var dose = EDXDoseInputs()
+            dose.zeta = ["Mg": 100, "O": 200]; dose.sectionsBarn = ["Mg": 100, "O": 50]; dose.source = "test"
+            dose.beamCurrentNA = 1; dose.liveTimeSeconds = 1; dose.probeAreaNm2 = 1
+            return try EDXQuantMaps.prepare(method: method, mapMethod: mapMethod, dose: dose, symbols: ["Mg", "O"], lineEnergies: energies,
+                                            metadata: metadata).setup.densityGPerCm3
+        }
+        XCTAssertNil(try density(.cliffLorimer), "no thickness")
+        method.thickness = .init(nanometres: 100, sigmaNanometres: 0)
+        XCTAssertEqual(try density(.cliffLorimer), 3.58)
+        XCTAssertNil(try density(.zeta)); XCTAssertNil(try density(.crossSection))
+        method.absorptionCorrection = false
+        XCTAssertNil(try density(.cliffLorimer), "nothing is corrected")
+    }
+
+    /// Thickness and density belong to the specimen: another file starts without them, the same file opened again keeps them.
+    @MainActor func testAnotherFileStartsWithoutTheSpecimensNumbers() async throws {
+        let session = try await openRoom()
+        session.changeMethod { $0.densityGPerCm3 = 3.58 }
+        await session.bind(Self.oxide()).value
+        XCTAssertEqual(session.method.densityGPerCm3, 3.58)
+        XCTAssertEqual(session.method.thickness?.nanometres, 100)
+        await session.bind(Self.oxide("/data/another.emd")).value
+        XCTAssertNil(session.method.densityGPerCm3)
+        XCTAssertNil(session.method.thickness)
+    }
+
+    func testADensityNoSpecimenHasIsRefused() {
+        XCTAssertEqual(EDXRoomFormat.density(entered: 3.58).gPerCm3, 3.58)
+        for v in [0, -1, Double.nan] { XCTAssertNil(EDXRoomFormat.density(entered: v).gPerCm3); XCTAssertNil(EDXRoomFormat.density(entered: v).refusal) }
+        let slip = EDXRoomFormat.density(entered: 3580)
+        XCTAssertNil(slip.gPerCm3)
+        XCTAssertNotNil(slip.refusal)
     }
 
     /// Kept with the file, and a density typed before the kept work arrives is not lost to it.

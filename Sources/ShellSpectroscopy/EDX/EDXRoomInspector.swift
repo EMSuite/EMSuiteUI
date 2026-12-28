@@ -203,6 +203,7 @@ private struct EDXQuantificationSection: View {
     @State private var showFactors = false
     /// Why the last Fit to entry was refused (at or below the minimum); cleared by the next entry.
     @State private var fitToRefusal: String?
+    @State private var densityRefusal: String?
 
     var body: some View {
         let method = session.method
@@ -286,10 +287,16 @@ private struct EDXQuantificationSection: View {
             InspectorRow("Density", help: Self.densityHelp) {
                 OptionalNumericField(title: "Density", value: method.densityGPerCm3,
                                      format: FloatingPointFormatStyle<Double>.number.precision(.significantDigits(1...6)), unit: "g/cm³", prompt: "Not set",
-                                     onClear: { session.changeMethod { $0.densityGPerCm3 = nil } }) { v in
-                    session.changeMethod { $0.densityGPerCm3 = v > 0 ? v : nil }
+                                     onClear: { densityRefusal = nil; session.changeMethod { $0.densityGPerCm3 = nil } }) { v in
+                    let entry = EDXRoomFormat.density(entered: v)
+                    densityRefusal = entry.refusal
+                    session.changeMethod { $0.densityGPerCm3 = entry.gPerCm3 }
                 }
                 .accessibilityIdentifier("edx.density")
+            }
+            if let densityRefusal {
+                InspectorNote(densityRefusal).accessibilityIdentifier("edx.density.refused")
+                    .onChange(of: session.source.map { ObjectIdentifier($0) }) { self.densityRefusal = nil }
             }
             if let fit {
                 InspectorValueRow("Fit quality", EDXRoomFormat.fitQuality(fit))
