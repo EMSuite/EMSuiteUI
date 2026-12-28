@@ -17,7 +17,7 @@ nonisolated final class OversizeAndLineTests: XCTestCase {
     ]
 
     func testOnlyWhatFitsIsOfferedInTheCallersOrder() {
-        let scan = Oversize(name: "scan.h5", needed: 184 * Self.gigabyte / 10, available: 53 * Self.gigabyte / 10, ways: ways)
+        let scan = Oversize(name: "scan.h5", needed: 184 * Self.gigabyte / 10, available: 53 * Self.gigabyte / 10 + 1, ways: ways)
         XCTAssertEqual(scan.ways.map(\.id), ["bin2", "stream"])
         XCTAssertEqual(scan.title, "scan.h5 is too large to open whole")
         XCTAssertEqual(scan.reason(locale: us), "It needs 18.4\u{00A0}GB of memory, and \(StateWords.device) has about 5.3\u{00A0}GB free for it.")
