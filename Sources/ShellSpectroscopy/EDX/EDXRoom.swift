@@ -198,12 +198,19 @@ private struct EDXHoverSpectrum: View {
     @State private var hover: EDXHoverSpectrumValue?
     @Environment(\.roomyControls) private var isRoomy
 
+    private var bands: [EDXSpectrumBand] {
+        let shown = Set(EDXMapsComposition.selection(state.appearance.mix, scan: session.source?.scanImage, tiles: session.shownTiles))
+        return session.lineBands.filter { shown.contains($0.symbol) }.map {
+            EDXSpectrumBand(range: $0.range, color: state.appearance.coloring(for: $0.symbol, default: EDXRegionBridge.defaultColoring($0.symbol)).endColor)
+        }
+    }
+
     var body: some View {
         let pixel = EDXHoverSpectrumValue.shown(hover, for: state.readPixel)
         let layers = EDXRegionBridge.layers(session, pixel: pixel, plot: session.plot)
         VStack(spacing: 0) {
             if isRoomy { EDXSpectrumHeader(session: session, plot: session.plot, markers: session.markers, state: state) }
-            EDXSpectrumView(plot: session.plot, markers: session.markers, hasFit: session.fit != nil, layers: layers, state: state)
+            EDXSpectrumView(plot: session.plot, markers: session.markers, hasFit: session.fit != nil, layers: layers, bands: isRoomy ? bands : [], state: state)
                 .overlay(alignment: .topLeading) {
                     SpectrumLayerLegend(layers: layers.filter { !$0.isTemporary }).padding(.leading, 56).padding(.top, 2)
                         .allowsHitTesting(false)

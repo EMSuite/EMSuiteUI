@@ -151,7 +151,9 @@ public struct AnchoredMapsBlock<Item: Identifiable, Tile: View>: View {
         if let id = solo, let item = ([anchor].compactMap { $0 } + items).first(where: { $0.id == id }) {
             FittedMapGrid(items: [item], aspect: aspect, solo: $solo, soloEnabled: soloEnabled) { item, size in tile(item, size, item.id == anchor?.id) }
         } else if let anchor {
-            if isRoomy {
+            if isRoomy, items.isEmpty {
+                mix(anchor)
+            } else if isRoomy {
                 // An iPad's window is upright as often as wide: the mix stands above the maps where that shows more of them.
                 GeometryReader { geo in
                     if MapsArrangement.isStacked(count: items.count, aspect: aspect, in: geo.size) { stacked(anchor) } else { sideBySide(anchor) }

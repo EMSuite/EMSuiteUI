@@ -134,12 +134,20 @@ public nonisolated enum EDXSpectrumSeries: CaseIterable, Sendable {
     }
 }
 
+/// The energies one element's map is summed over, in the map's colour.
+nonisolated struct EDXSpectrumBand: Equatable {
+    let range: ClosedRange<Double>
+    let color: RegionColor
+}
+
 struct EDXSpectrumView: View {
     let plot: EDXPlot
     let markers: [EDXMarker]
     let hasFit: Bool
     /// The regions' spectra drawn over the selected one (and the pointer's pixel).
     var layers: [SpectrumLayer] = []
+    /// The energies the shown maps are summed over, in the elements' colours (iPad).
+    var bands: [EDXSpectrumBand] = []
     @Bindable var state: EDXRoomState
 
     @State private var pinchStart: ClosedRange<Double>?
@@ -365,6 +373,12 @@ struct EDXSpectrumView: View {
         if !fill.isEmpty {
             fill.addLine(to: CGPoint(x: area.maxX, y: area.maxY)); fill.addLine(to: CGPoint(x: area.minX, y: area.maxY)); fill.closeSubpath()
             context.fill(fill, with: .color(.accentColor.opacity(0.12)))
+        }
+        for band in bands where !fill.isEmpty {
+            var part = context
+            part.clip(to: Path(CGRect(x: x(band.range.lowerBound), y: area.minY, width: x(band.range.upperBound) - x(band.range.lowerBound), height: area.height)
+                .intersection(area)))
+            part.fill(fill, with: .color(band.color.color.opacity(0.75)))
         }
         context.stroke(line, with: .color(EDXSpectrumSeries.spectrum.color), lineWidth: lineWidth)
         if showsFit {

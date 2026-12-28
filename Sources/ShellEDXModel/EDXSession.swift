@@ -157,6 +157,8 @@ public final class EDXSession {
     public private(set) var pinSpectra: [EDXPin.ID: [Double]] = [:]
     public private(set) var pinRows: [EDXPins.Row] = []
     package private(set) var markers: [EDXMarker] = []
+    /// The energies each mapped element's counts are summed over, as the maps and the net counts take them.
+    package private(set) var lineBands: [EDXLineBand] = []
     /// The Quantify verb has run: the pooled fit is live from here on.
     package private(set) var quantifyActive = false
     public private(set) var fit: PooledQuantification?
@@ -388,7 +390,7 @@ public final class EDXSession {
         cache = EDXComputeCache()
         picks = []; dismissed = []; region = .wholeMap; pins = []; lines = []; selectedLineID = nil; pinSpectra = [:]; pinRows = []; colorsIssued = 0; linesIssued = 0; pinDataTask?.cancel()
         quantifyActive = false; fit = nil; fitFailure = nil; isFitting = false; isChecking = false; intensitiesOnly = reason
-        tiles = []; windowRows = []; markers = []; autoID = .idle; isAutoIDDue = true
+        tiles = []; windowRows = []; markers = []; lineBands = []; autoID = .idle; isAutoIDDue = true
         unreadWork = nil; unreadMethod = nil; workLeftOut = nil
         clearQuantMaps(); lastWindows = nil
         method.beamEnergyKeV = nil
@@ -532,7 +534,7 @@ public final class EDXSession {
         scanRange = nil
         picks = []; dismissed = []; region = .wholeMap; pins = []; lines = []; selectedLineID = nil; pinSpectra = [:]; pinRows = []; colorsIssued = 0; linesIssued = 0; pinDataTask?.cancel()
         quantifyActive = false; fit = nil; fitFailure = nil; isFitting = false; isChecking = false; intensitiesOnly = nil
-        tiles = []; windowRows = []; markers = []; autoID = .idle; isAutoIDDue = false
+        tiles = []; windowRows = []; markers = []; lineBands = []; autoID = .idle; isAutoIDDue = false
         unreadWork = nil; unreadMethod = nil; workLeftOut = nil
         clearQuantMaps(); lastWindows = nil
         plot = EDXPlot(energyStart: 0, energyStep: 0.01, data: [])
@@ -1144,6 +1146,7 @@ public final class EDXSession {
         windowRows = rows
         tiles = newTiles
         markers = Self.markers(windows.windows, picks: usedPicks)
+        lineBands = EDXLineBand.bands(windows.windows, axis: source.energyAxis)
         lastWindows = windows
 
         if quantifyActive {

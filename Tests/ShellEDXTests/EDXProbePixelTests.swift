@@ -33,6 +33,33 @@ nonisolated final class EDXProbePixelTests: XCTestCase {
         XCTAssertNil(EDXSpectrumHeader.words([]))
     }
 
+    /// The room's own choice follows the elements until the person makes one.
+    @MainActor func testTheMixStartsWithTheThreeStrongestElements() {
+        func row(_ symbol: String, _ net: Double, failure: String? = nil) -> EDXWindowRow {
+            EDXWindowRow(symbol: symbol, line: symbol, net: net, sigma: 1, note: nil, failure: failure)
+        }
+        let rows = [row("O", 600), row("Cr", 700), row("Fe", 90), row("Ni", 3000), row("Zn", 9000, failure: "no window")]
+        XCTAssertEqual(EDXMapsComposition.strongest(rows, among: ["O", "Cr", "Fe", "Ni", "Zn"]), ["O", "Cr", "Ni"])
+        XCTAssertEqual(EDXMapsComposition.strongest(rows, among: ["O", "Cr", "Ni"]), [], "three are all in")
+
+        let state = EDXRoomState()
+        state.startMix(with: ["O", "Cr", "Ni"])
+        XCTAssertEqual(state.appearance.mix.members, ["O", "Cr", "Ni"])
+        state.startMix(with: ["Al", "Mg", "Si"])
+        XCTAssertEqual(state.appearance.mix.members, ["Al", "Mg", "Si"])
+        state.startMix(with: [])
+        XCTAssertFalse(state.appearance.mix.isCustom)
+        state.appearance.mix.members = ["Fe"]; state.appearance.mix.isCustom = true
+        state.startMix(with: ["O", "Cr", "Ni"])
+        XCTAssertEqual(state.appearance.mix.members, ["Fe"], "the person's choice stays")
+    }
+
+    func testAChipSaysTheRawValueAtThePixel() {
+        XCTAssertEqual(EDXElementChips.value([1.0, 2, 3, 4], at: EDXHoverPixel(x: 1, y: 1), width: 2), Num.sig(4, 4))
+        XCTAssertNil(EDXElementChips.value([1.0, 2, 3, .nan], at: EDXHoverPixel(x: 1, y: 1), width: 2))
+        XCTAssertNil(EDXElementChips.value([1.0, 2], at: EDXHoverPixel(x: 1, y: 1), width: 2))
+    }
+
     @MainActor func testANewFileStartsWithoutTheLastOnesReadings() {
         let state = EDXRoomState()
         state.probe(x: 500, y: 500)

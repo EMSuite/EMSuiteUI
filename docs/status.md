@@ -35,8 +35,10 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   value and shows its spectrum, a tap on the spectrum reads the peak under it and names its line with those too near to tell apart
   (`EDXPeakNames`), and what the Mac does by click, key or right click has a button
   (a map in or out of the mix, delete a region, close a polygon, an element's role and lines). `PeriodicTable` is chips and a sheet with
-  44-pt cells there. An app's own map tiles take part by passing `MapTileProbe`. The colour mix stands above the maps, and the spectrum
-  and the results share one place, where the window is too narrow for both. Not yet seen on a screen.
+  44-pt cells there. An app's own map tiles take part by passing `MapTileProbe`. The EDS room is one large
+  picture there with a chip per element over it (`EDXElementChips`), the three strongest in colour at the start, and the spectrum shows
+  in the same colours what each map is summed over; the maps side by side are a press away. The spectrum and the results share one
+  place where the window is too narrow for both. Not yet seen on a screen.
 - The shared EDS room (`ShellEDXModel` and `EDXRoom` in `ShellSpectroscopy`, 0.4.0): the model and session (`EDXSession`, regions,
   pins, maps, exports) that both apps showed as copies; each app passes `EDXRoomHost`, `EDXRoomActions` and its Open panel
   extensions. Results name the kept region, carry the whole value and its sigma, and say no "unvalidated"; the typed-k and

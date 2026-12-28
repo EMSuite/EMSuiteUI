@@ -108,8 +108,20 @@ public final class EDXRoomState {
     @ObservationIgnored let polygonSketch = PolygonSketch()
     /// The pixel whose spectrum and map values are shown: the pointer's, else the tapped one.
     package var readPixel: EDXHoverPixel? { hoverPixel ?? probePixel }
+    /// iPad: the maps side by side under the colour mix, not the mix alone.
+    var showsEachMap = false
+    /// The elements the room itself put in the mix (`startMix`); nil once the person has chosen.
+    @ObservationIgnored private var startedMix: [String]?
     /// The energy read on the spectrum (iPad), keV; nil for none.
     package var energyCursor: Double?
+
+    /// Puts `strongest` in the mix as long as nobody has chosen: a mix that is neither the default nor the one put here is the person's.
+    func startMix(with strongest: [String]) {
+        guard !appearance.mix.isCustom || appearance.mix.members == startedMix else { return }
+        startedMix = strongest.isEmpty ? nil : strongest
+        appearance.mix.members = strongest
+        appearance.mix.isCustom = !strongest.isEmpty
+    }
 
     /// A tap on a map: the mark goes to the pixel, or goes away when it was there.
     package func probe(x: Int, y: Int) {

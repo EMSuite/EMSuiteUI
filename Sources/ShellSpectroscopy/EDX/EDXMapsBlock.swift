@@ -52,6 +52,14 @@ public enum EDXMapsComposition {
         return mix.isCustom ? ids.filter(mix.members.contains) : tiles.map(\.symbol)
     }
 
+    /// The elements a mix starts with where the room is one picture (iPad): the three with the most net counts, in the maps' order. More colours
+    /// than that add up to white. Empty where there are no more than three: they are all in.
+    static func strongest(_ rows: [EDXWindowRow], among symbols: [String]) -> [String] {
+        guard symbols.count > 3 else { return [] }
+        let ranked = rows.filter { $0.failure == nil && symbols.contains($0.symbol) }.sorted { ($0.net, $1.symbol) > ($1.net, $0.symbol) }.prefix(3).map(\.symbol)
+        return symbols.filter(ranked.contains)
+    }
+
     /// A click on a tile: in the mix or out. The choice becomes the person's (an empty choice is a valid one).
     public static func toggle(_ id: String, in mix: inout ColorMix, scan: [Float]?, tiles: [EDXMapTile]) {
         var chosen = Set(selection(mix, scan: scan, tiles: tiles))
@@ -76,6 +84,8 @@ struct EDXMapsBlock: View {
     /// The app's marks over a tile (`EDXRoomActions.mapOverlay`); nil draws nothing.
     var overlay: ((_ tileID: String, _ context: MapTileOverlayContext) -> AnyView)? = nil
 
+    @Environment(\.roomyControls) private var isRoomy
+
     var body: some View {
         // One read of each observed property, here, handed down as values.
         let tiles = session.shownTiles
@@ -92,7 +102,10 @@ struct EDXMapsBlock: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityIdentifier("edx.noMaps")
             } else {
-                AnchoredMapsBlock(anchor: composition.anchor, items: composition.rest, aspect: CGFloat(max(nx, 1)) / CGFloat(max(ny, 1)), storageKey: "edx.mapsSplit",
+                // Under a finger the elements are chips over one large picture; the maps side by side are a press away.
+                if isRoomy { EDXElementChips(scan: scan, width: nx, tiles: tiles, state: state) }
+                AnchoredMapsBlock(anchor: composition.anchor, items: isRoomy && !state.showsEachMap ? [] : composition.rest,
+                                  aspect: CGFloat(max(nx, 1)) / CGFloat(max(ny, 1)), storageKey: "edx.mapsSplit",
                                   solo: $state.soloTile, soloEnabled: false) { item, size, isAnchor in
                     EDXMapTileHost(item: item, size: size, nx: nx, ny: ny, mapsState: mapsState,
                                    regions: isAnchor ? regions : nil, session: session, state: state, overlay: overlay)
@@ -100,6 +113,9 @@ struct EDXMapsBlock: View {
                 // The maps are what the room zooms: the View menu's Zoom commands act on them.
                 .mapZoomCommandTarget($state.mapView)
             }
+        }
+        .onChange(of: isRoomy ? EDXMapsComposition.strongest(session.windowRows, among: tiles.map(\.symbol)) : [], initial: true) { _, strongest in
+            state.startMix(with: strongest)
         }
         .accessibilityIdentifier("edx.maps")
     }
