@@ -76,12 +76,6 @@ private struct LibraryContent: View {
             // Cancelled, or the picker could not open: the library stays as it is.
             if case .success(let urls) = answer { picked(urls) }
         }
-        .confirmationDialog(LibraryWords.clearQuestion, isPresented: $isAskingToClear, titleVisibility: .visible) {
-            Button("Remove All", role: .destructive) {
-                model.clear()
-                isEditing = false
-            }
-        }
     }
 
     // MARK: The files
@@ -101,7 +95,7 @@ private struct LibraryContent: View {
                     section(LibraryWords.recent) { recentFiles(rows) }
                 }
                 if !model.recents.folders.isEmpty || model.ownFolder != nil { section(LibraryWords.folders) { folders } }
-                if isEditing { textButton("Remove All…") { isAskingToClear = true } }
+                if isEditing { removeAll }
                 if !rows.isEmpty { exampleSection(LibraryWords.examples, isLarge: false) }
             }
             .padding(isPage ? 28 : 14)
@@ -112,15 +106,41 @@ private struct LibraryContent: View {
     }
 
     private func header(canEdit: Bool) -> some View {
-        HStack(spacing: 4) {
-            Text(LibraryWords.title)
-                .font(isPage ? .largeTitle.bold() : .title2.bold())
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 8)
-            if canEdit { textButton(isEditing ? "Done" : "Edit") { isEditing.toggle() } }
-            if let close { LibraryIconButton(title: "Close Library", symbol: "xmark", action: close) }
+        // The largest text gives the title a line of its own.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) {
+                title.lineLimit(1)
+                Spacer(minLength: 8)
+                headerButtons(canEdit: canEdit)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 4) { headerButtons(canEdit: canEdit) }.frame(maxWidth: .infinity, alignment: .trailing)
+                title
+            }
         }
         .padding(.leading, isPage ? 0 : 8)
+    }
+
+    private var title: some View {
+        Text(LibraryWords.title)
+            .font(isPage ? .largeTitle.bold() : .title2.bold())
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder private func headerButtons(canEdit: Bool) -> some View {
+        if canEdit { textButton(isEditing ? "Done" : "Edit") { isEditing.toggle() } }
+        if let close { LibraryIconButton(title: "Close Library", symbol: "xmark", action: close) }
+    }
+
+    /// The question stands at its button.
+    private var removeAll: some View {
+        textButton("Remove All…") { isAskingToClear = true }
+            .confirmationDialog(LibraryWords.clearQuestion, isPresented: $isAskingToClear, titleVisibility: .visible) {
+                Button("Remove All", role: .destructive) {
+                    model.clear()
+                    isEditing = false
+                }
+            }
     }
 
     private func textButton(_ title: String, action: @escaping () -> Void) -> some View {

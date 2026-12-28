@@ -121,6 +121,8 @@ public final class LibraryModel {
     public var openFile: UUID?
     /// Counts up whenever a chosen file is on screen, one that was there already included: a panel over the picture has done its work.
     public private(set) var timesShown = 0
+    /// Counts up whenever something is the matter with a file: a panel that is closed comes back to say it.
+    public private(set) var timesFailed = 0
     /// The way into the folder on screen, the folder it began with first; empty while the files are shown.
     public private(set) var path: [Browsing] = []
     /// Counts up when a file's picture is made anew, so a view reads it again.
@@ -136,6 +138,8 @@ public final class LibraryModel {
     @ObservationIgnored private var listing: Task<Void, Never>?
     /// The name a row's file was found under, until it has opened: Choose Folder looks for that one, not for the old name.
     @ObservationIgnored private var foundNames: [UUID: String] = [:]
+    /// A row's file as it was reached, until it has opened. Trying again starts from this: its bookmark is the access the person gave.
+    @ObservationIgnored private var attempts: [UUID: LibraryFile] = [:]
 
     public init(recents: LibraryRecents, pictures: LibraryPictures? = nil, extensions: Set<String>, sets: [LibraryFileSet], system: LibrarySystem,
                 ownFolder: URL? = nil, examples: [LibraryExample] = [], host: LibraryHost) {
@@ -170,6 +174,8 @@ public final class LibraryModel {
     public func open(_ urls: [URL]) -> Task<Void, Never>? {
         // A dropped or picked folder says so by its URL (Files, Finder and the picker end it with a slash).
         if let folder = urls.first(where: \.hasDirectoryPath) { return browse(folder) }
+        // These come from elsewhere: what becomes of them is said among the files, not in the folder on screen.
+        leaveFolders()
         return open(LibraryGrouping.picks(from: urls, sets: door.sets))
     }
 
@@ -188,8 +194,8 @@ public final class LibraryModel {
             }
             guard model.turn == turn, !model.host.opensSeveral, picks.count > 1 else { return }
             // The app shows one file at a time: the others wait in the library, below the one that was opened.
-            let front = model.recents.files.first?.id == model.openFile ? model.openFile : nil
-            for pick in picks.dropFirst().reversed() {
+            var waiting: [LibraryFile] = []
+            for pick in picks.dropFirst().prefix(LibraryRecents.waitingLimit) {
                 let entry = model.entry(for: pick)
                 do {
                     let reached = try await model.door.reach(pick, folders: model.recents.folders, id: entry.id, opened: entry.opened)
@@ -198,14 +204,15 @@ public final class LibraryModel {
                     var file = reached.file
                     file.kind = entry.kind
                     file.pictureIsCurve = entry.pictureIsCurve
-                    model.recents.remember(file)
+                    waiting.append(file)
                 } catch {
                     guard model.turn == turn else { return }
                     model.arrive(entry)
                     model.problems[entry.id] = Self.problem(error)
+                    model.timesFailed += 1
                 }
             }
-            if let front, let first = model.recents.file(front) { model.recents.remember(first) }
+            model.recents.add(waiting: waiting, below: model.openFile)
         }
     }
 
@@ -218,19 +225,14 @@ public final class LibraryModel {
     /// Opens a row of the library; the file the app shows already is not read again.
     @discardableResult
     public func open(_ file: LibraryFile) -> Task<Void, Never>? {
-        guard host.opensSeveral || openFile != file.id || problems[file.id] != nil else {
-            timesShown += 1
-            return nil
-        }
+        guard host.opensSeveral || openFile != file.id || problems[file.id] != nil else { return stayHere() }
+        let file = attempts[file.id] ?? file
         return start(keeping: file.id) { model, turn in await model.run(file, turn: turn) { try await $0.reach($2, folders: $1) } }
     }
 
     @discardableResult
     public func open(_ example: LibraryExample) -> Task<Void, Never>? {
-        guard host.opensSeveral || openFile != example.id || problems[example.id] != nil else {
-            timesShown += 1
-            return nil
-        }
+        guard host.opensSeveral || openFile != example.id || problems[example.id] != nil else { return stayHere() }
         return start { model, turn in
             model.problems[example.id] = nil
             model.working = (example.id, .opening)
@@ -243,6 +245,13 @@ public final class LibraryModel {
                 if model.turn == turn { model.end(example.id, error is CancellationError ? nil : Self.problem(error)) }
             }
         }
+    }
+
+    /// Back to what is on screen: what was on its way is no longer wanted.
+    private func stayHere() -> Task<Void, Never>? {
+        stop()
+        timesShown += 1
+        return nil
     }
 
     /// Find: the file of a row, picked again. The row keeps its place in the list and its picture.
@@ -311,11 +320,13 @@ public final class LibraryModel {
         problems[id] = nil
         pictureVersions[id] = nil
         foundNames[id] = nil
+        attempts[id] = nil
     }
 
     private func end(_ id: UUID, _ problem: LibraryProblem?) {
         if working?.id == id { working = nil }
         problems[id] = problem
+        if problem != nil { timesFailed += 1 }
     }
 
     private typealias Reach = @Sendable (LibraryDoor, [LibraryFolder], LibraryFile) async throws -> LibraryDoor.Reached
@@ -326,6 +337,7 @@ public final class LibraryModel {
         do {
             var reached = try await reach(door, recents.folders, file)
             guard self.turn == turn else { return reached.access.release() }
+            attempts[file.id] = reached.file
             if !reached.elsewhere.isEmpty {
                 working = (file.id, .downloading(bytes: reached.bytesToLoad))
                 do {
@@ -351,10 +363,16 @@ public final class LibraryModel {
             reached.file.opened = Date()
             reached.file.pictureIsCurve = opened.picture?.isCurve ?? file.pictureIsCurve
             // Another file was found for this row: the old one's picture is not its picture.
-            if let found = foundNames.removeValue(forKey: file.id), found != file.name { pictures?.remove([file.id]) }
+            attempts[file.id] = nil
+            if foundNames.removeValue(forKey: file.id) != nil, let old = recents.file(file.id),
+               old.name != reached.file.name || old.bytes != nil && old.bytes != reached.file.bytes {
+                pictures?.remove([file.id])
+                pictureVersions[file.id, default: 0] += 1
+            }
             let kept = recents.remember(reached.file)
             newcomers.removeAll { $0.id == file.id || $0.id == kept.id }
             openFile = kept.id
+            problems[kept.id] = nil
             timesShown += 1
             if self.turn == turn { end(file.id, nil) }
             keepPicture(opened.picture, of: kept, at: access.url)
@@ -428,6 +446,7 @@ public final class LibraryModel {
         problems = [:]
         pictureVersions = [:]
         foundNames = [:]
+        attempts = [:]
         recents.clear()
     }
 

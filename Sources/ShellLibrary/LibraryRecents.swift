@@ -48,8 +48,8 @@ public nonisolated struct LibraryStore: Sendable {
     }
 
     public func load() -> Contents {
-        guard let data = try? Data(contentsOf: file) else { return Contents() }
-        if let contents = try? JSONDecoder().decode(Contents.self, from: data) { return contents }
+        guard FileManager.default.fileExists(atPath: file.path) else { return Contents() }
+        if let data = try? Data(contentsOf: file), let contents = try? JSONDecoder().decode(Contents.self, from: data) { return contents }
         let aside = folder.appending(path: "library-unreadable.json")
         try? FileManager.default.removeItem(at: aside)   // an older one set aside by this same line
         try? FileManager.default.moveItem(at: file, to: aside)
@@ -72,8 +72,10 @@ public final class LibraryRecents {
     /// Where a file is, for the names that are there more than once. Made on every change, never while the list is drawn.
     public private(set) var places: [UUID: String] = [:]
 
-    /// With pictures a longer list than a menu's eight is still quick to read.
-    public nonisolated static let fileLimit = 40
+    /// With pictures a longer list than a menu's eight is still quick to look through.
+    public nonisolated static let fileLimit = 100
+    /// Of many files picked at once, this many wait in the list; the older files keep the rest of it.
+    public nonisolated static let waitingLimit = 50
     public nonisolated static let folderLimit = 12
 
     @ObservationIgnored private let persist: (LibraryStore.Contents) -> Void
@@ -116,6 +118,18 @@ public final class LibraryRecents {
         save()
         forget(doubles + dropped)
         return kept
+    }
+
+    /// Puts files that were picked with the open one below it, in their order.
+    public func add(waiting: [LibraryFile], below open: UUID?) {
+        let new = waiting.prefix(Self.waitingLimit).filter { $0.id != open }
+        guard !new.isEmpty else { return }
+        let ids = Set(new.map(\.id)), paths = Set(new.map(\.path)), before = Set(files.map(\.id))
+        files.removeAll { ids.contains($0.id) || paths.contains($0.path) && $0.id != open }
+        files.insert(contentsOf: new, at: (files.firstIndex { $0.id == open }).map { $0 + 1 } ?? 0)
+        files = Array(files.prefix(Self.fileLimit))
+        save()
+        forget(Array(before.subtracting(files.map(\.id))))
     }
 
     /// Changes a file where it stands (a bookmark made again, a name after a move). Nothing for one that is not in the list.

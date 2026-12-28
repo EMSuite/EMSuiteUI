@@ -143,14 +143,16 @@ nonisolated struct LibraryDoor: Sendable {
         let folder = pick.url.deletingLastPathComponent()
         if let beside = try? system.contents(folder) {
             let own = LibraryPath.plain(pick.url.path(percentEncoded: false))
-            let groups = LibraryGrouping.picks(from: beside.filter { !$0.facts.isFolder }.map(\.url), sets: sets)
+            let groups = LibraryGrouping.picks(from: beside.filter { !$0.facts.isFolder }.map(\.url), sets: sets, inFolder: true)
             // The measurement this file leads, before one it is only read with.
             let whole = groups.first { LibraryPath.plain($0.url.path(percentEncoded: false)) == own }
-                ?? groups.first { $0.partners.contains { LibraryPath.plain($0.path(percentEncoded: false)) == own } }
+                ?? (sets.contains { $0.alone.contains(ext) } ? nil : groups).flatMap { $0.first { $0.partners.contains { LibraryPath.plain($0.path(percentEncoded: false)) == own } } }
             if let whole {
                 // The app is handed the URLs the person picked where there are any: those carry the access.
                 let picked = Dictionary(pick.all.map { (LibraryPath.plain($0.path(percentEncoded: false)), $0) }, uniquingKeysWith: { first, _ in first })
-                let urls = whole.all.map { picked[LibraryPath.plain($0.path(percentEncoded: false))] ?? $0 }
+                var urls = whole.all.map { picked[LibraryPath.plain($0.path(percentEncoded: false))] ?? $0 }
+                // What was picked with it stays with it (an EMPAD header and data of another name).
+                urls += pick.partners.filter { !urls.contains($0) }
                 isListed = urls.allSatisfy(canUse)
                 if isListed { pick = LibraryPick(url: urls[0], partners: Array(urls.dropFirst()), missing: whole.missing) }
             }
@@ -261,7 +263,7 @@ nonisolated struct LibraryDoor: Sendable {
         try Task.checkCancellation()
         let facts = Dictionary(found.map { ($0.url, $0.facts) }, uniquingKeysWith: { first, _ in first })
         // Every file goes into the grouping: a `.hdr` is no file the app opens by itself, and belongs to one it does.
-        let picks = LibraryGrouping.picks(from: found.filter { !$0.facts.isFolder }.map(\.url), sets: sets)
+        let picks = LibraryGrouping.picks(from: found.filter { !$0.facts.isFolder }.map(\.url), sets: sets, inFolder: true)
         var items = found.filter(\.facts.isFolder).map { LibraryListing.Item(pick: LibraryPick(url: $0.url), isFolder: true, modified: $0.facts.modified) }
         items += picks.filter { extensions.contains($0.url.pathExtension.lowercased()) }.map { pick in
             let own = pick.all.compactMap { facts[$0] }

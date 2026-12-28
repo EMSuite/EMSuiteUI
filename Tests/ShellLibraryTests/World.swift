@@ -46,7 +46,13 @@ nonisolated final class World: @unchecked Sendable {   // everything under the l
     /// The person picks these: the URLs carry a scope from now on.
     func pick(_ paths: String...) -> [URL] {
         lock.withLock { grants.formUnion(paths) }
-        return paths.map { path in URL(fileURLWithPath: path, isDirectory: lock.withLock { items[path]?.facts.isFolder == true }) }
+        return paths.map { path in scoped(path, isFolder: lock.withLock { items[path]?.facts.isFolder == true }) }
+    }
+
+    /// On an iPad the access is in the URL that was picked or resolved: one made from the same path has none. The query tells them apart here.
+    private func scoped(_ path: String, isFolder: Bool) -> URL {
+        let url = URL(fileURLWithPath: path, isDirectory: isFolder)
+        return device == .iPad ? URL(string: url.absoluteString + "?scope")! : url
     }
 
     func move(_ path: String, to new: String) {
@@ -93,12 +99,12 @@ nonisolated final class World: @unchecked Sendable {   // everything under the l
                     let old = String(decoding: data, as: UTF8.self), path = moves[old] ?? old
                     guard items[path] != nil else { throw CocoaError(.fileNoSuchFile) }
                     grants.insert(path)
-                    return (URL(fileURLWithPath: path, isDirectory: items[path]!.facts.isFolder), stale.contains(old))
+                    return (scoped(path, isFolder: items[path]!.facts.isFolder), stale.contains(old))
                 }
             },
             begin: { [self] url in
                 lock.withLock {
-                    guard grants.contains(plain(url)) else { return false }
+                    guard grants.contains(plain(url)), device == .mac || url.query() == "scope" else { return false }
                     held[plain(url), default: 0] += 1
                     return true
                 }

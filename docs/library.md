@@ -25,6 +25,8 @@ let library = LibraryModel(
 - `LibraryAccess` is the permission to read. Keep it while the file is open and call `release()` at the close; `library.openFile = nil` goes with it.
 - Throw what a person can read. `LibraryNeedsFolder("…")` makes the row offer Choose Folder; `CancellationError` leaves no message.
 - `setPicture(_:for:)` when a result shows the file better than its first frame. Merlin and EMPAD have no first frame here: give a picture.
+- `.libraryPanel` comes back by itself when a file can't be opened. An app that shows the library otherwise watches `library.timesFailed`.
+- On an iPad the library can't see that a picked `.up1`, `.ebsp` or `.ser` has a map or an `.emi` beside it. Where that matters, throw `LibraryNeedsFolder`.
 - An EMPAD `.xml` names its data itself: where the app can't read that file, throw `LibraryNeedsFolder` with both names.
 - A Mac app with several windows (`opensSeveral`) is asked to open a file it shows already; it brings that window to the front.
 - The free space is asked for before a download: `PrivacyInfo.xcprivacy` needs `NSPrivacyAccessedAPICategoryDiskSpace` with reason `E174.1`.
@@ -40,6 +42,6 @@ let library = LibraryModel(
 - A file that is not on the device is downloaded before the app sees it, after a look at the free space. Stop is in its row.
 - One file opens at a time. What is still on its way when another is chosen is stopped.
 - A file that is gone keeps its row, with Find and Remove. The library never deletes a file; it removes its own small pictures with their rows.
-- 40 files and 12 folders are remembered; a folder shows 2000 entries.
+- 100 files and 12 folders are remembered; of many files picked at once, the first opens and 50 wait in the list; a folder shows 2000 entries.
 
 The cloud sign stands on files in a folder. The recent files don't have it: finding out would wake every disk and server at each launch.

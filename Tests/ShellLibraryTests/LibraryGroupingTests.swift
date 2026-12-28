@@ -8,8 +8,8 @@ import Testing
 @testable import ShellLibrary
 
 @Suite struct LibraryGroupingTests {
-    private func picks(_ names: [String], _ sets: [LibraryFileSet], folder: String = "/d") -> [[String]] {
-        LibraryGrouping.picks(from: names.map { URL(fileURLWithPath: $0.hasPrefix("/") ? $0 : folder + "/" + $0) }, sets: sets)
+    private func picks(_ names: [String], _ sets: [LibraryFileSet], folder: String = "/d", inFolder: Bool = false) -> [[String]] {
+        LibraryGrouping.picks(from: names.map { URL(fileURLWithPath: $0.hasPrefix("/") ? $0 : folder + "/" + $0) }, sets: sets, inFolder: inFolder)
             .map { $0.all.map(\.lastPathComponent) }
     }
 
@@ -56,6 +56,15 @@ import Testing
             == [["map.emi", "map_1.ser", "map_2.ser"], ["other.ser"]])
     }
 
+    /// As Electron Microscopy Studio reads them (`TIAImageReader.emiBeside`): an underscore and one digit.
+    @Test func aTIASeriesBelongsToTheNameBeforeItsDigit() {
+        let electron = LibraryFileSet.electronMicroscopyStudio
+        #expect(picks(["scan.emi", "scan_1.ser", "scan_1.emi", "scan_1_1.ser"], electron) == [["scan.emi", "scan_1.ser"], ["scan_1.emi", "scan_1_1.ser"]])
+        #expect(picks(["map.emi", "map_1.ser", "map_12.ser", "map1.ser"], electron) == [["map.emi", "map_1.ser"], ["map_12.ser"], ["map1.ser"]])
+        #expect(LibraryWords.lacksPartners(of: "map.emi", missing: ["its .ser files"])
+            == "map.emi is read together with its .ser files, which are not in its folder. Copy them there and try again.")
+    }
+
     @Test func aFileOfAFixedNameBelongsToTheScanBesideIt() {
         #expect(picks(["Pattern.dat", "setting.txt"], LibraryFileSet.electronMicroscopyStudio) == [["Pattern.dat", "setting.txt"]])
         #expect(missing("Pattern.dat", LibraryFileSet.electronMicroscopyStudio) == ["Setting.txt"])
@@ -71,8 +80,8 @@ import Testing
         #expect(missing("scan.dm4", studio) == [])
         #expect(missing("map.emi", LibraryFileSet.electronMicroscopyStudio) == ["its .ser files"])
         let electron = LibraryFileSet.electronMicroscopyStudio
-        #expect(missing("map.ang", electron) == ["map.up1 or map.up2"])
-        #expect(missing("map.ctf", electron) == ["map.ebsp"])
+        #expect(missing("map.ang", electron) == [], "a map opens without its patterns")
+        #expect(missing("map.ctf", electron) == [])
         #expect(missing("map.ebsp", electron) == [], "patterns open without their map")
         #expect(missing("map.up2", electron) == [])
     }
@@ -83,6 +92,7 @@ import Testing
         #expect(picks(["scan_x256_y256.raw", "acquisition_1.xml"], studio) == [["acquisition_1.xml", "scan_x256_y256.raw"]])
         #expect(picks(["a.xml", "a.raw", "acquisition_1.xml", "scan.raw"], studio) == [["a.xml", "a.raw"], ["acquisition_1.xml", "scan.raw"]])
         #expect(picks(["1.xml", "2.xml", "scan.raw"], studio) == [["1.xml"], ["2.xml"], ["scan.raw"]], "which one it is, only the header says")
+        #expect(picks(["data.raw", "session.xml"], studio, inFolder: true) == [["data.raw"], ["session.xml"]], "nobody said they belong together")
     }
 
     @Test func aFileReadWithSeveralGoesWithEach() {
@@ -90,6 +100,7 @@ import Testing
         #expect(picks(["A.dat", "Pattern.dat", "Setting.txt"], electron) == [["A.dat", "Setting.txt"], ["Pattern.dat", "Setting.txt"]])
         #expect(picks(["m.up1", "m.up2", "m.ang"], electron) == [["m.up1", "m.ang"], ["m.up2", "m.ang"]])
         #expect(picks(["m.spc", "m.spd", "m.lsd"], electron) == [["m.spd", "m.spc"], ["m.lsd", "m.spc"]])
+        #expect(picks(["m.spc", "m.spd"], electron, inFolder: true) == [["m.spc"], ["m.spd", "m.spc"]], "a spectrum is there by itself too")
     }
 
     @Test func aSetWithoutAFileItNeedsSaysSo() {

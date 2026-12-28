@@ -110,7 +110,9 @@ public nonisolated enum LibraryWords {
 
     /// "scan.mib is read together with scan.hdr, which is not in its folder."
     public static func lacksPartners(of name: String, missing: [String]) -> String {
-        "\(name) is read together with \(list(missing)), which \(missing.count > 1 ? "are" : "is") not in its folder. Copy \(missing.count > 1 ? "them" : "it") there and try again."
+        let isSeveral = missing.count > 1 || missing.first?.hasSuffix(" files") == true
+        return "\(name) is read together with \(list(missing)), which \(isSeveral ? "are" : "is") not in its folder. "
+            + "Copy \(isSeveral ? "them" : "it") there and try again."
     }
 
     /// Why a folder can't be shown.
