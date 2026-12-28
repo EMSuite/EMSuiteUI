@@ -2,7 +2,7 @@
 //  EDXRoomSnapshotTests.swift
 //  Pictures of the EDS room with an image in it: on the Mac as its window shows it, on iPad (`<name>.ipad.<appearance>.png`) held both
 //  ways, in a narrow window and with the largest text. The image is made here: an aluminium foil, thicker to the right, with precipitates
-//  that hold magnesium and silicon, from the planted spectrum of EDXSessionTests with counting noise of a fixed seed.
+//  that hold magnesium and silicon (and oxygen where the density is shown), from the planted spectrum of EDXSessionTests with counting noise of a fixed seed.
 //  Compared only where SNAPSHOTS=1 is set.
 //
 
@@ -25,11 +25,12 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
     /// Precipitates in scan pixels: centre and radius.
     private static let precipitates: [(x: Double, y: Double, r: Double)] = [(14, 12, 5), (40, 9, 3.5), (27, 27, 7), (52, 33, 5.5), (10, 39, 4), (38, 42, 3)]
 
-    private static func image() -> LoadedSpectrumImage {
+    /// With `oxide` the particles hold oxygen too, and the file gives the detector and the tilt that the absorption correction needs.
+    static func image(oxide: Bool = false) -> LoadedSpectrumImage {
         let p = EDXSessionTests.planted
         var foil = [Double](repeating: 0, count: channels), particle = foil
         for channel in p.axis.first_channel ..< channels { foil[channel] = Double(p.counts[channel - p.axis.first_channel]) / 4000 }
-        for (energy, counts) in [(1.254, 60.0), (1.740, 45.0)] {
+        for (energy, counts) in [(1.254, 60.0), (1.740, 45.0)] + (oxide ? [(0.525, 90.0)] : []) {
             for channel in 0 ..< channels {
                 let away = (p.axis.offset_keV + Double(channel) * p.axis.scale_keV - energy) / 0.036
                 particle[channel] += counts * p.axis.scale_keV / (0.036 * (2 * Double.pi).squareRoot()) * exp(-away * away / 2)
@@ -67,6 +68,12 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
         meta.origin = .veloxEMD
         meta.beamEnergyKeV = 200
         meta.scanPixelSize = 1.2; meta.scanPixelUnit = "nm"
+        if oxide {
+            meta.alphaTiltDegrees = 0; meta.betaTiltDegrees = 0
+            meta.detectors = [45.0, 135, 225, 315].enumerated().map {
+                SpectrumDetectorSegment(name: "Segment \($0.offset + 1)", azimuthDegrees: $0.element, elevationDegrees: 18, solidAngle: 0.2)
+            }
+        }
         return LoadedSpectrumImage(image: DenseSpectrumImage(ny: height, nx: width, channels: channels, counts: counts), metadata: meta,
                                    energyAxis: EnergyAxis(offset: p.axis.offset_keV, scale: p.axis.scale_keV, size: channels), scanImage: survey)
     }
@@ -74,10 +81,14 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
     // MARK: The room
 
     /// The image open with its elements found, a region round the largest precipitate and the fit of it.
-    @MainActor private func openRoom() async -> EDXSession {
+    @MainActor func openRoom(oxide: Bool = false) async -> EDXSession {
         let session = EDXSession(host: .test)
-        await session.bind(Self.image()).value
+        await session.bind(Self.image(oxide: oxide)).value
         await session.settled()
+        if oxide {
+            for symbol in ["O", "Mg", "Al", "Si"] where !session.picks.contains(where: { $0.symbol == symbol }) { session.toggle(symbol) }
+            session.changeMethod { $0.thickness = .init(nanometres: 100, sigmaNanometres: 0) }
+        }
         session.drawEllipse(PixelRect(x0: 19, y0: 19, x1: 35, y1: 35))
         await session.quantify()?.value
         await session.settled()
@@ -117,9 +128,31 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
         #endif
     }
 
+    /// An oxide in a film of known thickness: first without a density, which the line under the results says, then with one typed.
+    @MainActor func testAnOxideWithAndWithoutADensity() async throws {
+        try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set")
+        let session = await openRoom(oxide: true)
+        XCTAssertNotNil(session.fit.flatMap { EDXRoomFormat.densityCaveat($0) }, "the picture is of the caveat")
+        let actions = EDXRoomActions(report: { _ in }, present: { _ in })
+        #if os(macOS)
+        let size = CGSize(width: 835, height: 780)
+        #else
+        let size = CGSize(width: 820, height: 1060)
+        #endif
+        await check("density-missing", EDXRoom(session: session, state: EDXRoomState(), actions: actions, openExtensions: ["emd"]), size: size)
+        session.changeMethod { $0.densityGPerCm3 = 3.6 }
+        await session.settled()
+        XCTAssertEqual(session.fit.flatMap { EDXRoomFormat.density(of: $0) }?.isTyped, true)
+        await check("density-typed", EDXRoom(session: session, state: EDXRoomState(), actions: actions, openExtensions: ["emd"]), size: size)
+        await checkSettings("density-settings", session)
+    }
+
     @MainActor func testTheSettings() async throws {
         try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set")
-        let session = await openRoom()
+        await checkSettings("settings", await openRoom())
+    }
+
+    @MainActor private func checkSettings(_ name: String, _ session: EDXSession) async {
         let settings = ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 EDXRoomSettings(session: session, state: EDXRoomState(), actions: EDXRoomActions(report: { _ in }, present: { _ in }))
@@ -127,9 +160,9 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
             .padding()
         }
         #if os(macOS)
-        await check("settings", settings, size: CGSize(width: 300, height: 900))
+        await check(name, settings, size: CGSize(width: 300, height: 900))
         #else
-        await check("settings", settings.environment(\.inspectorDensity, .roomy), size: CGSize(width: 320, height: 1000))
+        await check(name, settings.environment(\.inspectorDensity, .roomy), size: CGSize(width: 320, height: 1000))
         #endif
     }
 

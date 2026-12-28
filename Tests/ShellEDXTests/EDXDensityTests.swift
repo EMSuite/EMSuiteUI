@@ -82,6 +82,23 @@ nonisolated final class EDXDensityTests: XCTestCase {
         XCTAssertEqual(try oxygen(session), before, "cleared: the elements' mean again")
     }
 
+    /// The room reads the density out of the kit's sentences until the fit carries it as a number (EMSuite/SpectroKit#172). When SpectroKit words
+    /// them another way the room would go silent, neither the density nor the warning shown: this test says so first.
+    @MainActor func testTheRoomStillReadsTheKitsSentences() async throws {
+        let session = try await openRoom()
+        for typed in [nil, 3.58] as [Double?] {
+            session.changeMethod { $0.densityGPerCm3 = typed }
+            await session.settled()
+            let fit = try XCTUnwrap(session.fit, session.fitFailure ?? "no fit")
+            guard case .applied(let words) = fit.absorption else { return XCTFail("not applied: \(fit.absorption)") }
+            let read = try XCTUnwrap(EDXRoomFormat.density(of: fit), "SpectroKit's sentence changed, mend EDXRoomFormat.density(of:): \(words)")
+            XCTAssertEqual(read.isTyped, typed != nil, words)
+            XCTAssertNotNil(Double(read.text), words)
+            XCTAssertEqual(EDXRoomFormat.densityCaveat(fit) == nil, typed != nil,
+                           "SpectroKit's warning changed, mend EDXRoomFormat.densityCaveat(_:): \(fit.warnings)")
+        }
+    }
+
     /// The maps take the density of the results, and their footer says so.
     @MainActor func testTheMapsTakeTheTypedDensity() async throws {
         let session = try await openRoom()
