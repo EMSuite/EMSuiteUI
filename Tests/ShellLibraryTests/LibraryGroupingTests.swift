@@ -1,0 +1,90 @@
+//
+//  LibraryGroupingTests.swift
+//  Which picked files are one measurement.
+//
+
+import Foundation
+import Testing
+@testable import ShellLibrary
+
+@Suite struct LibraryGroupingTests {
+    private func picks(_ names: [String], _ sets: [LibraryFileSet], folder: String = "/d") -> [[String]] {
+        LibraryGrouping.picks(from: names.map { URL(fileURLWithPath: $0.hasPrefix("/") ? $0 : folder + "/" + $0) }, sets: sets)
+            .map { $0.all.map(\.lastPathComponent) }
+    }
+
+    private func missing(_ name: String, _ sets: [LibraryFileSet]) -> [String] {
+        LibraryGrouping.picks(from: [URL(fileURLWithPath: "/d/" + name)], sets: sets)[0].missing
+    }
+
+    @Test func aPairIsOneFileWhicheverComesFirst() {
+        #expect(picks(["scan.hdr", "scan.mib"], LibraryFileSet.fourDSTEMStudio) == [["scan.mib", "scan.hdr"]])
+        #expect(picks(["map.ctf", "map.ebsp"], LibraryFileSet.electronMicroscopyStudio) == [["map.ebsp", "map.ctf"]])
+        #expect(picks(["SCAN.HDR", "scan.MIB"], LibraryFileSet.fourDSTEMStudio) == [["scan.MIB", "SCAN.HDR"]])
+    }
+
+    @Test func filesWithoutASetStayAloneAndInOrder() {
+        #expect(picks(["b.dm4", "scan.mib", "a.dm4", "scan.hdr", "b.dm4"], LibraryFileSet.fourDSTEMStudio)
+            == [["b.dm4"], ["scan.mib", "scan.hdr"], ["a.dm4"]])
+    }
+
+    @Test func theSameNameInAnotherFolderIsAnotherMeasurement() {
+        #expect(picks(["/a/scan.mib", "/b/scan.hdr"], LibraryFileSet.fourDSTEMStudio) == [["scan.mib"], ["scan.hdr"]])
+    }
+
+    /// Merlin's "save to multiple files": default1.mib … beside one default.hdr.
+    @Test func aNumberedSaveIsOneMeasurementInTheOrderOfItsNumbers() {
+        let names = ["default.hdr"] + [10, 2, 1].map { "default\($0).mib" }
+        #expect(picks(names, LibraryFileSet.fourDSTEMStudio) == [["default1.mib", "default2.mib", "default10.mib", "default.hdr"]])
+    }
+
+    @Test func numberedScansWithTheirOwnHeadersStayApart() {
+        #expect(picks(["scan_1.mib", "scan_1.hdr", "scan_2.mib", "scan_2.hdr", "scan.hdr", "scan_3.mib"], LibraryFileSet.fourDSTEMStudio)
+            == [["scan_1.mib", "scan_1.hdr"], ["scan_2.mib", "scan_2.hdr"], ["scan_3.mib", "scan.hdr"]])
+    }
+
+    /// scan_12 is the twelfth scan, not the second file of scan_1.
+    @Test func aPairWithANumberTakesNoFurtherNumbers() {
+        #expect(picks(["scan_1.mib", "scan_1.hdr", "scan_12.mib"], LibraryFileSet.fourDSTEMStudio) == [["scan_1.mib", "scan_1.hdr"], ["scan_12.mib"]])
+        #expect(picks(["20261228.hdr", "202612281.mib", "202612282.mib"], LibraryFileSet.fourDSTEMStudio)
+            == [["202612281.mib", "202612282.mib", "20261228.hdr"]], "a name that ends in a date is still a name")
+        #expect(picks(["1.mib", "2.hdr"], LibraryFileSet.fourDSTEMStudio) == [["1.mib"], ["2.hdr"]])
+    }
+
+    @Test func aTIAHeaderLeadsItsSeries() {
+        #expect(picks(["map_2.ser", "map_1.ser", "map.emi", "other.ser"], LibraryFileSet.electronMicroscopyStudio)
+            == [["map.emi", "map_1.ser", "map_2.ser"], ["other.ser"]])
+    }
+
+    @Test func aFileOfAFixedNameBelongsToTheScanBesideIt() {
+        #expect(picks(["Pattern.dat", "setting.txt"], LibraryFileSet.electronMicroscopyStudio) == [["Pattern.dat", "setting.txt"]])
+        #expect(missing("Pattern.dat", LibraryFileSet.electronMicroscopyStudio) == ["Setting.txt"])
+    }
+
+    @Test func whatIsMissingIsNamed() {
+        let studio = LibraryFileSet.fourDSTEMStudio
+        #expect(missing("scan.mib", studio) == ["scan.hdr"])
+        #expect(missing("SCAN.MIB", studio) == ["SCAN.HDR"])
+        #expect(missing("scan.xml", studio) == ["scan.raw"])
+        #expect(missing("scan.raw", studio) == [], "an EMPAD file opens without its header")
+        #expect(missing("default17.mib", studio) == ["its .hdr file"], "default.hdr or default17.hdr: it can't be told from the name")
+        #expect(missing("scan.dm4", studio) == [])
+        #expect(missing("map.emi", LibraryFileSet.electronMicroscopyStudio) == ["its .ser files"])
+        #expect(missing("map.ang", LibraryFileSet.electronMicroscopyStudio) == [], "a map opens without its patterns")
+    }
+
+    @Test func aSetWithoutAFileItNeedsSaysSo() {
+        let pick = LibraryGrouping.picks(from: ["/d/map.spd", "/d/map.ipr"].map { URL(fileURLWithPath: $0) }, sets: LibraryFileSet.electronMicroscopyStudio)
+        #expect(pick.count == 1)
+        #expect(pick.first?.missing == ["map.spc"])
+    }
+
+    @Test func aLargeFolderIsQuick() {
+        let names = (0..<5000).flatMap { ["f\($0).mib", "f\($0).hdr"] }   // it took 28 s while each header looked through the whole folder
+        let clock = ContinuousClock()
+        var count = 0
+        let time = clock.measure { count = picks(names, LibraryFileSet.fourDSTEMStudio).count }
+        #expect(count == 5000)
+        #expect(time < .seconds(10), "\(time)")
+    }
+}

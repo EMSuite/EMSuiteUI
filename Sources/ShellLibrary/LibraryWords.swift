@@ -1,0 +1,96 @@
+//
+//  LibraryWords.swift
+//  Role: the sentences of the library. Together in one file, so both apps say the same thing in the same words.
+//
+
+import Foundation
+
+public nonisolated enum LibraryWords {
+    /// "TEM image · Yesterday"; the kind of the name's extension while the app has not said what the file is.
+    public static func line(for file: LibraryFile, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent,
+                            locale: Locale = .autoupdatingCurrent) -> String {
+        let kind = file.kind.isEmpty ? kind(ofName: file.name) : file.kind
+        guard let opened = file.opened else { return kind + " · not opened yet" }
+        return kind + " · " + day(opened, now: now, calendar: calendar, locale: locale)
+    }
+
+    /// "DM4 file".
+    public static func kind(ofName name: String) -> String {
+        let parts = name.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count > 1, let last = parts.last, !last.isEmpty else { return "File" }
+        return last.uppercased() + " file"
+    }
+
+    /// "Today 14:02", "Yesterday", "Wednesday", "3 Dec", "3 Dec 2025": as exact as a person remembers it.
+    public static func day(_ date: Date, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent,
+                           locale: Locale = .autoupdatingCurrent) -> String {
+        func text(_ style: Date.FormatStyle) -> String {
+            var style = style
+            style.locale = locale
+            style.calendar = calendar
+            style.timeZone = calendar.timeZone
+            return date.formatted(style)
+        }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
+        switch days {
+        case ...0 where date > now.addingTimeInterval(60): return text(.dateTime.day().month(.abbreviated).year())   // a clock that was wrong
+        case ...0: return "Today " + text(.dateTime.hour().minute())
+        case 1: return "Yesterday"
+        case 2...6: return text(.dateTime.weekday(.wide))
+        default:
+            let sameYear = calendar.isDate(date, equalTo: now, toGranularity: .year)
+            return sameYear ? text(.dateTime.day().month(.abbreviated)) : text(.dateTime.day().month(.abbreviated).year())
+        }
+    }
+
+    /// "2.4 GB".
+    public static func size(_ bytes: Int64, locale: Locale = .autoupdatingCurrent) -> String {
+        max(bytes, 0).formatted(ByteCountFormatStyle(style: .file, allowedUnits: .all, spellsOutZero: false, locale: locale))
+    }
+
+    // MARK: Getting at a file
+
+    public static func downloading(bytes: Int64?, locale: Locale = .autoupdatingCurrent) -> String {
+        bytes.map { "Downloading, " + size($0, locale: locale) } ?? "Downloading"
+    }
+
+    public static func noSpace(needs: Int64, free: Int64, device: LibraryPlace.Device = .current, locale: Locale = .autoupdatingCurrent) -> String {
+        "The download needs \(size(needs, locale: locale)), and \(size(free, locale: locale)) \(device == .mac ? "are free on this Mac" : "are free on this iPad")."
+    }
+
+    public static let gone = "Not found. It was moved or deleted, or its disk is not connected."
+    public static let inTrash = "This file is in the Trash."
+    public static let notReadable = "The app may no longer read this file. Choose it again with Find."
+
+    public static func notConnected(volume: String) -> String { "On \(volume), which is not connected." }
+
+    /// "scan.mib is read together with scan.hdr. Choose the folder that holds both, or pick both files together."
+    public static func needsPartners(of name: String, missing: [String]) -> String {
+        let others = list(missing)
+        return "\(name) is read together with \(others). Choose the folder that holds \(missing.count > 1 ? "them" : "both"), or pick "
+            + "\(missing.count > 1 ? "all of them" : "both files") together."
+    }
+
+    public static func wrongFolder(_ folder: String, name: String) -> String { "\(name) is not in “\(folder)”. Choose the folder it is in." }
+
+    /// The app's own folder, by the name Files gives its place.
+    public static func ownFolder(device: LibraryPlace.Device = .current) -> String { device.ownStorage }
+
+    public static func emptyFolder(_ folder: String) -> String { "Nothing in “\(folder)” that this app opens." }
+
+    public static func tooManyFiles(shown: Int) -> String { "The first \(shown.formatted()) files are shown." }
+
+    /// "a", "a and b", "a, b and c".
+    static func list(_ words: [String]) -> String {
+        guard let last = words.last else { return "" }
+        return words.count == 1 ? last : words.dropLast().joined(separator: ", ") + " and " + last
+    }
+
+    // MARK: VoiceOver
+
+    /// A row said in one breath: name, what it is, where it is if another file has the name, and what is the matter with it.
+    public static func spoken(name: String, line: String, place: String?, problem: String?) -> String {
+        [name, line.replacingOccurrences(of: " · ", with: ", "), place?.replacingOccurrences(of: " › ", with: ", "), problem]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
