@@ -12,25 +12,35 @@ struct PadBottomLine: View {
     let isOpen: Bool
     /// Whether there is a tray to open.
     let canOpen: Bool
+    /// Whether the verb has a row of its own under the sentence.
+    let isNarrow: Bool
+    /// The height the line keeps, and what it measures of itself.
+    let height: CGFloat
+    let measured: (CGFloat) -> Void
     let toggle: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let sentence = content(), verb = verb()
-        let isLarge = typeSize.isAccessibilitySize
-        // The verb goes under the sentence at the largest text sizes, where both beside each other would leave a word a line.
-        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        // The verb goes under the sentence in a narrow window and at the largest text sizes, where both beside each other would leave a word
+        // a line.
+        let isLarge = typeSize.isAccessibilitySize, isStacked = isLarge || isNarrow
+        let layout = isStacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
         layout {
             say(sentence, hasVerb: verb != nil)
             if let verb {
-                PadVerbButton(verb: verb, isWide: isLarge)
+                PadVerbButton(verb: verb, isWide: isStacked)
                     .accessibilityIdentifier(identifiers.verb)
             }
         }
-        .padding(.leading, isLarge ? 16 : 20)
-        .padding(.trailing, isLarge ? 16 : 6)
-        .padding(.vertical, isLarge ? 12 : 6)
-        .frame(maxWidth: .infinity, minHeight: PadMetrics.lineHeight)
+        .padding(.leading, isStacked ? 16 : 20)
+        .padding(.trailing, isStacked && verb != nil ? 16 : 6)
+        .padding(.vertical, isLarge ? 12 : isStacked && verb != nil ? 10 : 6)
+        .frame(maxWidth: .infinity)
+        // At its own height, not the tray's: that follows this one.
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured($0) }
+        .frame(minHeight: height)
         .onChange(of: sentence.status) { old, new in announce(sentence, from: old, to: new) }
     }
 
@@ -84,13 +94,12 @@ private struct PadSentenceText: View {
                 title.lineLimit(1)
                 detail.lineLimit(1)
             }
-            // One line each: a number that grows by a digit must not make the line higher, and the picture smaller, under the finger. The
-            // largest text sizes get all the lines they need.
+            // The largest text sizes get all the lines they need.
             VStack(alignment: .leading, spacing: 1) {
                 title
                 detail
             }
-            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
         }
         .monospacedDigit()
         .multilineTextAlignment(.leading)

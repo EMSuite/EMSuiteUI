@@ -69,14 +69,6 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
         }
     }
 
-    func testTheZoomButtonsWithSwapStayInTheFreeArea() {
-        for input in everyInput() {
-            let layout = PadFrameLayout(input), size = CGSize(width: 198, height: 44)
-            let buttons = CGRect(x: layout.zoomCorner.x - size.width, y: layout.zoomCorner.y - size.height, width: size.width, height: size.height)
-            XCTAssertTrue(layout.free.holds(buttons), "\(input)")
-        }
-    }
-
     // MARK: Settings
 
     func testSettingsAreAPanelOnlyInAWideWindowThatLiesDown() {

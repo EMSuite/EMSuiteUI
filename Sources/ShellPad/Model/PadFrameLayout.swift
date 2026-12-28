@@ -19,6 +19,8 @@ public nonisolated enum PadMetrics {
     public static let panelBesideTrayLeastHeight: CGFloat = 950
     /// Under this width the tools are a row above the bottom line, and Redo leaves the top row.
     public static let toolColumnLeastWidth: CGFloat = 700
+    /// Under this width the verb has a row of its own under the sentence, and the steps' menu shows only the step's name.
+    static let verbBesideSentenceLeastWidth: CGFloat = 440
 
     public static let margin: CGFloat = 16
     public static let narrowMargin: CGFloat = 12
@@ -40,6 +42,9 @@ public nonisolated enum PadMetrics {
     public static let keyHeight: CGFloat = 44
     /// The zoom buttons' and the scale bar's distance from the corners of the free area.
     static let cornerInset: CGFloat = 10
+    /// The zoom buttons with Swap beside them, and the least height of a picture that has them in its corner.
+    static let zoomWidth: CGFloat = 200
+    static let zoomPictureLeastHeight: CGFloat = 130
     /// What the open tray must leave of a small window for the picture.
     static let leastPictureHeight: CGFloat = 120
 }
@@ -115,9 +120,6 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
     public let free: CGRect
     /// The strip above `free` for the colour key; nil without one.
     public let key: CGRect?
-
-    /// The bottom right corner of the zoom buttons.
-    public var zoomCorner: CGPoint { CGPoint(x: free.maxX - PadMetrics.cornerInset, y: free.maxY - PadMetrics.cornerInset) }
 
     public init(_ input: Input) {
         let window = input.window, safe = input.safeArea

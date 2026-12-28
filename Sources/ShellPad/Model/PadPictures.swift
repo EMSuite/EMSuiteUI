@@ -77,6 +77,17 @@ public nonisolated enum PadPictureLayout {
         CGRect(x: layout.free.minX, y: visible.minY - PadMetrics.keyHeight, width: max(0, visible.maxX - layout.free.minX), height: PadMetrics.keyHeight)
     }
 
+    /// The bottom right corner of the zoom buttons: with one picture the free area's, with several the main picture's, unless that is too
+    /// small for them. `slots` starts with the main picture. It does not follow the zoom: the buttons stay under the finger that presses them.
+    public static func zoomCorner(_ slots: [PadPictureSlot], in layout: PadFrameLayout) -> CGPoint {
+        var area = layout.free
+        if slots.count > 1, let main = slots.first?.fit, main.height >= PadMetrics.zoomPictureLeastHeight,
+           main.width >= PadMetrics.zoomWidth + 2 * PadMetrics.cornerInset {
+            area = main
+        }
+        return CGPoint(x: area.maxX - PadMetrics.cornerInset, y: area.maxY - PadMetrics.cornerInset)
+    }
+
     /// The pan of a zoomed picture whose fitted size has changed from `old` to `new` (the tray opened, the window turned), so the same part
     /// of the picture stays in the middle: a pan is kept in screen points.
     public static func pan(_ offset: CGSize, from old: CGSize, to new: CGSize) -> CGSize {

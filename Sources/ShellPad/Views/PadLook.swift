@@ -13,7 +13,7 @@ nonisolated enum PadLook {
     static let stripRadius: CGFloat = 26
     static let toolRadius: CGFloat = 21
     static let libraryRadius: CGFloat = 32
-    static let pictureRadius: CGFloat = 14
+    static let pictureRadius: CGFloat = 12
 
     /// Behind the pictures: near black, or a light grey a white picture stands out from.
     static func ground(_ scheme: ColorScheme) -> Color {

@@ -64,22 +64,31 @@ nonisolated final class PadFrameStateTests: XCTestCase {
         let state = PadFrameState()
         state.pressSettings(in: step(high))
         XCTAssertFalse(state.showsSettings(in: step(high)))
-        state.windowChanged(from: high, to: upright)
+        state.windowChanged(from: high, to: upright, hasResults: true)
         state.pressSettings(in: step(upright))
-        state.windowChanged(from: upright, to: low)
+        state.windowChanged(from: upright, to: low, hasResults: true)
         XCTAssertTrue(state.showsSettings(in: step(low)))
         XCTAssertFalse(state.showsTray(in: step(low)))
         // The other way the picture is not covered unasked.
-        state.windowChanged(from: low, to: upright)
+        state.windowChanged(from: low, to: upright, hasResults: true)
         XCTAssertFalse(state.showsTray(in: step(upright)))
+    }
+
+    @MainActor func testTurningKeepsTheSettingsOfAStepWithoutResultsInView() {
+        let state = PadFrameState()
+        state.pressSettings(in: step(high))
+        state.toggleTray(in: step(upright))
+        XCTAssertTrue(state.showsSettings(in: step(upright, results: false)))
+        state.windowChanged(from: upright, to: low, hasResults: false)
+        XCTAssertTrue(state.showsSettings(in: step(low, results: false)))
     }
 
     @MainActor func testOpenResultsStayOpenWhenTheIPadTurns() {
         let state = PadFrameState()
         state.toggleTray(in: step(upright))
-        state.windowChanged(from: upright, to: high)
+        state.windowChanged(from: upright, to: high, hasResults: true)
         XCTAssertTrue(state.showsTray(in: step(high)))
-        state.windowChanged(from: high, to: upright)
+        state.windowChanged(from: high, to: upright, hasResults: true)
         XCTAssertTrue(state.showsTray(in: step(upright)))
         XCTAssertEqual(state.tab(in: step(upright)), .results)
     }

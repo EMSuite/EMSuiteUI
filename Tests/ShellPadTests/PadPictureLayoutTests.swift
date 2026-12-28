@@ -132,6 +132,24 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
         XCTAssertTrue(PadPictureLayout.slots([], in: layout(CGSize(width: 834, height: 1210))).isEmpty)
     }
 
+    // MARK: The zoom buttons
+
+    func testTheZoomButtonsStandInTheMainPicturesCornerUnlessThatIsTooSmall() {
+        for window in PadFrameLayoutTests.windows {
+            for trayOpen in [false, true] {
+                let layout = layout(window, trayOpen: trayOpen)
+                for pictures in [[image], [map, pattern], [strip, pattern], [scan, mean]] {
+                    let slots = PadPictureLayout.slots(pictures, in: layout), corner = PadPictureLayout.zoomCorner(slots, in: layout)
+                    // Minus, Fit, plus and Swap: 44 + 58 + 44, 8 between, 44.
+                    let buttons = CGRect(x: corner.x - 198, y: corner.y - 44, width: 198, height: 44)
+                    XCTAssertTrue(layout.free.holds(buttons), "\(window) \(pictures[0].id)")
+                    let isOnMain = pictures.count > 1 && slots[0].fit.height >= 130 && slots[0].fit.width >= 220
+                    if isOnMain { XCTAssertTrue(slots[0].fit.holds(buttons)) } else { XCTAssertEqual(corner.x, layout.free.maxX - 10) }
+                }
+            }
+        }
+    }
+
     // MARK: Changed places, and a changed size
 
     func testTheKeyHasRoomAboveItsPictureAlsoAfterASwap() throws {

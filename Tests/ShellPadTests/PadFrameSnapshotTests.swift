@@ -1,6 +1,6 @@
 //
 //  PadFrameSnapshotTests.swift
-//  Plan item 2.5: the iPad frame at the five widths it has rules for, in light, dark and the largest text. iPad only: the top row is the
+//  Plan item 2.5: the iPad frame at the widths it has rules for, in light, dark and the largest text. iPad only: the top row is the
 //  iPad's toolbar. Compared where SNAPSHOTS=1; the references are recorded on a Mac with SNAPSHOT_RECORD=1. A package's tests have no
 //  screen and cannot draw glass, so the frame is drawn as with Reduce Transparency; the system's top row keeps its glass colours and shows
 //  only its places. Glass is looked at in the running app.
@@ -13,9 +13,9 @@ import SwiftUI
 import XCTest
 
 nonisolated final class PadFrameSnapshotTests: XCTestCase {
-    /// 13 inch lying and upright, 11 inch lying and upright, half of a 13 inch.
+    /// 13 inch lying and upright, 11 inch lying and upright, half and a third of a 13 inch.
     @MainActor private static let windows = [CGSize(width: 1376, height: 1032), CGSize(width: 1032, height: 1376), CGSize(width: 1210, height: 834),
-                                             CGSize(width: 834, height: 1210), CGSize(width: 507, height: 1032)]
+                                             CGSize(width: 834, height: 1210), CGSize(width: 507, height: 1032), CGSize(width: 375, height: 1032)]
 
     @MainActor private func check(_ scene: PadDemo.Scene, named name: String, isTrayOpen: Bool = false, textSize: DynamicTypeSize = .large,
                                   file: StaticString = #filePath, line: UInt = #line) throws {

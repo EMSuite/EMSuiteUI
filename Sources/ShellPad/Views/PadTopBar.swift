@@ -97,6 +97,7 @@ struct PadTopBar<StepID: Hashable, ToolID: Hashable, Export: View>: ViewModifier
 
     /// The steps where they do not fit the row: the step's name with a chevron, and the file's name on top of the menu.
     private var stepsMenu: some View {
+        let isNarrow = situation.window.width < PadMetrics.verbBesideSentenceLeastWidth
         let current = content.steps.first { $0.id == content.step.wrappedValue }
         return Menu {
             Section(content.document?.name ?? "") {
@@ -110,7 +111,7 @@ struct PadTopBar<StepID: Hashable, ToolID: Hashable, Export: View>: ViewModifier
             }
         } label: {
             HStack(spacing: 6) {
-                PadDocumentName(name: current?.title ?? "", detail: content.document?.name ?? "")
+                PadDocumentName(name: current?.title ?? "", detail: isNarrow ? "" : content.document?.name ?? "")
                 Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary)
             }
             .frame(maxWidth: situation.window.width * 0.4, alignment: .leading)
@@ -170,20 +171,27 @@ private struct PadUndoButtons: View {
                 .accessibilityLabel(action.redoTitle)
                 .accessibilityIdentifier(identifiers.redo)
         } else {
-            Menu {
-                Button(action.undoTitle, systemImage: "arrow.uturn.backward", action: action.undo).disabled(!action.canUndo)
-                Button(action.redoTitle, systemImage: "arrow.uturn.forward", action: action.redo)
-                    .disabled(!action.canRedo)
-                    .accessibilityIdentifier(identifiers.redo)
-            } label: {
-                Label("Undo", systemImage: "arrow.uturn.backward")
-            } primaryAction: {
-                if action.canUndo { action.undo() }
+            Group {
+                // With nothing to undo a tap opens the menu, where Redo is.
+                if action.canUndo {
+                    Menu { items(action) } label: { label } primaryAction: { action.undo() }
+                } else {
+                    Menu { items(action) } label: { label }
+                }
             }
             .disabled(!action.canUndo && !action.canRedo)
-            .accessibilityLabel(action.undoTitle)
+            .accessibilityLabel(action.canUndo ? action.undoTitle : "Undo and Redo")
             .accessibilityIdentifier(identifiers.undo)
         }
+    }
+
+    private var label: some View { Label("Undo", systemImage: "arrow.uturn.backward") }
+
+    @ViewBuilder private func items(_ action: PadUndo) -> some View {
+        Button(action.undoTitle, systemImage: "arrow.uturn.backward", action: action.undo).disabled(!action.canUndo)
+        Button(action.redoTitle, systemImage: "arrow.uturn.forward", action: action.redo)
+            .disabled(!action.canRedo)
+            .accessibilityIdentifier(identifiers.redo)
     }
 }
 #endif

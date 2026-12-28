@@ -15,7 +15,8 @@ import SwiftUI
 ///
 /// It is `ImageViewport` with the picture's fitted size as its box, so it suits a picture people only look at. Its touches are taken inside
 /// `fit`: a picture that is zoomed past it is moved from there. For a picture with tools use a canvas of the app's own over the whole view,
-/// which takes one and two fingers itself: an overlay that takes touches keeps the pinch from this view.
+/// which takes one and two fingers itself: an overlay that takes touches keeps the pinch from this view. A double tap fits the picture, as
+/// in every `ImageViewport`; zooming in by a double tap is the canvas's.
 public struct PadPictureView<Content: View>: View {
     private let context: PadPictureContext
     private let onHover: ((HoverPhase) -> Void)?

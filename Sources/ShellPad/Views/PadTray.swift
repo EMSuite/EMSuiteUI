@@ -8,12 +8,29 @@ import SwiftUI
 
 /// What the frame has measured of the tray's content, so the open tray is as high as what it shows.
 struct PadTrayHeights: Equatable {
-    var line = PadMetrics.lineHeight
+    /// The line's height in this step and window: it grows with its words and does not shrink again, so a number that loses a digit under the
+    /// finger does not make the picture larger.
+    private(set) var line = PadMetrics.lineHeight
+    private var measuredLine = PadMetrics.lineHeight
     var results: CGFloat?
     var settings: CGFloat?
 
     static let tabs: CGFloat = 56
     static let bottomPadding: CGFloat = 16
+
+    private var startsAgain = false
+
+    mutating func measure(line height: CGFloat) {
+        measuredLine = height
+        line = max(startsAgain ? PadMetrics.lineHeight : line, height)
+        startsAgain = false
+    }
+
+    /// Another step, window or text size: the line starts again, at the height it has or, where it is measured only after this, will have.
+    mutating func restartLine() {
+        line = max(PadMetrics.lineHeight, measuredLine)
+        startsAgain = true
+    }
 
     /// The height the tray would like; nil for all it may have.
     func natural(tab: PadTrayTab, results kind: PadResults, hasTabs: Bool) -> CGFloat? {
@@ -43,12 +60,11 @@ struct PadTray<Results: View, Settings: View>: View {
         let height = drag.map { PadTrayDrag.height(isOpen: isOpen, translation: $0, closed: layout.closedTrayHeight, open: layout.openTrayHeight) }
             ?? layout.tray.height
         VStack(spacing: 0) {
-            PadBottomLine(content: sentence, verb: verb, identifiers: identifiers, isOpen: isOpen, canOpen: situation.canOpenTray) {
+            PadBottomLine(content: sentence, verb: verb, identifiers: identifiers, isOpen: isOpen, canOpen: situation.canOpenTray,
+                          isNarrow: situation.window.width < PadMetrics.verbBesideSentenceLeastWidth, height: heights.line,
+                          measured: { heights.measure(line: $0) }) {
                 withAnimation(motion) { state.toggleTray(in: situation) }
             }
-            // At its own height, not the tray's: that follows this one.
-            .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights.line = $0 }
             .highPriorityGesture(pull(isOpen: isOpen), isEnabled: situation.canOpenTray)
             if isBodyShown {
                 content
@@ -69,6 +85,8 @@ struct PadTray<Results: View, Settings: View>: View {
         .accessibilityIdentifier(identifiers.tray)
         .accessibilityAction(.escape) { withAnimation(motion) { state.setTray(open: false, in: situation) } }
         .offset(x: layout.tray.minX, y: layout.tray.maxY - height)
+        // Also the way back of a line that was let go, whose animation is fixed above.
+        .transaction { if reducesMotion { $0.animation = nil } }
     }
 
     private func pull(isOpen: Bool) -> some Gesture {
