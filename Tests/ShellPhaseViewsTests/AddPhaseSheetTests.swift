@@ -177,6 +177,19 @@ nonisolated final class AddPhaseSheetTests: XCTestCase {
         await model.loadPreview()
         try check("add-phase-narrow-preview", model, width: 375)
     }
+
+    /// The largest text: one column at the full width, every word whole.
+    @MainActor func testSnapshotLargestText() async throws {
+        try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set (CI's macos-26 leg)")
+        let model = try makeModel()
+        model.text = "Al"
+        await model.search()
+        let view = AddPhaseSheet(model: model, onOpenCIF: {}).dynamicTypeSize(.accessibility5)
+        for appearance in SnapshotAppearance.allCases {
+            let result = Snapshot.verify(view, named: "add-phase-largest-text", size: CGSize(width: 720, height: 1000), appearance: appearance)
+            if let failure = result.failure { XCTFail(failure) }
+        }
+    }
     #endif
 
     /// One column in a narrow window, and at the accessibility text sizes at any width.

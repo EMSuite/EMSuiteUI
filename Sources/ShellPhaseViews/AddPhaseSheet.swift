@@ -86,29 +86,57 @@ public struct AddPhaseSheet: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .fixedSize()
+            .fixedSize(horizontal: !isNarrow, vertical: true)
             .accessibilityLabel("Show")
             .accessibilityIdentifier("addPhase.page")
-            if page == .search { searchFields }
+            if page == .search {
+                searchField
+                onlyTheseElements(isNarrow: isNarrow)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         #if !os(macOS)
-        .controlSize(.large)   // 44 points or more to press
+        .controlSize(.large)
         #endif
         .padding(12)
     }
 
-    @ViewBuilder private var searchFields: some View {
-        TextField("Elements or formula, such as Al Cu or Al2Cu", text: $model.text)
-            .textFieldStyle(.roundedBorder)
+    @ViewBuilder private var searchField: some View {
+        let field = TextField(Self.searchPrompt, text: $model.text)
             .focused($searchFocused)
             .accessibilityLabel("Search the Materials Project")
             .accessibilityIdentifier("addPhase.search")
+        #if os(macOS)
+        field.textFieldStyle(.roundedBorder)
+        #else
+        // The rounded border stays 34 points high at every control size, so the field has a ground of its own, 44 high.
+        field.textFieldStyle(.plain)
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.words)   // Al Cu
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background {
+                RoundedRectangle(cornerRadius: 10).fill(.fill.tertiary)
+                    .onTapGesture { searchFocused = true }
+                    .accessibilityHidden(true)
+            }
+        #endif
+    }
+
+    #if os(macOS)
+    private static let searchPrompt = "Elements or formula, such as Al Cu or Al2Cu"
+    #else
+    private static let searchPrompt = "Elements or formula"   // the examples do not fit; the empty list's words have them
+    #endif
+
+    private func onlyTheseElements(isNarrow: Bool) -> some View {
         Toggle("Only These Elements", isOn: $model.onlyTheseElements)
             #if os(macOS)
             .toggleStyle(.checkbox)
             #else
-            .toggleStyle(.button)
+            .toggleStyle(.switch)
+            .fixedSize(horizontal: !isNarrow, vertical: true)
+            .frame(minHeight: 44)
             #endif
             .help("Find entries with these elements and no other")
             .accessibilityIdentifier("addPhase.onlyTheseElements")
@@ -188,21 +216,24 @@ public struct AddPhaseSheet: View {
         #else
         VStack(alignment: .leading, spacing: 12) {
             if let addError { SheetWarning(addError) }
-            // In a row; where that does not fit, Open CIF… above the others; at the largest text sizes one below the other.
+            // In a row; where that does not fit, over the whole width with Open CIF… above the others; at the largest text sizes one
+            // below the other.
             ViewThatFits(in: .horizontal) {
                 HStack {
                     openCIFButton
                     Spacer()
                     closingButtons
                 }
-                VStack(alignment: .leading) {
+                VStack {
                     openCIFButton
                     HStack { closingButtons }
                 }
-                VStack(alignment: .leading) {
+                .buttonSizing(.flexible)
+                VStack {
                     openCIFButton
                     closingButtons
                 }
+                .buttonSizing(.flexible)
             }
         }
         .buttonStyle(.bordered)

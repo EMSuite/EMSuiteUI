@@ -51,6 +51,7 @@ public struct MaterialsProjectSettingsSections: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.large)
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }   // else it begins under the first button's word
                 if model.test != .idle { testResult }
                 #endif
                 if let problem = model.keychainProblem {

@@ -1,9 +1,9 @@
 //
 //  MyPhasesView.swift
 //  Role: My Phases, the library's own page in the Add Phase sheet (EMSuiteUI#191, plan sections 3 and 9): the phases on
-//        this Mac or iPad and the chosen one's details, side by side or in a narrow iPad window one at a time: its name and notes to edit, where it came from with
-//        its credit, its lattice (edited in the room's inspector, not here), Reset to Source and Delete. Records the library
-//        could not read are listed with their reason, never dropped in silence.
+//        this Mac or iPad and the chosen one's details, side by side or in a narrow iPad window one at a time: its name and
+//        notes to edit, where it came from with its credit, its lattice (edited in the room's inspector, not here), Reset to
+//        Source and Delete. Records the library could not read are listed with their reason, never dropped in silence.
 //
 
 import DiffractoCore
@@ -93,7 +93,11 @@ private struct LabelledField<Field: View>: View {
         #if os(macOS)
         field
         #else
-        LabeledContent(title) { field.foregroundStyle(.primary) }   // a value there is grey by itself
+        // Not LabeledContent, which sets the title beside the middle of a field of several lines, below the row's edge.
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(title).accessibilityHidden(true)   // the field says it
+            field
+        }
         #endif
     }
 }
@@ -109,6 +113,12 @@ struct PhaseDetails: View {
     @State private var confirmDelete = false
     @State private var resetting = false
 
+    #if os(macOS)
+    private static let notesPrompt: Text? = nil
+    #else
+    private static let notesPrompt: Text? = Text("Optional")   // else the empty field repeats its name
+    #endif
+
     var body: some View {
         if let phase = library.phases.first(where: { $0.id == phaseID }) {
             // The stored cell as it is: rebuilding the structure would run its symmetry search again on every pass.
@@ -121,8 +131,12 @@ struct PhaseDetails: View {
                             .accessibilityIdentifier("myPhases.name")
                     }
                     LabelledField("Notes") {
-                        TextField("Notes", text: $notes, axis: .vertical)
+                        TextField("Notes", text: $notes, prompt: Self.notesPrompt, axis: .vertical)
+                            #if os(macOS)
                             .lineLimit(3...6)
+                            #else
+                            .lineLimit(1...6)   // a row of iPad's Form does not make room for lines that are still empty
+                            #endif
                             .onSubmit { commitNotes() }
                             .accessibilityIdentifier("myPhases.notes")
                     }
