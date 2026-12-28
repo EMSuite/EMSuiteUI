@@ -42,9 +42,13 @@ public nonisolated enum PadMetrics {
     public static let keyHeight: CGFloat = 44
     /// The zoom buttons' and the scale bar's distance from the corners of the free area.
     static let cornerInset: CGFloat = 10
-    /// The zoom buttons with Swap beside them, and the least height of a picture that has them in its corner.
-    static let zoomWidth: CGFloat = 200
+    /// Minus, Fit and plus, and what Swap adds to them.
+    static let zoomWidth: CGFloat = 148
+    static let swapWidth: CGFloat = 52
+    /// The least height of a picture that has the zoom buttons in its corner.
     static let zoomPictureLeastHeight: CGFloat = 130
+    /// What a scale bar on its plate takes of a picture's bottom left corner, the margin included. The zoom buttons stay off it.
+    static let scaleBar = CGSize(width: 112, height: 54)
     /// What the open tray must leave of a small window for the picture.
     static let leastPictureHeight: CGFloat = 120
 }

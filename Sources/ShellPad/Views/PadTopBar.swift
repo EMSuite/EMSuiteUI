@@ -127,7 +127,7 @@ struct PadTopBar<StepID: Hashable, ToolID: Hashable, Export: View>: ViewModifier
                 PadDocumentName(name: current?.title ?? "", detail: menuHasCommands ? "" : content.document?.name ?? "")
                 Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.padSecondary)
             }
-            .frame(maxWidth: situation.window.width * 0.4, alignment: .leading)
+            .frame(maxWidth: PadTopRow.menuWidth(window: situation.window.width, windowControls: windowControls), alignment: .leading)
             .padding(.trailing, 10)
         }
         .accessibilityLabel("Step, \(current?.title ?? "")")
@@ -174,14 +174,16 @@ private struct PadUndoButtons: View {
     let identifiers: PadIdentifiers
 
     var body: some View {
-        let action = undo()
+        let action = undo(), isWide = window >= PadMetrics.toolColumnLeastWidth
+        let showsRedo = PadTopRow.showsRedo(window: window, canRedo: action.canRedo, stepsAreMenu: stepsAreMenu)
+        // The group stands against the row's right end. A Redo that comes with the first Undo goes to its left, or it would push Undo away and
+        // take the second tap.
+        if showsRedo, !isWide { PadRedoButton(action: action, identifier: identifiers.redo) }
         Button("Undo", systemImage: "arrow.uturn.backward", action: action.undo)
             .disabled(!action.canUndo)
             .accessibilityLabel(action.undoTitle)
             .accessibilityIdentifier(identifiers.undo)
-        if PadTopRow.showsRedo(window: window, canRedo: action.canRedo, stepsAreMenu: stepsAreMenu) {
-            PadRedoButton(action: action, identifier: identifiers.redo)
-        }
+        if showsRedo, isWide { PadRedoButton(action: action, identifier: identifiers.redo) }
     }
 }
 

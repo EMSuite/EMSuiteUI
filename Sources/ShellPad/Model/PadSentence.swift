@@ -116,10 +116,16 @@ public nonisolated enum PadTopRow {
         return windowControls + 5 * buttonWidth + min(name, nameWidth) + steps + gaps <= window
     }
 
+    /// The most the steps' menu takes of a narrow row, so that all five buttons beside it stay.
+    public static func menuWidth(window: CGFloat, windowControls: CGFloat = 0) -> CGFloat {
+        min(0.4 * window, max(100, window - windowControls - 5 * buttonWidth - gaps))
+    }
+
     /// Under this width the steps' menu has Library and Redo at its end, and the row only the menu, Undo, Export and Settings.
     public static func menuHasCommands(window: CGFloat, stepsAreMenu: Bool) -> Bool { stepsAreMenu && window < PadMetrics.verbBesideSentenceLeastWidth }
 
-    /// Redo stands beside Undo; in a narrow window only while there is something to redo, and not where the steps' menu has it.
+    /// Redo stands beside Undo; in a narrow window only while there is something to redo (then at the left of Undo, which stays where it is), and not where the
+    /// steps' menu has it.
     public static func showsRedo(window: CGFloat, canRedo: Bool, stepsAreMenu: Bool) -> Bool {
         window >= PadMetrics.toolColumnLeastWidth || canRedo && !menuHasCommands(window: window, stepsAreMenu: stepsAreMenu)
     }

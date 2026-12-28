@@ -165,8 +165,8 @@ private struct PadZoomRow: View {
     let swap: () -> Void
 
     var body: some View {
-        // Placed by its corner: the row is as wide as its words.
-        let place = PadPictureLayout.zoomButtons(CGSize(width: 0, height: PadMetrics.target), over: slots, in: layout)
+        let size = CGSize(width: PadMetrics.zoomWidth + (isSwappable ? PadMetrics.swapWidth : 0), height: PadMetrics.target)
+        let place = PadPictureLayout.zoomButtons(size, over: slots, in: layout)
         HStack(spacing: 8) {
             if isSwappable { PadSwapButton(identifier: identifiers.swap, action: swap) }
             if let active, let slot = slots.first(where: { $0.id == active.id }) {
@@ -187,8 +187,9 @@ private struct PadColourKeyPlace<Key: View>: View {
 
     var body: some View {
         // Its place is one line high at every text size.
-        key.dynamicTypeSize(...DynamicTypeSize.xxxLarge).placed(in: PadPictureLayout.key(above: slot.visible(zoom: zoom.state.drawZoom, offset: zoom.state.effectiveOffset), in: layout),
-                   alignment: .trailing)
+        key.dynamicTypeSize(...DynamicTypeSize.xxxLarge).placed(in: PadPictureLayout.key(above: slot, zoom: zoom.state.drawZoom,
+                                                                                                offset: zoom.state.effectiveOffset, in: layout),
+                                                                 alignment: .trailing)
     }
 }
 

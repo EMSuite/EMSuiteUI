@@ -182,7 +182,7 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
         let slot = PadPictureLayout.slots([PadPicture(id: "map", name: "Map", size: CGSize(width: 75, height: 55))], in: layout)[0]
         XCTAssertEqual(slot.cell.minY, key.maxY, "a zoomed map ends under its key")
         for zoom in [0.5, 1, 1.4, 2, 30] {
-            let visible = slot.visible(zoom: zoom), place = PadPictureLayout.key(above: visible, in: layout)
+            let visible = slot.visible(zoom: max(1, zoom)), place = PadPictureLayout.key(above: slot, zoom: zoom, in: layout)
             XCTAssertEqual(place.maxY, visible.minY, accuracy: 1e-9)
             XCTAssertEqual(place.maxX, visible.maxX, accuracy: 1e-9)
             XCTAssertGreaterThanOrEqual(place.minY, key.minY - 1e-9)

@@ -121,9 +121,12 @@ public final class PadFrameState {
 
     /// The step's pictures as the person has them: the main one first, unless they have changed places.
     public func ordered(_ pictures: [PadPicture]) -> [PadPicture] {
-        guard let main = pictures.first, swapped.contains(main.id), let second = Self.swappable(pictures) else { return pictures }
+        guard let main = pictures.first, swapped.contains(Self.step(of: pictures)), let second = Self.swappable(pictures) else { return pictures }
         return [second.at(main.place), main.at(second.place)] + pictures.dropFirst().filter { $0.id != second.id }
     }
+
+    /// A step is known by its pictures: another step with the same main picture beside another second one keeps its own order.
+    private static func step(of pictures: [PadPicture]) -> String { pictures.map(\.id).joined(separator: "\n") }
 
     /// The picture that can change places with the main one: not a strip, whose shape is its place, and nothing with a spectrum, which stands
     /// above or below its map either way.
@@ -136,7 +139,7 @@ public final class PadFrameState {
     /// Changes the places of a step's main and second picture. `pictures` is the step's own list, not `ordered(_:)`.
     public func swap(_ pictures: [PadPicture]) {
         guard Self.swappable(pictures) != nil else { return }
-        swapped.formSymmetricDifference([pictures[0].id])
+        swapped.formSymmetricDifference([Self.step(of: pictures)])
     }
 
     /// The picture the zoom buttons act on: the one last touched, else the first; never one that does not zoom.

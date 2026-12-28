@@ -73,7 +73,7 @@ extension PadStage where ToolID == Never {
 public struct PadUndo {
     public let canUndo: Bool
     public let canRedo: Bool
-    /// What would be undone ("Move Detector"), for VoiceOver and the menu; nil says only "Undo".
+    /// What would be undone ("Move Detector"), for VoiceOver; nil says only "Undo".
     public let undoName: String?
     public let redoName: String?
     public let undo: @MainActor () -> Void
