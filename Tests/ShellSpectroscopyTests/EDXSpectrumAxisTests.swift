@@ -10,17 +10,23 @@ import XCTest
 
 nonisolated final class EDXSpectrumAxisTests: XCTestCase {
 
-    /// Red before: with channels of 0.2 eV a zoom at zero reached −0.0004 to 0.0004 keV, and the axis read "−4 … 4".
+    /// Red before: with channels of 0.2 eV a zoom at zero reached −0.0004 to 0.0004 keV, and the axis read "−4 … 4". The starts lie close
+    /// round zero, where the numbers are smallest, and over the whole spectrum.
     func testNoZoomGoesInUntilTheEnergiesLoseTheirPowerOfTen() {
         XCTAssertEqual(EDXSpectrumWindow.leastSpan(energyStep: 0.01), 0.02, "two channels of an ordinary spectrum, as before")
+        let domain = -0.5...40.0
+        let nearZero: [Double] = (0..<170).map { -0.002 + Double($0) * 0.00003 }
+        let everywhere: [Double] = (0..<170).map { domain.lowerBound + Double($0) * 0.2383 }
         for step in [0.0002, 0.001, 0.005, 0.01] {
-            let least = EDXSpectrumWindow.leastSpan(energyStep: step), domain = -0.5...40.0
-            for i in 0..<4000 {
-                let asked = domain.lowerBound + Double(i) * 0.01 * step / 0.0037, span = least * pow(1.3, Double(i % 24)) * 0.7
-                let window = EDXSpectrumWindow.clamp(asked...(asked + span), domain: domain, minimumSpan: least)
-                let ticks = EDXSpectrumWindow.ticks(in: window)
-                XCTAssertGreaterThanOrEqual(ticks.count, 2, "\(window)")
-                XCTAssertEqual(PlotAxis.words(ticks, step: ticks[1] - ticks[0]).power, 0, "\(window)")
+            let least = EDXSpectrumWindow.leastSpan(energyStep: step)
+            for start in nearZero + everywhere {
+                for zoom in 0..<24 {
+                    let span = least * pow(1.3, Double(zoom)) * 0.7
+                    let window = EDXSpectrumWindow.clamp(start...(start + span), domain: domain, minimumSpan: least)
+                    let ticks = EDXSpectrumWindow.ticks(in: window)
+                    guard ticks.count >= 2 else { XCTFail("\(window) has \(ticks.count) numbers"); continue }
+                    XCTAssertEqual(PlotAxis.words(ticks, step: ticks[1] - ticks[0]).power, 0, "\(window)")
+                }
             }
         }
     }
