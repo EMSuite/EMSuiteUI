@@ -10,9 +10,27 @@ import ShellLayout
 import SwiftUI
 import ShellEDXModel
 
+/// What the regions add to the results above them. The table's net counts are of each line's window and the results' of the fit: side by side
+/// they were two numbers for one thing.
+nonisolated struct EDXRegionRows: Equatable {
+    /// The regions in the table; empty where the results are already those of the only region.
+    var listed: [EDXPins.Row]
+    /// The only region, when the results are its own: its pixels and counts stand under them.
+    var only: EDXPins.Row?
+    var showsNet: Bool
+
+    /// `resultsOf`: the kept region the results are of; nil for the whole map or a region not kept, and where there are no results.
+    init(_ rows: [EDXPins.Row], resultsOf id: EDXPin.ID?, hasFit: Bool) {
+        only = rows.count == 1 && rows.first?.pin.id == id ? rows.first : nil
+        listed = only == nil ? rows : []
+        showsNet = !hasFit || !rows.contains { $0.atomicPercent != nil }
+    }
+}
+
 /// The regions in the accessibility text sizes: each with its numbers under its name.
 struct EDXRegionStack: View {
     let rows: [EDXPins.Row]
+    var showsNet = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -23,7 +41,7 @@ struct EDXRegionStack: View {
                     } icon: {
                         Circle().fill(EDXRegionBridge.color(row.pin.color, number: row.pin.number).color).frame(width: LayoutPolicy.regionSwatchSize, height: LayoutPolicy.regionSwatchSize)
                     }
-                    ForEach(Self.numbers(of: row), id: \.name) { number in
+                    ForEach(Self.numbers(of: row, showsNet: showsNet), id: \.name) { number in
                         NamedNumber(name: number.name, number: number.value).accessibilityElement(children: .combine)
                     }
                 }
@@ -42,16 +60,17 @@ struct EDXRegionStack: View {
     }
 
     /// The table's columns, in its order.
-    nonisolated static func numbers(of row: EDXPins.Row, locale: Locale = .autoupdatingCurrent) -> [Number] {
+    nonisolated static func numbers(of row: EDXPins.Row, showsNet: Bool = true, locale: Locale = .autoupdatingCurrent) -> [Number] {
         var out = [Number(name: "Pixels", value: "\(row.pixels)"), Number(name: "Counts", value: EDXRoomFormat.counts(Double(row.counts)))]
         for (symbol, percent) in zip(row.elements, row.atomicPercent ?? []) { out.append(Number(name: "\(symbol) at%", value: EDXRoomFormat.regionPercent(percent, locale: locale))) }
-        for (symbol, net) in zip(row.elements, row.net) { out.append(Number(name: "\(symbol) net", value: net.map { EDXRoomFormat.counts($0) } ?? "–")) }
+        if showsNet { for (symbol, net) in zip(row.elements, row.net) { out.append(Number(name: "\(symbol) net", value: net.map { EDXRoomFormat.counts($0) } ?? "–")) } }
         return out
     }
 }
 
 struct EDXRegionTable: View {
     let rows: [EDXPins.Row]
+    var showsNet = true
     /// Sideways only where the panel around it scrolls up and down.
     var axes: Axis.Set = [.horizontal, .vertical]
     @Environment(\.roomyControls) private var isRoomy
@@ -92,7 +111,7 @@ struct EDXRegionTable: View {
                 Text("Pixels"); Text("Counts")
                 // The composition first: in a narrow pane the net counts are the ones to scroll to.
                 if hasComposition { ForEach(elements, id: \.self) { Text("\($0) at%") } }
-                ForEach(elements, id: \.self) { Text("\($0) net") }
+                if showsNet { ForEach(elements, id: \.self) { Text("\($0) net") } }
             }
             .font(headerFont.weight(.semibold)).foregroundStyle(.secondary)
             Divider().gridCellUnsizedAxes(.horizontal)
@@ -124,12 +143,14 @@ struct EDXRegionTable: View {
                                 .accessibilityIdentifier("edx.regionTable.\(row.pin.name).\(symbol).at")
                         }
                     }
-                    ForEach(Array(elements.enumerated()), id: \.offset) { i, symbol in
-                        let net = row.net[i]
-                        Text(net.map { EDXRoomFormat.counts($0) } ?? "–").monospacedDigit()
-                            .accessibilityLabel("\(row.pin.name) \(symbol) net counts")
-                            .accessibilityValue(net.map { String(format: "%.0f", $0) } ?? "")
-                            .accessibilityIdentifier("edx.regionTable.\(row.pin.name).\(symbol).net")
+                    if showsNet {
+                        ForEach(Array(elements.enumerated()), id: \.offset) { i, symbol in
+                            let net = row.net[i]
+                            Text(net.map { EDXRoomFormat.counts($0) } ?? "–").monospacedDigit()
+                                .accessibilityLabel("\(row.pin.name) \(symbol) net counts")
+                                .accessibilityValue(net.map { String(format: "%.0f", $0) } ?? "")
+                                .accessibilityIdentifier("edx.regionTable.\(row.pin.name).\(symbol).net")
+                        }
                     }
                 }
                 .font(font)

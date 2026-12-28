@@ -86,6 +86,8 @@ struct EDXMapsBlock: View {
     @Bindable var state: EDXRoomState
     /// The app's marks over a tile (`EDXRoomActions.mapOverlay`); nil draws nothing.
     var overlay: ((_ tileID: String, _ context: MapTileOverlayContext) -> AnyView)? = nil
+    /// Under a finger: the elements as chips above the picture.
+    var showsElements = true
 
     @Environment(\.roomyControls) private var isRoomy
 
@@ -106,7 +108,7 @@ struct EDXMapsBlock: View {
                     .accessibilityIdentifier("edx.noMaps")
             } else {
                 // Under a finger the elements are chips over one large picture; the maps side by side are a press away.
-                if isRoomy { EDXElementChips(scan: scan, width: nx, tiles: tiles, state: state) }
+                if isRoomy, showsElements { EDXElementChips(scan: scan, width: nx, tiles: tiles, state: state) }
                 AnchoredMapsBlock(anchor: composition.anchor, items: isRoomy && !state.showsEachMap ? [] : composition.rest,
                                   aspect: CGFloat(max(nx, 1)) / CGFloat(max(ny, 1)), storageKey: "edx.mapsSplit",
                                   solo: $state.soloTile, soloEnabled: false) { item, size, isAnchor in

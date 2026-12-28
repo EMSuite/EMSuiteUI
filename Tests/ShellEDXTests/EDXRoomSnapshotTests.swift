@@ -147,6 +147,39 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
         await checkSettings("density-settings", session)
     }
 
+    /// Two regions kept: they are compared by at%, and the only net counts on screen are the fit's.
+    @MainActor func testTwoRegions() async throws {
+        try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set")
+        let session = await openRoom()
+        session.drawEllipse(PixelRect(x0: 45, y0: 26, x1: 59, y1: 40))
+        await session.settled()
+        XCTAssertEqual(session.pinRows.count, 2)
+        let room = EDXRoom(session: session, state: EDXRoomState(), actions: EDXRoomActions(report: { _ in }, present: { _ in }), openExtensions: ["emd"])
+        #if os(macOS)
+        await check("room-regions", room, size: CGSize(width: 835, height: 780))
+        #else
+        await check("room-regions", room, size: CGSize(width: 820, height: 1060))
+        #endif
+    }
+
+    #if !os(macOS)
+    /// The room's public parts laid out by somebody else, as the iPad's window does: no pane, no tool strip, no hint of the room's own.
+    @MainActor func testTheRoomFromItsParts() async throws {
+        try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set")
+        let session = await openRoom(), state = EDXRoomState()
+        let actions = EDXRoomActions(report: { _ in }, present: { _ in })
+        let parts = VStack(spacing: 0) {
+            EDXMixElements(session: session, state: state)
+            EDXMixPicture(session: session, state: state, actions: actions).frame(height: 420)
+            EDXSpectrumPicture(session: session, state: state, showsHeader: false).frame(height: 240)
+            Text(state.sentence(for: session).text).padding()
+            EDXResults(session: session)
+        }
+        .edxRoomLife(session: session, state: state, actions: actions, openExtensions: ["emd"])
+        await check("room-parts", parts, size: CGSize(width: 820, height: 1060))
+    }
+    #endif
+
     @MainActor func testTheSettings() async throws {
         try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set")
         await checkSettings("settings", await openRoom())

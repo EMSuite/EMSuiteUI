@@ -137,7 +137,7 @@ public struct RegionDrawingLayer: View {
     private static let vertexSize: CGFloat = 7
     private static let firstVertexSize: CGFloat = 11
     private var closeRadius: CGFloat { isRoomy ? RegionReach.touch : RegionReach.closing }
-    private var handleSize: CGFloat { isRoomy ? 11 : 7 }
+    private var handleSize: CGFloat { isRoomy ? 12 : 7 }
     private var handleRadius: CGFloat { isRoomy ? RegionReach.touch : RegionReach.handle }
 
     /// The set with the region being edited at its dragged geometry.
@@ -183,8 +183,8 @@ public struct RegionDrawingLayer: View {
                 RegionOverlay(set: shownSet, scanWidth: scanWidth, scanHeight: scanHeight, pixel: pointer, strokeScale: 1 / view.zoom)
                 if let region = shownSelected {
                     ForEach(Array(RegionEditing.handles(of: region.geometry).enumerated()), id: \.offset) { _, h in
-                        Rectangle().fill(.white).frame(width: handleSize / view.zoom, height: handleSize / view.zoom)
-                            .overlay { Rectangle().stroke(.black.opacity(0.7), lineWidth: 1 / view.zoom) }
+                        RegionHandleMark(color: region.color.color, isRoomy: isRoomy, zoom: view.zoom)
+                            .frame(width: handleSize / view.zoom, height: handleSize / view.zoom)
                             .position(x: h.point.x * sx, y: h.point.y * sy).allowsHitTesting(false)
                     }
                 }
@@ -338,4 +338,22 @@ public struct RegionDrawingLayer: View {
     private struct Converted { var start: CGPoint; var location: CGPoint; var translation: CGSize }
 
     private func clamp(_ p: CGPoint, _ size: CGSize) -> CGPoint { CGPoint(x: min(max(p.x, 0), size.width), y: min(max(p.y, 0), size.height)) }
+}
+
+/// A handle of the selected region: under a finger the one every picture has, white with the mark's own colour in it (`PictureCanvas`); for
+/// a pointer the small square.
+private struct RegionHandleMark: View {
+    let color: Color
+    let isRoomy: Bool
+    let zoom: CGFloat
+
+    var body: some View {
+        if isRoomy {
+            Circle().fill(.white)
+                .overlay { Circle().stroke(.black.opacity(PictureLook.edgeOpacity), lineWidth: PictureLook.onScreen(1, zoom: zoom)) }
+                .overlay { Circle().fill(color).scaleEffect(0.5) }
+        } else {
+            Rectangle().fill(.white).overlay { Rectangle().stroke(.black.opacity(0.7), lineWidth: 1 / zoom) }
+        }
+    }
 }

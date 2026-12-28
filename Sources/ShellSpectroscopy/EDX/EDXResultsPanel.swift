@@ -62,6 +62,7 @@ struct EDXResultsPanel: View {
         let isFitting = session.isFitting
         let isChecking = session.isChecking
         let autoID = session.autoID
+        let regions = EDXRegionRows(session.pinRows, resultsOf: fit == nil && rows.isEmpty ? nil : session.selectedPin?.id, hasFit: fit != nil)
         VStack(spacing: 0) {
             header(fit: fit, isFitting: isFitting)
                 .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding)
@@ -71,7 +72,7 @@ struct EDXResultsPanel: View {
             Group {
                 if isRoomy, fit != nil || !rows.isEmpty {
                     // One scroll for the results and the regions: with two, each cut the other's rows in half.
-                    ScrollView { if isStacked { stacked(fit: fit, rows: rows) } else { listed(fit: fit, rows: rows) } }
+                    ScrollView { if isStacked { stacked(fit: fit, rows: rows, regions: regions) } else { listed(fit: fit, rows: rows, regions: regions) } }
                         .scrollBounceBehavior(.basedOnSize)
                         // More rows under the edge: the bar shows once, without a touch.
                         .scrollIndicatorsFlash(trigger: session.pinRows.count)
@@ -86,13 +87,18 @@ struct EDXResultsPanel: View {
                 }
             }
             .frame(maxHeight: .infinity)
-            if !session.pinRows.isEmpty, !isRoomy || (fit == nil && rows.isEmpty) {
-                // The regions, one row each: a result of the same standing as the composition (it was a tab of its own). In the pane of a
-                // window 1280 pt wide three elements and a region are in sight together.
-                Divider()
-                EDXRegionTable(rows: session.pinRows)
-                    .frame(height: regionsHeight(session.pinRows.count))
-                if fit != nil { regionsNote }
+            if !isRoomy || (fit == nil && rows.isEmpty) {
+                if let only = regions.only {
+                    Divider()
+                    regionSize(only)
+                } else if !regions.listed.isEmpty {
+                    // The regions, one row each: a result of the same standing as the composition (it was a tab of its own). In the pane of a
+                    // window 1280 pt wide three elements and a region are in sight together.
+                    Divider()
+                    EDXRegionTable(rows: regions.listed, showsNet: regions.showsNet)
+                        .frame(height: regionsHeight(regions.listed.count))
+                    if fit != nil { regionsNote }
+                }
             }
             if let failure {
                 InspectorWarning(failure, systemImage: "xmark.octagon.fill")
@@ -162,7 +168,7 @@ struct EDXResultsPanel: View {
 
     private var hasRegionComposition: Bool { session.pinRows.contains { $0.atomicPercent != nil } }
 
-    /// The regions' numbers are of each line's window and the results' of the fit: two numbers for one element, so the title says why.
+    /// The regions' numbers are of each line's window and the results' of the fit, so the title says it.
     private func regionsTitle(fit: PooledQuantification?) -> some View {
         Text(fit != nil ? "Regions. " + EDXRoomFormat.regionsSource(hasComposition: hasRegionComposition) : "Regions")
             .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -180,32 +186,44 @@ struct EDXResultsPanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func listed(fit: PooledQuantification?, rows: [EDXWindowRow]) -> some View {
+    /// The only region's pixels and counts, under its own results.
+    private func regionSize(_ row: EDXPins.Row) -> some View {
+        Text(EDXRoomFormat.regionSize(row))
+            .font(isRoomy ? .callout : .caption).monospacedDigit().foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, isRoomy ? 8 : 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("edx.region.size")
+    }
+
+    private func listed(fit: PooledQuantification?, rows: [EDXWindowRow], regions: EDXRegionRows) -> some View {
         VStack(spacing: 0) {
             if let fit {
                 EDXResultGrid(titles: ["Net", "at%", "wt%"], rows: EDXResultRow.rows(of: EDXRoomFormat.fitRows(fit)), identifier: "edx.compositionTable", scrolls: false)
             } else {
                 EDXResultGrid(titles: ["Net counts"], rows: EDXResultRow.rows(of: rows), identifier: "edx.results.table", footer: Self.sigmaNote, scrolls: false)
             }
-            if !session.pinRows.isEmpty {
+            if let only = regions.only { regionSize(only) }
+            if !regions.listed.isEmpty {
                 // Its own first column names it; the note stands under the rows, so that a short pane shows a region and not only titles.
                 Divider()
-                EDXRegionTable(rows: session.pinRows, axes: .horizontal)
+                EDXRegionTable(rows: regions.listed, showsNet: regions.showsNet, axes: .horizontal)
                 if fit != nil { regionsNote }
             }
         }
     }
 
-    private func stacked(fit: PooledQuantification?, rows: [EDXWindowRow]) -> some View {
+    private func stacked(fit: PooledQuantification?, rows: [EDXWindowRow], regions: EDXRegionRows) -> some View {
         VStack(spacing: 0) {
             if let fit {
                 EDXResultStack(titles: ["Net", "at%", "wt%"], rows: EDXResultRow.rows(of: EDXRoomFormat.fitRows(fit)), identifier: "edx.compositionTable")
             } else {
                 EDXResultStack(titles: ["Net counts"], rows: EDXResultRow.rows(of: rows), identifier: "edx.results.table", footer: Self.sigmaNote)
             }
-            if !session.pinRows.isEmpty {
+            if let only = regions.only { regionSize(only) }
+            if !regions.listed.isEmpty {
                 regionsTitle(fit: fit)
-                EDXRegionStack(rows: session.pinRows)
+                EDXRegionStack(rows: regions.listed, showsNet: regions.showsNet)
             }
         }
     }

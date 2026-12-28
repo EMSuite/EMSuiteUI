@@ -64,6 +64,9 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   in the same colours what each map is summed over; the maps side by side are a press away. The spectrum and the results share one
   place where the window is too narrow for both. The tool strip and the zoom buttons stop growing at `xxxLarge` and show large under a
   long press; the sentence over the maps takes the lines it needs. Seen in test pictures from the Simulator, not yet in an app.
+- The EDS room in parts (`EDXRoomParts`), for a window with its own frame: `EDXMixPicture`, `EDXMixElements`, `EDXSpectrumPicture`, `EDXResults`,
+  `EDXRoomSettings` and `EDXRoomState.sentence(for:)`, with `edxRoomLife` once on the view that stays. The results list the regions only where
+  they add something: the only region's pixels and counts stand under its own results, several are compared by at%.
 - The shared EDS room (`ShellEDXModel` and `EDXRoom` in `ShellSpectroscopy`, 0.4.0): the model and session (`EDXSession`, regions,
   pins, maps, exports) that both apps showed as copies; each app passes `EDXRoomHost`, `EDXRoomActions` and its Open panel
   extensions. Results name the kept region, carry the whole value and its sigma, and say no "unvalidated"; the typed-k and
