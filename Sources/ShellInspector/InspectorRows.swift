@@ -905,6 +905,8 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
     let format: Format
     var unit: String?
     var prompt: String
+    /// What an emptied field does; nil puts the last value back.
+    var onClear: (() -> Void)?
     let onCommit: (Value) -> Void
 
     public init(
@@ -913,6 +915,7 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
         format: Format,
         unit: String? = nil,
         prompt: String = "Not set",
+        onClear: (() -> Void)? = nil,
         onCommit: @escaping (Value) -> Void
     ) {
         self.title = title
@@ -920,13 +923,14 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
         self.format = format
         self.unit = unit
         self.prompt = prompt
+        self.onClear = onClear
         self.onCommit = onCommit
     }
 
     public var body: some View {
         HStack(spacing: 6) {
-            NumberEntryField(title: title, value: value, format: format, prompt: prompt) {
-                if let entered = $0 { onCommit(entered) }
+            NumberEntryField(title: title, value: value, format: format, prompt: prompt, emptyClears: onClear != nil) {
+                if let entered = $0 { onCommit(entered) } else { onClear?() }
             }
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)

@@ -590,7 +590,7 @@ public final class EDXSession {
             if now[keyPath: field] != opened[keyPath: field] { m[keyPath: field] = now[keyPath: field] }
         }
         take(\.estimator); take(\.background); take(\.polynomialOrder); take(\.lockEnergyAxis); take(\.fitToKeV)
-        take(\.absorptionCorrection); take(\.thickness); take(\.beamEnergyKeV); take(\.sigmaK)
+        take(\.absorptionCorrection); take(\.thickness); take(\.densityGPerCm3); take(\.beamEnergyKeV); take(\.sigmaK)
         let isKKept = switch now.kFactorSource {
         case .computed: opened.kFactorSource == .computed && kept.kFactorSource == .typed && !kept.typedK.isEmpty
         case .typed where now.typedK.isEmpty: kept.kFactorSource == .typed || (opened.kFactorSource == .typed && opened.typedK.isEmpty)

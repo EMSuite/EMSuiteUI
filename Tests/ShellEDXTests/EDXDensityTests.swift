@@ -1,0 +1,120 @@
+//
+//  EDXDensityTests.swift
+//  Role: the typed density of the absorption correction in the EDS room (EMSuiteUI#380), on a planted oxide. The numbers of the correction are
+//        SpectroKit's (TypedDensityTests there, against exSpy); here is that the typed number reaches the fit, the maps, the export and the kept
+//        work, and that the room says which density was taken.
+//
+
+import XCTest
+import SpectroCore
+import SpectroEDX
+@testable import ShellEDXModel
+@testable import ShellSpectroscopy
+
+nonisolated final class EDXDensityTests: XCTestCase {
+    /// Two pixels of a noise-free Mg-O spectrum on a low background, with a detector the correction can use.
+    private static func oxide() -> LoadedSpectrumImage {
+        let channels = 1024, offset = -0.2, scale = 0.01, sigma = 0.035
+        let counts: [UInt32] = (0 ..< channels).map { channel in
+            let energy = offset + Double(channel) * scale
+            guard energy > 0.1 else { return 0 }
+            let lines = [(0.525, 60_000.0), (1.254, 100_000.0)].reduce(0) { sum, line in
+                let away = (energy - line.0) / sigma
+                return sum + line.1 * scale / (sigma * (2 * Double.pi).squareRoot()) * exp(-away * away / 2)
+            }
+            return UInt32((lines + 60 * exp(-energy / 4)).rounded())
+        }
+        var meta = SpectrumImageMetadata(fileName: "MgO.emd", filePath: "/data/MgO.emd", scanWidth: 2, scanHeight: 1, channelCount: channels,
+                                         energyOffsetEV: offset * 1000, energyDispersionEV: scale * 1000)
+        meta.origin = .veloxEMD
+        meta.beamEnergyKeV = 200
+        meta.alphaTiltDegrees = 0; meta.betaTiltDegrees = 0
+        meta.detectors = [45.0, 135, 225, 315].enumerated().map {
+            SpectrumDetectorSegment(name: "Segment \($0.offset + 1)", azimuthDegrees: $0.element, elevationDegrees: 18, solidAngle: 0.2)
+        }
+        return LoadedSpectrumImage(image: DenseSpectrumImage(ny: 1, nx: 2, channels: channels, counts: counts + counts), metadata: meta,
+                                   energyAxis: EnergyAxis(offset: offset, scale: scale, size: channels), scanImage: [10, 20])
+    }
+
+    /// Mg and O fitted in a film of 100 nm, without a density.
+    @MainActor private func openRoom() async throws -> EDXSession {
+        let session = EDXSession(host: .test)
+        await session.bind(Self.oxide()).value
+        await session.settled()
+        for pick in session.picks where !["Mg", "O"].contains(pick.symbol) { session.toggle(pick.symbol) }
+        for symbol in ["Mg", "O"] where !session.picks.contains(where: { $0.symbol == symbol }) { session.toggle(symbol) }
+        session.changeMethod { $0.thickness = .init(nanometres: 100, sigmaNanometres: 0) }
+        await session.quantify()?.value
+        await session.settled()
+        return session
+    }
+
+    @MainActor private func oxygen(_ session: EDXSession) throws -> Double {
+        try XCTUnwrap(session.fit?.rows.first { $0.element == "O" }?.atomicPercent, session.fitFailure ?? "no at%")
+    }
+
+    /// The kit's warning asks for the density; once it is typed the warning goes, the correction grows and the room says which density was taken.
+    @MainActor func testTheWarningGoesOnceADensityIsTyped() async throws {
+        let session = try await openRoom()
+        var fit = try XCTUnwrap(session.fit, session.fitFailure ?? "no fit")
+        let warning = try XCTUnwrap(EDXRoomFormat.densityCaveat(fit), "\(fit.absorption) \(fit.warnings)")
+        XCTAssertTrue(fit.warnings.contains(warning))
+        XCTAssertNil(EDXRoomFormat.absorptionCaveat(fit), "the correction itself was applied")
+        let mean = try XCTUnwrap(EDXRoomFormat.density(of: fit))
+        XCTAssertFalse(mean.isTyped)
+        XCTAssertLessThan(try XCTUnwrap(Double(mean.text)), 1.74, "O as a gas pulls the mean below Mg's own density")
+        let before = try oxygen(session)
+
+        session.changeMethod { $0.densityGPerCm3 = 3.58 }
+        await session.settled()
+        fit = try XCTUnwrap(session.fit, session.fitFailure ?? "no fit")
+        XCTAssertNil(EDXRoomFormat.densityCaveat(fit))
+        XCTAssertFalse(fit.warnings.contains { $0.contains("density") }, "\(fit.warnings)")
+        XCTAssertEqual(EDXRoomFormat.densityUsed(fit, locale: Locale(identifier: "de_DE")), "3,58 g/cm³ typed")
+        XCTAssertGreaterThan(try oxygen(session), before, "O is absorbed most, so more of it comes back")
+        XCTAssertTrue(try XCTUnwrap(session.resultsCSV).contains("density 3.58 g/cm³ (typed)"), "the export states it")
+        XCTAssertEqual(fit.method.densityGPerCm3, 3.58)
+
+        session.changeMethod { $0.densityGPerCm3 = nil }
+        await session.settled()
+        XCTAssertEqual(try oxygen(session), before, "cleared: the elements' mean again")
+    }
+
+    /// The maps take the density of the results, and their footer says so.
+    @MainActor func testTheMapsTakeTheTypedDensity() async throws {
+        let session = try await openRoom()
+        session.setMapMode(.atomic)
+        await session.settled()
+        func oxygenMap() throws -> Double {
+            let maps = try XCTUnwrap(session.quantMaps)
+            return maps.atomicPercent[try XCTUnwrap(maps.elements.firstIndex(of: "O"))][0]
+        }
+        let before = try oxygenMap()
+        XCTAssertTrue(try XCTUnwrap(session.shownTiles.first?.footer).contains("density: weight mean of each pixel's elements"))
+        session.changeMethod { $0.densityGPerCm3 = 3.58 }
+        await session.settled()
+        XCTAssertTrue(try XCTUnwrap(session.shownTiles.first?.footer).contains("density 3.58 g/cm³ (typed)"))
+        XCTAssertGreaterThan(try oxygenMap(), before)
+    }
+
+    /// Kept with the file, and a density typed before the kept work arrives is not lost to it.
+    @MainActor func testTheDensityIsKeptWithTheWork() async throws {
+        let first = try await openRoom()
+        let without = try XCTUnwrap(first.work)
+        first.changeMethod { $0.densityGPerCm3 = 3.58 }
+        await first.settled()
+        let restored = EDXSession(host: .test)
+        await restored.bind(Self.oxide(), restoring: first.work).value
+        await restored.settled()
+        XCTAssertEqual(restored.method.densityGPerCm3, 3.58)
+
+        let image = Self.oxide(), late = EDXSession(host: .test)
+        await late.bind(image).value
+        await late.settled()
+        late.changeMethod { $0.densityGPerCm3 = 3.6 }
+        XCTAssertTrue(late.complete(from: without, on: image))
+        await late.settled()
+        XCTAssertEqual(late.method.thickness?.nanometres, 100, "the kept work's")
+        XCTAssertEqual(late.method.densityGPerCm3, 3.6, "typed since the file opened")
+    }
+}

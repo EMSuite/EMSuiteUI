@@ -203,8 +203,14 @@ package nonisolated enum EDXQuantMaps {
                 do {
                     let angle = try EDXQuantification.takeOffDegrees(metadata: metadata)
                     setup.absorption = EDXAbsorptionSetting(takeOffDegrees: angle, lineEnergiesKeV: energies)
-                    if case .cliffLorimer(let ks, _) = setup.method { setup.method = .cliffLorimer(kFactors: ks, thicknessNm: thickness) }
                     absorptionText = "absorption applied (take-off \(String(format: "%.1f", angle))°, one angle)"
+                    // Zeta factors and cross sections measure the mass thickness, so only Cliff-Lorimer takes a thickness and a density.
+                    if case .cliffLorimer(let ks, _) = setup.method {
+                        setup.method = .cliffLorimer(kFactors: ks, thicknessNm: thickness)
+                        setup.densityGPerCm3 = positive(method.densityGPerCm3)
+                        absorptionText += setup.densityGPerCm3.map { ", density \(String(format: "%.4g", $0)) g/cm\u{00B3} (typed)" }
+                            ?? ", density: weight mean of each pixel's elements"
+                    }
                 } catch {
                     absorptionText = "absorption not applied: " + ((error as? LocalizedError)?.errorDescription ?? "\(error)")
                 }

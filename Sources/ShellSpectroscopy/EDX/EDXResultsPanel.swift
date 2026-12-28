@@ -303,7 +303,7 @@ private struct FitFooter: View {
         if let fit {
             if let why = fit.abundanceRefusal, !fit.hasAbundance { out.append("at% not computed: \(why)") }
             if let caveat = fit.abundanceCaveat { out.append("at% caveat: \(caveat)") }
-            out += fit.warnings
+            out += fit.warnings.filter { $0 != caveat }
         }
         if let autoID { out += autoID.suspects + autoID.excesses + autoID.uncorroborated }
         return out
@@ -318,7 +318,9 @@ private struct FitFooter: View {
     var body: some View {
         // In sight, not only among the notes: it can be as large as the error of the k-factors and always goes one way. A line of its own
         // took the regions' rows in a low pane, and in the largest text the whole table.
-        let caveat = fit.flatMap { EDXRoomFormat.absorptionCaveat($0) }
+        let uncorrected = fit.flatMap { EDXRoomFormat.absorptionCaveat($0) }
+        let caveat = uncorrected ?? fit.flatMap { EDXRoomFormat.densityCaveat($0) }
+        let density = fit.flatMap { EDXRoomFormat.densityUsed($0) }
         let notes = Self.notes(of: fit, autoID: autoID, caveat: caveat)
         Button { open.toggle() } label: {
             HStack(spacing: 6) {
@@ -326,7 +328,7 @@ private struct FitFooter: View {
                 // The notes before the fit's quality where there is no room for both: the popover has it.
                 if let caveat {
                     Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
-                    let short = EDXRoomFormat.shortAbsorptionCaveat(caveat)
+                    let short = uncorrected.map { EDXRoomFormat.shortAbsorptionCaveat($0) } ?? EDXRoomFormat.shortDensityCaveat(density)
                     ViewThatFits(in: .horizontal) {
                         Text([short, count, summary].compactMap { $0 }.joined(separator: " · "))
                         Text([short, count].compactMap { $0 }.joined(separator: " · "))
@@ -335,8 +337,9 @@ private struct FitFooter: View {
                     }
                 } else {
                     ViewThatFits(in: .horizontal) {
-                        Text([count, summary].compactMap { $0 }.joined(separator: " · "))
-                        Text(count ?? summary)
+                        Text([count, density, summary].compactMap { $0 }.joined(separator: " · "))
+                        Text([count, density ?? summary].compactMap { $0 }.joined(separator: " · "))
+                        Text(count ?? density ?? summary)
                     }
                 }
                 if isChecking { ProgressView().controlSize(.mini).accessibilityLabel("Checking the result") }

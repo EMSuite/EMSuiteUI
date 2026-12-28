@@ -194,6 +194,10 @@ private struct EDXToolsSection: View {
 }
 
 private struct EDXQuantificationSection: View {
+    private static let densityHelp = """
+    The specimen's own density, for the absorption correction (MgO 3.58). Without one the densities of the elements are averaged by weight, \
+    with O, N, F and Cl as gases: far off in an oxide or a nitride. It holds for the whole region and every pixel of the maps.
+    """
     let session: EDXSession
     @State private var showTypedK = false
     @State private var showFactors = false
@@ -278,6 +282,14 @@ private struct EDXQuantificationSection: View {
                     session.changeMethod { if let t = $0.thickness { $0.thickness = .init(nanometres: t.nanometres, sigmaNanometres: max(v, 0)) } }
                 }
                 .disabled(method.thickness == nil)
+            }
+            InspectorRow("Density", help: Self.densityHelp) {
+                OptionalNumericField(title: "Density", value: method.densityGPerCm3,
+                                     format: FloatingPointFormatStyle<Double>.number.precision(.significantDigits(1...6)), unit: "g/cm³", prompt: "Not set",
+                                     onClear: { session.changeMethod { $0.densityGPerCm3 = nil } }) { v in
+                    session.changeMethod { $0.densityGPerCm3 = v > 0 ? v : nil }
+                }
+                .accessibilityIdentifier("edx.density")
             }
             if let fit {
                 InspectorValueRow("Fit quality", EDXRoomFormat.fitQuality(fit))

@@ -226,6 +226,32 @@ public nonisolated enum EDXRoomFormat {
         caveat.split(separator: ":").count > 1 ? String(caveat.prefix { $0 != ":" }) : "Absorption not corrected"
     }
 
+    /// The density an applied absorption correction took. The kit says it only in words, at the end of `absorption`
+    /// ("…, density 3.58 g/cm³ (typed)"); nil where those words are not there.
+    static func density(of fit: PooledQuantification) -> (text: String, isTyped: Bool)? {
+        guard case .applied(let words) = fit.absorption, let found = words.firstMatch(of: /, density ([0-9.e+-]+) g\/cm³ \((typed)?/) else { return nil }
+        return (String(found.1), found.2 != nil)
+    }
+
+    /// The density beside the fit's quality: "3,58 g/cm³ typed", or that it is only the elements' mean.
+    static func densityUsed(_ fit: PooledQuantification, locale: Locale = .autoupdatingCurrent) -> String? {
+        density(of: fit).flatMap { used in
+            Double(used.text).map { "\(Num.sig($0, 4, locale: locale)) g/cm³ \(used.isTyped ? "typed" : "from the elements")" }
+        }
+    }
+
+    /// The kit's warning that the elements' mean density is wrong for this composition (O as a gas), or nil. It asks for the density, so the
+    /// line under the results shows it like the missing correction.
+    static func densityCaveat(_ fit: PooledQuantification) -> String? {
+        guard let used = density(of: fit), !used.isTyped else { return nil }
+        return fit.warnings.first { $0.contains("Type the specimen's density") }
+    }
+
+    /// The same in few words, with the density taken where it is known: "Type the density: 1,05 g/cm³ from the elements".
+    static func shortDensityCaveat(_ used: String?) -> String {
+        used.map { "Type the density: \($0)" } ?? "Type the density"
+    }
+
     static func absorptionCaveat(lines: [(element: String, keV: Double)], isComputedK: Bool) -> String {
         let soft = lines.filter { $0.keV < softLineKeV }.map(\.element)
         guard isComputedK, !soft.isEmpty, soft.count < lines.count else { return "Absorption in the specimen is not corrected." }

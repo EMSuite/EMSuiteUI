@@ -98,13 +98,14 @@ nonisolated final class EDXAgentToolsTests: XCTestCase {
         XCTAssertTrue(try call(door, "set_eds", ["continuum": "al_k_edge", "thickness_sigma_nm": 5]).refused, "no thickness yet")
         XCTAssertEqual(session.method, before, "a refused call changes nothing")
 
-        let set = try call(door, "set_eds", ["continuum": "al_k_edge", "beam_energy_kev": 120, "thickness_nm": 80, "thickness_sigma_nm": 5,
+        let set = try call(door, "set_eds", ["continuum": "al_k_edge", "beam_energy_kev": 120, "thickness_nm": 80, "thickness_sigma_nm": 5, "density_g_per_cm3": 3.58,
                                              "estimator": "poisson", "lock_axis": true, "fit_to_kev": 9, "absorption": false])
         XCTAssertFalse(set.refused, set.text)
         await session.settled()
         XCTAssertEqual(session.method.background, .empiricalWithAlEdge)
         XCTAssertEqual(session.beamEnergy, 120)
         XCTAssertEqual(session.method.thickness, QuantificationMethod.Thickness(nanometres: 80, sigmaNanometres: 5))
+        XCTAssertEqual(session.method.densityGPerCm3, 3.58)
         XCTAssertEqual(session.method.estimator, .poissonMaximumLikelihood)
         XCTAssertEqual(session.method.lockEnergyAxis, true)
         XCTAssertEqual(session.method.fitToKeV, 9)
@@ -112,11 +113,13 @@ nonisolated final class EDXAgentToolsTests: XCTestCase {
         let stated = try method(set)
         XCTAssertEqual(stated["continuum"] as? String, "al_k_edge")
         XCTAssertEqual(stated["fit_to_kev"] as? Double, 9)
+        XCTAssertEqual(stated["density_g_per_cm3"] as? Double, 3.58)
 
-        XCTAssertFalse(try call(door, "set_eds", ["beam_energy_kev": 0, "thickness_nm": 0, "fit_to_kev": 0, "lock_axis": false]).refused)
+        XCTAssertFalse(try call(door, "set_eds", ["beam_energy_kev": 0, "thickness_nm": 0, "density_g_per_cm3": 0, "fit_to_kev": 0, "lock_axis": false]).refused)
         await session.settled()
         XCTAssertNil(session.method.beamEnergyKeV, "back to the file's")
         XCTAssertNil(session.method.thickness)
+        XCTAssertNil(session.method.densityGPerCm3)
         XCTAssertNil(session.method.fitToKeV)
         XCTAssertNil(session.method.lockEnergyAxis)
         XCTAssertEqual(session.method.background, .empiricalWithAlEdge, "a setting not given stays")
