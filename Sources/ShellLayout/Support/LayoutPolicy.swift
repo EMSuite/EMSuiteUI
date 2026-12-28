@@ -130,7 +130,11 @@ public nonisolated enum LayoutPolicy {
     /// — a hundred hours in both fields. The toolbar's busy line draws the
     /// clock in a slot of this width (`ToolbarRunDisplay`). It was 116, measured
     /// on 2026-09-12 in the old status strip's 10 pt `caption2`.
+    #if os(macOS)
     public static let operationReadoutWidth: CGFloat = 124
+    #else
+    public static let operationReadoutWidth: CGFloat = 164   // the same line in iPad's larger subheadline: 161.8 pt
+    #endif
 
     /// About six digits. A numeric field is never as wide as its row.
     public static let numericFieldWidth: CGFloat = NumericFieldMetrics.width   // one value: ShellControls owns it, this forwards
@@ -192,11 +196,7 @@ public nonisolated enum LayoutPolicy {
     /// provenance line. A drag, a restored fraction or a window that shrank
     /// can no longer leave a header-only sliver. At the window's minimum
     /// height (640) the column keeps over 200 pt of canvas beside it.
-    #if os(macOS)
     public static let processAreaMinimumHeight: CGFloat = 140
-    #else
-    public static let processAreaMinimumHeight: CGFloat = 160   // the header is taller by 18
-    #endif
 
     /// A drag below this height closes the area — half the floor, so the
     /// bottom edge still hides it as it always did. The snap is live: it
@@ -215,7 +215,11 @@ public nonisolated enum LayoutPolicy {
     /// The glance's floor: its `memorychip` icon at the callout font (15 pt) and the label spacing: AX measured the icon-only glance at 22 pt (2026-11-14), plus 2. A constant, so no figure
     /// moves it (the constraint-loop rule). It was `compressibleSlotMinimum` (0): the infobar then gave the run slot the width the
     /// icon still drew in, and the icon lay under the run's Cancel at a narrow window (#139).
+    #if os(macOS)
     public static let statusGlanceMinimumWidth: CGFloat = 24
+    #else
+    public static let statusGlanceMinimumWidth: CGFloat = 32   // the icon at the largest text size the strip takes (`Infobar`)
+    #endif
 
     /// The infobar's give-way order (Paul, 2026-11-14): the status words keep their width longest (truncating with … only when
     /// nothing else is left), then the run's numbers, then the memory glance. Idle, the "Last run" line gives way with the glance.
@@ -229,7 +233,11 @@ public nonisolated enum LayoutPolicy {
     /// `OperationMetricsFormat.runLine` produces, "9,999,999 / 9,999,999 ·
     /// 9999.9 positions/s · 5999:59 · ETA 5999:59", is 390.5 pt at the
     /// callout font's monospaced digits; `StatusBarMetricsTests` sweeps it.
+    #if os(macOS)
     public static let runReadoutWidth: CGFloat = 396
+    #else
+    public static let runReadoutWidth: CGFloat = 510   // the same line in iPad's larger callout: 504.5 pt
+    #endif
 
     /// The inspector's rhythm (labels take their own width — no label column).
     public static let inspectorRowSpacing: CGFloat = 6

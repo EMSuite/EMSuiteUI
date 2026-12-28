@@ -737,14 +737,20 @@ private struct RoomyButtons: ViewModifier {
 /// grows with its label.
 private struct RoomyBorderedButtonStyle: PrimitiveButtonStyle {
     /// With the bordered style's own padding above and below, a 44-pt button.
+    #if os(macOS)
     static let labelHeight: CGFloat = 32
+    static let size = ControlSize.large   // also for a button that asks for a small one: the target is the point of the density
+    #else
+    static let labelHeight: CGFloat = 30
+    static let size = ControlSize.regular   // iPad's large size pads by 15 pt, which makes the button 62 pt high
+    #endif
 
     func makeBody(configuration: Configuration) -> some View {
         Button(role: configuration.role, action: configuration.trigger) {
             configuration.label.frame(maxWidth: .infinity, minHeight: Self.labelHeight)
         }
         .buttonStyle(.bordered)
-        .controlSize(.large)   // also for a button that asks for a small one: the target is the point of the density
+        .controlSize(Self.size)
     }
 }
 
