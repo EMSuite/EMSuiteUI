@@ -191,7 +191,7 @@ nonisolated final class EDXWorkTests: XCTestCase {
         await session.quantify()?.value
         await session.settled()
         let work = try XCTUnwrap(session.work)
-        await session.restore(work)?.value
+        try await session.restore(work, on: XCTUnwrap(session.source))?.value
         XCTAssertEqual(session.intensitiesOnly, "SEM")
         await session.settled()
         XCTAssertTrue(try XCTUnwrap(session.fit).rows.allSatisfy { $0.atomicPercent == nil })
@@ -302,15 +302,15 @@ nonisolated final class EDXWorkTests: XCTestCase {
         await session.settled()
         XCTAssertEqual(read, [work])
         XCTAssertTrue(session.picks.contains { $0.symbol == "Mg" }, "precondition: a new file, with Auto ID")
-        await session.restore(work)?.value
+        try await session.restore(work, on: XCTUnwrap(session.source))?.value
         await session.settled()
         XCTAssertEqual(session.work, work)
         XCTAssertNil(session.workLeftOut)
         XCTAssertEqual(read.count, 1)
         session.close()
         XCTAssertEqual(read, [work, work])
-        await session.restore(work)?.value
-        XCTAssertNil(session.source, "nothing to restore onto")
+        XCTAssertNil(session.source)
+        XCTAssertNil(session.restore(work, on: EDXSessionTests.source()), "nothing to restore onto")
     }
 
     /// The file that is open, opened again, starts on what the app kept a moment before, not on what it had when the open was asked for.
@@ -388,7 +388,7 @@ nonisolated final class EDXWorkTests: XCTestCase {
 
     /// The app hears of each image once the room is on it, and gives its work back at once: `work` answers with it before the task has
     /// ended, so what the app writes meanwhile is not the empty room. A restore is no other image. Mutations: `onBind` called before the
-    /// room has begun, or by a restore too; the work set only when the task runs.
+    /// room has begun, or by a restore too; the work set only when the task runs; `bind` answering with the start that was replaced.
     @MainActor func testTheAppHearsOfTheImageAndGivesItsWork() async throws {
         let first = await openRoom()
         first.toggle("Cu")
@@ -401,14 +401,31 @@ nonisolated final class EDXWorkTests: XCTestCase {
             bound += 1
             XCTAssertTrue(session.source === source)
             XCTAssertNil(session.work)
-            restoring = session.restore(work)
+            restoring = session.restore(work, on: source)
             XCTAssertEqual(session.work, work)
         }
-        await session.bind(EDXSessionTests.source()).value
-        await restoring?.value
+        let opening = session.bind(EDXSessionTests.source())
+        XCTAssertEqual(opening, restoring, "the caller of the open waits for the restored room, not for the start it replaced")
+        await opening.value
+        XCTAssertFalse(session.spectrumCounts.isEmpty)
         await session.settled()
         XCTAssertEqual(bound, 1)
         XCTAssertEqual(session.work, work)
+    }
+
+    /// The app looks one file's work up while the person opens the next: the work stays off the other image. Mutation: `restore` not
+    /// comparing the image.
+    @MainActor func testWorkFoundTooLateStaysOffTheNextImage() async throws {
+        let first = await openRoom()
+        first.toggle("Cu")
+        let work = try stored(XCTUnwrap(first.work)), slow = EDXSessionTests.source(), next = EDXSessionTests.source()
+        let session = EDXSession(host: .test)
+        await session.bind(slow).value
+        await session.bind(next).value
+        XCTAssertNil(session.restore(work, on: slow))
+        await session.settled()
+        XCTAssertNil(session.work)
+        XCTAssertTrue(session.source === next)
     }
 
     /// Mutations: the elements kept; the app's hooks called, as for another image.
