@@ -18,8 +18,8 @@ public final class CanvasModel {
     /// The picture in pixels.
     public private(set) var image: CGSize
     public private(set) var pane: CGSize = .zero
-    /// The image point under a hovering pointer or Pencil, for a readout; nil when none hovers over the picture.
-    public private(set) var hover: CGPoint?
+    /// A pointer or the Pencil hovering over the picture; nil beside it.
+    public private(set) var hover: CanvasHover?
     /// Called when a gesture, a key or an action has changed the marks: the place for undo and saving.
     @ObservationIgnored public var onChange: ((CanvasChange) -> Void)?
 
@@ -67,7 +67,7 @@ public final class CanvasModel {
     public var geometry: CanvasGeometry { CanvasGeometry(image: image, pane: pane, zoom: zoom.state) }
 
     /// The image point the touch works on, or the one under a hovering pointer: what a readout shows.
-    public var focus: CGPoint? { touch.focus(in: geometry) ?? hover }
+    public var focus: CGPoint? { touch.focus(in: geometry) ?? hover.flatMap { geometry.pixel(at: $0.location) } }
 
     // MARK: Changes without a touch
 
@@ -78,7 +78,18 @@ public final class CanvasModel {
 
     // MARK: Touches
 
-    public func began(_ contact: CanvasContact) {
+    public func handle(_ event: CanvasEvent) {
+        switch event {
+        case .began(let contact): began(contact)
+        case .moved(let contact): moved(contact)
+        case .ended(let contact): ended(contact)
+        case .cancelled(let contact): cancelled(contact)
+        case .corrected(let contact): touch.corrected(contact, in: geometry)
+        case .hovered(let hover): hovered(hover)
+        }
+    }
+
+    func began(_ contact: CanvasContact) {
         if contact.source == .finger { fingers.land(contact, whilePencilDraws: touch.contact?.source == .pencil) }
         let drawing = touch.contact
         let takes = touch.began(contact, in: geometry)
@@ -88,7 +99,7 @@ public final class CanvasModel {
         moveFingers()
     }
 
-    public func moved(_ contact: CanvasContact) {
+    func moved(_ contact: CanvasContact) {
         fingers.move(contact)
         touch.moved(contact, in: geometry)
         moveFingers()
@@ -96,7 +107,7 @@ public final class CanvasModel {
 
     /// Returns whether the touch changed a mark or the selection, so a double tap elsewhere can fit the picture.
     @discardableResult
-    public func ended(_ contact: CanvasContact) -> Bool {
+    func ended(_ contact: CanvasContact) -> Bool {
         fingers.move(contact)
         moveFingers()
         let selected = touch.selection
@@ -107,17 +118,17 @@ public final class CanvasModel {
         return change != nil || touch.selection != selected || touch.selection != nil
     }
 
-    public func cancelled(_ contact: CanvasContact) {
+    func cancelled(_ contact: CanvasContact) {
         touch.cancelled(contact)
         fingers.lift(contact.id)
         moveFingers()
     }
 
-    /// A pointer or a Pencil over the glass; nil when it leaves.
-    public func hovered(at point: CGPoint?) {
-        let pixel = point.flatMap { geometry.pixel(at: $0) }.flatMap { CGRect(origin: .zero, size: image).contains($0) ? $0 : nil }
-        if hover != pixel { hover = pixel }
-        zoom.pointer = point.map { CGPoint(x: $0.x - (pane.width - geometry.box.width) / 2, y: $0.y - (pane.height - geometry.box.height) / 2) }
+    private func hovered(_ next: CanvasHover?) {
+        let pixel = next.flatMap { geometry.pixel(at: $0.location) }
+        let over = pixel.map { CGRect(origin: .zero, size: image).contains($0) } ?? false
+        hover = over ? next : nil
+        zoom.pointer = next.map { CGPoint(x: $0.location.x - (pane.width - geometry.box.width) / 2, y: $0.location.y - (pane.height - geometry.box.height) / 2) }
     }
 
     /// The zoom changed by a button, a key, the wheel or a trackpad.

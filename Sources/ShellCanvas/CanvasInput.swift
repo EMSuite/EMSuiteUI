@@ -22,8 +22,8 @@ struct CanvasInput: View {
             .simultaneousGesture(TapGesture(count: 2).onEnded { if model.selection == nil, model.tool != .spot { fit() } })
             .onContinuousHover { phase in
                 switch phase {
-                case .active(let point): model.hovered(at: point)
-                case .ended: model.hovered(at: nil)
+                case .active(let point): model.handle(.hovered(CanvasHover(source: .pointer, location: point)))
+                case .ended: model.handle(.hovered(nil))
                 }
             }
             // A cancelled drag has no `onEnded`.
@@ -79,11 +79,14 @@ struct CanvasInput: UIViewRepresentable {
     }
 }
 
+/// The one place that reads the system's touches: it numbers them and hands them on as plain values.
 final class CanvasTouchView: UIView {
     var model: CanvasModel
     var fit: () -> Void = {}
     private var ids: [ObjectIdentifier: Int] = [:]
     private var nextID = 0
+    /// Which touch each estimate still to be corrected belongs to.
+    private var estimates: [Int: Int] = [:]
 
     init(model: CanvasModel) {
         self.model = model
@@ -119,14 +122,19 @@ final class CanvasTouchView: UIView {
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches {
+            guard let id = ids[ObjectIdentifier(touch)] else { continue }
             // The Pencil reports up to 240 points a second: a freehand outline takes them all.
-            let steps = touch.type == .pencil ? event?.coalescedTouches(for: touch) ?? [touch] : [touch]
-            for step in steps {
-                if var contact = contact(touch) {
-                    contact.location = step.preciseLocation(in: self)
-                    model.moved(contact)
-                }
-            }
+            for step in event?.coalescedTouches(for: touch) ?? [touch] { model.moved(contact(step, id: id)) }
+        }
+    }
+
+    /// The Pencil's radio values come a moment after the touch.
+    override func touchesEstimatedPropertiesUpdated(_ touches: Set<UITouch>) {
+        for touch in touches {
+            guard let index = touch.estimationUpdateIndex?.intValue, let id = estimates.removeValue(forKey: index) else { continue }
+            var contact = contact(touch, id: id)
+            contact.estimate = index
+            model.handle(.corrected(contact))
         }
     }
 
@@ -148,21 +156,35 @@ final class CanvasTouchView: UIView {
     }
 
     private func contact(_ touch: UITouch) -> CanvasContact? {
-        guard let id = ids[ObjectIdentifier(touch)] else { return nil }
+        ids[ObjectIdentifier(touch)].map { contact(touch, id: $0) }
+    }
+
+    private func contact(_ touch: UITouch, id: Int) -> CanvasContact {
         let source: CanvasContact.Source = switch touch.type {
         case .pencil: .pencil
         case .indirectPointer: .pointer
         default: .finger
         }
-        return CanvasContact(id: id, source: source, location: touch.preciseLocation(in: self))
+        var estimate: Int?
+        if let index = touch.estimationUpdateIndex?.intValue, !touch.estimatedPropertiesExpectingUpdates.isEmpty {
+            estimate = index
+            estimates[index] = id
+        }
+        let full = touch.maximumPossibleForce
+        return CanvasContact(id: id, source: source, location: touch.preciseLocation(in: self), time: touch.timestamp,
+                             pressure: full > 0 ? min(touch.force / full, 1) : 0, altitude: source == .pencil ? touch.altitudeAngle : .pi / 2,
+                             estimate: estimate)
     }
 
     // MARK: Pointer and trackpad
 
     @objc private func hover(_ recognizer: UIHoverGestureRecognizer) {
         switch recognizer.state {
-        case .began, .changed: model.hovered(at: recognizer.location(in: self))
-        default: model.hovered(at: nil)
+        case .began, .changed:
+            // Only the Pencil has a height.
+            let height = recognizer.zOffset
+            model.handle(.hovered(CanvasHover(source: height > 0 ? .pencil : .pointer, location: recognizer.location(in: self), height: height)))
+        default: model.handle(.hovered(nil))
         }
     }
 

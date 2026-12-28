@@ -11,21 +11,6 @@
 import CoreGraphics
 import Foundation
 
-public nonisolated struct CanvasContact: Equatable, Sendable {
-    public enum Source: Sendable { case finger, pencil, pointer }
-
-    public var id: Int
-    public var source: Source
-    /// In the pane's points.
-    public var location: CGPoint
-
-    public init(id: Int, source: Source, location: CGPoint) {
-        self.id = id
-        self.source = source
-        self.location = location
-    }
-}
-
 /// What a finished gesture did, for the app's document and its undo. Nothing is reported while a gesture runs.
 public nonisolated enum CanvasChange: Equatable, Sendable {
     case added(CanvasMark)
@@ -60,9 +45,17 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
         var action: Action
         /// The mark as it was; nil for a new one.
         var original: CanvasMark?
-        var path: [CGPoint] = []
+        /// The freehand path, or a dragged mark's first point.
+        var path: [Step] = []
         /// Whether the touch has moved far enough to be a drag, over the screen or, when the picture moves under it, over the picture.
         var isDrag = false
+    }
+
+    /// One point of a path, with what a later correction of it needs.
+    private struct Step: Equatable {
+        var pixel: CGPoint
+        var contact: CanvasContact
+        var pointsPerPixel: CGFloat
     }
 
     public init(marks: [CanvasMark] = [], tool: CanvasShape? = nil) {
@@ -112,7 +105,7 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
         active = action
         if case .draw = action.action, let shape = tool {
             let start = geometry.clamped(pixel)
-            active?.path = [start]
+            active?.path = [Step(pixel: start, contact: contact, pointsPerPixel: geometry.pointsPerPixel)]
             live = CanvasMark(shape: shape, points: shape == .spot || shape == .outline ? [start] : [start, start])
         } else {
             live = action.original
@@ -131,6 +124,21 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
     public mutating func pictureMoved(to geometry: CanvasGeometry) {
         noticeDrag(in: geometry)
         follow(in: geometry, extends: false)
+    }
+
+    /// The measured place of an estimated point. Once the touch has lifted, its mark stays as it is.
+    public mutating func corrected(_ contact: CanvasContact, in geometry: CanvasGeometry) {
+        guard let estimate = contact.estimate, let current = active, current.contact.id == contact.id,
+              let index = current.path.firstIndex(where: { $0.contact.estimate == estimate }) else { return }
+        let step = current.path[index]
+        let pixel = geometry.clamped(CGPoint(x: step.pixel.x + (contact.location.x - step.contact.location.x) / step.pointsPerPixel,
+                                             y: step.pixel.y + (contact.location.y - step.contact.location.y) / step.pointsPerPixel))
+        active?.path[index] = Step(pixel: pixel, contact: contact, pointsPerPixel: step.pointsPerPixel)
+        if live?.shape == .outline {
+            live?.points = active?.path.map(\.pixel) ?? []
+        } else if index == 0, live?.points.count == 2 {
+            live?.points[0] = pixel
+        }
     }
 
     /// Returns what the gesture did; nil when it did nothing to the marks (a tap that selects).
@@ -233,7 +241,7 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
 
     private mutating func noticeDrag(in geometry: CanvasGeometry) {
         guard let current = active, !current.isDrag else { return }
-        let origin = current.path.first.map(geometry.point(ofPixel:)) ?? current.start
+        let origin = (current.path.first?.pixel).map(geometry.point(ofPixel:)) ?? current.start
         let at = current.contact.location
         if hypot(at.x - origin.x, at.y - origin.y) >= Self.slop { active?.isDrag = true }
     }
@@ -258,8 +266,10 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
             case .line, .rectangle, .ellipse: mark.points[1] = inside
             case .outline:
                 guard extends else { return }
-                if self.active?.path.last != inside { self.active?.path.append(inside) }
-                mark.points = self.active?.path ?? []
+                if active.path.last?.pixel != inside {
+                    self.active?.path.append(Step(pixel: inside, contact: active.contact, pointsPerPixel: geometry.pointsPerPixel))
+                }
+                mark.points = self.active?.path.map(\.pixel) ?? []
             }
         case .handle(let index, _):
             guard active.isDrag, let original = active.original else { return }

@@ -35,6 +35,13 @@ public struct PictureCanvas<Picture: View>: View {
                 .accessibilityHidden(true)
             CanvasMarks(marks: model.touch.shown, selection: model.touch.live?.id ?? model.selection, geometry: geometry, color: color)
                 .accessibilityHidden(true)
+            // The pointer has the system's own; the Pencil's place is shown before it touches.
+            if let hover = model.hover, hover.source == .pencil, model.tool != nil, !model.touch.isActive {
+                Circle().strokedOnPicture(color).frame(width: 10, height: 10)
+                    .opacity(1 - 0.6 * hover.height)
+                    .position(hover.location)
+                    .accessibilityHidden(true)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
