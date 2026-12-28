@@ -405,12 +405,9 @@ struct EDXMapTileBusyBadge: View {
     var body: some View {
         HStack(spacing: 6) {
             ProgressView().controlSize(.small).accessibilityHidden(true)
-            Text(Self.text).font(.callout)
+            Text(Self.text)
         }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 8).padding(.vertical, 4)
-        .background(Color.black.opacity(0.7), in: Capsule())
-        .environment(\.colorScheme, .dark)
+        .picturePlate()
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("edx.mapTile.busy")
     }
