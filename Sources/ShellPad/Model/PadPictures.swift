@@ -291,7 +291,11 @@ public nonisolated enum PadPictureLayout {
         if main.kind == .spectrum { return arranged(slots, place(in: slots.count > 1 ? main.fit : free, atTop: true)) }
 
         let numbers = numbers(on: slots, keyed: keyed, isZoomed: true, in: layout)
-        guard slots.count > 1 else { return arranged(slots, nearest(to: corner, clearOf: numbers, in: free)) }
+        guard slots.count > 1 else {
+            // Not half on the picture's edge: a picture that ends under them has them in its own corner.
+            let isOnEdge = corner.intersects(main.fit) && !main.fit.insetBy(dx: -0.5, dy: -0.5).contains(corner) && isRoomy(main, for: buttons)
+            return arranged(slots, nearest(to: isOnEdge ? place(in: main.fit) : corner, clearOf: numbers, in: free))
+        }
         func isClear(_ place: CGRect, of pictures: [PadPictureSlot]) -> Bool {
             !(numbers + pictures.map(\.fit)).contains { $0.intersects(place) }
         }

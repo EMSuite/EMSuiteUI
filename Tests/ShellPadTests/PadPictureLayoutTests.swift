@@ -470,7 +470,12 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
                 for pictures in [[image], [map, pattern], [strip, pattern], [scan, mean]] {
                     let arrangement = PadPictureLayout.arrange(pictures, buttons: buttons, in: layout), slots = arrangement.slots, place = arrangement.zoomButtons
                     XCTAssertTrue(layout.free.holds(place), "\(window) \(pictures[0].id)")
-                    if pictures.count == 1 { XCTAssertEqual(place.maxX, layout.free.maxX - 10) }
+                    // In the area's corner, or in the picture's, never across the edge of a picture that could hold them.
+                    if pictures.count == 1 {
+                        let couldHold = slots[0].fit.width >= buttons.width + 20 && slots[0].fit.height >= 130
+                        XCTAssertTrue(!couldHold || slots[0].fit.holds(place) || place.isApart(from: slots[0].fit), "\(window) \(trayOpen) \(slots[0].fit) \(place)")
+                        XCTAssertTrue(place.maxX == layout.free.maxX - 10 || abs(place.maxX - slots[0].fit.maxX + 10) < 1e-6)
+                    }
                     if pictures.count > 1, slots[0].fit.height < 130, layout.free.height >= 180 { XCTAssertTrue(place.isApart(from: slots[0].fit), "\(window) \(pictures[0].id)") }
                     // Or in the row that was made for them, and on no picture.
                     if pictures.count > 1, slots[0].fit.height >= 130, slots[0].fit.width >= 330 {
