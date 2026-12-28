@@ -1038,7 +1038,95 @@ import Testing
         await settle(world)
     }
 
+    /// Two calls before the first has begun, as when the system hands over files one by one.
+    @Test func aChoiceThatWasOvertakenLeavesNothing() async {
+        let world = World(), app = App(world)
+        world.add(scans + "/a.dm4")
+        world.add(scans + "/b.dm4")
+        let model = model(world, app)
+        let stopped = model.open(world.pick(scans + "/a.dm4"))
+        model.stop()
+        await stopped?.value
+        #expect(!model.isWorking && model.rows.isEmpty)
+        let first = model.open(world.pick(scans + "/a.dm4")), second = model.open(world.pick(scans + "/b.dm4"))
+        await first?.value
+        await second?.value
+        #expect(model.rows.map(\.name) == ["b.dm4"] && !model.isWorking)
+        let other = model.recents.remember(LibraryFile(path: scans + "/a.dm4", bookmark: Data((scans + "/a.dm4").utf8)))
+        let row = model.open(other)
+        model.open(model.recents.files[1])   // back to the open one
+        await row?.value
+        #expect(!model.isWorking)
+        app.closeAll()
+        await settle(world)
+    }
+
+    @Test func aFileRemovedWhileItWaitsIsNotOpened() async {
+        let world = World(device: .mac, home: "/Users/a"), app = App(world)
+        for name in ["a", "b", "c"] { world.add("/Users/a/\(name).dm4") }
+        app.wait = .milliseconds(100)
+        let model = model(world, app, opensSeveral: true)
+        let opening = model.open(world.pick("/Users/a/a.dm4", "/Users/a/b.dm4", "/Users/a/c.dm4"))
+        for _ in 0..<500 where model.working?.stage != .opening { try? await Task.sleep(for: .milliseconds(1)) }
+        model.remove(model.recents.files[0].id)
+        await opening?.value
+        #expect(app.opened.map(\.url.lastPathComponent) == ["a.dm4", "c.dm4"])
+        app.closeAll()
+        await settle(world)
+    }
+
+    /// The empty window's page gives way to the picture; what it could not open is said by the panel that comes with it.
+    @Test func whatThePageCouldNotOpenIsSaidByThePanel() async {
+        let world = World(), app = App(world)
+        world.add(scans + "/a.dm4")
+        world.add(scans + "/s.mib")
+        let model = model(world, app)
+        let window = UUID(), another = UUID()
+        await model.open(world.pick(scans + "/a.dm4", scans + "/s.mib"), from: window)?.value
+        #expect(app.opened.count == 1)
+        #expect(model.hasMoreToSay(in: window) && !model.hasMoreToSay(in: another))
+        #expect(model.panelWish(for: window)?.isShown == true)
+        app.closeAll()
+        await settle(world)
+    }
+
     // MARK: What a file is read with
+
+    /// The header was thrown away and a corrected one saved in its place.
+    @Test(arguments: [LibraryPlace.Device.iPad, .mac], [true, false]) func aHeaderInTheTrashIsNeverRead(_ device: LibraryPlace.Device, _ hasNew: Bool) async {
+        let world = World(device: device), app = App(world)
+        world.add(scans + "/s.mib")
+        world.add(scans + "/s.hdr")
+        let folder = LibraryFolder(path: scans, bookmark: Data(scans.utf8))
+        let model = model(world, app, recents: LibraryRecents(contents: .init(folders: [folder]), device: device))
+        await model.open(world.pick(scans + "/s.mib", scans + "/s.hdr"))?.value
+        app.closeAll()
+        model.openFile = nil
+        world.restart()
+        world.move(scans + "/s.hdr", to: "/var/mobile/.Trash/s.hdr")
+        if hasNew { world.add(scans + "/s.hdr") }
+        await model.open(model.recents.files[0])?.value
+        #expect(app.opened.flatMap(\.partners).map(\.path) == (hasNew ? [scans + "/s.hdr"] : []))
+        if device == .iPad, !hasNew { #expect(app.opened.isEmpty && model.problems.count == 1) }
+        app.closeAll()
+        await settle(world)
+    }
+
+    /// `old.xml` is called `new.xml` now, and the app asks for its folder: the file looked for there is `new.xml`.
+    @Test func aRenamedFileIsLookedForUnderItsNewName() async {
+        let world = World(), app = App(world)
+        world.add(scans + "/old.xml")
+        let row = LibraryFile(path: scans + "/old.xml", bookmark: Data((scans + "/old.xml").utf8), kind: "4D-STEM scan", opened: Date())
+        let model = model(world, app, recents: LibraryRecents(contents: .init(files: [row]), device: .iPad))
+        world.move(scans + "/old.xml", to: scans + "/new.xml")
+        app.refusal = LibraryNeedsFolder("new.xml is read together with scan.raw.")
+        await model.open(row)?.value
+        app.refusal = nil
+        await model.open(model.rows[0], in: world.pick(scans)[0])?.value
+        #expect(model.problems.isEmpty && model.rows.map(\.name) == ["new.xml"])
+        app.closeAll()
+        await settle(world)
+    }
 
     /// Twelve other folders later, the pair's own is not remembered any more.
     @Test func aPairOutlivesItsFolderInTheList() async {
@@ -1177,6 +1265,58 @@ import Testing
     }
 
     // MARK: Pictures
+
+    /// Memory sticks repeat their names, and an app may finish a file that was stopped too late.
+    @Test func aRowNeverShowsAnotherFilesPicture() async throws {
+        let world = World(), app = App(world)
+        let folder = FileManager.default.temporaryDirectory.appending(path: "library-\(UUID())", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let pictures = LibraryPictures(folder: folder)
+        world.add(scans + "/a.dm4", bytes: 10)
+        world.add(scans + "/b.dm4", bytes: 10)
+        app.picture = LibraryPicture(png: Data([1]))
+        let model = model(world, app, pictures: pictures)
+        await model.open(world.pick(scans + "/a.dm4"))?.value
+        let id = try #require(model.openFile)
+        #expect(pictures.png(for: id) == Data([1]))
+        app.picture = nil
+        await model.open(world.pick(scans + "/a.dm4"))?.value
+        #expect(pictures.png(for: id) == Data([1]), "the same file keeps it")
+        world.add(scans + "/a.dm4", bytes: 999)
+        await model.open(world.pick(scans + "/a.dm4"))?.value
+        #expect(model.openFile == id && pictures.png(for: id) == nil, "written over")
+        // Find, stopped while the app is opening: it finishes all the same.
+        try pictures.save(Data([1]), for: id)
+        world.add(scans + "/b.dm4", bytes: 999)
+        var access: [LibraryAccess] = []
+        let late = LibraryModel(recents: model.recents, pictures: pictures, extensions: ["dm4"], sets: [], system: world.system, host: LibraryHost {
+            await Task.detached { try? await Task.sleep(for: .milliseconds(60)) }.value
+            access.append($0)
+            return LibraryOpened(kind: "TEM image")
+        })
+        let finding = late.find(late.recents.files[0], at: world.pick(scans + "/b.dm4")[0])
+        for _ in 0..<500 where late.working?.stage != .opening { try? await Task.sleep(for: .milliseconds(1)) }
+        late.stop()
+        await finding?.value
+        #expect(late.recents.files.map(\.name) == ["b.dm4"] && pictures.png(for: id) == nil)
+        for one in access { one.release() }
+        app.closeAll()
+        await settle(world)
+    }
+
+    /// The list can't be read at this launch; it is there at the next one, and its pictures with it.
+    @Test func picturesOutliveAListThatCannotBeRead() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "library-\(UUID())", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder.appending(path: "library.json", directoryHint: .isDirectory), withIntermediateDirectories: true)
+        let pictures = LibraryPictures(folder: folder.appending(path: "Pictures", directoryHint: .isDirectory)), id = UUID()
+        try pictures.save(Data([1]), for: id)
+        let world = World(), app = App(world)
+        _ = model(world, app, recents: LibraryRecents(store: LibraryStore(folder: folder)), pictures: pictures)
+        #expect(pictures.png(for: id) != nil)
+        _ = model(world, app, recents: LibraryRecents(device: .iPad), pictures: pictures)
+        #expect(pictures.png(for: id) == nil, "one that belongs to no file goes")
+    }
 
     @Test func aFileGetsItsFirstPictureAndThenTheAppsBetterOne() async throws {
         let world = World(), app = App(world)

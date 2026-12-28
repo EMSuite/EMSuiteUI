@@ -49,7 +49,8 @@ extension EnvironmentValues {
 }
 
 extension EnvironmentValues {
-    /// The window's part in the library, set by `.libraryPanel` for what it covers: `library.open(urls, from: libraryWindow)` for a drop.
+    /// The window's part in the library, set by `.libraryWindow()`, else by `.libraryPanel` for what it covers. For a drop:
+    /// `library.open(urls, from: libraryWindow)`.
     @Entry public var libraryWindow: UUID?
     /// Set by the panel, which stays while its library has the file picker open.
     @Entry var libraryIsPicking: Binding<Bool>?

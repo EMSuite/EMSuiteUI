@@ -159,7 +159,8 @@ public final class LibraryModel {
         self.examples = examples
         self.host = host
         door = LibraryDoor(system: system, sets: sets)
-        pictures?.keepOnly(Set(recents.files.map(\.id)))
+        // Pictures of a list that can't be read now belong to files all the same.
+        if recents.isLoaded { pictures?.keepOnly(Set(recents.files.map(\.id))) }
         recents.onForget = { pictures?.remove($0) }
     }
 
@@ -182,6 +183,9 @@ public final class LibraryModel {
     public func panelWish(for window: UUID?) -> LibraryPanelWish? {
         [wishes[window], wishes[nil]].compactMap(\.self).max { $0.number < $1.number }
     }
+
+    /// For a panel that has just come on screen: the last choice in its window left a file with something the matter.
+    func hasMoreToSay(in window: UUID) -> Bool { wishes[window]?.isShown == true && !isWorking && !problems.isEmpty }
 
     private func wish(_ isShown: Bool, in window: UUID?) {
         let last = wishes.values.map(\.number).max() ?? 0
@@ -222,11 +226,14 @@ public final class LibraryModel {
             // The others stand in the library before the first one opens: Stop, or an app that refuses it, leaves them there.
             let others = await model.reachOthers(picks.dropFirst(), than: first, turn: turn)
             guard model.turn == turn else { return }
+            let listed = Set(others.files.map(\.id)).intersection(model.recents.files.map(\.id))
             var opened = await model.run(first, turn: turn) { try await $0.reach(pick, folders: $1, id: $2.id, opened: $2.opened) }
             if model.host.opensSeveral {
-                // The app has a window or a tab for each. Files that were read with an earlier one are open already.
+                // The app has a window or a tab for each. Files that were read with an earlier one are open already; one that was in the list
+                // and is not any more was removed meanwhile.
                 for file in others.files where !opened.contains(file.path) {
                     guard model.turn == turn else { return }
+                    guard !listed.contains(file.id) || model.recents.file(file.id) != nil else { continue }
                     opened.formUnion(await model.run(file, turn: turn) { try await $0.reach($2, folders: $1) })
                 }
             }
@@ -256,6 +263,7 @@ public final class LibraryModel {
                 if let old { file = LibraryFile(id: old.id, path: file.path, bookmark: file.bookmark, partners: file.partners, bytes: file.bytes, opened: old.opened) }
                 file.kind = old?.kind ?? entry.kind
                 file.pictureIsCurve = old?.pictureIsCurve ?? entry.pictureIsCurve
+                dropPicture(ofFileReplacedBy: file)
                 files.append(file)
             } catch {
                 guard self.turn == turn else { continue }
@@ -310,9 +318,10 @@ public final class LibraryModel {
     @discardableResult
     public func find(_ file: LibraryFile, at url: URL) -> Task<Void, Never>? {
         let pick = LibraryGrouping.picks(from: [url], sets: door.sets).first ?? LibraryPick(url: url)
-        stop()
-        foundNames[file.id] = url.lastPathComponent
-        return start(keeping: file.id) { model, turn in await model.run(file, turn: turn) { try await $0.reach(pick, folders: $1, id: $2.id, opened: $2.opened) } }
+        return start(keeping: file.id) { model, turn in
+            model.foundNames[file.id] = url.lastPathComponent
+            await model.run(file, turn: turn) { try await $0.reach(pick, folders: $1, id: $2.id, opened: $2.opened) }
+        }
     }
 
     /// Choose Folder: the folder that holds the file and those it is read with. It is remembered, and the file opened.
@@ -320,7 +329,8 @@ public final class LibraryModel {
     public func open(_ file: LibraryFile, in folder: URL) -> Task<Void, Never>? {
         start(keeping: file.id) { model, turn in
             model.begin(file, .reaching)
-            let name = model.foundNames[file.id] ?? file.name
+            let name: String
+            if let found = model.foundNames[file.id] { name = found } else { name = await model.door.name(of: model.attempts[file.id] ?? file) }
             guard let there = await model.door.holds(folder, name: name) else {
                 guard model.turn == turn else { return }
                 model.end(file.id, .needsFolder(LibraryWords.wrongFolder(folder.lastPathComponent, name: name)))
@@ -360,7 +370,11 @@ public final class LibraryModel {
             newcomers = []
         }
         let turn = turn
-        let task = Task { await body(self, turn) }
+        let task = Task {
+            // Stopped, or another file chosen, before this one had begun.
+            guard self.turn == turn else { return }
+            await body(self, turn)
+        }
         self.task = task
         return task
     }
@@ -411,6 +425,8 @@ public final class LibraryModel {
     @discardableResult
     private func run(_ file: LibraryFile, turn: Int, reach: Reach) async -> Set<String> {
         begin(file, .reaching)
+        /// Known from here on: Stop forgets the name, and the app may finish all the same.
+        let isFound = foundNames[file.id] != nil
         var paths = Set<String>()
         do {
             var reached = try await reach(door, recents.folders, file)
@@ -453,13 +469,9 @@ public final class LibraryModel {
             reached.file.kind = opened.kind
             reached.file.opened = Date()
             reached.file.pictureIsCurve = opened.picture?.isCurve ?? file.pictureIsCurve
-            // Another file was found for this row: the old one's picture is not its picture.
             attempts[file.id] = nil
-            if foundNames.removeValue(forKey: file.id) != nil, let old = recents.file(file.id),
-               old.name != reached.file.name || old.bytes != nil && old.bytes != reached.file.bytes {
-                pictures?.remove([file.id])
-                pictureVersions[file.id, default: 0] += 1
-            }
+            foundNames[file.id] = nil
+            dropPicture(ofFileReplacedBy: reached.file, isFound: isFound)
             let kept = recents.remember(reached.file)
             newcomers.removeAll { $0.id == file.id || $0.id == kept.id }
             // Files of this one that were picked by themselves and asked for its folder are open with it now.
@@ -496,6 +508,16 @@ public final class LibraryModel {
     }
 
     // MARK: Pictures
+
+    /// Another file in a row, found for it or written over it, does not keep the old one's picture.
+    private func dropPicture(ofFileReplacedBy file: LibraryFile, isFound: Bool = false) {
+        guard let old = recents.file(file.id) ?? recents.files.first(where: { $0.path == file.path }) else { return }
+        // The same files with another size. Without the same files the size says nothing: half a pair is smaller than the pair.
+        let isRewritten = old.partners.map(\.path) == file.partners.map(\.path) && old.bytes != nil && file.bytes != nil && old.bytes != file.bytes
+        guard isRewritten || isFound && old.name != file.name else { return }
+        pictures?.remove([old.id])
+        pictureVersions[old.id, default: 0] += 1
+    }
 
     /// Gives a file a new picture: the app calls it when a result shows the file better than its first frame.
     public func setPicture(_ picture: LibraryPicture, for id: UUID) {

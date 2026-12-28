@@ -118,8 +118,10 @@ nonisolated struct LibraryDoor: Sendable {
             let beside = url.deletingLastPathComponent().appending(path: LibraryPath.name(partner.path))
             var there = beside
             if let resolved = partner.bookmark.flatMap({ try? system.resolve($0) }) {
-                there = resolved.url
-                isStale = isStale || resolved.isStale
+                // One in the Trash was replaced: the file beside the lead is meant, never the old one.
+                let isInTrash = LibraryPath.isInTrash(resolved.url.path(percentEncoded: false))
+                if !isInTrash { there = resolved.url }
+                isStale = isStale || resolved.isStale || isInTrash
             }
             scopes.hold(there)
             if canUse(there) {
@@ -259,6 +261,13 @@ nonisolated struct LibraryDoor: Sendable {
         if resolved?.isStale != false { folder.bookmark = (try? system.makeBookmark(url)) ?? folder.bookmark }
         folder.path = stored(url)
         return (url, folder)
+    }
+
+    /// The file's name as it is now: a bookmark follows a file that was renamed.
+    @concurrent
+    func name(of file: LibraryFile) async -> String {
+        guard let url = file.bookmark.flatMap({ try? system.resolve($0) })?.url, !LibraryPath.isInTrash(url.path(percentEncoded: false)) else { return file.name }
+        return url.lastPathComponent
     }
 
     /// Whether `folder` holds a file of this name, in any case.

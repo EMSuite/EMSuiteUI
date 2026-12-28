@@ -12,6 +12,15 @@ extension View {
     public func libraryPanel(isPresented: Binding<Bool>, model: LibraryModel, library: @escaping () -> LibraryView) -> some View {
         modifier(LibraryPanel(isPresented: isPresented, model: model, library: library))
     }
+
+    /// At the root of each window: the library as the empty window's page and as the panel over the picture that follows it are then one, and
+    /// what the page could not open is said by the panel.
+    public func libraryWindow() -> some View { modifier(LibraryWindow()) }
+}
+
+private struct LibraryWindow: ViewModifier {
+    @State private var window = UUID()
+    func body(content: Content) -> some View { content.environment(\.libraryWindow, window) }
 }
 
 private struct LibraryPanel: ViewModifier {
@@ -19,10 +28,13 @@ private struct LibraryPanel: ViewModifier {
     let model: LibraryModel
     let library: () -> LibraryView
 
-    @State private var window = UUID()
+    @State private var own = UUID()
+    @Environment(\.libraryWindow) private var root
     /// The file picker is over the panel and would go with it.
     @State private var isPicking = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var window: UUID { root ?? own }
 
     func body(content: Content) -> some View {
         content
@@ -60,6 +72,8 @@ private struct LibraryPanel: ViewModifier {
             .animation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.28), value: isPresented)
             .environment(\.libraryWindow, window)
             .environment(\.libraryIsPicking, $isPicking)
+            // The page that was here before the picture may have left something to say.
+            .onAppear { if model.hasMoreToSay(in: window) { isPresented = true } }
             .onChange(of: model.panelWish(for: window)) { _, wish in
                 guard let wish else { return }
                 if wish.isShown { isPresented = true } else if !isPicking { isPresented = false }

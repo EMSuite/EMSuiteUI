@@ -80,13 +80,22 @@ public final class LibraryRecents {
     public nonisolated static let waitingLimit = 50
     public nonisolated static let folderLimit = 12
 
+    /// False when there is a list on disk that can't be read now: this one is empty and is not kept.
+    @ObservationIgnored public let isLoaded: Bool
     @ObservationIgnored private let persist: (LibraryStore.Contents) -> Void
     /// Told the ids of files that left the list, so their pictures go too.
     @ObservationIgnored public var onForget: ([UUID]) -> Void = { _ in }
     @ObservationIgnored private let device: LibraryPlace.Device
 
-    public init(contents: LibraryStore.Contents = .init(), device: LibraryPlace.Device = .current,
-                persist: @escaping (LibraryStore.Contents) -> Void = { _ in }) {
+    public convenience init(contents: LibraryStore.Contents = .init(), device: LibraryPlace.Device = .current,
+                            persist: @escaping (LibraryStore.Contents) -> Void = { _ in }) {
+        self.init(loaded: contents, device: device, persist: persist)
+    }
+
+    /// `loaded`: nil when the list can't be read now.
+    private init(loaded: LibraryStore.Contents?, device: LibraryPlace.Device = .current, persist: @escaping (LibraryStore.Contents) -> Void) {
+        let contents = loaded ?? .init()
+        isLoaded = loaded != nil
         var paths = Set<String>(), ids = Set<UUID>()
         files = Array(contents.files.filter { paths.insert($0.path).inserted && ids.insert($0.id).inserted }.prefix(Self.fileLimit))
         folders = Array(contents.folders.filter { paths.insert($0.path).inserted && ids.insert($0.id).inserted }.prefix(Self.folderLimit))
@@ -97,9 +106,8 @@ public final class LibraryRecents {
 
     /// The app's list, kept in `store`.
     public convenience init(store: LibraryStore) {
-        // try? OK: without room to write, or over a list that can't be read now, this one is right until the app ends.
-        let contents = try? store.load()
-        self.init(contents: contents ?? .init(), persist: { if contents != nil { try? store.save($0) } })
+        // try? OK: without room to write, or beside a list that can't be read now, this one is right until the app ends.
+        self.init(loaded: try? store.load(), persist: { try? store.save($0) })
     }
 
     public func file(_ id: UUID) -> LibraryFile? { files.first { $0.id == id } }
@@ -209,7 +217,7 @@ public final class LibraryRecents {
     }
 
     private func save() {
-        persist(LibraryStore.Contents(files: files, folders: folders))
+        if isLoaded { persist(LibraryStore.Contents(files: files, folders: folders)) }
         label()
     }
 

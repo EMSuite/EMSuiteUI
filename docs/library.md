@@ -22,14 +22,16 @@ let library = LibraryModel(
 
 - One model for the whole app. `LibraryView(model:)` fills the window while nothing is open; `.libraryPanel(isPresented:model:library:)` shows it over a picture.
 - Every way in goes through the model: a drop, Open With, `onOpenURL`: `library.open(urls)`. Give all files of one choice in one call, or a pair opens as
-  two halves: `onOpenURL` is called once for each file, so the app collects them first (Electron Microscopy Studio's `OpenURLRelay`).
+  two halves. They arrive in pieces: on the Mac `onOpenURL` gets only the first, and the app delegate's `application(_:open:)` the others. The app collects
+  both first, as Electron Microscopy Studio's `OpenURLRelay` does.
 - `LibraryAccess` is the permission to read. Keep it while the file is open and call `release()` at the close; `library.openFile = nil` goes with it.
 - Throw what a person can read. `LibraryNeedsFolder("…")` makes the row offer Choose Folder; `CancellationError` leaves no message.
 - `setPicture(_:for:)` when a result shows the file better than its first frame. Merlin and EMPAD have no first frame here: give a picture.
 - `.libraryPanel` belongs around the picture, not around the page that fills an empty window. It leaves when a file has opened, and comes by itself when
   one can't be opened or has to be downloaded, and for a dropped folder. An app that shows the library otherwise watches `library.panelWish(for:)`.
-- With several windows, a view under the panel says which one a drop came to: `@Environment(\.libraryWindow) var window`, `library.open(urls, from: window)`.
-  Without it every window's panel follows.
+- Put `.libraryWindow()` at the root of each window. The page and the panel that follows it are then one: when two files were picked on the page and one of
+  them can't be opened, the panel over the other says so. A view in it says which window a drop came to: `@Environment(\.libraryWindow) var window`,
+  `library.open(urls, from: window)`. Without it every window's panel follows.
 - On an iPad the library can't see what lies beside a picked file that also opens alone: the map of an `.up1` or `.ebsp`, the `.emi` of a `.ser`, the header
   with the scan's shape beside an EMPAD `.raw`, a JEOL file's `.asw`. Where that matters, throw `LibraryNeedsFolder`; never guess the shape.
 - An EMPAD `.xml` names its data itself: where the app can't read that file, throw `LibraryNeedsFolder` with both names.
@@ -49,6 +51,7 @@ let library = LibraryModel(
 - One file opens at a time. What is still on its way when another is chosen is stopped. After Stop the row is what it was before.
 - Files picked together stand in the list before the first one opens. The parts of one save are one row, whichever of them were picked.
 - A Merlin save in several files is recognized as FormatoKit's `MerlinSet` reads it: `default1.mib`, `default2.mib` beside `default.hdr`, without a `default.mib`.
+- A file that was written over loses its old picture. An old file in the Trash is never read in place of the one beside it.
 - A file that is gone keeps its row, with Find and Remove. The library never deletes a file; it removes its own small pictures with their rows.
 - 100 files and 12 folders are remembered; of many files picked at once, the first opens and 50 wait in the list; a folder shows 2000 entries.
 
