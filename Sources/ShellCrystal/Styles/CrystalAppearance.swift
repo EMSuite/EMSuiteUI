@@ -65,7 +65,7 @@ public nonisolated struct CrystalAppearance: Equatable, Hashable, Codable, Senda
 
     /// "space filling, perspective": what VoiceOver adds to the view's value. Empty for ball and stick in parallel projection.
     /// - Parameter hasPolyhedra: without any, the style polyhedra is drawn, and spoken of, as ball and stick.
-    public func spoken(hasPolyhedra: Bool) -> String {
+    func spoken(hasPolyhedra: Bool) -> String {
         var parts: [String] = []
         if style == .spaceFilling || (style == .polyhedra && hasPolyhedra) { parts.append(style.title.lowercased()) }
         if perspective { parts.append("perspective") }

@@ -6,7 +6,7 @@
 
 import SwiftUI
 
-/// The Style row: Ball and Stick, Space Filling, Polyhedra. Reached by Tab and the arrow keys on the Mac.
+/// The Style row: Ball and Stick, Space Filling, Polyhedra. A menu: on the Mac, Tab reaches it with keyboard navigation on.
 public struct CrystalStylePicker: View {
     @Binding private var style: CrystalStyle
     private let hasPolyhedra: Bool

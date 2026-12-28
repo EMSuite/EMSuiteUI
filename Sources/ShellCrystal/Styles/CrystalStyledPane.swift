@@ -57,10 +57,10 @@ struct CrystalStyledPane: View {
                 stage.look(size: proxy.size, perspective: appearance.perspective)
             }
             .overlay {
-                if let viewpoint, differentiateWithoutColor { CrystalBallSymbols(viewpoint: viewpoint) }
+                if let viewpoint, differentiateWithoutColor, !stage.isSpinning { CrystalBallSymbols(viewpoint: viewpoint) }
             }
             .overlay(alignment: .topLeading) {
-                if let viewpoint { chip(viewpoint) }
+                if let viewpoint, !stage.isSpinning { chip(viewpoint) }
             }
             .overlay {
                 if stage.failed { Text("The crystal could not be drawn.").font(.callout).foregroundStyle(.white.opacity(0.85)) }
@@ -105,6 +105,8 @@ final class CrystalStageModel {
     /// The layout on screen, for the pointer and the symbols; nil until the first drawing is there.
     private(set) var layout: CrystalLayout?
     private(set) var failed = false
+    /// The balls are on their way: what names them waits until they are where `orientation` puts them.
+    private(set) var isSpinning = false
 
     @ObservationIgnored let anchor = Entity()
     @ObservationIgnored var frames: EventSubscription?
@@ -154,12 +156,14 @@ final class CrystalStageModel {
         }
     }
 
-    /// One frame of a running spin.
+    /// One frame of a running spin. `isSpinning` changes here and not in `show`, which runs inside a view update.
     func step(_ seconds: Double) {
-        guard spin != nil, let target else { return }
-        spin?.advance(by: seconds)
-        entities?.turn(to: spin?.orientation ?? target)
-        if spin?.isOver == true { spin = nil }
+        if spin != nil, let target {
+            spin?.advance(by: seconds)
+            entities?.turn(to: spin?.orientation ?? target)
+            if spin?.isOver == true { spin = nil }
+        }
+        if isSpinning != (spin != nil) { isSpinning = spin != nil }
     }
 
     /// The pane's size in points and the lens.

@@ -29,7 +29,9 @@ nonisolated struct CrystalBall: Equatable, Sendable {
 
     /// "Al · Aluminium", or for a shared site "Al 80 %, Mg 20 %": the hover chip's words.
     var words: String {
-        if shares.count == 1, let z = shares[0].atomicNumber { return "\(CrystalElements.symbol(z: z)) · \(CrystalElements.name(z: z))" }
+        if shares.count == 1 {
+            return shares[0].atomicNumber.map { "\(CrystalElements.symbol(z: $0)) · \(CrystalElements.name(z: $0))" } ?? "vacant"
+        }
         return shares.map { share in
             let whole = Int((share.fraction * 100).rounded())
             let percent = whole == 0 ? "<1" : whole == 100 ? ">99" : "\(whole)"     // a trace is not nothing
@@ -83,7 +85,7 @@ nonisolated struct CrystalLayout: Equatable, Sendable {
             for i in balls.indices { balls[i].radius = Self.mean(balls[i], CrystalElements.ballRadius(z:)) }
         case .spaceFilling:
             for i in balls.indices { balls[i].radius = Self.mean(balls[i], CrystalElements.covalentRadius(z:)) }
-            let scale = Self.touchingScale(balls)
+            let scale = Self.touchingScale(balls, cell: scene.outline == nil ? scene.cell : nil)
             for i in balls.indices { balls[i].radius *= scale }
         case .polyhedra:
             var role = [Double](repeating: shown.isEmpty ? 1 : Self.looseScale, count: balls.count)
@@ -129,8 +131,8 @@ nonisolated struct CrystalLayout: Equatable, Sendable {
 
     /// Atoms closer than this, in Å, share a site: the file gives them the same coordinates.
     static let sharedDistance = 0.05
-    /// An occupancy this close to 1 is full.
-    static let full = 0.995
+    /// An occupancy this close to 1 is full: three times 0.33 is.
+    static let full = 0.985
 
     /// The atoms of each ball.
     static func sharedSites(_ scene: CrystalScene) -> [[Int]] {
@@ -167,23 +169,28 @@ nonisolated struct CrystalLayout: Equatable, Sendable {
         return weight > 0 ? sum / weight : CrystalElements.ballRadius(z: 0)
     }
 
-    /// The factor on the covalent radii at which the first two neighbours touch, so no two balls overlap. Two partly
-    /// filled places that hold one atom at most between them (a split site, Li hopping between two) are never both there and do not count;
-    /// nor do pairs closer than half the sum of their radii.
-    static func touchingScale(_ balls: [CrystalBall]) -> Double {
-        guard balls.count > 1, let largest = balls.map(\.radius).max() else { return 1 }
+    /// The factor on the covalent radii at which the first two neighbours touch, so no two balls overlap. Neighbours
+    /// across the faces of `cell` count, drawn or not. Two partly filled places closer than their radii that hold one atom at most
+    /// between them (a split site, Li hopping between two) are never both there and do not count; nor do pairs closer than half the sum
+    /// of their radii.
+    static func touchingScale(_ balls: [CrystalBall], cell: simd_double3x3? = nil) -> Double {
+        guard balls.count > 1 || cell != nil, let largest = balls.map(\.radius).max() else { return 1 }
         let reach = 2 * largest * touchingLimits.upperBound
         let grid = CrystalNeighbourGrid(balls.map(\.position), edge: reach)
         var scale = Double.infinity
-        for (i, ball) in balls.enumerated() {
-            grid.forEach(near: ball.position, within: reach) { j, d in
-                guard j > i else { return }
+        var shifts = [SIMD3<Double>.zero]
+        if let cell, cell.determinant.isFinite, abs(cell.determinant) > 1e-9 {
+            for x in -1...1 { for y in -1...1 { for z in -1...1 where (x, y, z) != (0, 0, 0) { shifts.append(cell * SIMD3(Double(x), Double(y), Double(z))) } } }
+        }
+        for ball in balls { for shift in shifts {
+            grid.forEach(near: ball.position + shift, within: reach) { j, d in
+                guard d > 0 else { return }          // itself
                 let ratio = d / (ball.radius + balls[j].radius)
                 let filled = ball.filled + balls[j].filled
-                let exclusive = ball.filled < full && balls[j].filled < full && filled < 2 - full
+                let exclusive = ball.filled < full && balls[j].filled < full && filled < 2 - full && ratio < 0.9
                 if ratio > 0.5, !exclusive { scale = min(scale, ratio) }
             }
-        }
+        }}
         return min(max(scale, touchingLimits.lowerBound), touchingLimits.upperBound)
     }
 

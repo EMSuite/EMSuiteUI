@@ -1,8 +1,7 @@
 //
 //  CrystalPolyhedra.swift
 //  Role: coordination polyhedra for the crystal view, from the bonds the app hands over (DiffractoKit's). An atom is the centre of a
-//        polyhedron when it has four or more neighbours that span a solid and each of them is more electronegative (the cation among
-//        its anions). A
+//        polyhedron when it has four or more neighbours that span a solid and it is the cation among them (`isCation`). A
 //        polyhedron is only true with every corner, and corners often lie outside the drawn cell, so `CrystalCoordination.unitCell`
 //        lays out the cell as `CrystalScene.unitCell` does and adds the missing neighbours, as VESTA does.
 //        Drawing data, no number a user reads: which neighbours count was decided by the bonds.
@@ -41,26 +40,31 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
 
     /// The fewest neighbours that span a solid.
     static let fewestCorners = 4
+    /// The most: the largest shells in crystals have 24. More come from a cell typed in the wrong unit, where all atoms are neighbours.
+    static let mostCorners = 24
     /// Places with more neighbours than this are the large ions between the polyhedra (Sr in SrTiO3 has 12): their solids would hide
     /// the others, so they stay balls unless the structure has no smaller polyhedron.
     static let mostCornersBesideOthers = 8
 
     /// One unit cell as `CrystalScene.unitCell` lays it out, with its polyhedra and the atoms that complete them. Without any
-    /// polyhedron (an element, flat squares, or no bonds) `polyhedra` is empty: the app then offers the style disabled.
+    /// polyhedron (an element, flat squares, or no bonds) `polyhedra` is empty: the app then offers the style disabled. A site
+    /// without a position marks a damaged structure, which is not drawn at all rather than with an atom missing unseen.
     public static func unitCell(cell: simd_double3x3, sites: [CrystalSite], bonds: [CrystalBondInput],
                                 repeats: SIMD3<Int> = .one) -> CrystalCoordination {
         guard sites.allSatisfy(hasPosition) else { return CrystalCoordination(.empty) }
         // Sites a hair apart would else part company at the cell's faces, where only the one at 0 is drawn again at 1.
         let sites = Places(cell: cell, sites: sites).aligned(sites)
         let plain = CrystalScene.unitCell(cell: cell, sites: sites, bonds: bonds, repeats: repeats)
-        let shells = Shells(cell: cell, sites: sites, bonds: bonds)
-        guard !shells.solids.isEmpty, abs(cell.determinant) > 1e-9 else { return CrystalCoordination(plain) }
+        guard abs(cell.determinant) > 1e-9 else { return CrystalCoordination(plain) }
+        let average = averaged(sites, cell: cell)
+        let shells = Shells(cell: cell, sites: average, bonds: bonds)
+        guard !shells.solids.isEmpty else { return CrystalCoordination(plain) }
         let places = shells.places
-        var scene = plain
+        var scene = average == sites ? plain : CrystalScene.unitCell(cell: cell, sites: average, bonds: bonds, repeats: repeats)
 
         // Every drawn atom by its site and the lattice shift from the site's wrapped coordinates.
         struct Image: Hashable { let site: Int; let shift: SIMD3<Int> }
-        let wrapped = sites.map { CrystalScene.wrapped($0.fractional) }
+        let wrapped = average.map { CrystalScene.wrapped($0.fractional) }
         let inverse = cell.inverse
         var drawn: [Image: Int] = [:]
         var shifts: [SIMD3<Int>] = []
@@ -105,7 +109,8 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
     /// Whether the structure has any polyhedron to draw, without laying it out: whether the app offers the style. Work for the moment
     /// a structure arrives, not for a view's `body`.
     public static func hasPolyhedra(cell: simd_double3x3, sites: [CrystalSite], bonds: [CrystalBondInput]) -> Bool {
-        abs(cell.determinant) > 1e-9 && sites.allSatisfy(hasPosition) && !Shells(cell: cell, sites: sites, bonds: bonds).solids.isEmpty
+        abs(cell.determinant) > 1e-9 && sites.allSatisfy(hasPosition)
+            && !Shells(cell: cell, sites: averaged(sites, cell: cell), bonds: bonds).solids.isEmpty
     }
 
     /// Whether the coordinates are numbers that can be counted in whole cells.
@@ -152,6 +157,41 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
         }
     }
 
+    /// Partly filled positions closer than this, in Å, are one atom's: no bond is so short, but for hydrogen's.
+    static let splitDistance = 1.4
+
+    /// The sites with the halves (or quarters) of each split atom moved to their middle, weighted by occupancy, so that they are one place.
+    /// A disordered oxygen written as four positions is one corner of the solids, not four. Each stays in the cell it was written in.
+    static func averaged(_ sites: [CrystalSite], cell: simd_double3x3) -> [CrystalSite] {
+        guard sites.contains(where: { $0.occupancy < CrystalLayout.full }) else { return sites }
+        let places = Places(cell: cell, sites: sites)
+        let wrapped = places.members.map { CrystalScene.wrapped(sites[$0[0]].fractional) }
+        let filled = places.members.map { $0.reduce(0) { $0 + min(max(sites[$1].occupancy, 0), 1) } }
+        let kind = places.members.map { m in sites[m[0]].atomicNumber == 1 ? 1 : formsAnions(z: sites[m[0]].atomicNumber) ? 2 : 3 }
+        var out = sites
+        var left = places.members.indices.filter { filled[$0] < CrystalLayout.full }.sorted { (filled[$1], $0) < (filled[$0], $1) }
+        while let first = left.first {
+            // Each position of the atom, at its image beside the first.
+            var atom: [(place: Int, at: SIMD3<Double>, shift: SIMD3<Double>)] = []
+            var sum = 0.0
+            for place in left where kind[place] == kind[first] && sum + filled[place] <= 1.05 {       // four times 0.26 is one atom too
+                let shift = (wrapped[first] - wrapped[place]).rounded(.toNearestOrAwayFromZero), at = wrapped[place] + shift
+                guard atom.allSatisfy({ simd_length(cell * ($0.at - at)) < splitDistance }) else { continue }
+                atom.append((place, at, shift)); sum += filled[place]
+            }
+            left.removeAll { place in place == first || atom.contains { $0.place == place } }
+            guard atom.count > 1, sum > 0 else { continue }
+            let middle = atom.reduce(SIMD3<Double>.zero) { $0 + $1.at * (filled[$1.place] / sum) }
+            let round = (middle * 1e9).rounded(.toNearestOrAwayFromZero) / 1e9            // 0 is 0, not just below it in the next cell
+            for part in atom {
+                for s in places.members[part.place] {
+                    out[s].fractional = round - part.shift + (sites[s].fractional - wrapped[part.place]).rounded(.toNearestOrAwayFromZero)
+                }
+            }
+        }
+        return out
+    }
+
     struct Neighbour: Hashable { let place: Int; let shift: SIMD3<Int> }
 
     /// Who has which neighbours, and whose neighbours span a solid.
@@ -172,7 +212,8 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
                                                                     elements: elements)
             var solids: [Int: [[Int]]] = [:]
             for place in places.members.indices
-            where CrystalCoordination.isCation(elements[place], among: neighbours[place].map { elements[$0.place] }) {
+            where neighbours[place].count <= mostCorners
+                && CrystalCoordination.isCation(elements[place], among: neighbours[place].map { elements[$0.place] }) {
                 let faces = CrystalCoordination.hull(neighbours[place].map { cell * (wrapped[$0.place] + SIMD3<Double>($0.shift)) })
                 if !faces.isEmpty { solids[place] = faces }      // four in one plane, as around Cu in CuO, span none: sticks show them
             }
@@ -203,13 +244,22 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
     }
 
     /// The shells without bonds between two cations that share an anion. A table of cut-off lengths also joins Ca to P in a phosphate and
-    /// Ba to S in a sulphate; those are no corners. Two places are such a pair when each has a neighbour more electronegative than both.
+    /// Ba to S in a sulphate; those are no corners. Two places are such a pair when each has a neighbour more electronegative than both and
+    /// the anions around the more electronegative one make it a cation: hydrogen with one, any other with three or with as many as it has
+    /// other neighbours. As in CoAsS, with one S and three Co, stays a corner.
     static func withoutCationPairs(_ neighbours: [[Neighbour]], elements: [[Int]]) -> [[Neighbour]] {
         let values = elements.map { $0.map { electronegativity(z: $0) ?? 0 } }
         let highest = values.map { $0.max() ?? 0 }, lowest = values.map { $0.min() ?? 0 }
         let strongest = neighbours.map { $0.map { lowest[$0.place] }.max() ?? 0 }
+        let isCentre = neighbours.indices.map { place in
+            let anions = neighbours[place].count { lowest[$0.place] > highest[place] }
+            return anions >= 3 || (anions > 0 && (elements[place].allSatisfy { $0 == 1 } || 2 * anions >= neighbours[place].count))
+        }
         return neighbours.indices.map { place in
-            neighbours[place].filter { n in min(strongest[place], strongest[n.place]) <= max(highest[place], highest[n.place]) }
+            neighbours[place].filter { n in
+                let upper = highest[place] > highest[n.place] ? place : n.place
+                return min(strongest[place], strongest[n.place]) <= highest[upper] || !isCentre[upper]
+            }
         }
     }
 
@@ -229,8 +279,8 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
         switch z { case 7...9, 15...17, 33...35, 51...53, 83...85: true; default: false }
     }
 
-    /// The convex hull of a few points (a coordination shell has at most some 24): its faces as rings of indices, counter-clockwise
-    /// seen from outside. Points in one plane share a face, so a cube has six, not twelve. Empty when the points span no solid.
+    /// The convex hull of a few points (at most `mostCorners`): its faces as rings of indices, counter-clockwise
+    /// seen from outside. Points in one plane share a face, so a cube has six, not twelve. Empty when the points span no solid, or none that closes (points on top of each other in a damaged file).
     static func hull(_ points: [SIMD3<Double>]) -> [[Int]] {
         guard points.count >= fewestCorners else { return [] }
         let middle = points.reduce(.zero, +) / Double(points.count)
@@ -254,14 +304,25 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
             // Sort around the face's middle, in the plane, counter-clockwise about the outward normal.
             let centre = ring.reduce(SIMD3<Double>.zero) { $0 + points[$1] } / Double(ring.count)
             let u = simd_normalize(points[ring[0]] - centre), v = simd_cross(normal, u)
-            faces.append(ring.sorted { p, q in
+            var round = ring.sorted { p, q in
                 let a = points[p] - centre, b = points[q] - centre
                 return atan2(simd_dot(a, v), simd_dot(a, u)) < atan2(simd_dot(b, v), simd_dot(b, u))
-            })
+            }
+            // A point inside the face is no corner of it: the ring would fold back there.
+            while round.count > 3, let inner = round.indices.first(where: { i in
+                let before = points[round[(i + round.count - 1) % round.count]], after = points[round[(i + 1) % round.count]]
+                let side = after - before, length = simd_length(side)
+                return length > 0 && simd_dot(simd_cross(side, points[round[i]] - before), normal) > flat * length
+            }) { round.remove(at: inner) }
+            faces.append(round)
         }}}
         // Two nearly equal planes can each claim a subset of one face; the larger ring holds the smaller.
         let sets = faces.map(Set.init)
-        return faces.indices.filter { i in !sets.indices.contains { $0 != i && sets[i].isStrictSubset(of: sets[$0]) } }.map { faces[$0] }
+        let whole = faces.indices.filter { i in !sets.indices.contains { $0 != i && sets[i].isStrictSubset(of: sets[$0]) } }.map { faces[$0] }
+        // In a closed solid every edge is walked once in each direction.
+        var walked: [SIMD2<Int>: Int] = [:]
+        for face in whole { for i in face.indices { walked[SIMD2(face[i], face[(i + 1) % face.count]), default: 0] += 1 } }
+        return walked.allSatisfy { $0.value == 1 && walked[SIMD2($0.key.y, $0.key.x)] == 1 } ? whole : []
     }
 
     /// Pauling electronegativity of element `z`; nil where the scale has no value (He, Ne, Ar and from Rf on).

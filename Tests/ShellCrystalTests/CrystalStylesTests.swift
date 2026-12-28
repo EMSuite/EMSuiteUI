@@ -698,4 +698,114 @@ nonisolated final class CrystalStylesTests: XCTestCase {
             XCTAssertEqual(CrystalCoordination.unitCell(cell: Self.cubic(4), sites: sites, bonds: []), CrystalCoordination(.empty))
         }
     }
+
+    /// A lattice typed in nm where Å belong makes every atom a neighbour of every other: no polyhedron, and no wait.
+    func testACellInTheWrongUnitHasNoPolyhedra() {
+        let sites = [CrystalSite(fractional: .zero, atomicNumber: 38), CrystalSite(fractional: [0.5, 0.5, 0.5], atomicNumber: 22)]
+            + [[0.5, 0.5, 0], [0.5, 0, 0.5], [0, 0.5, 0.5]].map { CrystalSite(fractional: $0, atomicNumber: 8) }
+        let bonds = Self.bonds(sites, cell: Self.cubic(0.3905), (22, 8), cutoff: 1.6)
+        XCTAssertGreaterThan(bonds.count, 200)
+        XCTAssertFalse(CrystalCoordination.hasPolyhedra(cell: Self.cubic(0.3905), sites: sites, bonds: bonds))
+    }
+
+    /// Cobaltite, CoAsS (as ullmannite, P2_13, a = 5.58 Å): As has S beside it and is still a corner around Co.
+    func testCobaltiteKeepsItsOctahedra() {
+        func fourfold(_ x: Double, _ z: Int) -> [CrystalSite] {
+            [[x, x, x], [0.5 - x, -x, 0.5 + x], [-x, 0.5 + x, 0.5 - x], [0.5 + x, 0.5 - x, -x]].map { CrystalSite(fractional: $0, atomicNumber: z) }
+        }
+        let sites = fourfold(0, 27) + fourfold(0.385, 33) + fourfold(0.615, 16)
+        let bonds = [(27, 33), (27, 16), (33, 16)].flatMap { Self.bonds(sites, cell: Self.cubic(5.58), $0, cutoff: 2.6) }
+        let c = CrystalCoordination.unitCell(cell: Self.cubic(5.58), sites: sites, bonds: bonds)
+        XCTAssertFalse(c.polyhedra.isEmpty)
+        for p in c.polyhedra {
+            XCTAssertEqual(c.completed.atoms[p.centre].atomicNumber, 27)
+            XCTAssertEqual(p.corners.map { c.completed.atoms[$0].atomicNumber }.sorted(), [16, 16, 16, 33, 33, 33])
+            XCTAssertEqual(p.faces.count, 8)
+        }
+    }
+
+    /// Cubic zirconia with each oxygen written as four positions around it (32f, x = 0.28): Zr sits in a cube of eight, not in a body of
+    /// 32 corners, and the plain cell keeps every position.
+    func testASplitOxygenIsOneCorner() {
+        let faces: [SIMD3<Double>] = [.zero, [0.5, 0.5, 0], [0.5, 0, 0.5], [0, 0.5, 0.5]]
+        let signs: [SIMD3<Double>] = [-1.0, 1.0].flatMap { x in [-1.0, 1.0].flatMap { y in [-1.0, 1.0].map { z in SIMD3(x, y, z) } } }
+        let sites = faces.map { CrystalSite(fractional: $0, atomicNumber: 40) }
+            + faces.flatMap { f in signs.map { CrystalSite(fractional: f + $0 * 0.28, atomicNumber: 8, occupancy: 0.24) } }
+        let cell = Self.cubic(5.14), bonds = Self.bonds(sites, cell: cell, (40, 8), cutoff: 2.75)
+        XCTAssertEqual(bonds.count, 4 * 32)
+        let c = CrystalCoordination.unitCell(cell: cell, sites: sites, bonds: bonds)
+        XCTAssertTrue(CrystalCoordination.hasPolyhedra(cell: cell, sites: sites, bonds: bonds))
+        XCTAssertEqual(c.scene.atoms.count { $0.atomicNumber == 8 }, 32)
+        for p in c.polyhedra {
+            XCTAssertEqual(p.corners.count, 8)
+            XCTAssertEqual(p.faces.map(\.count), [4, 4, 4, 4, 4, 4])
+            for corner in p.corners {
+                let d = simd_length(c.completed.atoms[corner].position - c.completed.atoms[p.centre].position)
+                XCTAssertEqual(d, 5.14 * 3.0.squareRoot() / 4, accuracy: 1e-6)
+            }
+        }
+        XCTAssertEqual(Set(Self.layout(c, .polyhedra).balls.map(\.words)), ["Zr · Zirconium", "O 96 %, vacant 4 %"])
+    }
+
+    /// Titanium spread over eight positions around the middle (BaTiO3) is one octahedron, not eight in one place.
+    func testASplitCentreIsOnePolyhedron() {
+        let signs: [SIMD3<Double>] = [-1.0, 1.0].flatMap { x in [-1.0, 1.0].flatMap { y in [-1.0, 1.0].map { z in SIMD3(x, y, z) } } }
+        let sites = signs.map { CrystalSite(fractional: [0.5, 0.5, 0.5] + $0 * 0.02, atomicNumber: 22, occupancy: 0.125) }
+            + [[0.5, 0.5, 0], [0.5, 0, 0.5], [0, 0.5, 0.5]].map { CrystalSite(fractional: $0, atomicNumber: 8) }
+        let c = CrystalCoordination.unitCell(cell: Self.cubic(4), sites: sites, bonds: Self.bonds(sites, cell: Self.cubic(4), (22, 8), cutoff: 2.4))
+        XCTAssertEqual(c.polyhedra.count, 1)
+        XCTAssertEqual(c.polyhedra.first?.corners.count, 6)
+    }
+
+    /// Hexagonal zinc: the closest neighbours lie across the cell's faces, where the cell draws nothing.
+    func testBallsTouchTheirNeighboursInTheNextCell() {
+        let a = 2.665, cell = simd_double3x3(columns: ([a, 0, 0], [-a / 2, a * 3.0.squareRoot() / 2, 0], [0, 0, 4.947]))
+        let sites = [CrystalSite(fractional: [1.0 / 3, 2.0 / 3, 0.25], atomicNumber: 30), CrystalSite(fractional: [2.0 / 3, 1.0 / 3, 0.75], atomicNumber: 30)]
+        for repeats in [SIMD3<Int>.one, [2, 2, 2]] {
+            let c = CrystalCoordination.unitCell(cell: cell, sites: sites, bonds: [], repeats: repeats)
+            XCTAssertEqual(Self.layout(c, .spaceFilling).balls[0].radius, a / 2, accuracy: 1e-9)
+        }
+    }
+
+    /// Copper with every second atom missing at random: neighbours at the full distance are neighbours.
+    func testAHalfFilledMetalStillTouches() {
+        let sites = [[0, 0, 0], [0.5, 0.5, 0], [0.5, 0, 0.5], [0, 0.5, 0.5]].map { CrystalSite(fractional: $0, atomicNumber: 29, occupancy: 0.5) }
+        let c = CrystalCoordination.unitCell(cell: Self.cubic(3.615), sites: sites, bonds: [])
+        XCTAssertEqual(Self.layout(c, .spaceFilling).balls[0].radius, 3.615 / 8.0.squareRoot(), accuracy: 1e-9)
+    }
+
+    /// Three thirds written with two decimals leave no vacancy, and an empty site is called one.
+    func testThirdsAreAFullSite() {
+        let third = CrystalScene(atoms: [25, 27, 28].map { CrystalAtom(position: .zero, atomicNumber: $0, occupancy: 0.33) })
+        XCTAssertEqual(CrystalLayout(scene: third).balls[0].words, "Mn 33 %, Co 33 %, Ni 33 %")
+        XCTAssertEqual(CrystalLayout(scene: CrystalScene(atoms: [CrystalAtom(position: .zero, atomicNumber: 8, occupancy: 0)])).balls[0].words, "vacant")
+    }
+
+    /// A point inside a face is left out of its ring, which would else fold back.
+    func testAPointInsideAFaceIsNoCorner() {
+        let cube: [SIMD3<Double>] = [-1.0, 1.0].flatMap { x in [-1.0, 1.0].flatMap { y in [-1.0, 1.0].map { z in SIMD3(x, y, z) } } }
+        XCTAssertEqual(CrystalCoordination.hull(cube + [[0.3, 0.2, 1]]).map(\.count), [4, 4, 4, 4, 4, 4])
+    }
+
+    /// Hydroxyapatite's OH points up or down at random, so its hydrogens are two half ones side by side: no corner around Ca.
+    func testAHalfHydrogenIsNoCorner() {
+        let calcium: [Int] = [20], oxygen: [Int] = [8], hydrogen: [Int] = [1, 1]
+        func n(_ place: Int) -> CrystalCoordination.Neighbour { .init(place: place, shift: .zero) }
+        let shells = CrystalCoordination.withoutCationPairs([[n(1), n(2)], [n(0), n(2)], [n(0), n(1)]], elements: [calcium, oxygen, hydrogen])
+        XCTAssertEqual(shells, [[n(1)], [n(0), n(2)], [n(1)]])
+    }
+
+    /// Every hull is closed, or there is none: points on top of each other, as damaged files have them, give no torn solid.
+    func testAHullIsClosedOrEmpty() {
+        let cube: [SIMD3<Double>] = [-1.0, 1.0].flatMap { x in [-1.0, 1.0].flatMap { y in [-1.0, 1.0].map { z in SIMD3(x, y, z) } } }
+        var random = SystemRandomNumberGenerator()
+        for _ in 0..<200 {
+            let points = (cube + cube).map { $0 + SIMD3<Double>.random(in: -0.05...0.05, using: &random) }
+            let faces = CrystalCoordination.hull(points)
+            for face in faces { for i in face.indices {
+                let a = face[i], b = face[(i + 1) % face.count]
+                XCTAssertEqual(faces.count { f in f.indices.contains { f[$0] == b && f[($0 + 1) % f.count] == a } }, 1)
+            }}
+        }
+    }
 }
