@@ -89,6 +89,13 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   Delete. `PhaseLatticeFields`, for a room's inspector: a field for each lattice parameter the phase's symmetry leaves free
   (DiffractoKit's `editingLattice`; the tied ones follow, a change of Laue class is refused), an edit marking the phase
   edited, and Reset to Source reading its source again.
+- Memory (`ShellMemory`, unreleased, used by no app yet): how much a scan, a spectrum image or a calculation may take on this device.
+  `MemoryBudget` answers in bytes, which the app hands to a kit as a plain limit: on a Mac the shares of its memory both apps used
+  before, on an iPad the same shares of what the system gives the app, less an eighth in reserve. `plan(_:)` says for a 4D scan: kept, read
+  from the file in tiles, or refused in words. `MemoryLedger` counts what is promised but not yet taken, so that two files opened
+  together do not pass the limit; `MemoryRelief` gives caches back when the system warns. For tests a debug build takes
+  `--memory-limit-gb 3` and `--address-limit-gb 8`: the Simulator, which has the Mac's memory, then warns and ends the app as an
+  iPad would.
 
 Since 0.3.2: 0.4.0 (2026-10-29) brought the shared EDS room; 0.5.0 (2026-11-01) `ImageViewport`, the keyboard and zoom routes,
 the narrowed EDS room API and the deletion of the superseded map tile API; 0.5.1 (2026-11-05) the EDS sheet and header fixes.

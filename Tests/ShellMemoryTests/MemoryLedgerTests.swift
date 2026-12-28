@@ -1,0 +1,91 @@
+//
+//  MemoryLedgerTests.swift
+//  Plan 2.16: a promise counts until the memory is in use, and ends with its claim.
+//
+
+import Foundation
+import Testing
+@testable import ShellMemory
+
+@Suite struct MemoryLedgerTests {
+    @Test func aPromiseCountsUntilTheMemoryIsInUse() throws {
+        let iPad = PretendIPad(capacity: 6 * gib, app: 0)
+        let ledger = iPad.ledger
+        let claim = try ledger.claim(2 * gib, for: .kept, name: "a", instead: "Open a binned copy")
+        #expect(ledger.budget.free == 4 * gib)
+        iPad.take(gib)
+        claim.filled(gib)
+        #expect(ledger.budget.free == 4 * gib, "one half in memory, the other still promised")
+        iPad.take(gib)
+        claim.end()
+        claim.end()
+        claim.filled(gib)
+        #expect(ledger.budget.free == 4 * gib, "ending twice gives nothing back twice")
+    }
+
+    @Test func aClaimLetGoIsGivenBack() throws {
+        let ledger = PretendIPad(capacity: 6 * gib, app: 0).ledger
+        do {
+            let claim = try ledger.claim(gib, for: .working, name: "a", instead: "Bin")
+            #expect(ledger.budget.free == 5 * gib)
+            withExtendedLifetime(claim) {}
+        }
+        #expect(ledger.budget.free == 6 * gib)
+    }
+
+    @Test func aRefusedClaimPromisesNothing() {
+        let ledger = PretendIPad(capacity: gib, app: 0).ledger
+        #expect(throws: MemoryRefusal.self) { try ledger.claim(gib, for: .kept, name: "a", instead: "Bin") }
+        #expect(ledger.budget.free == gib)
+    }
+}
+
+@MainActor @Suite struct MemoryReliefTests {
+    final class Cache {
+        var bytes: Int
+        let iPad: PretendIPad
+        init(_ bytes: Int, on iPad: PretendIPad) {
+            self.bytes = bytes
+            self.iPad = iPad
+            iPad.take(bytes)
+        }
+
+        func empty() -> Int {
+            defer { bytes = 0 }
+            iPad.giveBack(bytes)
+            return bytes
+        }
+    }
+
+    @Test func aWarningBringsCachesBack() {
+        let iPad = PretendIPad(capacity: gib, app: 0)
+        let relief = MemoryRelief()
+        let cache = Cache(300 << 20, on: iPad)
+        var gone: Cache? = Cache(0, on: iPad)
+        relief.add(cache) { $0.empty() }
+        relief.add(gone!) { _ in
+            Issue.record("asked after it was gone")
+            return 1
+        }
+        gone = nil
+        #expect(relief.giveBack() == 300 << 20)
+        #expect(cache.bytes == 0)
+        #expect(relief.giveBack() == 0)
+    }
+
+    @Test func aRefusedOpenTakesTheCachesBackAndTriesAgain() throws {
+        let iPad = PretendIPad(capacity: gib, app: 0)
+        let ledger = iPad.ledger
+        let relief = MemoryRelief()
+        let cache = Cache(600 << 20, on: iPad)
+        relief.add(cache) { $0.empty() }
+        let claim = try relief.retrying { () throws(MemoryRefusal) in
+            try ledger.claim(400 << 20, for: .kept, name: "a", instead: "Bin")
+        }
+        #expect(cache.bytes == 0)
+        claim.end()
+        #expect(throws: MemoryRefusal.self) {
+            try relief.retrying { () throws(MemoryRefusal) in try ledger.claim(gib, for: .kept, name: "a", instead: "Bin") }
+        }
+    }
+}
