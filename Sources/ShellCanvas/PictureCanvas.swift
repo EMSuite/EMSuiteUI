@@ -44,7 +44,7 @@ public struct PictureCanvas<Picture: View, Actions: View>: View {
 
     public var body: some View {
         let geometry = model.geometry
-        ZStack {
+        ZStack(alignment: .topLeading) {
             picture(geometry)
                 .accessibilityHidden(true)
             CanvasMarks(marks: model.touch.shown, selection: model.touch.live?.id ?? model.selection, geometry: geometry, color: color, value: value)
@@ -57,7 +57,9 @@ public struct PictureCanvas<Picture: View, Actions: View>: View {
                     .accessibilityHidden(true)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // As large as the room it is given, also when the picture inside still has the larger pane of a moment ago: without the minimum that
+        // picture held the canvas open, and a window that shrank never reached it.
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         .clipped()
         .contentShape(Rectangle())
         .overlay { CanvasInput(model: model, fit: fit) }
@@ -233,7 +235,7 @@ struct CanvasMarks: View {
                 guard points.count == 3 else { return }
                 let (a, vertex, b) = (points[0], points[1], points[2])
                 let (from, to) = (atan2(a.y - vertex.y, a.x - vertex.x), atan2(b.y - vertex.y, b.x - vertex.x))
-                let radius = min(24, hypot(a.x - vertex.x, a.y - vertex.y) / 2, hypot(b.x - vertex.x, b.y - vertex.y) / 2)
+                let radius = min(34, hypot(a.x - vertex.x, a.y - vertex.y) / 2, hypot(b.x - vertex.x, b.y - vertex.y) / 2)
                 // The short way round, whichever arm was drawn first.
                 let sweep = remainder(to - from, 2 * .pi)
                 path.move(to: CGPoint(x: vertex.x + cos(from) * radius, y: vertex.y + sin(from) * radius))
