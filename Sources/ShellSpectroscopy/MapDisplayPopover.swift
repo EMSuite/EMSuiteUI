@@ -92,7 +92,7 @@ public struct MapDisplayPopover: View {
                 case .mix(let items, let isIn, let toggle):
                     ForEach(items) { item in
                         Toggle(item.title, isOn: Binding(get: { isIn(item.id) }, set: { _ in toggle(item.id) }))
-                            .toggleStyle(.checkbox)
+                            .listToggleStyle()
                             .accessibilityIdentifier("maps.mix.\(item.id)")
                     }
                 }

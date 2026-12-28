@@ -8,7 +8,6 @@
 //        `MapViewTransform` (`MapTileZoomSync`). An app may draw its own marks over the picture in the overlay slot (mac4DSTEM: its precipitate glyphs).
 //
 
-import AppKit
 import Combine
 import ShellControls
 import ShellMetal
@@ -176,7 +175,7 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
         .overlay {
             if focused {
                 RoundedRectangle(cornerRadius: 5)
-                    .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 3)
+                    .strokeBorder(Color.keyboardFocus, lineWidth: 3)
                     .padding(-3)
                     .allowsHitTesting(false)
             }
@@ -197,7 +196,7 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
         .focusable()
         .focused($focused)
         .focusEffectDisabled()
-        .onDeleteCommand { regions?.onDelete() }
+        .onDeleteKey { regions?.onDelete() }
         // Space on the focused map does what a click does on it: in the colour mix or out (EMSuiteUI#126: nothing mouse-only).
         .onKeyPress(.space) {
             guard let onToggleMix else { return .ignored }

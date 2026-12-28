@@ -113,7 +113,7 @@ private struct WindowTable: View {
                 }
             }.width(min: EDXResultsColumns.netMinimum, ideal: EDXResultsColumns.netMinimum + 6)
         }
-        .alternatingRowBackgrounds(.disabled)   // three rows, not a page of stripes
+        .plainTableRows()   // three rows, not a page of stripes
         .accessibilityIdentifier("edx.results.table")
     }
 }
@@ -140,7 +140,7 @@ private struct FitTable: View {
                     .accessibilityValue(r.wtValue.map { String(format: "%.4f", $0) } ?? "")
             }.width(min: EDXResultsColumns.percentMinimum, ideal: EDXResultsColumns.percentMinimum + 6)
         }
-        .alternatingRowBackgrounds(.disabled)
+        .plainTableRows()
         .accessibilityIdentifier("edx.compositionTable")
     }
 }

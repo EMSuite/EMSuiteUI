@@ -94,7 +94,6 @@ public struct HorizontalPaneSplit<Leading: View, Trailing: View>: View {
     private let minimumLeading: CGFloat
     private let minimumTrailing: CGFloat
     @SceneStorage private var storedFraction: Double
-    @State private var fractionAtDragStart: CGFloat?
 
     public init(storageKey: String, defaultFraction: Double = 0.3, resizeLabel: String = "Resize the panes", leadingName: String = "Leading pane",
                 minimumLeading: CGFloat = 140, minimumTrailing: CGFloat = 240,
@@ -120,52 +119,14 @@ public struct HorizontalPaneSplit<Leading: View, Trailing: View>: View {
         GeometryReader { geometry in
             let usable = max(geometry.size.width - 1, 1)
             let limits = Self.bounds(usable: usable, minimumLeading: minimumLeading, minimumTrailing: minimumTrailing)
-            let clamped = min(max(fraction, limits.smallest), limits.largest)
-            let leadingWidth = (usable * clamped).rounded()
+            let leadingWidth = (usable * PaneShare.clamped(fraction, to: limits)).rounded()
             HStack(spacing: 0) {
                 leading.frame(width: leadingWidth).clipped()
-                divider(usable: usable, limits: limits)
+                PaneDivider(panes: .sideBySide, resizeLabel: resizeLabel, firstPane: leadingName, usable: usable, limits: limits,
+                            share: Binding(get: { fraction }, set: { fraction = $0 }))
                 trailing.frame(width: usable - leadingWidth).clipped()
             }
         }
-    }
-
-    private func divider(usable: CGFloat, limits: (smallest: CGFloat, largest: CGFloat)) -> some View {
-        Divider()
-            .contentShape(Rectangle().inset(by: -LayoutPolicy.dividerGrabWidth / 2))
-            .pointerStyle(.columnResize)
-            .gesture(
-                DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                    .onChanged { value in
-                        let start = fractionAtDragStart ?? fraction
-                        fractionAtDragStart = start
-                        fraction = min(max(start + value.translation.width / usable, limits.smallest), limits.largest)
-                    }
-                    .onEnded { _ in fractionAtDragStart = nil }
-            )
-            .accessibilityLabel(resizeLabel)
-            .accessibilityValue("\(leadingName) \(Int((min(max(fraction, limits.smallest), limits.largest) * 100).rounded())) percent")
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment: nudge(DividerNudge.step, usable: usable, limits: limits)
-                case .decrement: nudge(-DividerNudge.step, usable: usable, limits: limits)
-                @unknown default: break
-                }
-            }
-            .focusable(interactions: .activate)
-            .onMoveCommand { direction in
-                switch direction {
-                case .right: nudge(DividerNudge.step, usable: usable, limits: limits)
-                case .left: nudge(-DividerNudge.step, usable: usable, limits: limits)
-                default: break
-                }
-            }
-    }
-
-    private func nudge(_ points: CGFloat, usable: CGFloat, limits: (smallest: CGFloat, largest: CGFloat)) {
-        guard usable > 0 else { return }
-        let start = min(max(fraction, limits.smallest), limits.largest)
-        fraction = min(max(start + points / usable, limits.smallest), limits.largest)
     }
 }
 

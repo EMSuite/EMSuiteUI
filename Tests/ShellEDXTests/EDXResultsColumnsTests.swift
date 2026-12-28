@@ -4,14 +4,28 @@
 //  font the table draws them in, so the σ is never cut off at the columns' minimum width.
 //
 
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import XCTest
 @testable import ShellSpectroscopy
 
 nonisolated final class EDXResultsColumnsTests: XCTestCase {
     /// `.body.monospacedDigit()`: what a Table cell draws its text in.
+    #if os(macOS)
     private let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+    #else
+    private let font = UIFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+    #endif
     private let locale = Locale(identifier: "en_US")
+
+    override func setUpWithError() throws {
+        #if !os(macOS)
+        throw XCTSkip("the Mac's table: iPad draws the results in rows of its own, without fixed column widths")
+        #endif
+    }
 
     private func widest(_ pairs: [(Double, Double)]) -> (text: String, width: CGFloat) {
         var out = (text: "", width: CGFloat(0))

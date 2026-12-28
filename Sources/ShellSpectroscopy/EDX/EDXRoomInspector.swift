@@ -306,7 +306,7 @@ private struct EDXQuantificationSection: View {
             InspectorRow("Lock energy axis") {
                 Toggle("Lock energy axis", isOn: Binding(get: { method.lockEnergyAxis == true },
                                                          set: { on in session.changeMethod { $0.lockEnergyAxis = on ? true : nil } }))
-                    .labelsHidden().toggleStyle(.checkbox)
+                    .labelsHidden().listToggleStyle()
                     .help("Do not refine the energy offset, gain and width on the pooled spectrum")
                     .accessibilityIdentifier("edx.lockAxis")
             }
