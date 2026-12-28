@@ -15,6 +15,12 @@ import Foundation
 public nonisolated struct OrientationKey: Sendable, Identifiable {
     /// The Laue group's symbol: "m-3m".
     public let laueSymbol: String
+    /// The symbol as it is printed, with a bar over the number: "m3̅m".
+    public var laueText: String { laueSymbol.replacing(/-(\d)/) { "\($0.output.1)\u{0305}" } }
+    /// The symbol for VoiceOver, which does not speak the bar: "m bar 3 m".
+    public var spokenLaueSymbol: String {
+laueSymbol.map { $0 == "-" ? "bar" : $0 == "/" ? "over" : String($0) }.joined(separator: " ")
+    }
     public let region: SphereRegion
     private let sector: FundamentalSector
     private let colouring: DirectionColorKeyTSL

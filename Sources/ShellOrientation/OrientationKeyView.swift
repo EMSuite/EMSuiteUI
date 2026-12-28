@@ -14,6 +14,8 @@ public struct OrientationKeyView: View {
     private let selected: SIMD3<Double>?
 
     @State private var drawing: SphereDrawing
+    /// The key the drawing is of: after a change of phase the old colours are not shown in the new outline.
+    @State private var drawn: String
     @State private var touched: SIMD2<Double>?
     @State private var pointer: SIMD2<Double>?
 
@@ -29,6 +31,7 @@ public struct OrientationKeyView: View {
         self.title = title
         self.selected = selected
         _drawing = State(initialValue: drawing)
+        _drawn = State(initialValue: key.id)
     }
 
     public var body: some View {
@@ -36,19 +39,20 @@ public struct OrientationKeyView: View {
         let ring = touched.flatMap { key.direction(at: $0) == nil ? nil : $0 } ?? selected.flatMap(key.place(of:)), place = pointer ?? ring
         VStack(alignment: .leading, spacing: 8) {
             if let title { Text(title).font(.headline) }
-            SphereFigure(region: key.region, drawing: drawing, probe: Binding { ring } set: { touched = $0 }, pointer: $pointer, cornerColours: cornerColours)
+            SphereFigure(region: key.region, drawing: drawn == key.id ? drawing : SphereDrawing(), probe: Binding { ring } set: { touched = $0 }, pointer: $pointer, cornerColours: cornerColours)
             KeyReading(key: key, direction: place.flatMap(key.direction(at:)))
         }
         // A new point on the map takes the ring back from the finger.
         .onChange(of: selected) { touched = nil }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel((title.map { $0 + ", " } ?? "") + "colour key, crystal symmetry \(key.laueSymbol)")
+        .accessibilityLabel((title.map { $0 + ", " } ?? "") + "colour key, crystal symmetry \(key.spokenLaueSymbol)")
         .accessibilityValue(spokenReading(ring) ?? key.spokenColours)
         .modifier(SphereSteps(region: key.region, probe: Binding { ring } set: { touched = $0 }, canClear: touched != nil))
         .task(id: key.id) {
             let raster = await OrientationKeyView.raster(key)
             guard !Task.isCancelled else { return }
             drawing = SphereDrawing(raster: raster)
+            drawn = key.id
         }
     }
 
@@ -74,13 +78,14 @@ private struct KeyReading: View {
         HStack(spacing: 6) {
             if let direction {
                 KeySwatch(colour: Color(key.colour(of: direction)))
-                Text(key.indices(near: direction).map { MillerText.text($0) } ?? key.laueSymbol)
+                Text(key.indices(near: direction).map { MillerText.text($0) } ?? key.laueText)
             } else {
-                Text("Symmetry \(key.laueSymbol)").foregroundStyle(.secondary)
+                Text("Symmetry \(key.laueText)").foregroundStyle(.secondary)
             }
         }
         .font(.callout.monospacedDigit())
-        .lineLimit(1)
+        .lineLimit(2)
+        .minimumScaleFactor(0.7)
     }
 }
 

@@ -21,8 +21,9 @@ public nonisolated struct FigureFit: Sendable, Equatable {
     private let originY: Double
     private let scale: Double
 
-    /// `sizes` are the corner names' sizes; `gap` is the space between the outline and a name.
-    public init(_ region: SphereRegion, sizes: [CGSize], in room: CGSize, gap: CGFloat = 4) {
+    /// `sizes` are the corner names' sizes; `gap` is the space between the outline and a name; without `named` the figure has the
+    /// room to itself.
+    public init(_ region: SphereRegion, sizes: [CGSize], in room: CGSize, gap: CGFloat = 4, named: Bool = true) {
         let sizes = region.corners.indices.map { $0 < sizes.count ? sizes[$0] : .zero }
         // The largest scale whose whole drawing, names included, fits; the need grows with the scale, so halving finds it.
         let full = max(Double(min(room.width / region.width, room.height / region.height)), 0)
@@ -33,7 +34,7 @@ public nonisolated struct FigureFit: Sendable, Equatable {
         }
         var labels = Self.place(region, sizes, scale: low, gap: gap)
         // The figure is what people came for: names that leave it less than this part of the room are left out.
-        if low < Self.smallestShare * full || Self.overlaps(labels) {
+        if !named || low < Self.smallestShare * full || Self.overlaps(labels) {
             labels = []
             low = full
         }
@@ -133,5 +134,44 @@ public nonisolated struct FigureFit: Sendable, Equatable {
             previous = point
         }
         return inside
+    }
+}
+
+/// How a figure and its names fill a width: the names at their corners, or listed under the figure where they would leave it too small.
+nonisolated struct FigurePlacement: Sendable, Equatable {
+    var fit: FigureFit
+    /// Whether the names are listed under the figure.
+    var listsNames: Bool
+    /// The height of it all; the figure starts at the top.
+    var height: CGFloat
+
+    /// Room round the picture for the half of the outline's stroke that lies outside it.
+    static let margin: CGFloat = 2
+    static let listGap: CGFloat = 8
+
+    /// - Parameters:
+    ///   - names: The sizes of the corner names.
+    ///   - list: The size of the list of them.
+    ///   - height: The height offered; nil for as high as it needs.
+    init(_ region: SphereRegion, names: [CGSize], list: CGSize, width: CGFloat, height: CGFloat?) {
+        self.init(region, names: names, list: list, width: width, height: width, isHighAsNeeded: true)
+        // A layout is asked for its height and then given it: that must not move the names. Any other height is filled.
+        if let height, abs(height - self.height) > 0.5 {
+            self.init(region, names: names, list: list, width: width, height: height, isHighAsNeeded: false)
+        }
+    }
+
+    private init(_ region: SphereRegion, names: [CGSize], list: CGSize, width: CGFloat, height: CGFloat, isHighAsNeeded: Bool) {
+        func fit(_ height: CGFloat, named: Bool) -> FigureFit {
+            FigureFit(region, sizes: names, in: CGSize(width: max(width - 2 * Self.margin, 0), height: max(height - 2 * Self.margin, 0)), named: named)
+        }
+        let whole = fit(height, named: true)
+        guard !whole.showsNames else {
+            (self.fit, listsNames, self.height) = (whole, false, whole.used.height + 2 * Self.margin)
+            return
+        }
+        // The list comes on top of a figure as high as it likes, and takes its share of a given height, at most half.
+        let bare = isHighAsNeeded ? whole : fit(max(height - list.height - Self.listGap, height / 2), named: false)
+        (self.fit, listsNames, self.height) = (bare, true, bare.used.height + 2 * Self.margin + Self.listGap + list.height)
     }
 }

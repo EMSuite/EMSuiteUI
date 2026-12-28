@@ -64,14 +64,16 @@ public nonisolated struct CrystalFrame: Sendable {
     }
 
     /// Refuses a cell that lacks the Laue group's symmetry in this frame: turned about axes the cell does not have, its planes would land where
-    /// the crystal has none. Up to a degree is taken as the cell's measuring error.
+    /// the crystal has none. Up to 2 % is taken as the cell's measuring error.
     func check(_ lattice: CrystalLattice) throws {
         for plane in [SIMD3(1.0, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)] {
             let normal = Miller(hkl: [plane], lattice: lattice).xyz[0]
             for element in laue.elements {
                 let turned = turn * (element * (turn.inverse * normal)), hkl = lattice.hkl(cartesian: turned)
                 let nearest = Miller(hkl: [SIMD3(hkl.x.rounded(), hkl.y.rounded(), hkl.z.rounded())], lattice: lattice).xyz[0]
-                guard Vector3.dot(nearest, nearest) > 0, Vector3.angle(nearest, turned) < .pi / 180 else { throw Refusal.cellLacksSymmetry }
+                let gap = nearest - turned
+                // In length too: a and b of an orthorhombic cell are at right angles, but not a cube's.
+                guard Vector3.dot(gap, gap) < 0.02 * 0.02 * Vector3.dot(turned, turned) else { throw Refusal.cellLacksSymmetry }
             }
         }
     }

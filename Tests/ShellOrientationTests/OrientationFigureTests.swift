@@ -62,14 +62,17 @@ nonisolated final class OrientationFigureTests: XCTestCase {
 
     /// One direction alone: the kernel's height, which is known, falling off as a normal distribution of its width.
     func testOneDirectionIsTheKernel() {
-        for (sigma, tilt) in [(5.0, 0.0), (5, 18), (5, 90), (2, 40), (12, 70)] {
+        for (sigma, tilt) in [(5.0, 0.0), (5, 3), (5, 18), (5, 90), (1, 40), (12, 70)] {
             let axis = Vector3.fromPolar(azimuth: 0.7, polar: tilt * .pi / 180), width = sigma * .pi / 180, height = 1 / (width * width)
             let field = DensityField([axis], in: .hemisphere(), sigma: sigma)
             XCTAssertEqual(field.peak, height, accuracy: 0.005 * height)
             XCTAssertLessThan(min(Vector3.angle(field.peakDirection!, axis), Vector3.angle(field.peakDirection!, -axis)), 0.02 * width)
             let beside = Rotation.fromAxisAngle(Vector3.unit(SIMD3(-axis.y, axis.x, axis.x * axis.y + 0.001)), sigma, degrees: true) * axis
-            let expected = height * exp((Vector3.dot(beside, axis) - 1) * height)
-            XCTAssertEqual(field.value(at: beside), expected, accuracy: 0.005 * height, "\(sigma) \(tilt)")
+            // All round it alike: a pole beside the middle is a round spot, not orix's hourglass.
+            for turn in stride(from: 0.0, to: 360, by: 30) {
+                let around = Rotation.fromAxisAngle(axis, turn, degrees: true) * beside, expected = height * exp((Vector3.dot(around, axis) - 1) * height)
+                XCTAssertEqual(field.value(at: around), expected, accuracy: 0.005 * height, "\(sigma) \(tilt) \(turn)")
+            }
         }
     }
 
@@ -275,6 +278,10 @@ nonisolated final class OrientationFigureTests: XCTestCase {
         // Neither does any other cell under a symmetry it lacks; a cell measured a little off its symmetry is drawn.
         let rhombohedral = CrystalLattice(a: 5, b: 5, c: 5, alpha: 55, beta: 55, gamma: 55), nearly = CrystalLattice(a: 4.05, b: 4.06, c: 4.05, alpha: 90, beta: 90.1, gamma: 90)
         XCTAssertThrowsError(try OrientationFigure.pole(one, family: [1, 0, 0], lattice: rhombohedral, crystal: CrystalFrame(laueClass: .threeBarM)))
+        for (a, b, c) in [(4.0, 5.0, 6.0), (4, 4, 5.8), (5.09, 6.74, 4.52)] {
+            let unlike = CrystalLattice(a: a, b: b, c: c, alpha: 90, beta: 90, gamma: 90)
+            XCTAssertThrowsError(try OrientationFigure.pole(one, family: [1, 1, 0], lattice: unlike, crystal: CrystalFrame(PointGroup.oh)), "\(a) \(b) \(c)")
+        }
         XCTAssertNoThrow(try OrientationFigure.pole(one, family: [1, 0, 0], lattice: nearly, crystal: CrystalFrame(PointGroup.oh)))
     }
 

@@ -10,7 +10,7 @@ import DiffractoGeometry
 import DiffractoOrientation
 import Foundation
 
-public nonisolated struct SphereRegion: Sendable {
+public nonisolated struct SphereRegion: Sendable, Equatable {
     /// A named place on the figure: a sector's corner, or an axis of a pole figure.
     public struct Corner: Sendable, Equatable {
         public enum Placement: Sendable, Equatable {

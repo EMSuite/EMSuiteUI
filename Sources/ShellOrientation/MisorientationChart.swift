@@ -51,7 +51,8 @@ public struct MisorientationChart: View {
             if let random = histogram.random {
                 ForEach(Array(zip(histogram.bins, random)), id: \.0.id) { bin, percent in
                     LineMark(x: .value("Angle", (bin.range.lowerBound + bin.range.upperBound) / 2), y: .value("Random", percent))
-                        .foregroundStyle(.primary)
+                        // Not `.primary`: a chart reads that as the first level of its own colour, blue.
+                        .foregroundStyle(Color.primary)
                         .lineStyle(StrokeStyle(lineWidth: 1.5))
                 }
             }
@@ -101,7 +102,7 @@ public struct MisorientationChart: View {
             LegendEntry("High-angle, from \(histogram.highAngleFrom.formatted())°, \(share(high))") { swatch(highAngle: true) }
         }
         if histogram.random != nil {
-            LegendEntry("Randomly turned grains") { Capsule().fill(.primary).frame(width: 16, height: 2) }
+            LegendEntry("Randomly turned grains") { Capsule().fill(Color.primary).frame(width: 16, height: 2) }
         }
     }
 

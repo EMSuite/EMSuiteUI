@@ -104,71 +104,47 @@ struct KeySwatch: View {
 struct SphereLayout: Layout {
     let region: SphereRegion
 
-    /// Room round the picture for the half of the outline's stroke that lies outside it.
-    static let margin: CGFloat = 2
     static let clipMargin: CGFloat = 24
     private static let usualWidth: CGFloat = 260
     private static let widest: CGFloat = 4000
 
-    private struct Placement {
-        var fit: FigureFit
-        /// The list's size where it is shown.
-        var list: CGSize?
-        var height: CGFloat
+    private func placement(width: CGFloat, height: CGFloat?, _ subviews: Subviews) -> FigurePlacement {
+        FigurePlacement(region, names: subviews.dropFirst().dropLast().map { $0.sizeThatFits(.unspecified) }, list: subviews.last?.sizeThatFits(.unspecified) ?? .zero,
+                        width: width, height: height.map { min($0, Self.widest) })
     }
-
-    private func placement(in room: CGSize, isHighAsNeeded: Bool, _ subviews: Subviews) -> Placement {
-        let sizes = subviews.dropFirst().dropLast().map { $0.sizeThatFits(.unspecified) }
-        func fit(_ height: CGFloat) -> FigureFit {
-            FigureFit(region, sizes: sizes, in: CGSize(width: max(room.width - 2 * Self.margin, 0), height: max(height - 2 * Self.margin, 0)))
-        }
-        // Never higher than wide, so the names are in or out for the same width whether the height is asked for or already given.
-        let named = fit(min(room.height, room.width))
-        guard !named.showsNames, let list = subviews.last?.sizeThatFits(.unspecified) else {
-            return Placement(fit: named, list: nil, height: named.used.height + 2 * Self.margin)
-        }
-        // Less height does not bring the names back: they are given up for want of width or height, and both only shrink.
-        let bare = isHighAsNeeded ? named : fit(max(room.height - list.height - Self.listGap, room.height / 2))
-        return Placement(fit: bare, list: list, height: bare.used.height + 2 * Self.margin + Self.listGap + list.height)
-    }
-
-    private static let listGap: CGFloat = 8
 
     /// As wide as offered and as high as the figure then is.
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = min(proposal.width ?? Self.usualWidth, Self.widest)
-        // A figure is about as high as wide; the list, where it shows, comes on top of that.
-        let height = min(proposal.height ?? width, Self.widest)
-        return CGSize(width: width, height: placement(in: CGSize(width: width, height: height), isHighAsNeeded: proposal.height == nil, subviews).height)
+        return CGSize(width: width, height: placement(width: width, height: proposal.height, subviews).height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let picture = subviews.first, let list = subviews.last else { return }
-        // Worked out for the room `sizeThatFits` was asked about, so both agree; the figure then starts at the top.
-        let room = CGSize(width: bounds.width, height: min(proposal.height ?? bounds.width, Self.widest))
-        let placed = placement(in: room, isHighAsNeeded: proposal.height == nil, subviews), fit = placed.fit, up = fit.used.minY
+        let margin = FigurePlacement.margin
+        let placed = placement(width: bounds.width, height: proposal.height, subviews), fit = placed.fit, up = fit.used.minY
         // `fit` starts at the inside of the margin; the picture's own frame includes it.
         picture.place(at: CGPoint(x: bounds.minX + fit.picture.minX, y: bounds.minY + fit.picture.minY - up),
-                      proposal: ProposedViewSize(width: fit.picture.width + 2 * Self.margin, height: fit.picture.height + 2 * Self.margin))
+                      proposal: ProposedViewSize(width: fit.picture.width + 2 * margin, height: fit.picture.height + 2 * margin))
         let away = CGPoint(x: bounds.maxX + 10_000, y: bounds.minY)
         for (n, name) in subviews.dropFirst().dropLast().enumerated() {
-            let frame = fit.showsNames ? fit.labels[n].offsetBy(dx: bounds.minX + Self.margin, dy: bounds.minY + Self.margin - up) : CGRect(origin: away, size: .zero)
+            let frame = placed.listsNames ? CGRect(origin: away, size: .zero) : fit.labels[n].offsetBy(dx: bounds.minX + margin, dy: bounds.minY + margin - up)
             name.place(at: frame.origin, proposal: .unspecified)
         }
-        list.place(at: placed.list == nil ? away : CGPoint(x: bounds.minX + Self.margin, y: bounds.minY + fit.used.height + 2 * Self.margin + Self.listGap),
+        list.place(at: placed.listsNames ? CGPoint(x: bounds.minX + margin, y: bounds.minY + fit.used.height + 2 * margin + FigurePlacement.listGap) : away,
                    proposal: .unspecified)
     }
 }
 
-/// From the stereographic plane to a view whose bounds are the region's box and `SphereLayout.margin` round it.
+/// From the stereographic plane to a view whose bounds are the region's box and `FigurePlacement.margin` round it.
 struct SphereFrame {
     let region: SphereRegion
     let size: CGSize
 
-    private var width: CGFloat { max(size.width - 2 * SphereLayout.margin, 1) }
-    private var height: CGFloat { max(size.height - 2 * SphereLayout.margin, 1) }
+    private var width: CGFloat { max(size.width - 2 * FigurePlacement.margin, 1) }
+    private var height: CGFloat { max(size.height - 2 * FigurePlacement.margin, 1) }
 
-    var box: CGRect { CGRect(x: SphereLayout.margin, y: SphereLayout.margin, width: width, height: height) }
+    var box: CGRect { CGRect(x: FigurePlacement.margin, y: FigurePlacement.margin, width: width, height: height) }
 
     func point(_ place: SIMD2<Double>) -> CGPoint {
         CGPoint(x: box.minX + (place.x - region.x.lowerBound) / region.width * width, y: box.minY + (region.y.upperBound - place.y) / region.height * height)

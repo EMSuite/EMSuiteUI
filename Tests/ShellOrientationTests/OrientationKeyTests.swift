@@ -100,4 +100,14 @@ nonisolated final class OrientationKeyTests: XCTestCase {
         XCTAssertEqual(MillerText.text([1, 12, -1], .plane), "(1\u{2009}12\u{2009}1\u{0305})")
         XCTAssertEqual(MillerText.spoken([1, 0, -1, 0]), "1 0 minus 1 0")
     }
+
+    func testTheSymbolsBarIsPrintedAndSpoken() {
+        let expected = ["-1": ("1\u{0305}", "bar 1"), "2/m": ("2/m", "2 over m"), "mmm": ("mmm", "m m m"), "-3m": ("3\u{0305}m", "bar 3 m"),
+                        "6/mmm": ("6/mmm", "6 over m m m"), "m-3m": ("m3\u{0305}m", "m bar 3 m")]
+        for (name, (text, spoken)) in expected {
+            let key = OrientationKey(PointGroup.named(name)!)
+            XCTAssertEqual(key.laueText, text)
+            XCTAssertEqual(key.spokenLaueSymbol, spoken)
+        }
+    }
 }

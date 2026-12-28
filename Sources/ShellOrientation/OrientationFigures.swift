@@ -71,6 +71,8 @@ struct OrientationFigurePanel: View {
     @Binding var probe: SIMD2<Double>?
 
     @State private var drawing: SphereDrawing
+    /// The region the drawing fills: after a change of phase the old picture is not stretched into the new outline.
+    @State private var drawn: SphereRegion
     @State private var pointer: SIMD2<Double>?
 
     /// `drawing` is what stands there until the figure is drawn; a snapshot test hands in the finished one.
@@ -82,6 +84,7 @@ struct OrientationFigurePanel: View {
         self.showsContours = showsContours
         _probe = probe
         _drawing = State(initialValue: drawing)
+        _drawn = State(initialValue: figure.region)
     }
 
     private struct Request: Equatable {
@@ -95,7 +98,7 @@ struct OrientationFigurePanel: View {
         let reading = (pointer ?? probe).flatMap { figure.reading(at: $0) }
         VStack(alignment: .leading, spacing: 8) {
             Text(figure.heading).font(.headline)
-            SphereFigure(region: figure.region, drawing: drawing, probe: $probe, pointer: $pointer)
+            SphereFigure(region: figure.region, drawing: drawn == figure.region ? drawing : SphereDrawing(), probe: $probe, pointer: $pointer)
             Text(reading?.text ?? figure.summary)
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(reading == nil ? .secondary : .primary)
@@ -114,6 +117,7 @@ struct OrientationFigurePanel: View {
             let made = await OrientationFigurePanel.draw(figure, lut: Colormaps.lutRGBA(colormap, count: 256), top: top, contours: showsContours)
             guard !Task.isCancelled else { return }
             drawing = SphereDrawing(raster: made.raster, lines: made.lines, points: figure.points)
+            drawn = figure.region
         }
     }
 

@@ -57,7 +57,7 @@ public nonisolated struct DensityField: Sendable {
     // MARK: The sum
 
     /// Directions gathered in cells of about `cell` radians, each with its count and mean direction, so a large map costs no more than a full
-    /// sphere of cells. The cell is a fifth of the kernel: it widens the kernel by less than 1 %.
+    /// sphere of cells. The cell is a fifth of the kernel: what is lost of the directions' spread inside it is less than 1 % of the density.
     private static func gathered(_ directions: [SIMD3<Double>], symmetry: PointGroup?, cell: Double) -> [(direction: SIMD3<Double>, count: Double)] {
         let rings = max(Int((.pi / 2 / cell).rounded(.up)), 1)
         let sizes = (0..<rings).map { max(Int((2 * .pi * sin((Double($0) + 0.5) * .pi / 2 / Double(rings)) / cell).rounded(.up)), 1) }
@@ -76,7 +76,7 @@ public nonisolated struct DensityField: Sendable {
     }
 
     /// The kernel of every cell at every place of the grid. The part of the sphere a kernel reaches is a circle in the stereographic plane,
-    /// so only the places in the square round that circle are visited. Beyond four widths lie 0.03 % of the kernel.
+    /// so only the places in the square round that circle are visited. Beyond four widths lies less than 0.4 % of the kernel, 0.03 % of a narrow one.
     private static func sum(_ cells: [(direction: SIMD3<Double>, count: Double)], turns: [Rotation], width: Double, origin: SIMD2<Double>, step: Double,
                             columns: Int, rows: Int) -> [Double] {
         var out = [Double](repeating: 0, count: columns * rows)
@@ -86,11 +86,16 @@ public nonisolated struct DensityField: Sendable {
         // The kernel over its mean on the sphere, half at each end of the axis.
         let height = concentration / (1 - exp(-2 * concentration)) / total, limit = cos(reach)
         let nodes = (0..<columns * rows).map { SphereRegion.anyDirection(at: origin + step * SIMD2(Double($0 % columns), Double($0 / columns))) }
+        // The tilt of the grid's farthest corner: what cannot reach that is left out.
+        let corners = [SIMD2(origin.x, origin.y), SIMD2(origin.x + step * Double(columns), origin.y), SIMD2(origin.x, origin.y + step * Double(rows)),
+                       origin + step * SIMD2(Double(columns), Double(rows))]
+        let farthest = corners.map { 2 * atan(($0 * $0).sum().squareRoot()) }.max()!
         for cell in cells {
             for turn in turns {
                 let axis = turn * cell.direction
                 for end in [axis, -axis] {
                     let tilt = Vector3.polar(end)
+                    if tilt - reach > farthest { continue }
                     var across = 0..<columns, up = 0..<rows
                     if tilt + reach < 0.95 * .pi {
                         let near = tan((tilt - reach) / 2), far = tan((tilt + reach) / 2), ring = (end.x * end.x + end.y * end.y).squareRoot()
