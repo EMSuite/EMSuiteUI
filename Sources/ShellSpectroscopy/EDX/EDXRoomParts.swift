@@ -79,29 +79,85 @@ public struct EDXResults: View {
     public var body: some View { EDXResultsPanel(session: session) }
 }
 
-/// What the room says in one sentence: the next thing to do, or what to know about the result on screen.
+/// What the room says in one line: its result and what that lacks, or the next thing to do. The three pieces are those of the iPad window's
+/// bottom line.
 public nonisolated struct EDXRoomSentence: Equatable, Sendable {
-    public var text: String
-    /// Something the numbers on screen suffer from, not a hint.
-    public var isWarning: Bool
-
-    init(_ text: String, isWarning: Bool = false) { self.text = text; self.isWarning = isWarning }
-
-    /// While a shape is drawn its tool speaks; then a fit that failed, elements that are missing, and what the composition lacks.
-    static func made(tool: RegionTool, hint: String, hasElements: Bool, failure: String?, caveat: String?) -> EDXRoomSentence {
-        if tool != .pointer { return EDXRoomSentence(hint) }
-        if let failure { return EDXRoomSentence(failure, isWarning: true) }
-        if !hasElements { return EDXRoomSentence(EDXRoomFormat.noElementsDetail) }
-        if let caveat { return EDXRoomSentence(caveat.prefix(1).uppercased() + caveat.dropFirst(), isWarning: true) }
-        return EDXRoomSentence(hint)
+    public enum Status: Equatable, Sendable {
+        /// Nothing yet: the title is what to do next.
+        case empty
+        case result
+        /// A result to look at before it is used, or none because something failed.
+        case check
+        case working
     }
+
+    public var status: Status
+    public var title: String
+    public var detail: String?
+
+    /// What the sentence is made of, as plain values.
+    struct Facts {
+        var tool = RegionTool.pointer
+        var hint = ""
+        var region = ""
+        /// "208 pixels · 45213 counts"; nil while the region is being summed.
+        var size: String?
+        var hasElements = true
+        var isFitting = false
+        var failure: String?
+        /// The fit's elements with their at%; nil without a fit.
+        var composition: [(symbol: String, atomicPercent: Double?)]?
+        /// Why the fit has no at%.
+        var refusal: String?
+        /// Line intensities are all this spectrum gives, as it should be: no fault.
+        var isIntensitiesOnly = false
+        var caveat: String?
+    }
+
+    init(_ status: Status, _ title: String, detail: String? = nil) { self.status = status; self.title = title; self.detail = detail }
+
+    /// While a shape is drawn its tool speaks; a fit that failed is the headline itself.
+    init(_ facts: Facts, locale: Locale = .autoupdatingCurrent) {
+        if facts.tool != .pointer { self.init(.empty, facts.hint)
+        } else if facts.isFitting { self.init(.working, "\(facts.region): fitting")
+        } else if let failure = facts.failure { self.init(.check, Self.sentence(failure))
+        } else if let composition = facts.composition {
+            if let refusal = facts.refusal {
+                self.init(facts.isIntensitiesOnly ? .result : .check, "\(facts.region): \(facts.isIntensitiesOnly ? "line intensities only" : "at% not computed")",
+                          detail: Self.sentence(refusal))
+            } else {
+                self.init(facts.caveat == nil ? .result : .check, "\(facts.region): \(Self.composition(composition, locale: locale))",
+                          detail: facts.caveat.map(Self.sentence))
+            }
+        } else if !facts.hasElements { self.init(.empty, EDXRoomFormat.noElementsDetail)
+        } else if let size = facts.size { self.init(.result, "\(facts.region): \(size)")
+        } else { self.init(.working, facts.region) }
+    }
+
+    /// "Al 62.3, Mg 22.7, Si 14.9 at%": the three strongest, the rest is in the table.
+    static func composition(_ rows: [(symbol: String, atomicPercent: Double?)], locale: Locale) -> String {
+        let found = rows.compactMap { r in r.atomicPercent.flatMap { $0 > 0 ? (symbol: r.symbol, percent: $0) : nil } }.sorted { $0.percent > $1.percent }
+        guard !found.isEmpty else { return "no element found" }
+        return found.prefix(3).map { "\($0.symbol) \(EDXRoomFormat.regionPercent($0.percent, locale: locale))" }.joined(separator: ", ") + " at%"
+    }
+
+    private static func sentence(_ words: String) -> String { words.prefix(1).uppercased() + words.dropFirst() }
 }
 
 extension EDXRoomState {
-    /// The bottom line's sentence for the room as it is.
+    /// The bottom line for the room as it is.
     public func sentence(for session: EDXSession) -> EDXRoomSentence {
-        .made(tool: tool, hint: tool.hint, hasElements: session.canQuantify, failure: session.fitFailure,
-              caveat: session.fit.flatMap { EDXRoomFormat.absorptionCaveat($0) ?? EDXRoomFormat.densityCaveat($0) })
+        let fit = session.fit
+        var facts = EDXRoomSentence.Facts()
+        facts.tool = tool; facts.hint = tool.hint; facts.region = session.regionName
+        facts.size = session.isPlotOfRegion ? EDXRoomFormat.regionSize(pixels: session.regionPixels, counts: session.totalCounts) : nil
+        facts.hasElements = session.canQuantify; facts.isFitting = session.isFitting; facts.failure = session.fitFailure
+        facts.composition = fit?.rows.map { ($0.element, $0.failure == nil ? $0.atomicPercent : nil) }
+        facts.refusal = fit?.abundanceRefusal; facts.isIntensitiesOnly = session.intensitiesOnly != nil
+        facts.caveat = fit.flatMap { fit in
+            EDXRoomFormat.absorptionCaveat(fit) ?? EDXRoomFormat.densityCaveat(fit) ?? (session.isChecking ? nil : fit.abundanceCaveat)
+        }
+        return EDXRoomSentence(facts)
     }
 
     /// One step of the spectrum's energy axis, for zoom buttons outside it.

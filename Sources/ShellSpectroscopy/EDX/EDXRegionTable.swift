@@ -10,38 +10,63 @@ import ShellLayout
 import SwiftUI
 import ShellEDXModel
 
-/// What the regions add to the results above them. The table's net counts are of each line's window and the results' of the fit: side by side
-/// they were two numbers for one thing.
+/// What the regions add to the results above them. Beside a fit every number is of the region's own fit: the net counts of the line windows
+/// stood there, and one region had two numbers for one thing.
 nonisolated struct EDXRegionRows: Equatable {
+    /// One region of the table, with the numbers it shows.
+    struct Row: Equatable, Identifiable {
+        var pin: EDXPin
+        var pixels: Int
+        var counts: UInt64
+        var elements: [String]
+        /// nil where there is none to show, for any element: no composition, or the fit is still running (`isFitting`).
+        var atomicPercent: [Double?]?
+        var net: [Double?]
+        var isFitting = false
+        var id: UUID { pin.id }
+    }
+
     /// The regions in the table; empty where the results are already those of the only region.
-    var listed: [EDXPins.Row]
+    var listed: [Row]
     /// The only region, when the results are its own: its pixels and counts stand under them.
-    var only: EDXPins.Row?
+    var only: Row?
+    var hasComposition: Bool
+    /// The composition compares regions; the net counts stand there where there is none, and before a fit.
     var showsNet: Bool
 
     /// `resultsOf`: the kept region the results are of; nil for the whole map or a region not kept, and where there are no results.
     init(_ rows: [EDXPins.Row], resultsOf id: EDXPin.ID?, hasFit: Bool) {
-        only = rows.count == 1 && rows.first?.pin.id == id ? rows.first : nil
-        listed = only == nil ? rows : []
-        showsNet = !hasFit || !rows.contains { $0.atomicPercent != nil }
+        let shown = rows.map { r in
+            hasFit ? Row(pin: r.pin, pixels: r.pixels, counts: r.counts, elements: r.elements, atomicPercent: r.fitted?.atomicPercent,
+                         net: r.fitted?.net ?? r.elements.map { _ in nil }, isFitting: r.fitted == nil)
+                   : Row(pin: r.pin, pixels: r.pixels, counts: r.counts, elements: r.elements, atomicPercent: r.atomicPercent, net: r.net)
+        }
+        only = shown.count == 1 && shown.first?.id == id ? shown.first : nil
+        listed = only == nil ? shown : []
+        hasComposition = shown.contains { $0.isFitting || $0.atomicPercent?.contains { $0 != nil } == true }
+        showsNet = !hasFit || !hasComposition
+    }
+
+    /// A number still to come is no dash: that one means there is none.
+    static func percent(_ v: Double?, isFitting: Bool, locale: Locale = .autoupdatingCurrent) -> String {
+        isFitting ? "…" : EDXRoomFormat.regionPercent(v, locale: locale)
     }
 }
 
 /// The regions in the accessibility text sizes: each with its numbers under its name.
 struct EDXRegionStack: View {
-    let rows: [EDXPins.Row]
-    var showsNet = true
+    let regions: EDXRegionRows
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(rows, id: \.pin.id) { row in
+            ForEach(regions.listed) { row in
                 VStack(alignment: .leading, spacing: 4) {
                     Label {
                         Text(row.pin.isVisible ? row.pin.name : "\(row.pin.name), hidden").font(.body.weight(.semibold))
                     } icon: {
                         Circle().fill(EDXRegionBridge.color(row.pin.color, number: row.pin.number).color).frame(width: LayoutPolicy.regionSwatchSize, height: LayoutPolicy.regionSwatchSize)
                     }
-                    ForEach(Self.numbers(of: row, showsNet: showsNet), id: \.name) { number in
+                    ForEach(Self.numbers(of: row, showsNet: regions.showsNet), id: \.name) { number in
                         NamedNumber(name: number.name, number: number.value).accessibilityElement(children: .combine)
                     }
                 }
@@ -60,23 +85,25 @@ struct EDXRegionStack: View {
     }
 
     /// The table's columns, in its order.
-    nonisolated static func numbers(of row: EDXPins.Row, showsNet: Bool = true, locale: Locale = .autoupdatingCurrent) -> [Number] {
+    nonisolated static func numbers(of row: EDXRegionRows.Row, showsNet: Bool, locale: Locale = .autoupdatingCurrent) -> [Number] {
         var out = [Number(name: "Pixels", value: "\(row.pixels)"), Number(name: "Counts", value: EDXRoomFormat.counts(Double(row.counts)))]
-        for (symbol, percent) in zip(row.elements, row.atomicPercent ?? []) { out.append(Number(name: "\(symbol) at%", value: EDXRoomFormat.regionPercent(percent, locale: locale))) }
+        let percents = row.atomicPercent ?? (row.isFitting ? row.elements.map { _ in nil } : [])
+        for (symbol, percent) in zip(row.elements, percents) {
+            out.append(Number(name: "\(symbol) at%", value: EDXRegionRows.percent(percent, isFitting: row.isFitting, locale: locale)))
+        }
         if showsNet { for (symbol, net) in zip(row.elements, row.net) { out.append(Number(name: "\(symbol) net", value: net.map { EDXRoomFormat.counts($0) } ?? "–")) } }
         return out
     }
 }
 
 struct EDXRegionTable: View {
-    let rows: [EDXPins.Row]
-    var showsNet = true
+    let regions: EDXRegionRows
     /// Sideways only where the panel around it scrolls up and down.
     var axes: Axis.Set = [.horizontal, .vertical]
     @Environment(\.roomyControls) private var isRoomy
 
     var body: some View {
-        if rows.isEmpty {
+        if regions.listed.isEmpty {
             ContentUnavailableView("No regions", systemImage: "square.dashed",
                                    description: Text("Draw a rectangle, ellipse or polygon on a map to list its spectrum here."))
                 .accessibilityIdentifier("edx.regionTable.empty")
@@ -103,8 +130,8 @@ struct EDXRegionTable: View {
     }
 
     private func grid(spacing: CGFloat, font: Font = .callout, headerFont: Font = .caption) -> some View {
-        let elements = rows.first?.elements ?? []
-        let hasComposition = rows.contains { $0.atomicPercent != nil }
+        let elements = regions.listed.first?.elements ?? []
+        let hasComposition = regions.hasComposition, showsNet = regions.showsNet
         return Grid(alignment: .trailing, horizontalSpacing: spacing, verticalSpacing: isRoomy ? 6 : 4) {
             GridRow {
                 Text("Region").gridColumnAlignment(.leading)
@@ -115,7 +142,7 @@ struct EDXRegionTable: View {
             }
             .font(headerFont.weight(.semibold)).foregroundStyle(.secondary)
             Divider().gridCellUnsizedAxes(.horizontal)
-            ForEach(rows, id: \.pin.id) { row in
+            ForEach(regions.listed) { row in
                 GridRow {
                     HStack(spacing: 6) {
                         Circle().fill(EDXRegionBridge.color(row.pin.color, number: row.pin.number).color).frame(width: LayoutPolicy.regionSwatchSize, height: LayoutPolicy.regionSwatchSize)
@@ -137,7 +164,7 @@ struct EDXRegionTable: View {
                     if hasComposition {
                         ForEach(Array(elements.enumerated()), id: \.offset) { i, symbol in
                             let at = row.atomicPercent?[i]
-                            Text(EDXRoomFormat.regionPercent(at)).monospacedDigit()
+                            Text(EDXRegionRows.percent(at, isFitting: row.isFitting)).monospacedDigit()
                                 .accessibilityLabel("\(row.pin.name) \(symbol) at%")
                                 .accessibilityValue(at.map { $0 > 0 ? String(format: "%.1f", $0) : EDXRoomFormat.notDetected } ?? "")
                                 .accessibilityIdentifier("edx.regionTable.\(row.pin.name).\(symbol).at")

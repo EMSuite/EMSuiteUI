@@ -268,6 +268,8 @@ public final class EDXSession {
     public private(set) var workLeftOut: String?
     private var settings: Settings { Settings(method: method, mapMode: mapMode, mapMethod: mapMethod, dose: dose) }
     @ObservationIgnored private var pinDataTask: Task<Void, Never>?
+    /// The kept regions' fits by region, for one method and one set of elements: choosing another region runs none of them again.
+    @ObservationIgnored private var pinFits: (method: QuantificationMethod, intensitiesOnly: String?, byRegion: [String: EDXPins.Fitted])?
     @ObservationIgnored private var pinDataRun = 0
 
     /// The app the room sits in: its names in the export files and its file opener.
@@ -404,7 +406,7 @@ public final class EDXSession {
         }
         cache = EDXComputeCache()
         summedRegion = nil
-        picks = []; dismissed = []; region = .wholeMap; pins = []; lines = []; selectedLineID = nil; pinSpectra = [:]; pinRows = []; colorsIssued = 0; linesIssued = 0; pinDataTask?.cancel()
+        picks = []; dismissed = []; region = .wholeMap; pins = []; lines = []; selectedLineID = nil; pinSpectra = [:]; pinRows = []; pinFits = nil; colorsIssued = 0; linesIssued = 0; pinDataTask?.cancel()
         quantifyActive = false; fit = nil; fitFailure = nil; isFitting = false; isChecking = false; intensitiesOnly = reason
         tiles = []; windowRows = []; markers = []; lineBands = []; autoID = .idle; isAutoIDDue = true
         unreadWork = nil; unreadMethod = nil; workLeftOut = nil
@@ -663,7 +665,7 @@ public final class EDXSession {
         cancelWork()
         source = nil
         scanRange = nil
-        picks = []; dismissed = []; region = .wholeMap; pins = []; lines = []; selectedLineID = nil; pinSpectra = [:]; pinRows = []; colorsIssued = 0; linesIssued = 0; pinDataTask?.cancel()
+        picks = []; dismissed = []; region = .wholeMap; pins = []; lines = []; selectedLineID = nil; pinSpectra = [:]; pinRows = []; pinFits = nil; colorsIssued = 0; linesIssued = 0; pinDataTask?.cancel()
         quantifyActive = false; fit = nil; fitFailure = nil; isFitting = false; isChecking = false; intensitiesOnly = nil
         tiles = []; windowRows = []; markers = []; lineBands = []; autoID = .idle; isAutoIDDue = false
         unreadWork = nil; unreadMethod = nil; workLeftOut = nil
@@ -1016,21 +1018,39 @@ public final class EDXSession {
         return EDXCompute.spectrum(source: source, region: .rectangle(PixelRect(x0: x, y0: y, x1: x + 1, y1: y + 1)), cache: EDXComputeCache()).map { Double($0) }
     }
 
-    /// The visible pins' spectra and every pin's table row, summed off the main actor and landed once; a newer request drops an older one.
+    /// The visible pins' spectra and every pin's table row, summed off the main actor and landed once; a newer request drops an older one. Once
+    /// Quantify has run each region is then fitted as the selected one is, one after the other, so a region has the same numbers in the table
+    /// and in the results.
     package func refreshPinData() {
         pinDataTask?.cancel()
         pinDataRun += 1
         guard let source, !pins.isEmpty else { pinSpectra = [:]; pinRows = []; return }
         let run = pinDataRun, pins = pins, cache = cache, symbols = quantifiedSymbols, beam = beamEnergy
         let setup = try? EDXQuantMaps.setup(method: method, mapMethod: mapMethod, dose: dose, symbols: symbols)
+        let request = quantifyActive && canQuantify && fitFailure == nil ? fitRequest : nil, reason = intensitiesOnly
+        if pinFits?.method != request || pinFits?.intensitiesOnly != reason { pinFits = request.map { ($0, reason, [:]) } }
+        let known = pinFits?.byRegion ?? [:]
         pinDataTask = Task.detached(priority: .userInitiated) { [weak self] in
             var spectra: [EDXPin.ID: [Double]] = [:]
             for pin in pins where pin.isVisible {
                 spectra[pin.id] = EDXCompute.spectrum(source: source, region: pin.region, cache: cache).map { Double($0) }
             }
-            let rows = EDXPins.rows(pins: pins, source: source, symbols: symbols, setup: setup, cache: cache, beamEnergyKeV: beam)
+            var rows = EDXPins.rows(pins: pins, source: source, symbols: symbols, setup: setup, cache: cache, beamEnergyKeV: beam)
+            for i in rows.indices { rows[i].fitted = known[rows[i].pin.region.cacheKey] }
             if Task.isCancelled { return }
             await self?.landPinData(spectra: spectra, rows: rows, run: run)
+            guard let request else { return }
+            for row in rows where row.fitted == nil {
+                let region = row.pin.region, spectrum = EDXCompute.spectrum(source: source, region: region, cache: cache)
+                let none = EDXPins.Fitted(net: symbols.map { _ in nil }, atomicPercent: symbols.map { _ in nil })
+                let fitted: EDXPins.Fitted
+                do {
+                    let q = try EDXCompute.quantify(spectrum: spectrum, region: region, source: source, method: request, cache: cache)
+                    fitted = EDXPins.Fitted(Self.shown(q.fit, intensitiesOnly: reason), elements: symbols)
+                } catch is SpectroCancelled { return } catch { fitted = none }   // the results say why once the region is chosen
+                if Task.isCancelled { return }
+                await self?.landPinFit(fitted, of: row.pin.id, region: region, run: run)
+            }
         }
     }
 
@@ -1038,6 +1058,20 @@ public final class EDXSession {
         guard run == pinDataRun else { return }
         pinSpectra = spectra
         pinRows = rows
+    }
+
+    private func landPinFit(_ fitted: EDXPins.Fitted, of id: EDXPin.ID, region: EDXRegion, run: Int) {
+        guard run == pinDataRun else { return }
+        pinFits?.byRegion[region.cacheKey] = fitted
+        if let i = pinRows.firstIndex(where: { $0.pin.id == id }) { pinRows[i].fitted = fitted }
+    }
+
+    /// The method with the elements as a fit takes them.
+    private var fitRequest: QuantificationMethod {
+        var m = method
+        m.elements = picks.map { QuantificationMethod.ElementState(symbol: $0.symbol, role: $0.role == .quantify ? .quantify : .fitOnly, isManual: $0.manual) }
+            + dismissed.sorted().map { QuantificationMethod.ElementState(symbol: $0, role: .off, isManual: true) }
+        return m
     }
 
     /// The pins CSV: each pin's pixels, counts, net counts and (with complete factors) composition, summed off the main actor.
@@ -1212,10 +1246,7 @@ public final class EDXSession {
         let region = region, picks = picks, cache = cache, beam = beamEnergy
         var request: QuantificationMethod?
         if quantifyActive && canQuantify {
-            var m = method
-            m.elements = picks.map { QuantificationMethod.ElementState(symbol: $0.symbol, role: $0.role == .quantify ? .quantify : .fitOnly, isManual: $0.manual) }
-                + dismissed.sorted().map { QuantificationMethod.ElementState(symbol: $0, role: .off, isManual: true) }
-            request = m
+            request = fitRequest
             isFitting = true
             isChecking = false
         } else if quantifyActive {

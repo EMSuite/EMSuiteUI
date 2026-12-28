@@ -95,9 +95,8 @@ struct EDXResultsPanel: View {
                     // The regions, one row each: a result of the same standing as the composition (it was a tab of its own). In the pane of a
                     // window 1280 pt wide three elements and a region are in sight together.
                     Divider()
-                    EDXRegionTable(rows: regions.listed, showsNet: regions.showsNet)
+                    EDXRegionTable(regions: regions)
                         .frame(height: regionsHeight(regions.listed.count))
-                    if fit != nil { regionsNote }
                 }
             }
             if let failure {
@@ -166,29 +165,16 @@ struct EDXResultsPanel: View {
         Text("Results · \(session.regionName)").font(.callout.weight(.semibold)).lineLimit(1).dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
-    private var hasRegionComposition: Bool { session.pinRows.contains { $0.atomicPercent != nil } }
-
-    /// The regions' numbers are of each line's window and the results' of the fit, so the title says it.
-    private func regionsTitle(fit: PooledQuantification?) -> some View {
-        Text(fit != nil ? "Regions. " + EDXRoomFormat.regionsSource(hasComposition: hasRegionComposition) : "Regions")
+    private var regionsTitle: some View {
+        Text("Regions")
             .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.top, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// As `regionsTitle`, under a table whose first column names it.
-    private var regionsNote: some View {
-        Text(EDXRoomFormat.regionsSource(hasComposition: hasRegionComposition))
-            .font(.caption).foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.bottom, isRoomy ? 8 : 4)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     /// The only region's pixels and counts, under its own results.
-    private func regionSize(_ row: EDXPins.Row) -> some View {
-        Text(EDXRoomFormat.regionSize(row))
+    private func regionSize(_ row: EDXRegionRows.Row) -> some View {
+        Text(EDXRoomFormat.regionSize(pixels: row.pixels, counts: row.counts))
             .font(isRoomy ? .callout : .caption).monospacedDigit().foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, isRoomy ? 8 : 4)
@@ -205,10 +191,9 @@ struct EDXResultsPanel: View {
             }
             if let only = regions.only { regionSize(only) }
             if !regions.listed.isEmpty {
-                // Its own first column names it; the note stands under the rows, so that a short pane shows a region and not only titles.
+                // Its own first column names it.
                 Divider()
-                EDXRegionTable(rows: regions.listed, showsNet: regions.showsNet, axes: .horizontal)
-                if fit != nil { regionsNote }
+                EDXRegionTable(regions: regions, axes: .horizontal)
             }
         }
     }
@@ -222,8 +207,8 @@ struct EDXResultsPanel: View {
             }
             if let only = regions.only { regionSize(only) }
             if !regions.listed.isEmpty {
-                regionsTitle(fit: fit)
-                EDXRegionStack(rows: regions.listed, showsNet: regions.showsNet)
+                regionsTitle
+                EDXRegionStack(regions: regions)
             }
         }
     }

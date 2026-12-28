@@ -172,7 +172,8 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
             EDXMixElements(session: session, state: state)
             EDXMixPicture(session: session, state: state, actions: actions).frame(height: 420)
             EDXSpectrumPicture(session: session, state: state, showsHeader: false).frame(height: 240)
-            Text(state.sentence(for: session).text).padding()
+            Text(state.sentence(for: session).title).font(.headline).padding(.top)
+            Text(state.sentence(for: session).detail ?? "").padding(.bottom)
             EDXResults(session: session)
         }
         .edxRoomLife(session: session, state: state, actions: actions, openExtensions: ["emd"])

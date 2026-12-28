@@ -38,6 +38,25 @@ public nonisolated enum EDXPins {
         public var net: [Double?]
         public var weightPercent: [Double]?
         public var atomicPercent: [Double]?
+        /// What the room's own fit gives for this region, as the results show it for the selected one; nil until it has run, and before Quantify.
+        package var fitted: Fitted?
+        public init(pin: EDXPin, pixels: Int, counts: UInt64, elements: [String], net: [Double?], weightPercent: [Double]?, atomicPercent: [Double]?) {
+            self.pin = pin; self.pixels = pixels; self.counts = counts; self.elements = elements; self.net = net
+            self.weightPercent = weightPercent; self.atomicPercent = atomicPercent
+        }
+    }
+
+    /// A region's fitted numbers, one per element of its row; nil where the fit gave none.
+    package struct Fitted: Equatable, Sendable {
+        package var net: [Double?]
+        package var atomicPercent: [Double?]
+        package init(net: [Double?], atomicPercent: [Double?]) { self.net = net; self.atomicPercent = atomicPercent }
+
+        package init(_ fit: PooledQuantification, elements: [String]) {
+            let rows = elements.map { symbol in fit.rows.first { $0.element == symbol && $0.failure == nil } }
+            net = rows.map { $0?.net }
+            atomicPercent = rows.map { $0?.atomicPercent }
+        }
     }
 
     /// The rows for `pins`: spectra summed (cached by region), windows of the quantified `symbols` read in each, and the composition
