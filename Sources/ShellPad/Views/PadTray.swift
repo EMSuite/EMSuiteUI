@@ -34,7 +34,7 @@ struct PadTray<Results: View, Settings: View>: View {
     let results: Results
     let settings: Settings
     /// The finger's way since it began to drag the line; nil without one.
-    @GestureState private var drag: CGFloat?
+    @GestureState(resetTransaction: Transaction(animation: .snappy(duration: 0.3))) private var drag: CGFloat?
 
     var body: some View {
         let isOpen = state.showsTray(in: situation), isBodyShown = isOpen || drag != nil
@@ -45,6 +45,8 @@ struct PadTray<Results: View, Settings: View>: View {
             PadBottomLine(content: sentence, verb: verb, identifiers: identifiers, isOpen: isOpen, canOpen: situation.canOpenTray) {
                 state.toggleTray(in: situation)
             }
+            // At its own height, not the tray's: that follows this one.
+            .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights.line = $0 }
             .highPriorityGesture(pull(isOpen: isOpen), isEnabled: situation.canOpenTray)
             if isBodyShown {

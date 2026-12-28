@@ -145,29 +145,29 @@ private struct PadUndoButtons: View {
     let identifiers: PadIdentifiers
 
     var body: some View {
-        let undo = undo()
+        let action = undo()
         if showsRedo {
-            Button("Undo", systemImage: "arrow.uturn.backward", action: undo.undo)
-                .disabled(!undo.canUndo)
-                .accessibilityLabel(undo.undoTitle)
+            Button("Undo", systemImage: "arrow.uturn.backward", action: action.undo)
+                .disabled(!action.canUndo)
+                .accessibilityLabel(action.undoTitle)
                 .accessibilityIdentifier(identifiers.undo)
-            Button("Redo", systemImage: "arrow.uturn.forward", action: undo.redo)
-                .disabled(!undo.canRedo)
-                .accessibilityLabel(undo.redoTitle)
+            Button("Redo", systemImage: "arrow.uturn.forward", action: action.redo)
+                .disabled(!action.canRedo)
+                .accessibilityLabel(action.redoTitle)
                 .accessibilityIdentifier(identifiers.redo)
         } else {
             Menu {
-                Button(undo.undoTitle, systemImage: "arrow.uturn.backward", action: undo.undo).disabled(!undo.canUndo)
-                Button(undo.redoTitle, systemImage: "arrow.uturn.forward", action: undo.redo)
-                    .disabled(!undo.canRedo)
+                Button(action.undoTitle, systemImage: "arrow.uturn.backward", action: action.undo).disabled(!action.canUndo)
+                Button(action.redoTitle, systemImage: "arrow.uturn.forward", action: action.redo)
+                    .disabled(!action.canRedo)
                     .accessibilityIdentifier(identifiers.redo)
             } label: {
                 Label("Undo", systemImage: "arrow.uturn.backward")
             } primaryAction: {
-                if undo.canUndo { undo.undo() }
+                if action.canUndo { action.undo() }
             }
-            .disabled(!undo.canUndo && !undo.canRedo)
-            .accessibilityLabel(undo.undoTitle)
+            .disabled(!action.canUndo && !action.canRedo)
+            .accessibilityLabel(action.undoTitle)
             .accessibilityIdentifier(identifiers.undo)
         }
     }
