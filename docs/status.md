@@ -67,7 +67,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   `EDXSession.work` is what a person did on a file (elements, regions, lines, settings; no results) as a Codable value, and
   `open(url:restoring:)` or `restore(_:on:)` starts the room on it; `onBind` tells the app of each image the room begins on, whichever
   button opened it, `onWillReplace` is called before it goes, `startOver()` clears it, `workLeftOut` says what a
-  restore could not use, and work of a newer version comes back unchanged (#325).
+  restore could not use, and work of a newer version comes back unchanged (#325). `complete(from:on:)` adds work read after the
+  person's first click to what they did; `settled()` returns once Auto ID has answered on the image.
 - The crystal view (`ShellCrystal`, `docs/crystal-view.md`): a phase's unit cell in 3D with RealityKit, seen down the beam in
   parallel projection, turned by drag, ⌥ drag, the arrow keys and VoiceOver actions; plain atoms, a cell and an orientation
   in, orientation changes out; its own element colours in one file; a still mode and an offscreen snapshot.
