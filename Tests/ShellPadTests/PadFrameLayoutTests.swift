@@ -98,6 +98,19 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
         XCTAssertNotNil(PadFrameLayout(input(high) { $0.isTrayOpen = true }).settings)
     }
 
+    func testTheSettingsAreWiderWithLargerTextAndNoColumnAtTheAccessibilitySizes() {
+        for window in [CGSize(width: 1376, height: 1032), CGSize(width: 1000, height: 700)] {
+            func layout(_ text: PadTextClass) -> PadFrameLayout { PadFrameLayout(input(window) { $0.text = text }) }
+            XCTAssertEqual(layout(.standard).settings?.width, 320)
+            XCTAssertEqual(layout(.large).settings?.width, 392)
+            XCTAssertEqual(layout(.large).free.maxX, window.width - 392 - 32)
+            XCTAssertNil(layout(.accessibility).settings)
+            XCTAssertEqual(layout(.accessibility).settingsPlacement, .tray)
+            XCTAssertTrue(PadSituation(window: window, hasResults: true, text: .accessibility).hasTabs)
+            XCTAssertTrue(PadSituation(window: window, hasResults: false, text: .accessibility).canOpenTray)
+        }
+    }
+
     // MARK: The line and the tray
 
     func testTheTrayIsAsHighAsItsContentUpToItsShareOfTheWindow() {

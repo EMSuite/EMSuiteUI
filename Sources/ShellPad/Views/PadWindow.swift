@@ -39,7 +39,7 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
             GeometryReader { proxy in
                 let safe = proxy.safeAreaInsets
                 let window = CGSize(width: proxy.size.width + safe.leading + safe.trailing, height: proxy.size.height + safe.top + safe.bottom)
-                let situation = PadSituation(window: window, hasResults: content.stage.results != .none)
+                let situation = PadSituation(window: window, hasResults: content.stage.results != .none, text: PadTextClass(typeSize))
                 let isOpen = state.showsTray(in: situation)
                 parts(layout: layout(window: window, safe: safe, situation: situation), situation: situation, safeTop: safe.top,
                       moment: PadTrayHeights.Moment(step: content.step.wrappedValue, document: content.document?.name, width: window.width,
@@ -47,9 +47,7 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .ignoresSafeArea()
                     .modifier(PadTopBar(content: content, state: state, situation: situation, windowControls: windowControls, export: export))
-                    .onChange(of: window) { old, new in
-                        state.windowChanged(from: old, to: new, hasResults: situation.hasResults)
-                    }
+                    .onChange(of: situation) { state.situationChanged(from: $0, to: $1) }
                     .onChange(of: content.step.wrappedValue) { state.stepChanged() }
                     .onChange(of: PadStepStart(content), initial: true) { start = PadStepStart(content, hasVerb: content.verb() != nil) }
                     .onChange(of: isOpen) { if !isOpen { heights.trayClosed() } }
@@ -66,10 +64,11 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
         input.keyboard = bottomInset > safe.bottom + 1 ? bottomInset : 0
         input.toolCount = content.stage.tool == nil ? 0 : content.stage.tools.count
         input.isTrayOpen = state.showsTray(in: situation)
+        input.text = situation.text
         input.trayShowsSettings = tab == .settings
         input.isSettingsPanelOpen = situation.placement == .panel && state.showsSettings(in: situation)
         input.lineHeight = heights.line
-        let isLarge = typeSize.isAccessibilitySize, isStacked = isLarge || window.width < PadMetrics.verbBesideSentenceLeastWidth
+        let isLarge = situation.text == .accessibility, isStacked = isLarge || window.width < PadMetrics.verbBesideSentenceLeastWidth
         input.restingLineHeight = PadTrayHeights.restingLine(words: sentenceHeight, isLarge: isLarge, hasVerbRow: isStacked && startsWithVerb)
         input.trayBodyHeight = heights.body(tab: tab, results: content.stage.results, hasTabs: situation.hasTabs)
         input.hasKey = content.stage.hasColourKey && !content.stage.panes.isEmpty
@@ -248,4 +247,8 @@ private nonisolated struct PadPlacedRectangle: Shape {
     func path(in _: CGRect) -> Path {
         Path(roundedRect: rect, cornerRadius: min(radius, rect.width / 2, rect.height / 2), style: .continuous)
     }
+}
+
+private nonisolated extension PadTextClass {
+    init(_ size: DynamicTypeSize) { self = size.isAccessibilitySize ? .accessibility : size > .large ? .large : .standard }
 }

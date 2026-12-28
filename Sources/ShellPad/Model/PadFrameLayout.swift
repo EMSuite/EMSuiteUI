@@ -30,6 +30,8 @@ public nonisolated enum PadMetrics {
     static let topGap: CGFloat = 8
 
     public static let settingsWidth: CGFloat = 320
+    /// The same with larger text, so no value is cut.
+    static let wideSettingsWidth: CGFloat = 392
     public static let toolSize = CGSize(width: 64, height: 58)
     static let toolRowHeight: CGFloat = 52
     static let toolSpacing: CGFloat = 2
@@ -67,6 +69,16 @@ public nonisolated struct PadInsets: Equatable, Sendable {
     }
 }
 
+/// The text size as far as the arrangement depends on it.
+public nonisolated enum PadTextClass: Equatable, Sendable {
+    /// Up to the system's own size.
+    case standard
+    /// The sizes above it.
+    case large
+    /// The five accessibility sizes.
+    case accessibility
+}
+
 /// Where the step's settings are.
 public nonisolated enum PadSettingsPlacement: Equatable, Sendable {
     /// A panel on the right of the picture.
@@ -74,9 +86,10 @@ public nonisolated enum PadSettingsPlacement: Equatable, Sendable {
     /// The second tab of the tray.
     case tray
 
-    /// The window decides, not the device: a 13 inch iPad held upright is 1032 pt wide, and a column would take a third of its picture.
-    public init(window: CGSize) {
-        self = window.width >= PadMetrics.settingsPanelLeastWidth && window.width > window.height ? .panel : .tray
+    /// The window decides, not the device: a 13 inch iPad held upright is 1032 pt wide, and a column would take a third of its picture. At the
+    /// accessibility sizes a row needs more than a column's width, in any window.
+    public init(window: CGSize, text: PadTextClass = .standard) {
+        self = text != .accessibility && window.width >= PadMetrics.settingsPanelLeastWidth && window.width > window.height ? .panel : .tray
     }
 }
 
@@ -98,6 +111,7 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         /// What a keyboard on screen covers, from the window's bottom edge.
         public var keyboard: CGFloat = 0
         public var toolCount = 0
+        public var text = PadTextClass.standard
         public var isTrayOpen = false
         /// Whether the tray shows the settings (only where they have no panel).
         public var trayShowsSettings = false
@@ -137,7 +151,7 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
 
     public init(_ input: Input) {
         let window = input.window, safe = input.safeArea
-        let placement = PadSettingsPlacement(window: window), axis = PadToolAxis(window: window)
+        let placement = PadSettingsPlacement(window: window, text: input.text), axis = PadToolAxis(window: window)
         let margin = axis == .row ? PadMetrics.narrowMargin : PadMetrics.margin
         let left = safe.left + margin, right = window.width - safe.right - margin
         let bottom = window.height - max(margin, safe.bottom)
@@ -145,9 +159,10 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         let hasTools = input.toolCount > 0
 
         // The settings panel, from the top row to the bottom edge, above a keyboard.
-        let isPanelShown = Self.isSettingsPanelShown(window: window, isWanted: input.isSettingsPanelOpen, isTrayOpen: input.isTrayOpen)
+        let isPanelShown = Self.isSettingsPanelShown(window: window, placement: placement, isWanted: input.isSettingsPanelOpen, isTrayOpen: input.isTrayOpen)
+        let panelWidth = input.text == .standard ? PadMetrics.settingsWidth : PadMetrics.wideSettingsWidth
         let settings: CGRect? = isPanelShown
-            ? CGRect(x: right - PadMetrics.settingsWidth, y: top, width: PadMetrics.settingsWidth,
+            ? CGRect(x: right - panelWidth, y: top, width: panelWidth,
                      height: max(0, min(bottom, window.height - input.keyboard - margin) - top))
             : nil
 
@@ -217,8 +232,8 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
     }
 
     /// Whether the settings panel is on screen: it needs a wide window, and in a low one it makes room for the open tray.
-    static func isSettingsPanelShown(window: CGSize, isWanted: Bool, isTrayOpen: Bool) -> Bool {
-        PadSettingsPlacement(window: window) == .panel && isWanted && !(isTrayOpen && window.height < PadMetrics.panelBesideTrayLeastHeight)
+    static func isSettingsPanelShown(window: CGSize, placement: PadSettingsPlacement, isWanted: Bool, isTrayOpen: Bool) -> Bool {
+        placement == .panel && isWanted && !(isTrayOpen && window.height < PadMetrics.panelBesideTrayLeastHeight)
     }
 
     /// As high as its content, never above 34 % of the window (300 pt) beside a panel's column, 40 % (420 pt) otherwise. At the largest text

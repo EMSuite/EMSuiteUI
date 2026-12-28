@@ -30,13 +30,15 @@ public nonisolated enum PadResults: Equatable, Sendable {
 public nonisolated struct PadSituation: Equatable, Sendable {
     public var window: CGSize
     public var hasResults: Bool
+    public var text: PadTextClass
 
-    public init(window: CGSize, hasResults: Bool) {
+    public init(window: CGSize, hasResults: Bool, text: PadTextClass = .standard) {
         self.window = window
         self.hasResults = hasResults
+        self.text = text
     }
 
-    var placement: PadSettingsPlacement { PadSettingsPlacement(window: window) }
+    var placement: PadSettingsPlacement { PadSettingsPlacement(window: window, text: text) }
     /// Without results the tray has only the settings to show, and nothing where those have a panel.
     public var canOpenTray: Bool { hasResults || placement == .tray }
     /// Whether the tray has both sides, and so its Results and Settings tabs.
@@ -101,7 +103,7 @@ public final class PadFrameState {
     public func showsSettings(in situation: PadSituation) -> Bool {
         let isTrayShown = showsTray(in: situation)
         return switch situation.placement {
-        case .panel: PadFrameLayout.isSettingsPanelShown(window: situation.window, isWanted: isSettingsPanelOpen, isTrayOpen: isTrayShown)
+        case .panel: PadFrameLayout.isSettingsPanelShown(window: situation.window, placement: .panel, isWanted: isSettingsPanelOpen, isTrayOpen: isTrayShown)
         case .tray: isTrayShown && tab(in: situation) == .settings
         }
     }
@@ -119,10 +121,9 @@ public final class PadFrameState {
         }
     }
 
-    /// The window turned or was resized. Settings open in the tray move to the panel; a panel does not open the tray by itself, which
+    /// The window turned or was resized, or the text size changed. Settings open in the tray move to the panel; a panel does not open the tray by itself, which
     /// would cover the picture unasked.
-    public func windowChanged(from old: CGSize, to new: CGSize, hasResults: Bool) {
-        let before = PadSituation(window: old, hasResults: hasResults), after = PadSituation(window: new, hasResults: hasResults)
+    func situationChanged(from before: PadSituation, to after: PadSituation) {
         guard before.placement == .tray, after.placement == .panel, showsSettings(in: before) else { return }
         isSettingsPanelOpen = true
         closeTray()

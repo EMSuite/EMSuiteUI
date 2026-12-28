@@ -217,3 +217,9 @@ nonisolated final class PadFrameStateTests: XCTestCase {
         XCTAssertTrue(PadTopRow.showsRedo(window: 375, canRedo: true, stepsAreMenu: false))
     }
 }
+
+private extension PadFrameState {
+    func windowChanged(from old: CGSize, to new: CGSize, hasResults: Bool) {
+        situationChanged(from: PadSituation(window: old, hasResults: hasResults), to: PadSituation(window: new, hasResults: hasResults))
+    }
+}
