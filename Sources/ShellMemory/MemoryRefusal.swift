@@ -9,6 +9,8 @@ public struct MemoryRefusal: Error, Equatable, Sendable, LocalizedError {
     public let device: MemoryBudget.Device
     /// It could fit once other files are closed. Whether any are open, the app knows.
     public let fitsAlone: Bool
+    /// Only free memory was missing, so giving caches back may be enough. Never on a Mac, whose limits do not follow its free memory.
+    public let freeingHelps: Bool
     /// The smallest Mac that holds it, by its memory in GB; nil when none does.
     public let mac: Int?
     /// What the person can do, as an order without a full stop.

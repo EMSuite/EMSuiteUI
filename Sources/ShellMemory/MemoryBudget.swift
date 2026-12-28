@@ -20,7 +20,8 @@ public enum MemoryUse: CaseIterable, Sendable {
     /// (`EELSOpening.memoryShare`, `PatternPipeline.processAdmission`, `ResidentCube`). A scan with Keep in memory on: ask `plan`.
     case kept
     /// What one calculation needs beside its input: parallax, ptychography. A half; on a Mac never below 1 GiB
-    /// (4DSTEM Studio's `PhaseContrastMemoryBudget`).
+    /// (4DSTEM Studio's `PhaseContrastMemoryBudget`). Not for the simulations: SimulatoKit has its own rule, a quarter of the memory or
+    /// half of what the GPU holds (`SimulationLimits.thisMac`).
     case working
     /// The highest point while a file is read whole. On a Mac everything but 4 GiB (Electron Microscopy Studio's `RoomSizeRule`).
     case opening
@@ -99,7 +100,8 @@ public struct MemoryBudget: Equatable, Sendable {
         let limit = limit(for: use, beside: held)
         guard bytes > limit else { return nil }
         return MemoryRefusal(name: name, needed: bytes, available: limit, device: device,
-                             fitsAlone: bytes <= empty.limit(for: use), mac: Self.smallestMac(holding: bytes, for: use), instead: instead)
+                             fitsAlone: bytes <= empty.limit(for: use),
+                             freeingHelps: bytes <= empty.limit(for: use, beside: held), mac: Self.smallestMac(holding: bytes, for: use), instead: instead)
     }
 
     /// Memory sizes Macs are sold with, in GB.

@@ -152,7 +152,8 @@ func scan(_ positions: Int, _ detector: Int) -> ScanDemand {
             #expect(why(iPad.plan(scan(256, 256), keeping: keeping)) == "Read from the file as needed: 8 GB is more than the 3 GB this iPad can keep.")
         }
         #expect(why(iPad.plan(scan(128, 256), keeping: .asked, beside: 5 * gib / 2)) == "Read from the file as needed: it takes 2 GB. "
-            + "This iPad keeps up to 3 GB of scans in memory, and other scans take 2.5 GB. Close one to keep this one.")
+            + "This iPad keeps up to 3 GB of scans in memory, and other scans take 2.5 GB. Close other scans to make room.")
+        #expect(why(iPad.plan(scan(128, 256), beside: 5 * gib / 2))?.hasSuffix("Close other scans to make room and turn on Keep in memory.") == true)
         let busy = MemoryBudget.iPad(capacity: 6 * gib, free: 3 * gib, largestMapping: 8 * gib)
         #expect(why(busy.plan(scan(256, 256), keeping: .asked)) == "Read from the file as needed: 8 GB is more than the 3 GB this iPad can keep.",
                 "closing files would not help, so not now")
@@ -166,6 +167,38 @@ func scan(_ positions: Int, _ detector: Int) -> ScanDemand {
         guard case .refused(let refusal) = full.plan(large) else { Issue.record("three rows of 1 GB do not fit into 1.25 GB"); return }
         #expect(refusal.message(in: english) == "scan.dm4 needs about 3 GB of memory, and this iPad has 1.2 GB for it. "
             + "If other files are open, close them. Otherwise open a copy with a binned or cropped detector.")
+    }
+
+    @Test func aTileKeepsItsSizeWhenMemoryRunsLow() {
+        for free in [6 * gib, gib, 0] {
+            let iPad = MemoryBudget.iPad(capacity: 6 * gib, free: free, largestMapping: 8 * gib)
+            #expect(iPad.tileRows(rows: 256, bytesPerRow: 64 << 20) == 4)
+        }
+    }
+
+    /// 2 GB would fit into what is free, but not with three tiles of 256 MB beside them.
+    @Test func aKeptScanLeavesRoomForTheTiles() {
+        func plan(free: Int) -> ScanPlan {
+            MemoryBudget.iPad(capacity: 6 * gib, free: free, largestMapping: 8 * gib).plan(scan(128, 256), keeping: .asked)
+        }
+        let needed = 2 * gib + 3 * (256 << 20) + 6 * gib / 8
+        #expect(plan(free: needed) == .kept(tileRows: 8, tight: false))
+        #expect(plan(free: needed - 1) == .streamed(tileRows: 8, why: NotKept(reason: .noneFree(now: 2 * gib - 1), bytes: 2 * gib, held: 0, device: .iPad)))
+    }
+
+    /// A calculation that frees memory between two stages keeps its claim, and the space stays its own.
+    @Test func aCalculationKeepsItsPlaceUntilItIsOver() throws {
+        let iPad = PretendIPad(capacity: 6 * gib, app: 200 << 20)
+        let ledger = iPad.ledger
+        let calculation = try ledger.claim(2 * gib, for: .working, name: "The ptychography", instead: "Bin")
+        iPad.take(2 * gib)
+        iPad.giveBack(3 * gib / 2)
+        let rest = ledger.budget.limit(for: .kept)
+        try ledger.claim(rest, for: .kept, name: "a", instead: "Bin").end()
+        iPad.take(rest)
+        iPad.take(3 * gib / 2)
+        #expect(iPad.peak <= iPad.capacity - iPad.capacity / 8)
+        calculation.end()
     }
 
     /// Two passes of three tiles each are down to one tile for a moment: that space stays theirs.

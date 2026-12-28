@@ -24,8 +24,9 @@ public final class MemoryLedger: Sendable {
         promised.withLock { read().promising($0) }
     }
 
-    /// Promises `bytes` for `use`, or refuses in words. Hold the claim until the memory is written and then call `filled` or `end`: from
-    /// then on the system counts it.
+    /// Promises `bytes` for `use`, or refuses in words. Memory that stays taken: call `filled` or `end` once it is written, from then on the
+    /// system counts it. A calculation or a read that frees memory and takes it again: hold the claim until it is over, without `filled`,
+    /// or somebody else is given the space in between.
     public func claim(_ bytes: Int, for use: MemoryUse, name: String, beside held: Int = 0, instead: String) throws(MemoryRefusal) -> MemoryClaim {
         try promise(bytes) { $0.refusal(of: name, taking: bytes, for: use, beside: held, instead: instead) }
     }
@@ -85,7 +86,7 @@ public final class MemoryClaim: Sendable {
         open = Mutex(max(0, bytes))
     }
 
-    /// `bytes` of the promise are now in memory: written, not only allocated, because the system counts a page when it is first written.
+    /// `bytes` of the promise are now in memory to stay: written, not only allocated, because the system counts a page when it is first written.
     public func filled(_ bytes: Int) {
         let settled = open.withLock { open in
             let settled = min(open, max(0, bytes))

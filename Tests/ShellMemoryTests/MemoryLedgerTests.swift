@@ -99,6 +99,9 @@ import UIKit
         #expect(throws: MemoryRefusal.self) {
             try relief.retrying { () throws(MemoryRefusal) in try iPad.ledger.claim(9 * gib, for: .kept, name: "a", instead: "Bin") }
         }
+        #expect(throws: MemoryRefusal.self, "the share is used up") {
+            try relief.retrying { () throws(MemoryRefusal) in try iPad.ledger.claim(5 * gib / 2, for: .kept, name: "a", beside: gib, instead: "Bin") }
+        }
         let mac = MemoryLedger { .mac(memory: UInt64(16 * gib)) }
         #expect(throws: MemoryRefusal.self) {
             try relief.retrying { () throws(MemoryRefusal) in try mac.claim(8 * gib, for: .kept, name: "a", beside: gib, instead: "Bin") }

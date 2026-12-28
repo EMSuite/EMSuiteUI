@@ -36,12 +36,12 @@ public final class MemoryRelief {
     }
 
     /// Runs `attempt`; if an iPad refuses it for want of free memory, takes the caches back and tries once more. For what the person asked for.
-    /// Nothing is given back where it cannot help: a Mac's limits do not follow its free memory, and some files fit on no iPad.
+    /// Nothing is given back where it cannot help: when a share is used up, when a file fits on no iPad, on a Mac.
     public func retrying<Value>(_ attempt: () throws(MemoryRefusal) -> Value) throws(MemoryRefusal) -> Value {
         do {
             return try attempt()
         } catch {
-            guard error.device == .iPad, error.fitsAlone, giveBack() > 0 else { throw error }
+            guard error.freeingHelps, giveBack() > 0 else { throw error }
             return try attempt()
         }
     }

@@ -42,7 +42,8 @@ import Metal
     @Test func theStandInIsAskedFirst() {
         let budget = SystemMemory.budget(standIn: MemoryStandIn(memory: 64 * gib, addresses: 4 * gib))
         #expect(budget.device == .iPad && budget.capacity == 64 * gib && budget.largestMapping == 4 * gib)
-        #expect(budget.free! < 64 * gib && budget.free! > 0)
+        #expect(abs(64 * gib - budget.free! - SystemMemory.reading().footprint) < 64 << 20, "free is the limit less what the app takes")
+        #expect(SystemMemory.reading().footprint > 1 << 20)
         #expect(SystemMemory.budget(standIn: nil) != budget)
     }
 

@@ -58,8 +58,8 @@ public struct NotKept: Equatable, Sendable {
         case byDefault(share: Int)
         /// More than this device ever keeps, or its GPU holds.
         case tooLarge(most: Int)
-        /// It would fit into `share` if the other scans were closed.
-        case besideOthers(share: Int)
+        /// It would fit into `share` if other scans were closed; `onlyAsked`: and only with Keep in memory on.
+        case besideOthers(share: Int, onlyAsked: Bool)
         /// Too little memory is free at the moment.
         case noneFree(now: Int)
     }
@@ -80,8 +80,8 @@ public struct NotKept: Equatable, Sendable {
             "it takes \(up(bytes)). By default this \(device.rawValue) keeps \(down(share)) of scans in memory\(others). Turn on Keep in memory to hold it anyway."
         case .tooLarge(let most):
             "\(up(bytes)) is more than the \(down(most)) this \(device.rawValue) can keep."
-        case .besideOthers(let share):
-            "it takes \(up(bytes)). This \(device.rawValue) keeps up to \(down(share)) of scans in memory\(others). Close one to keep this one."
+        case .besideOthers(let share, let onlyAsked):
+            "it takes \(up(bytes)). This \(device.rawValue) keeps up to \(down(share)) of scans in memory\(others). Close other scans to make room\(onlyAsked ? " and turn on Keep in memory" : "")."
         case .noneFree(let now):
             "\(up(bytes)) is more than the \(down(now)) this \(device.rawValue) can keep now."
         }
@@ -112,7 +112,7 @@ extension MemoryBudget {
         let reason: NotKept.Reason? = if scan.keptBytes > min(gpuLimit, share) {
             .tooLarge(most: min(gpuLimit, share))
         } else if device == .iPad, scan.keptBytes > share - held {
-            .besideOthers(share: share)
+            .besideOthers(share: share, onlyAsked: keeping == .byDefault && scan.keptBytes > capacity / 4)
         } else if let spendable, scan.keptBytes > spendable - tiles {
             .noneFree(now: spendable - tiles)
         } else if keeping == .byDefault, scan.keptBytes > limit(for: .keptByDefault, beside: held) {
@@ -128,6 +128,7 @@ extension MemoryBudget {
     func refusal(ofTiles bytes: Int, for scan: ScanDemand) -> MemoryRefusal? {
         guard let spendable, bytes > spendable else { return nil }
         return MemoryRefusal(name: scan.name, needed: bytes, available: spendable, device: device, fitsAlone: bytes <= empty.spendable ?? .max,
+                             freeingHelps: bytes <= empty.spendable ?? .max,
                              mac: Self.macMemories.first { bytes <= ($0 << 30) / 2 }, instead: "Open a copy with a binned or cropped detector")
     }
 }
