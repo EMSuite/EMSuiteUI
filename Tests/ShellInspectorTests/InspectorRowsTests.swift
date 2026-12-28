@@ -198,12 +198,44 @@ nonisolated final class InspectorDensityTests: XCTestCase {
         XCTAssertEqual(InspectorHelp.buttonName("Gamma"), "About Gamma")
     }
 
-    /// A stacked value row gives its label a line of 44 pt, so the press target stays inside the row (EMSuiteUI#322).
+    /// The label that opens a text is 44 pt high itself, so its press target stays inside the row: over a stacked value, and beside a
+    /// control taller than that (EMSuiteUI#322). Red under: a target that only lies over the label.
     @MainActor func testAStackedValueRowHoldsItsTarget() {
         let long = String(repeating: "relative reference ", count: 4)
         let row = InspectorValueRow(long, long, help: "What it means.")
         XCTAssertGreaterThanOrEqual(height(row, .roomy), 44 + 14)
         XCTAssertEqual(height(row, .regular), height(InspectorValueRow(long, long), .regular))
+        func tall(_ help: String?) -> some View { InspectorRow("Mode", help: help) { VStack { Text("Fast"); Color.clear.frame(width: 40, height: 80) } } }
+        XCTAssertGreaterThan(height(tall("What it means."), .roomy), height(tall(nil), .roomy) + 6)
+    }
+
+    /// A help text that changes, comes or goes leaves the row's own state alone: a field keeps its focus, a slider its drag. A probe in the
+    /// row draws its own identity, which is new when SwiftUI builds the row anew.
+    /// Red under: a branch on the text around the row, on hover, in the popover or among the VoiceOver actions.
+    @MainActor func testAChangingHelpTextKeepsTheRow() {
+        final class Help: ObservableObject { @Published var text = "" }
+        final class Seen { var ids: Set<UUID> = [] }
+        struct Probe: View {
+            let seen: Seen
+            @State private var id = UUID()
+            var body: some View { seen.ids.insert(id); return Text("Fast") }
+        }
+        struct Host: View {
+            @ObservedObject var help: Help
+            let seen: Seen
+            var body: some View { InspectorRow("Mode", help: help.text) { Probe(seen: seen) } }
+        }
+        for density in InspectorDensity.allCases {
+            let help = Help(), seen = Seen()
+            let host = NSHostingView(rootView: Host(help: help, seen: seen).environment(\.inspectorDensity, density))
+            host.layoutSubtreeIfNeeded()
+            for text in ["Short: what it means.", String(repeating: "A long first phrase with no end ", count: 5), "", "Again."] {
+                help.text = text
+                RunLoop.main.run(until: .now + 0.05)
+                host.layoutSubtreeIfNeeded()
+            }
+            XCTAssertEqual(seen.ids.count, 1, "\(density)")
+        }
     }
 
     @MainActor func testTheDensitysNumbers() {
