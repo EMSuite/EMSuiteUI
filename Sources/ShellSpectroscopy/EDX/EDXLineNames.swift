@@ -30,37 +30,46 @@ nonisolated enum EDXLineNames {
 
     /// The name of each line, nil for a line left to its leader. Whole labels where each can stand near its line; the elements' symbols
     /// where low energies crowd them (Mg, Al and Si lie within 12 points of each other on a 20 keV plot). Where not even the symbols fit
-    /// side by side, one after the other gives way until the rest does, so a short row is as full as it can be and never empty for want of
-    /// one place. `lines` are in the order of `x`, so the leaders never cross.
+    /// side by side, one after the other gives way until the rest does. A name that gave way and fits after all stands again, the last one
+    /// first: a wide neighbour that went after it left the room. So no name is missing that would still have a place. `lines` are in the
+    /// order of `x`, so the leaders never cross.
+    ///
+    /// `width` measures a word: each label and each symbol once, for the row is laid out at every step of a zoom.
     static func names(of lines: [Line], within bounds: ClosedRange<CGFloat>, width: (_ text: String, _ quantified: Bool) -> CGFloat) -> [Name?] {
-        func row(_ these: [Int], _ text: (Line) -> String) -> (names: [Name?], farthest: CGFloat)? {
+        func row(_ these: [Int], _ text: (Line) -> String, _ widths: [CGFloat]) -> (names: [Name?], farthest: CGFloat)? {
             let wanted = these.map { lines[$0].x }
-            let widths = these.map { width(text(lines[$0]), lines[$0].quantified) }
-            guard let middles = spread(wanted, widths: widths, gap: gap, within: bounds) else { return nil }
+            guard let middles = spread(wanted, widths: these.map { widths[$0] }, gap: gap, within: bounds) else { return nil }
             var names: [Name?] = lines.map { _ in nil }
             for (i, middle) in zip(these, middles) { names[i] = Name(text: text(lines[i]), middle: middle) }
             return (names, zip(wanted, middles).map { abs($0 - $1) }.max() ?? 0)
         }
         let all = Array(lines.indices)
-        if let labels = row(all, { $0.label }), labels.farthest <= reach { return labels.names }
-        var named = all
-        while !named.isEmpty {
-            if let symbols = row(named, { $0.symbol }) { return symbols.names }
-            named.remove(at: givesWay(named.map { lines[$0] }, width: width))
+        if let labels = row(all, { $0.label }, lines.map { width($0.label, $0.quantified) }), labels.farthest <= reach { return labels.names }
+        let widths = lines.map { width($0.symbol, $0.quantified) }
+        func symbols(_ these: [Int]) -> [Name?]? { row(these, { $0.symbol }, widths)?.names }
+        var named = all, gaveWay: [Int] = [], names = symbols(all)
+        while names == nil, !named.isEmpty {
+            gaveWay.append(named.remove(at: givesWay(named, of: lines, widths: widths)))
+            names = symbols(named)
         }
-        return lines.map { _ in nil }
+        for i in gaveWay.reversed() {
+            let more = (named + [i]).sorted()
+            if let fuller = symbols(more) { (named, names) = (more, fuller) }
+        }
+        return names ?? lines.map { _ in nil }
     }
 
-    /// Which of `lines` loses its name first: one that only takes part in the fit before a quantified one; of those the one in the thickest
-    /// crowd, whose neighbours on both sides are nearest to each other; among equals the widest word, which makes the most room.
-    private static func givesWay(_ lines: [Line], width: (_ text: String, _ quantified: Bool) -> CGFloat) -> Int {
+    /// Which place of `named` loses its name first: a line that only takes part in the fit before a quantified one; of those the one in the
+    /// thickest crowd, whose neighbours on both sides are nearest to each other; among equals the widest word, which makes the most room.
+    private static func givesWay(_ named: [Int], of lines: [Line], widths: [CGFloat]) -> Int {
         func room(_ i: Int) -> CGFloat {
             // The first and the last have one neighbour: as far again on the open side.
-            let left = i > 0 ? lines[i].x - lines[i - 1].x : nil, right = i + 1 < lines.count ? lines[i + 1].x - lines[i].x : nil
+            let x = lines[named[i]].x
+            let left = i > 0 ? x - lines[named[i - 1]].x : nil, right = i + 1 < named.count ? lines[named[i + 1]].x - x : nil
             return (left ?? right ?? 0) + (right ?? left ?? 0)
         }
-        let candidates = lines.contains { !$0.quantified } ? lines.indices.filter { !lines[$0].quantified } : Array(lines.indices)
-        return candidates.min { (room($0), -width(lines[$0].symbol, true)) < (room($1), -width(lines[$1].symbol, true)) } ?? 0
+        let fitOnly = named.indices.filter { !lines[named[$0]].quantified }
+        return (fitOnly.isEmpty ? Array(named.indices) : fitOnly).min { (room($0), -widths[named[$0]]) < (room($1), -widths[named[$1]]) } ?? 0
     }
 
     /// The middles of names `widths` wide that want to stand at `wanted` (in ascending order): at least `gap` apart, inside `bounds`, and

@@ -80,6 +80,50 @@ nonisolated final class EDXLineNamesTests: XCTestCase {
         }
     }
 
+    /// Seventeen elements of a mineral in a row of 250 points. The light elements crowd, so they give way first, and a two-letter name that
+    /// goes after them often makes the room one of them needs. Red before: O stayed without its name beside 17 free points.
+    func testANameThatFitsAfterAllStandsAgain() {
+        let mineral = lines([("C", "Kα", 0.277), ("O", "Kα", 0.525), ("F", "Kα", 0.677), ("Na", "Kα", 1.041), ("Mg", "Kα", 1.254), ("Al", "Kα", 1.487), ("Si", "Kα", 1.74),
+                             ("P", "Kα", 2.014), ("S", "Kα", 2.307), ("Cl", "Kα", 2.622), ("K", "Kα", 3.313), ("Ca", "Kα", 3.691), ("Ti", "Kα", 4.51), ("Cr", "Kα", 5.414),
+                             ("Mn", "Kα", 5.898), ("Fe", "Kα", 6.403), ("Cu", "Kα", 8.047)], fitOnly: ["Cu"])
+        var state: UInt64 = 11
+        func random(_ upTo: CGFloat) -> CGFloat {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return CGFloat(state >> 40) / CGFloat(1 << 24) * upTo
+        }
+        var rows = [(mineral, CGFloat(250))]
+        for _ in 0..<400 {
+            let room = 60 + random(380)
+            rows.append(((0..<(4 + Int(random(20)))).map { i in
+                let symbol = random(2) < 1 ? "B" : "Cu"
+                return EDXLineNames.Line(x: 0, label: "\(symbol) Kα", symbol: symbol, quantified: random(4) > 1)
+            }, room))
+            let places = rows[rows.count - 1].0.map { _ in random(room) }.sorted()
+            for (i, x) in places.enumerated() { rows[rows.count - 1].0[i].x = x }
+        }
+        for (marked, room) in rows {
+            let names = EDXLineNames.names(of: marked, within: 0...room, width: width)
+            assertApart(names, within: 0...room)
+            for i in marked.indices where names[i] == nil {
+                let these = marked.indices.filter { names[$0] != nil || $0 == i }
+                XCTAssertNil(EDXLineNames.spread(these.map { marked[$0].x }, widths: these.map { width(marked[$0].symbol, true) }, gap: EDXLineNames.gap,
+                                                 within: 0...room), "\(marked[i].symbol) has room beside \(names.compactMap { $0?.text }) in \(room) points")
+            }
+        }
+    }
+
+    /// The row is laid out at every step of a zoom, and measuring a word is what it costs. Red before: 785 words for 25 elements.
+    func testEachWordIsMeasuredOnce() {
+        let marked = (0..<25).map { i in EDXLineNames.Line(x: CGFloat(i * i) / 3, label: "E\(i) Kα", symbol: "E\(i)", quantified: i % 5 > 0) }
+        var measured: [String] = []
+        let names = EDXLineNames.names(of: marked, within: 0...226) { text, quantified in
+            measured.append(text)
+            return width(text, quantified)
+        }
+        XCTAssertTrue(names.contains { $0 == nil }, "setup: not all of them fit")
+        XCTAssertEqual(measured.sorted(), marked.flatMap { [$0.label, $0.symbol] }.sorted())
+    }
+
     /// The row is the nearest one there is: no name or run of touching names can move either way without the row getting worse.
     func testTheRowIsAsNearToTheLinesAsItCanBe() throws {
         var state: UInt64 = 7
