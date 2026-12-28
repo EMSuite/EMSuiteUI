@@ -1,7 +1,8 @@
 //
 //  OrientationFigures.swift
 //  Role: pole figures or inverse pole figures side by side, as many across as the width allows, on one colour scale that stands on the
-//        ground under them. Under each its line: the strongest place, or what the probe reads.
+//        ground under them. Under each its line: the strongest place, or what the probe reads. A room that links them to its map holds the
+//        probe and the radius of the circle round it, asks the figure which map points lie inside, and hands in the poles of a touched point.
 //
 
 import Foundation
@@ -13,18 +14,26 @@ public struct OrientationFigures: View {
     private let colormap: ColormapKind
     private let showsContours: Bool
 
-    /// The probe of one figure at a time, so there is one ring and one reading to look for.
-    @State private var probed: Probe?
+    private let radius: Binding<Double>?
+    private let marks: [OrientationFigure.ID: [SIMD3<Double>]]
+    private let held: Binding<OrientationProbe?>?
 
-    private struct Probe: Equatable {
-        var figure: String
-        var place: SIMD2<Double>
-    }
+    /// The probe where no caller holds it.
+    @State private var own: OrientationProbe?
 
-    public init(_ figures: [OrientationFigure], colormap: ColormapKind = .inferno, showsContours: Bool = true) {
+    /// - Parameters:
+    ///   - probe: The probe, on one figure at a time, so there is one reading to look for; nil where the view keeps it to itself.
+    ///   - radius: The radius in degrees (`OrientationFigure.ringRange`) of a circle round the probe, which the person can widen; the points of
+    ///     the map in it are `OrientationFigure.mapPoints(within:of:)`. Nil for a probe that only reads.
+    ///   - marks: Directions to mark on the figures, by figure: `OrientationFigure.poles(ofMapPoint:)` of a touched point.
+    public init(_ figures: [OrientationFigure], colormap: ColormapKind = .inferno, showsContours: Bool = true, probe: Binding<OrientationProbe?>? = nil,
+                radius: Binding<Double>? = nil, marks: [OrientationFigure.ID: [SIMD3<Double>]] = [:]) {
         self.figures = figures
         self.colormap = colormap
         self.showsContours = showsContours
+        held = probe
+        self.radius = radius
+        self.marks = marks
     }
 
     public var body: some View {
@@ -32,7 +41,8 @@ public struct OrientationFigures: View {
         VStack(alignment: .leading, spacing: 20) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 220, maximum: 460), spacing: 28, alignment: .top)], alignment: .leading, spacing: 28) {
                 ForEach(figures) { figure in
-                    OrientationFigurePanel(figure: figure, top: top, colormap: colormap, showsContours: showsContours, probe: probe(of: figure))
+                    OrientationFigurePanel(figure: figure, top: top, colormap: colormap, showsContours: showsContours, probe: probe(of: figure), radius: radius,
+                                           marks: (marks[figure.id] ?? []).compactMap(figure.place(of:)))
                 }
             }
             if top > 0 {
@@ -47,15 +57,14 @@ public struct OrientationFigures: View {
     }
 
     private func probe(of figure: OrientationFigure) -> Binding<SIMD2<Double>?> {
-        // After a change of phase the place can lie outside the new sector; it is not shown there.
-        Binding {
-            guard let probed, probed.figure == figure.id, figure.region.direction(at: probed.place) != nil else { return nil }
-            return probed.place
+        let probe = held ?? $own
+        return Binding {
+            probe.wrappedValue.flatMap { $0.figure == figure.id ? figure.place(of: $0.direction) : nil }
         } set: { place in
-            if let place {
-                probed = Probe(figure: figure.id, place: place)
-            } else if probed?.figure == figure.id {
-                probed = nil
+            if let direction = place.flatMap(figure.direction(at:)) {
+                probe.wrappedValue = OrientationProbe(figure: figure.id, direction: direction)
+            } else if probe.wrappedValue?.figure == figure.id {
+                probe.wrappedValue = nil
             }
         }
     }
@@ -69,6 +78,8 @@ struct OrientationFigurePanel: View {
     let colormap: ColormapKind
     let showsContours: Bool
     @Binding var probe: SIMD2<Double>?
+    let radius: Binding<Double>?
+    let marks: [SIMD2<Double>]
 
     @State private var drawing: SphereDrawing
     /// The region the drawing fills: after a change of phase the old picture is not stretched into the new outline.
@@ -77,12 +88,14 @@ struct OrientationFigurePanel: View {
 
     /// `drawing` is what stands there until the figure is drawn; a snapshot test hands in the finished one.
     init(figure: OrientationFigure, top: Double, colormap: ColormapKind, showsContours: Bool, probe: Binding<SIMD2<Double>?>,
-         drawing: SphereDrawing = SphereDrawing()) {
+         radius: Binding<Double>? = nil, marks: [SIMD2<Double>] = [], drawing: SphereDrawing = SphereDrawing()) {
         self.figure = figure
         self.top = top
         self.colormap = colormap
         self.showsContours = showsContours
         _probe = probe
+        self.radius = radius
+        self.marks = marks
         _drawing = State(initialValue: drawing)
         _drawn = State(initialValue: figure.region)
     }
@@ -96,23 +109,29 @@ struct OrientationFigurePanel: View {
 
     var body: some View {
         let reading = (pointer ?? probe).flatMap { figure.reading(at: $0) }
+        let circle = radius.flatMap { radius in probe.map { figure.ring(round: $0, radius: radius.wrappedValue) } } ?? []
+        // The circle is the probe's, so it is not said of the place under the pointer.
+        let within = pointer == nil && probe != nil ? radius.map { "  ·  within \(OrientationFigure.ringRadius($0.wrappedValue).formatted())°" } ?? "" : ""
         VStack(alignment: .leading, spacing: 8) {
             Text(figure.heading).font(.headline)
-            SphereFigure(region: figure.region, drawing: drawn == figure.region ? drawing : SphereDrawing(), probe: $probe, pointer: $pointer)
-            Text(reading?.text ?? figure.summary)
+            SphereFigure(region: figure.region, drawing: drawn == figure.region ? drawing : SphereDrawing(), probe: $probe, pointer: $pointer, radius: radius,
+                         circle: circle, marks: marks)
+            Text(reading.map { $0.text + within } ?? figure.summary)
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(reading == nil ? .secondary : .primary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(figure.spokenTitle)
-        .accessibilityValue(probe.flatMap { figure.reading(at: $0)?.spoken } ?? figure.spokenSummary)
+        .accessibilityValue(probe.flatMap { figure.reading(at: $0) }.map { reading in
+            reading.spoken + (radius.map { ", circle of \(OrientationFigure.ringRadius($0.wrappedValue).formatted()) degrees" } ?? "")
+        } ?? figure.spokenSummary)
         .accessibilityActions {
             if let peak = figure.density?.peakDirection {
                 Button("Go to the strongest place") { probe = SphereRegion.place(of: peak) }
             }
         }
-        .modifier(SphereSteps(region: figure.region, probe: $probe, canClear: probe != nil))
+        .modifier(SphereSteps(region: figure.region, probe: $probe, canClear: probe != nil, radius: radius))
         .task(id: Request(revision: figure.revision, top: top, colormap: colormap, showsContours: showsContours)) {
             let made = await OrientationFigurePanel.draw(figure, lut: Colormaps.lutRGBA(colormap, count: 256), top: top, contours: showsContours)
             guard !Task.isCancelled else { return }

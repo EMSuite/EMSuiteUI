@@ -45,11 +45,14 @@ public nonisolated struct CrystalFrame: Sendable {
     func inOrixFrame(_ orientations: Orientations) -> Orientations {
         let back = turn.inverse
         let quaternions = orientations.quaternions.compactMap { q -> SIMD4<Double>? in
-            let length = (q * q).sum()
-            guard length.isFinite, length > 1e-12 else { return nil }
-            return (back * Rotation(q)).q
+            Self.isOrientation(q) ? (back * Rotation(q)).q : nil
         }
         return Orientations(quaternions: quaternions, symmetry: laue)
+    }
+
+    static func isOrientation(_ quaternion: SIMD4<Double>) -> Bool {
+        let length = (quaternion * quaternion).sum()
+        return length.isFinite && length > 1e-12
     }
 
     /// The normals of a family of planes in orix's frame, made whole by the Laue group.

@@ -17,10 +17,11 @@ nonisolated final class OrientationSnapshotTests: XCTestCase {
         }
     }
 
-    @MainActor private func panel(_ figure: OrientationFigure, top: Double, probe: SIMD2<Double>? = nil) -> OrientationFigurePanel {
+    @MainActor private func panel(_ figure: OrientationFigure, top: Double, probe: SIMD2<Double>? = nil, radius: Double? = nil, marks: [SIMD2<Double>] = [])
+        -> OrientationFigurePanel {
         let made = figure.drawn(lut: Colormaps.lutRGBA(.inferno, count: 256), top: top, contours: true)
         return OrientationFigurePanel(figure: figure, top: top, colormap: .inferno, showsContours: true, probe: .constant(probe),
-                                      drawing: SphereDrawing(raster: made.raster, lines: made.lines, points: figure.points))
+                                      radius: radius.map { .constant($0) }, marks: marks, drawing: SphereDrawing(raster: made.raster, lines: made.lines, points: figure.points))
     }
 
     @MainActor private func skipUnlessCompared() throws {
@@ -43,6 +44,23 @@ nonisolated final class OrientationSnapshotTests: XCTestCase {
         }
         check(view, "pole-figures", CGSize(width: 1000, height: 460))
         check(view.dynamicTypeSize(.accessibility3), "pole-figures-large-text", CGSize(width: 1000, height: 560))
+    }
+
+    /// Linked to a map whose X runs down: a wide circle at the rim that comes in on the other side, a small one with its handle beside it, one
+    /// folded back into the sector; the poles of one map point on each.
+    @MainActor func testLinkedFigures() throws {
+        try skipUnlessCompared()
+        let texture = try Reference.load().textures[0], axes = SampleAxes(x: .down)
+        let figures = [try OrientationFigure.pole(texture.orientations, family: [1, 0, 0], lattice: texture.cell, axes: axes),
+                       try OrientationFigure.pole(texture.orientations, family: [1, 1, 1], lattice: texture.cell, content: .points, axes: axes),
+                       try OrientationFigure.inversePole(texture.orientations, direction: SIMD3(0, 0, 1), name: "Z")]
+        let probes = [(SIMD2(0.85, 0.2), 20.0), (SIMD2(-0.3, 0.3), 4), (SIMD2(0.2, 0.03), 8)], top = OrientationFigure.sharedPeak(figures)
+        let view = HStack(alignment: .top, spacing: 28) {
+            ForEach(0..<3, id: \.self) { n in
+                panel(figures[n], top: top, probe: probes[n].0, radius: probes[n].1, marks: figures[n].poles(ofMapPoint: 0).compactMap(figures[n].place(of:)))
+            }
+        }
+        check(view, "linked-figures", CGSize(width: 1000, height: 420))
     }
 
     @MainActor func testKeys() throws {

@@ -77,7 +77,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   groups (`OrientationKeyView`), pole figures and inverse pole figures as densities with contours or as single orientations
   (`OrientationFigures`), the misorientation chart (`MisorientationChart`), and all of them as `FigureScene`s to export
   (`OrientationScene`). The mathematics is DiffractoKit's (orix 0.15.0); this target draws it. A tap reads a place, a drag moves the
-  probe. Checked against orix 0.15.0 and pyxem 0.21.0 (`tools/shell_orientation_reference.py`): colours to 1e-7, corner names and
+  probe. A pole figure lies as the caller's map lies (`SampleAxes`: sample X right, up, left or down), and a room can link the two: a circle of
+  1 to 45° round the probe gives the map points with a pole inside it, and the poles of a map point are marked on the figures. Checked against orix 0.15.0 and pyxem 0.21.0 (`tools/shell_orientation_reference.py`): colours to 1e-7, corner names and
   places, points. Maps with orix's point groups and maps in DiffractoKit's standard setting (`CrystalFrame`) are both
   drawn; a cell that lacks the map's symmetry in its frame, such as a monoclinic one with b unique under a point group with c unique, is refused. One
   intended difference: densities are smoothed on the sphere (von Mises-Fisher kernel, 5°), as MTEX does, not in orix's bins of

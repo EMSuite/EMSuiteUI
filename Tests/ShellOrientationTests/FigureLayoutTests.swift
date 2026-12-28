@@ -13,7 +13,8 @@ import XCTest
 
 nonisolated final class FigureLayoutTests: XCTestCase {
     private var regions: [(String, SphereRegion)] {
-        laueNames.map { ($0, SphereRegion.sector(PointGroup.named($0)!)) } + [("hemisphere", .hemisphere())]
+        laueNames.map { ($0, SphereRegion.sector(PointGroup.named($0)!)) }
+            + SampleAxes.Side.allCases.map { ("hemisphere, X \($0)", .hemisphere(SampleAxes(x: $0, xName: "RD", yName: "TD"))) }
             + LaueClass.allCases.map { ("kit \($0)", OrientationKey(laueClass: $0).region) }
     }
 

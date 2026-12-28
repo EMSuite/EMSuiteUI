@@ -2,7 +2,8 @@
 //  SphereFigure.swift
 //  Role: the one view under every orientation figure: a region of the sphere with its picture, contours, points and corner names, and
 //        a probe to read it with. A tap or click sets the probe, a drag on its ring moves it, the arrow keys step it; a pointer reads
-//        without setting it. Names keep the size of the text setting and never lie on the figure (`FigureFit`).
+//        without setting it. Where the caller links the figure to a map, a circle of so many degrees stands round the probe, widened by
+//        its handle, and the poles of a map point are marked. Names keep the size of the text setting and never lie on the figure (`FigureFit`).
 //
 
 import CoreGraphics
@@ -40,11 +41,18 @@ struct SphereFigure: View {
     @Binding var pointer: SIMD2<Double>?
     /// The colour at each corner, for a key; empty where colours do not name directions.
     var cornerColours: [Color] = []
+    /// The radius in degrees of the circle round the probe; nil for a probe that only reads.
+    var radius: Binding<Double>?
+    /// That circle and its copies, cut at the edge.
+    var circle: [[SIMD2<Double>]] = []
+    /// Places marked from outside: the poles of a map point.
+    var marks: [SIMD2<Double>] = []
 
     var body: some View {
         SphereLayout(region: region) {
             SpherePicture(region: region, drawing: drawing)
-                .overlay { SphereProbe(region: region, probe: $probe, pointer: $pointer) }
+                .overlay { SphereMarks(region: region, circle: circle, marks: marks) }
+                .overlay { SphereProbe(region: region, probe: $probe, pointer: $pointer, radius: radius) }
             ForEach(region.corners.indices, id: \.self) { n in
                 CornerName(corner: region.corners[n])
             }
@@ -162,6 +170,19 @@ struct SphereFrame {
         if closed { path.closeSubpath() }
         return path
     }
+
+    /// Two targets closer than this lie on each other.
+    private static let apart: CGFloat = 40
+
+    /// The handle of a circle of `radius` degrees round `probe`: on the circle's side that has more room, but never on the probe's own
+    /// target nor outside the view; `edge` is where the line to it begins.
+    func handle(of probe: SIMD2<Double>, radius: Double) -> (edge: CGPoint, handle: CGPoint) {
+        let way: Double = probe.x > (region.x.lowerBound + region.x.upperBound) / 2 ? -1 : 1
+        let middle = point(probe), edge = point(region.circleSide(of: probe, radius: radius, way: way))
+        if hypot(edge.x - middle.x, edge.y - middle.y) < Self.apart { return (edge, CGPoint(x: middle.x + CGFloat(way) * Self.apart, y: middle.y)) }
+        let inView = CGPoint(x: min(max(edge.x, 8), size.width - 8), y: min(max(edge.y, 8), size.height - 8))
+        return (inView, inView)
+    }
 }
 
 // MARK: - Picture
@@ -210,15 +231,38 @@ private struct SpherePicture: View {
     }
 }
 
+// MARK: - Marks
+
+private struct SphereMarks: View {
+    let region: SphereRegion
+    let circle: [[SIMD2<Double>]]
+    let marks: [SIMD2<Double>]
+
+    var body: some View {
+        Canvas { context, size in
+            let frame = SphereFrame(region: region, size: size)
+            context.drawSpots(.found, at: marks.map(frame.point), radius: 5)
+            for line in circle { context.strokeOnPicture(frame.path(line), with: .yellow, width: PictureLook.selectedMarkWidth) }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 // MARK: - Probe
 
 private struct SphereProbe: View {
     let region: SphereRegion
     @Binding var probe: SIMD2<Double>?
     @Binding var pointer: SIMD2<Double>?
+    let radius: Binding<Double>?
+
+    /// Where the drag on the handle began, and the radius then.
+    @State private var grip: (start: CGPoint, radius: Double)?
 
     private static let space = "ShellOrientation.sphere"
     private static let ring: CGFloat = 14
+    /// The middle of a circle is a dot, so a small circle round it stays in sight.
+    private static let dot: CGFloat = 5
     /// How far a finger may miss the edge and still mean it.
     private static let reach: CGFloat = 22
 
@@ -238,9 +282,10 @@ private struct SphereProbe: View {
                         }
                     }
                 if let probe {
+                    let ring = radius == nil ? Self.ring : Self.dot
                     Circle()
                         .strokedOnPicture(.yellow, width: PictureLook.selectedMarkWidth)
-                        .frame(width: Self.ring, height: Self.ring)
+                        .frame(width: ring, height: ring)
                         .frame(width: 44, height: 44)
                         .contentShape(Circle())
                         .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named(Self.space)).onChanged { drag in
@@ -252,10 +297,40 @@ private struct SphereProbe: View {
                         })
                         .position(frame.point(probe))
                         .pictureMarks()
+                    if let radius { handle(of: probe, radius, frame) }
                 }
             }
             .coordinateSpace(.named(Self.space))
         }
+    }
+
+    /// The handle that widens the circle: on it, or at the end of a short line where the circle is too small to be told from its middle.
+    @ViewBuilder private func handle(of probe: SIMD2<Double>, _ radius: Binding<Double>, _ frame: SphereFrame) -> some View {
+        let place = frame.handle(of: probe, radius: radius.wrappedValue)
+        Path { path in
+            path.move(to: place.edge)
+            path.addLine(to: place.handle)
+        }
+        .strokedOnPicture(.yellow)
+        .pictureMarks()
+        .allowsHitTesting(false)
+        Circle()
+            .fill(.yellow)
+            .frame(width: 10, height: 10)
+            .overlay { Circle().stroke(.black.opacity(PictureLook.edgeOpacity), lineWidth: PictureLook.edge) }
+            .frame(width: 44, height: 44)
+            .contentShape(Circle())
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named(Self.space))
+                .onChanged { drag in
+                    // A drag the system took away ends without a word, so a new start is a new grip.
+                    let held = grip.flatMap { $0.start == drag.startLocation ? $0 : nil } ?? (start: drag.startLocation, radius: radius.wrappedValue)
+                    grip = held
+                    let wider = region.angle(from: probe, to: frame.place(drag.location)) - region.angle(from: probe, to: frame.place(held.start))
+                    radius.wrappedValue = OrientationFigure.ringRadius((held.radius + wider).rounded())
+                }
+                .onEnded { _ in grip = nil })
+            .position(place.handle)
+            .pictureMarks()
     }
 
     /// The touched place, or the edge's where the finger just missed it; nil further out, which takes the probe away.
@@ -274,6 +349,8 @@ struct SphereSteps: ViewModifier {
     @Binding var probe: SIMD2<Double>?
     /// Whether there is a probe of the person's own to take away; Escape goes on to a sheet around the figure otherwise.
     let canClear: Bool
+    /// The radius of the circle round the probe, where it has one: + and - step it.
+    var radius: Binding<Double>?
 
     func body(content: Content) -> some View {
         content
@@ -288,6 +365,11 @@ struct SphereSteps: ViewModifier {
                 }
                 return .handled
             }
+            .onKeyPress(characters: CharacterSet(charactersIn: "+=-")) { press in
+                guard let radius, probe != nil else { return .ignored }
+                radius.wrappedValue = OrientationFigure.ringRadius(radius.wrappedValue + (press.characters == "-" ? -1 : 1))
+                return .handled
+            }
             .onKeyPress(.escape) {
                 guard canClear else { return .ignored }
                 probe = nil
@@ -298,6 +380,12 @@ struct SphereSteps: ViewModifier {
             .accessibilityAction(named: "Move the probe up") { step(SIMD2(0, 1), far: true) }
             .accessibilityAction(named: "Move the probe down") { step(SIMD2(0, -1), far: true) }
             .accessibilityAction(named: "Clear the probe") { probe = nil }
+            .accessibilityActions {
+                if let radius, probe != nil {
+                    Button("Widen the circle") { radius.wrappedValue = OrientationFigure.ringRadius(radius.wrappedValue + 5) }
+                    Button("Narrow the circle") { radius.wrappedValue = OrientationFigure.ringRadius(radius.wrappedValue - 5) }
+                }
+            }
     }
 
     /// The first step only shows the probe, in the middle.
