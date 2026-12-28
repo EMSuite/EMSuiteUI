@@ -1,0 +1,64 @@
+//
+//  CanvasGeometry.swift
+//  Role: where a picture's pixels are on screen, and back. Image coordinates are in pixels, x to the right and y down, with (0, 0) at the
+//        top left corner of the first pixel, so its centre is (0.5, 0.5). Screen points count from the pane's top left corner.
+//
+
+import ShellControls
+import SwiftUI
+
+public nonisolated struct CanvasGeometry: Equatable, Sendable {
+    /// The picture in pixels.
+    public var image: CGSize
+    /// The view the picture is drawn in.
+    public var pane: CGSize
+    /// The picture at the fit, centred in the pane.
+    public var box: CGSize
+    public var zoom: CGFloat
+    /// The picture's move after the zoom, in points.
+    public var offset: CGSize
+
+    public init(image: CGSize, pane: CGSize, zoom: ZoomPan = ZoomPan()) {
+        self.image = image
+        self.pane = pane
+        self.box = Self.fitted(image, in: pane)
+        self.zoom = zoom.drawZoom
+        self.offset = zoom.effectiveOffset
+    }
+
+    /// The largest size of the image's shape inside `pane`; zero for an image or a pane without a size.
+    public static func fitted(_ image: CGSize, in pane: CGSize) -> CGSize {
+        guard image.width > 0, image.height > 0, pane.width > 0, pane.height > 0 else { return .zero }
+        let scale = min(pane.width / image.width, pane.height / image.height)
+        return CGSize(width: image.width * scale, height: image.height * scale)
+    }
+
+    /// Points on screen per image pixel; 0 when there is nothing to draw.
+    public var pointsPerPixel: CGFloat { image.width > 0 ? box.width / image.width * zoom : 0 }
+
+    public func point(ofPixel pixel: CGPoint) -> CGPoint {
+        CGPoint(x: pane.width / 2 + (pixel.x - image.width / 2) * pointsPerPixel + offset.width,
+                y: pane.height / 2 + (pixel.y - image.height / 2) * pointsPerPixel + offset.height)
+    }
+
+    /// The image point under a screen point; it can lie outside the picture. Nil when nothing is drawn.
+    public func pixel(at point: CGPoint) -> CGPoint? {
+        guard pointsPerPixel > 0 else { return nil }
+        return CGPoint(x: (point.x - pane.width / 2 - offset.width) / pointsPerPixel + image.width / 2,
+                       y: (point.y - pane.height / 2 - offset.height) / pointsPerPixel + image.height / 2)
+    }
+
+    /// The nearest point inside the picture.
+    public func clamped(_ pixel: CGPoint) -> CGPoint {
+        CGPoint(x: min(max(pixel.x, 0), image.width), y: min(max(pixel.y, 0), image.height))
+    }
+
+    /// The same picture in a small pane with `pixel` at its centre, `magnification` times larger than here: the loupe.
+    public func loupe(at pixel: CGPoint, size: CGFloat, magnification: CGFloat) -> CanvasGeometry {
+        var loupe = self
+        loupe.pane = CGSize(width: size, height: size)
+        loupe.zoom = zoom * magnification
+        loupe.offset = CGSize(width: (image.width / 2 - pixel.x) * loupe.pointsPerPixel, height: (image.height / 2 - pixel.y) * loupe.pointsPerPixel)
+        return loupe
+    }
+}

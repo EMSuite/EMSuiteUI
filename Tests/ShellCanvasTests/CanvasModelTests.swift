@@ -1,0 +1,412 @@
+//
+//  CanvasModelTests.swift
+//  Role: drawing, handles, zooming and their mix, driven with made-up finger, Pencil and pointer events at several zooms.
+//
+
+import CoreGraphics
+import ShellControls
+import XCTest
+@testable import ShellCanvas
+
+nonisolated final class CanvasModelTests: XCTestCase {
+    /// A 4096 by 3072 picture in an iPad's pane: 5.12 pixels per point at the fit.
+    @MainActor
+    private func canvas(_ tool: CanvasShape? = nil, zoom: CGFloat = 1, marks: [CanvasMark] = []) -> CanvasModel {
+        let model = CanvasModel(image: CGSize(width: 4096, height: 3072), marks: marks, tool: tool)
+        model.setPane(CGSize(width: 800, height: 700))
+        if zoom != 1 { model.zoom.update { $0.step(by: zoom, in: model.geometry.box, anchor: CGPoint(x: 60, y: -40)) } }
+        return model
+    }
+
+    private func finger(_ id: Int, _ x: CGFloat, _ y: CGFloat) -> CanvasContact { CanvasContact(id: id, source: .finger, location: CGPoint(x: x, y: y)) }
+    private func pencil(_ x: CGFloat, _ y: CGFloat) -> CanvasContact { CanvasContact(id: 99, source: .pencil, location: CGPoint(x: x, y: y)) }
+
+    @MainActor
+    private func drag(_ model: CanvasModel, _ from: CanvasContact, to end: CGPoint, steps: Int = 8) {
+        model.began(from)
+        for step in 1...steps {
+            var contact = from
+            let t = CGFloat(step) / CGFloat(steps)
+            contact.location = CGPoint(x: from.location.x + (end.x - from.location.x) * t, y: from.location.y + (end.y - from.location.y) * t)
+            model.moved(contact)
+        }
+        var last = from
+        last.location = end
+        model.ended(last)
+    }
+
+    private func assertNear(_ a: CGPoint?, _ b: CGPoint?, _ tolerance: CGFloat, _ message: String = "", line: UInt = #line) {
+        guard let a, let b else { return XCTFail("a point is missing. \(message)", line: line) }
+        XCTAssertLessThanOrEqual(hypot(a.x - b.x, a.y - b.y), tolerance, "\(a) and \(b). \(message)", line: line)
+    }
+
+    // MARK: Geometry
+
+    @MainActor
+    func testPointAndPixelAreInverseAtEveryZoom() {
+        for zoom in [0.5, 1, 2, 7.3, 64] as [CGFloat] {
+            let geometry = canvas(zoom: zoom).geometry
+            let pixel = CGPoint(x: 1234.25, y: 987.75)
+            assertNear(geometry.pixel(at: geometry.point(ofPixel: pixel)), pixel, 1e-6, "zoom \(zoom)")
+        }
+    }
+
+    @MainActor
+    func testTheFitCentresThePicture() {
+        let geometry = canvas().geometry
+        assertNear(geometry.point(ofPixel: .zero), CGPoint(x: 0, y: 50), 1e-9)
+        assertNear(geometry.point(ofPixel: CGPoint(x: 4096, y: 3072)), CGPoint(x: 800, y: 650), 1e-9)
+    }
+
+    func testAPictureWithoutASizeHasNoPixels() {
+        XCTAssertNil(CanvasGeometry(image: .zero, pane: CGSize(width: 10, height: 10)).pixel(at: .zero))
+        XCTAssertNil(CanvasGeometry(image: CGSize(width: 10, height: 10), pane: .zero).pixel(at: .zero))
+    }
+
+    // MARK: Drawing
+
+    @MainActor
+    func testALineEndsWhereTheFingerDoesAtEveryZoom() {
+        for zoom in [1, 2, 8, 64] as [CGFloat] {
+            let model = canvas(.line, zoom: zoom)
+            let geometry = model.geometry
+            drag(model, finger(1, 200.5, 300), to: CGPoint(x: 531, y: 402.5))
+            XCTAssertEqual(model.marks.count, 1)
+            assertNear(model.marks.first?.points.first, geometry.pixel(at: CGPoint(x: 200.5, y: 300)), 0.5, "zoom \(zoom)")
+            assertNear(model.marks.first?.points.last, geometry.pixel(at: CGPoint(x: 531, y: 402.5)), 0.5, "zoom \(zoom)")
+            XCTAssertEqual(model.selection, model.marks.first?.id)
+        }
+    }
+
+    @MainActor
+    func testATapWithTheSpotToolMarksTheSpot() {
+        let model = canvas(.spot, zoom: 8)
+        model.began(finger(1, 333, 222))
+        model.ended(finger(1, 333, 222))
+        XCTAssertEqual(model.marks.first?.points, [model.geometry.pixel(at: CGPoint(x: 333, y: 222))])
+    }
+
+    @MainActor
+    func testATapWithADrawingToolLeavesNoMark() {
+        let model = canvas(.rectangle)
+        model.began(finger(1, 300, 300))
+        model.moved(finger(1, 302, 301))
+        XCTAssertFalse(model.ended(finger(1, 302, 301)))
+        XCTAssertEqual(model.marks, [])
+    }
+
+    @MainActor
+    func testAMarkStaysInsideThePicture() {
+        let model = canvas(.rectangle)
+        drag(model, finger(1, 700, 600), to: CGPoint(x: 900, y: 900))
+        XCTAssertEqual(model.marks.first?.points.last, CGPoint(x: 4096, y: 3072))
+    }
+
+    @MainActor
+    func testATouchBesideThePictureDrawsNothing() {
+        let model = canvas(.line)
+        drag(model, finger(1, 400, 10), to: CGPoint(x: 500, y: 300))
+        XCTAssertEqual(model.marks, [])
+    }
+
+    @MainActor
+    func testAnOutlineIsClosedAndHasFewVertices() {
+        let model = canvas(.outline)
+        model.began(pencil(500, 350))
+        for step in 1...360 {
+            let angle = CGFloat(step) * .pi / 180
+            model.moved(pencil(400 + 100 * cos(angle), 350 + 100 * sin(angle)))
+        }
+        model.ended(pencil(500, 350))
+        guard let outline = model.marks.first else { return XCTFail("no outline") }
+        XCTAssertLessThan(outline.points.count, 40)
+        XCTAssertGreaterThan(outline.points.count, 8)
+        // Every point the Pencil drew lies within 1.5 points of the outline.
+        let perPixel = model.geometry.pointsPerPixel
+        for step in stride(from: 0, to: 360, by: 5) {
+            let angle = CGFloat(step) * .pi / 180
+            guard let pixel = model.geometry.pixel(at: CGPoint(x: 400 + 100 * cos(angle), y: 350 + 100 * sin(angle))) else { return XCTFail("no pixel") }
+            XCTAssertLessThan(outline.distance(to: pixel) * perPixel, 1.6)
+        }
+    }
+
+    // MARK: Zooming
+
+    @MainActor
+    func testTwoFingersKeepTheirPixelsAtEveryZoom() {
+        for zoom in [1, 2, 8, 30] as [CGFloat] {
+            let model = canvas(.line, zoom: zoom)
+            let before = model.geometry
+            let (a, b) = (CGPoint(x: 350, y: 340), CGPoint(x: 450, y: 360))
+            model.began(finger(1, a.x, a.y))
+            model.began(finger(2, b.x, b.y))
+            for step in 1...10 {
+                let t = CGFloat(step) / 10
+                model.moved(finger(1, a.x - 30 * t + 12 * t, a.y))
+                model.moved(finger(2, b.x + 30 * t + 12 * t, b.y))
+            }
+            let after = model.geometry
+            // The pixel that was under the middle of the fingers is still there: 12 points to the right.
+            let middle = before.pixel(at: CGPoint(x: 400, y: 350))
+            assertNear(after.pixel(at: CGPoint(x: 412, y: 350)), middle, 0.5, "zoom \(zoom)")
+            XCTAssertGreaterThan(after.zoom, before.zoom * 1.5)
+            model.ended(finger(1, a.x - 18, a.y))
+            model.ended(finger(2, b.x + 42, b.y))
+            assertNear(model.geometry.pixel(at: CGPoint(x: 412, y: 350)), middle, 0.5, "after lifting, zoom \(zoom)")
+            XCTAssertEqual(model.marks, [], "two fingers draw nothing")
+        }
+    }
+
+    @MainActor
+    func testASecondFingerDropsTheMarkTheFirstBegan() {
+        let model = canvas(.line, zoom: 2)
+        model.began(finger(1, 300, 300))
+        model.moved(finger(1, 340, 300))
+        XCTAssertNotNil(model.touch.live)
+        model.began(finger(2, 500, 300))
+        XCTAssertNil(model.touch.live)
+        model.ended(finger(2, 500, 300))
+        // The first finger, still down, moves the picture and draws nothing.
+        let before = model.geometry
+        model.moved(finger(1, 350, 310))
+        assertNear(model.geometry.pixel(at: CGPoint(x: 350, y: 310)), before.pixel(at: CGPoint(x: 340, y: 300)), 0.5)
+        model.ended(finger(1, 350, 310))
+        XCTAssertEqual(model.marks, [])
+    }
+
+    @MainActor
+    func testLiftingOneOfTwoFingersDoesNotMoveThePicture() {
+        let model = canvas(zoom: 3)
+        model.began(finger(1, 300, 300))
+        model.began(finger(2, 500, 400))
+        model.moved(finger(2, 560, 430))
+        let shown = model.geometry
+        model.ended(finger(1, 300, 300))
+        assertNear(model.geometry.point(ofPixel: .zero), shown.point(ofPixel: .zero), 1e-6)
+        XCTAssertEqual(model.geometry.zoom, shown.zoom, accuracy: 1e-9)
+    }
+
+    @MainActor
+    func testAThirdFingerDoesNotShiftThePicture() {
+        let model = canvas(zoom: 3)
+        model.began(finger(1, 300, 300))
+        model.began(finger(2, 500, 400))
+        let shown = model.geometry
+        model.began(finger(3, 700, 600))
+        model.moved(finger(3, 720, 500))
+        XCTAssertEqual(model.geometry, shown)
+    }
+
+    @MainActor
+    func testOneFingerMovesThePictureWithoutATool() {
+        let model = canvas(zoom: 4)
+        let before = model.geometry
+        model.began(finger(1, 300, 300))
+        model.moved(finger(1, 302, 300))
+        XCTAssertEqual(model.geometry, before, "a tap's tremble does not move it")
+        model.moved(finger(1, 310, 300))
+        model.moved(finger(1, 360, 340))
+        assertNear(model.geometry.pixel(at: CGPoint(x: 360, y: 340)), before.pixel(at: CGPoint(x: 310, y: 300)), 0.5)
+        model.cancelled(finger(1, 360, 340))
+        assertNear(model.geometry.pixel(at: CGPoint(x: 360, y: 340)), before.pixel(at: CGPoint(x: 310, y: 300)), 0.5, "a cancelled drag keeps its place")
+    }
+
+    // MARK: The Pencil and fingers together
+
+    @MainActor
+    func testThePencilDrawsWhileTwoFingersZoom() {
+        let model = canvas(.line)
+        let start = model.geometry.pixel(at: CGPoint(x: 300, y: 300))
+        model.began(pencil(300, 300))
+        model.moved(pencil(420, 330))
+        model.began(finger(1, 500, 400))
+        model.began(finger(2, 600, 400))
+        model.moved(finger(1, 440, 410))
+        model.moved(finger(2, 660, 410))
+        XCTAssertGreaterThan(model.geometry.zoom, 2)
+        // The start stays on its pixel, the end under the resting tip.
+        assertNear(model.touch.live?.points.first, start, 1e-6)
+        assertNear(model.touch.live?.points.last, model.geometry.pixel(at: CGPoint(x: 420, y: 330)), 0.5)
+        model.ended(finger(1, 440, 410))
+        model.ended(finger(2, 660, 410))
+        model.moved(pencil(500, 380))
+        let end = model.geometry.pixel(at: CGPoint(x: 500, y: 380))
+        model.ended(pencil(500, 380))
+        XCTAssertEqual(model.marks.count, 1)
+        assertNear(model.marks.first?.points.first, start, 1e-6)
+        assertNear(model.marks.first?.points.last, end, 0.5)
+    }
+
+    @MainActor
+    func testAFreehandOutlineTakesNoPointsFromTheZoom() {
+        let model = canvas(.outline)
+        model.began(pencil(300, 300))
+        model.moved(pencil(350, 300))
+        let path = model.touch.live?.points
+        model.began(finger(1, 500, 400))
+        model.began(finger(2, 600, 400))
+        model.moved(finger(2, 700, 400))
+        XCTAssertEqual(model.touch.live?.points, path)
+    }
+
+    @MainActor
+    func testARestingHandNeitherDrawsNorMovesThePicture() {
+        let model = canvas(.line, zoom: 4)
+        let before = model.geometry
+        model.began(pencil(300, 300))
+        model.began(finger(1, 500, 600))
+        model.moved(finger(1, 530, 640))
+        model.moved(pencil(400, 300))
+        model.ended(pencil(400, 300))
+        model.moved(finger(1, 560, 640))
+        XCTAssertEqual(model.geometry, before)
+        XCTAssertEqual(model.marks.count, 1)
+    }
+
+    @MainActor
+    func testThePencilTakesOverFromTheHandThatLandedFirst() {
+        let model = canvas(.line, zoom: 4)
+        let before = model.geometry
+        model.began(finger(1, 500, 600))
+        model.moved(finger(1, 520, 610))
+        model.began(pencil(300, 300))
+        model.moved(finger(1, 540, 630))
+        model.moved(pencil(400, 310))
+        model.ended(pencil(400, 310))
+        model.ended(finger(1, 540, 630))
+        XCTAssertEqual(model.geometry, before)
+        XCTAssertEqual(model.marks.count, 1)
+        assertNear(model.marks.first?.points.first, before.pixel(at: CGPoint(x: 300, y: 300)), 0.5)
+    }
+
+    @MainActor
+    func testWithThePencilOnlySettingAFingerMovesThePicture() {
+        let model = canvas(.line, zoom: 4)
+        model.fingersDraw = false
+        let before = model.geometry
+        drag(model, finger(1, 300, 300), to: CGPoint(x: 360, y: 300))
+        XCTAssertEqual(model.marks, [])
+        XCTAssertNotEqual(model.geometry, before)
+        drag(model, pencil(300, 300), to: CGPoint(x: 400, y: 300))
+        XCTAssertEqual(model.marks.count, 1)
+    }
+
+    // MARK: Handles
+
+    @MainActor
+    func testAHandleMovesByWhatTheFingerDoesNotToTheFinger() {
+        for zoom in [1, 8] as [CGFloat] {
+            let model = canvas(.line, zoom: zoom)
+            let geometry = model.geometry
+            drag(model, finger(1, 250, 300), to: CGPoint(x: 450, y: 300))
+            // Taken 12 points beside the end: it moves by the finger's 50 points.
+            drag(model, finger(2, 462, 300), to: CGPoint(x: 462, y: 350))
+            XCTAssertEqual(model.marks.count, 1)
+            assertNear(model.marks.first?.points.last, geometry.pixel(at: CGPoint(x: 450, y: 350)), 0.5, "zoom \(zoom)")
+            assertNear(model.marks.first?.points.first, geometry.pixel(at: CGPoint(x: 250, y: 300)), 0.5, "zoom \(zoom)")
+        }
+    }
+
+    func testEachCornerOfARectangleKeepsTheOppositeOne() {
+        let rectangle = CanvasMark(shape: .rectangle, points: [CGPoint(x: 10, y: 20), CGPoint(x: 110, y: 220)])
+        for index in 0..<4 {
+            var mark = rectangle
+            let opposite = mark.handles[(index + 2) % 4]
+            mark.moveHandle(index, to: CGPoint(x: 55, y: 66))
+            XCTAssertEqual(mark.handles[index], CGPoint(x: 55, y: 66))
+            XCTAssertEqual(mark.handles[(index + 2) % 4], opposite)
+        }
+    }
+
+    @MainActor
+    func testAWholeMarkStopsAtThePicturesEdgeUnchanged() {
+        let mark = CanvasMark(shape: .rectangle, points: [CGPoint(x: 100, y: 100), CGPoint(x: 600, y: 900)])
+        let model = canvas(marks: [mark])
+        let edge = model.geometry.point(ofPixel: CGPoint(x: 600, y: 500))
+        var changes: [CanvasChange] = []
+        model.onChange = { changes.append($0) }
+        drag(model, finger(1, edge.x, edge.y), to: CGPoint(x: -300, y: edge.y))
+        XCTAssertEqual(model.marks.first?.points, [CGPoint(x: 0, y: 100), CGPoint(x: 500, y: 900)])
+        XCTAssertEqual(changes, [.changed(from: mark, to: model.marks[0])])
+    }
+
+    @MainActor
+    func testATapSelectsAMarkWithAndWithoutATool() {
+        let mark = CanvasMark(shape: .line, points: [CGPoint(x: 1000, y: 1000), CGPoint(x: 3000, y: 1000)])
+        for tool in [nil, CanvasShape.rectangle] {
+            let model = canvas(tool, marks: [mark])
+            let at = model.geometry.point(ofPixel: CGPoint(x: 2000, y: 1040))
+            model.began(finger(1, at.x, at.y))
+            XCTAssertTrue(model.ended(finger(1, at.x, at.y)))
+            XCTAssertEqual(model.selection, mark.id)
+            XCTAssertEqual(model.marks, [mark])
+        }
+    }
+
+    @MainActor
+    func testACancelledTouchChangesNothing() {
+        let mark = CanvasMark(shape: .line, points: [CGPoint(x: 1000, y: 1000), CGPoint(x: 3000, y: 1000)])
+        let model = canvas(marks: [mark])
+        model.selection = mark.id
+        let at = model.geometry.point(ofPixel: mark.points[1])
+        model.began(finger(1, at.x, at.y))
+        model.moved(finger(1, at.x, at.y + 80))
+        XCTAssertNotEqual(model.touch.live, mark)
+        model.cancelled(finger(1, at.x, at.y + 80))
+        XCTAssertNil(model.touch.live)
+        XCTAssertEqual(model.marks, [mark])
+    }
+
+    @MainActor
+    func testUndoOfAMarkInHandEndsTheGesture() {
+        let mark = CanvasMark(shape: .line, points: [CGPoint(x: 1000, y: 1000), CGPoint(x: 3000, y: 1000)])
+        let model = canvas(marks: [mark])
+        model.selection = mark.id
+        let at = model.geometry.point(ofPixel: mark.points[1])
+        model.began(finger(1, at.x, at.y))
+        model.marks = []
+        model.moved(finger(1, at.x, at.y + 80))
+        model.ended(finger(1, at.x, at.y + 80))
+        XCTAssertEqual(model.marks, [])
+        XCTAssertNil(model.selection)
+    }
+
+    @MainActor
+    func testNudgeAndDelete() {
+        let mark = CanvasMark(shape: .line, points: [CGPoint(x: 0, y: 10), CGPoint(x: 30, y: 10)])
+        let model = canvas(marks: [mark])
+        model.nudge(by: CGSize(width: 1, height: 0))
+        XCTAssertEqual(model.marks, [mark], "nothing is selected")
+        model.selection = mark.id
+        model.nudge(by: CGSize(width: -1, height: 1))
+        XCTAssertEqual(model.marks.first?.points, [CGPoint(x: 0, y: 11), CGPoint(x: 30, y: 11)])
+        model.nudge(by: CGSize(width: 0.5, height: 0), handle: 1)
+        XCTAssertEqual(model.marks.first?.points.last, CGPoint(x: 30.5, y: 11))
+        model.removeSelection()
+        XCTAssertEqual(model.marks, [])
+    }
+
+    // MARK: The loupe
+
+    @MainActor
+    func testTheLoupeShowsTheFocusInItsMiddle() {
+        for zoom in [1, 5] as [CGFloat] {
+            let geometry = canvas(zoom: zoom).geometry
+            let pixel = CGPoint(x: 2100, y: 1700)
+            let loupe = geometry.loupe(at: pixel, size: 120, magnification: 2.5)
+            assertNear(loupe.point(ofPixel: pixel), CGPoint(x: 60, y: 60), 1e-6)
+            XCTAssertEqual(loupe.pointsPerPixel, geometry.pointsPerPixel * 2.5, accuracy: 1e-9)
+        }
+    }
+
+    func testTheLoupeStaysInThePaneAndOffTheFinger() {
+        let pane = CGSize(width: 800, height: 700)
+        for x in stride(from: 0, through: 800, by: 50) as StrideThrough<CGFloat> {
+            for y in stride(from: 0, through: 700, by: 50) as StrideThrough<CGFloat> {
+                let center = CanvasLoupe.center(for: CGPoint(x: x, y: y), in: pane)
+                XCTAssertTrue(CGRect(x: 60, y: 60, width: 680, height: 580).contains(center) || center.x == 740 || center.y == 640, "\(x), \(y)")
+                XCTAssertGreaterThan(hypot(center.x - x, center.y - y), 60 + 22, "the finger covers it at \(x), \(y)")
+            }
+        }
+    }
+}

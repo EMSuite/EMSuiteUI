@@ -29,6 +29,7 @@ let package = Package(
     products: [
         .library(name: "ShellMetal", targets: ["ShellMetal"]),
         .library(name: "ShellControls", targets: ["ShellControls"]),
+        .library(name: "ShellCanvas", targets: ["ShellCanvas"]),
         .library(name: "ShellInspector", targets: ["ShellInspector"]),
         .library(name: "ShellLayout", targets: ["ShellLayout"]),
         .library(name: "ShellSpectroscopy", targets: ["ShellSpectroscopy"]),
@@ -63,6 +64,8 @@ let package = Package(
         .target(name: "ShellControls",
                 dependencies: ["ShellMetal", .product(name: "ImagoCore", package: "ImagoKit")],
                 swiftSettings: shellSettings),
+        // Drawing and measuring on a picture by finger, Pencil or pointer (EMSuite/EMSuite#204): marks in image pixels, handles, a loupe.
+        .target(name: "ShellCanvas", dependencies: ["ShellControls"], swiftSettings: shellSettings),
         .target(name: "ShellInspector", dependencies: ["ShellControls"], swiftSettings: shellSettings),
         .target(name: "ShellLayout", dependencies: ["ShellControls"], swiftSettings: shellSettings),
         // The EDS room's model and session: no SwiftUI. Its numbers are SpectroKit's; this target chooses inputs and words results.
@@ -118,6 +121,7 @@ let package = Package(
                 swiftSettings: modelSettings),
         .testTarget(name: "ShellMetalTests", dependencies: ["ShellMetal"], swiftSettings: shellSettings),
         .testTarget(name: "ShellControlsTests", dependencies: ["ShellControls"], swiftSettings: shellSettings),
+        .testTarget(name: "ShellCanvasTests", dependencies: ["ShellCanvas", "ShellControls"], swiftSettings: shellSettings),
         .testTarget(name: "ShellInspectorTests", dependencies: ["ShellInspector", "ShellLayout"], swiftSettings: shellSettings),
         .testTarget(name: "ShellLayoutTests", dependencies: ["ShellLayout"], swiftSettings: shellSettings),
         .testTarget(name: "ShellSpectroscopyTests", dependencies: ["ShellSpectroscopy", "ShellMetal", "ShellControls"], swiftSettings: shellSettings),

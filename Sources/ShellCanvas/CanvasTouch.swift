@@ -1,0 +1,300 @@
+//
+//  CanvasTouch.swift
+//  Role: what fingers, a Pencil and a pointer do on a picture, as plain state over events, with no view and no clock, so made-up events test it.
+//
+//  - One finger draws with the tool in hand, or takes hold of a mark's handle or outline. A second finger drops that and zooms.
+//  - The Pencil draws whatever the fingers do. While two fingers zoom, its point stays under its tip and the rest of the mark stays on the picture.
+//  - A Pencil that lands while a finger draws takes over: the finger was the hand.
+//  - Once `fingersDraw` is off (iPad's "Only Draw with Apple Pencil"), a finger moves the picture and still moves the selected mark's handles.
+//
+
+import CoreGraphics
+import Foundation
+
+public nonisolated struct CanvasContact: Equatable, Sendable {
+    public enum Source: Sendable { case finger, pencil, pointer }
+
+    public var id: Int
+    public var source: Source
+    /// In the pane's points.
+    public var location: CGPoint
+
+    public init(id: Int, source: Source, location: CGPoint) {
+        self.id = id
+        self.source = source
+        self.location = location
+    }
+}
+
+/// What a finished gesture did, for the app's document and its undo. Nothing is reported while a gesture runs.
+public nonisolated enum CanvasChange: Equatable, Sendable {
+    case added(CanvasMark)
+    case changed(from: CanvasMark, to: CanvasMark)
+    case removed(CanvasMark)
+}
+
+public nonisolated struct CanvasTouch: Equatable, Sendable {
+    public private(set) var marks: [CanvasMark] = []
+    public private(set) var selection: CanvasMark.ID?
+    /// What a touch draws; nil: it moves the picture, and marks can still be selected and moved.
+    public var tool: CanvasShape?
+    public var fingersDraw = true
+
+    /// The mark being drawn or changed, as it stands under the finger.
+    public private(set) var live: CanvasMark?
+    private var active: Active?
+    private var fingers: Set<Int> = []
+    /// From the second finger until all have lifted, fingers only zoom.
+    private var fingersZoom = false
+
+    private struct Active: Equatable {
+        enum Action: Equatable {
+            case draw
+            /// `grab`: from the finger to the handle, in points, so the handle does not jump under the finger.
+            case handle(Int, grab: CGSize)
+            case move(from: CGPoint)
+        }
+
+        var contact: CanvasContact
+        var start: CGPoint
+        var action: Action
+        /// The mark as it was; nil for a new one.
+        var original: CanvasMark?
+        var path: [CGPoint] = []
+        /// Whether the touch has moved far enough to be a drag, over the screen or, when the picture moves under it, over the picture.
+        var isDrag = false
+    }
+
+    public init(marks: [CanvasMark] = [], tool: CanvasShape? = nil) {
+        self.marks = marks
+        self.tool = tool
+    }
+
+    /// How near a touch must be to a handle or an outline, in points. A finger's reach is half a 44-point target.
+    static func reach(_ source: CanvasContact.Source) -> CGFloat { source == .finger ? 22 : 10 }
+    /// A touch that moves less is a tap, in points.
+    static let slop: CGFloat = 4
+
+    /// Whether a mark is being drawn or changed.
+    public var isActive: Bool { active != nil }
+    /// The marks as they are drawn now, the live one in its place.
+    var shown: [CanvasMark] {
+        guard let live else { return marks }
+        return marks.contains { $0.id == live.id } ? marks.map { $0.id == live.id ? live : $0 } : marks + [live]
+    }
+
+    /// The touch that draws or changes a mark.
+    public var contact: CanvasContact? { active?.contact }
+
+    /// The image point the touch works on, for the loupe and a readout; nil when none does or a whole mark moves.
+    public func focus(in geometry: CanvasGeometry) -> CGPoint? {
+        guard let active, let pixel = target(of: active, in: geometry) else { return nil }
+        if case .move = active.action { return nil }
+        return geometry.clamped(pixel)
+    }
+
+    // MARK: Events
+
+    /// Returns whether the canvas takes the touch; if not, it moves the picture.
+    public mutating func began(_ contact: CanvasContact, in geometry: CanvasGeometry) -> Bool {
+        if contact.source == .finger {
+            fingers.insert(contact.id)
+            if fingers.count > 1 {
+                fingersZoom = true
+                if active?.contact.source == .finger { drop() }
+            }
+            guard !fingersZoom, active == nil else { return false }
+        } else if active != nil {
+            guard active?.contact.source == .finger else { return false }
+            drop()
+        }
+        guard let action = action(for: contact, in: geometry), let pixel = geometry.pixel(at: contact.location) else { return false }
+        active = action
+        if case .draw = action.action, let shape = tool {
+            let start = geometry.clamped(pixel)
+            active?.path = [start]
+            live = CanvasMark(shape: shape, points: shape == .spot || shape == .outline ? [start] : [start, start])
+        } else {
+            live = action.original
+        }
+        return true
+    }
+
+    public mutating func moved(_ contact: CanvasContact, in geometry: CanvasGeometry) {
+        guard let current = active, current.contact.id == contact.id else { return }
+        active?.contact = contact
+        noticeDrag(in: geometry)
+        follow(in: geometry, extends: true)
+    }
+
+    /// The picture zoomed or moved under a resting touch: the point it works on stays under it.
+    public mutating func pictureMoved(to geometry: CanvasGeometry) {
+        noticeDrag(in: geometry)
+        follow(in: geometry, extends: false)
+    }
+
+    /// Returns what the gesture did; nil when it did nothing to the marks (a tap that selects).
+    public mutating func ended(_ contact: CanvasContact, in geometry: CanvasGeometry) -> CanvasChange? {
+        defer { lift(contact) }
+        guard active?.contact.id == contact.id else { return nil }
+        moved(contact, in: geometry)
+        guard let active, let mark = live else { return nil }
+        defer { drop() }
+        if let original = active.original {
+            selection = original.id
+            guard active.isDrag, mark != original, let index = marks.firstIndex(where: { $0.id == original.id }) else { return nil }
+            marks[index] = mark
+            return .changed(from: original, to: mark)
+        }
+        guard active.isDrag || mark.shape == .spot else {
+            // A tap with a drawing tool selects the mark under it, or nothing.
+            selection = geometry.pixel(at: contact.location).flatMap { nearest(to: $0, reach: Self.reach(contact.source), geometry)?.id }
+            return nil
+        }
+        guard let finished = Self.finished(mark, in: geometry) else { return nil }
+        marks.append(finished)
+        selection = finished.id
+        return .added(finished)
+    }
+
+    /// The system took the touch away: nothing it did stays.
+    public mutating func cancelled(_ contact: CanvasContact) {
+        if active?.contact.id == contact.id { drop() }
+        lift(contact)
+    }
+
+    // MARK: Without a touch
+
+    /// The app's marks changed (undo, another view): a gesture on a mark that is gone ends.
+    public mutating func setMarks(_ marks: [CanvasMark]) {
+        guard marks != self.marks else { return }
+        self.marks = marks
+        if let original = active?.original, !marks.contains(original) { drop() }
+        if let selection, !marks.contains(where: { $0.id == selection }) { self.selection = nil }
+    }
+
+    public mutating func select(_ id: CanvasMark.ID?) {
+        selection = marks.contains { $0.id == id } ? id : nil
+    }
+
+    public mutating func removeSelection() -> CanvasChange? {
+        guard let index = marks.firstIndex(where: { $0.id == selection }) else { return nil }
+        if active?.original?.id == selection { drop() }
+        selection = nil
+        return .removed(marks.remove(at: index))
+    }
+
+    /// Moves the selected mark, or one handle of it, by image pixels: the arrow keys and VoiceOver.
+    public mutating func nudge(by delta: CGSize, handle: Int? = nil, in image: CGSize) -> CanvasChange? {
+        guard !isActive, let index = marks.firstIndex(where: { $0.id == selection }) else { return nil }
+        let original = marks[index]
+        var mark = original
+        if let handle, original.handles.indices.contains(handle) {
+            let at = original.handles[handle]
+            mark.moveHandle(handle, to: CGPoint(x: min(max(at.x + delta.width, 0), image.width), y: min(max(at.y + delta.height, 0), image.height)))
+        } else {
+            mark = original.moved(by: delta, in: image)
+        }
+        guard mark != original else { return nil }
+        marks[index] = mark
+        return .changed(from: original, to: mark)
+    }
+
+    // MARK: Inside
+
+    /// A handle of the selected mark first, then the tool in hand; without a tool, or with a finger that does not draw, an outline.
+    private func action(for contact: CanvasContact, in geometry: CanvasGeometry) -> Active? {
+        guard let pixel = geometry.pixel(at: contact.location) else { return nil }
+        let reach = Self.reach(contact.source)
+        if let mark = marks.first(where: { $0.id == selection }) {
+            let near = mark.handles.enumerated().map { index, handle -> (Int, CGSize) in
+                let at = geometry.point(ofPixel: handle)
+                return (index, CGSize(width: at.x - contact.location.x, height: at.y - contact.location.y))
+            }
+            .min { hypot($0.1.width, $0.1.height) < hypot($1.1.width, $1.1.height) }
+            if let near, hypot(near.1.width, near.1.height) <= reach {
+                return Active(contact: contact, start: contact.location, action: .handle(near.0, grab: near.1), original: mark)
+            }
+        }
+        let draws = tool != nil && (contact.source != .finger || fingersDraw)
+        if draws, tool == .spot || !isOnSelection(pixel, reach: reach, geometry) {
+            let inside = CGRect(origin: .zero, size: geometry.image).insetBy(dx: -reach / geometry.pointsPerPixel, dy: -reach / geometry.pointsPerPixel)
+            return inside.contains(pixel) ? Active(contact: contact, start: contact.location, action: .draw, original: nil) : nil
+        }
+        return nearest(to: pixel, reach: reach, geometry).map {
+            Active(contact: contact, start: contact.location, action: .move(from: pixel), original: $0)
+        }
+    }
+
+    /// The mark whose outline is nearest and within reach; the one drawn last wins a tie.
+    private func nearest(to pixel: CGPoint, reach: CGFloat, _ geometry: CanvasGeometry) -> CanvasMark? {
+        marks.reversed().map { ($0, $0.distance(to: pixel) * geometry.pointsPerPixel) }.filter { $0.1 <= reach }.min { $0.1 < $1.1 }?.0
+    }
+
+    private mutating func noticeDrag(in geometry: CanvasGeometry) {
+        guard let current = active, !current.isDrag else { return }
+        let origin = current.path.first.map(geometry.point(ofPixel:)) ?? current.start
+        let at = current.contact.location
+        if hypot(at.x - origin.x, at.y - origin.y) >= Self.slop { active?.isDrag = true }
+    }
+
+    private func isOnSelection(_ pixel: CGPoint, reach: CGFloat, _ geometry: CanvasGeometry) -> Bool {
+        marks.first { $0.id == selection }.map { $0.distance(to: pixel) * geometry.pointsPerPixel <= reach } ?? false
+    }
+
+    private func target(of active: Active, in geometry: CanvasGeometry) -> CGPoint? {
+        var point = active.contact.location
+        if case .handle(_, let grab) = active.action { point.x += grab.width; point.y += grab.height }
+        return geometry.pixel(at: point)
+    }
+
+    private mutating func follow(in geometry: CanvasGeometry, extends: Bool) {
+        guard let active, var mark = live, let pixel = target(of: active, in: geometry) else { return }
+        let inside = geometry.clamped(pixel)
+        switch active.action {
+        case .draw:
+            switch mark.shape {
+            case .spot: mark.points = [inside]
+            case .line, .rectangle, .ellipse: mark.points[1] = inside
+            case .outline:
+                guard extends else { return }
+                if self.active?.path.last != inside { self.active?.path.append(inside) }
+                mark.points = self.active?.path ?? []
+            }
+        case .handle(let index, _):
+            guard active.isDrag, let original = active.original else { return }
+            mark = original
+            mark.moveHandle(index, to: inside)
+        case .move(let from):
+            guard active.isDrag, let original = active.original else { return }
+            mark = original.moved(by: CGSize(width: pixel.x - from.x, height: pixel.y - from.y), in: geometry.image)
+        }
+        live = mark
+    }
+
+    /// The mark as it is kept; nil for one too small to be meant.
+    private static func finished(_ mark: CanvasMark, in geometry: CanvasGeometry) -> CanvasMark? {
+        var mark = mark
+        if mark.shape == .outline {
+            mark.points = CanvasMark.simplified(mark.points, tolerance: 1.5 / geometry.pointsPerPixel)
+            // Drawn round to where it began: the last vertex would lie on the first.
+            if mark.points.count > 3, let first = mark.points.first, let last = mark.points.last,
+               hypot(first.x - last.x, first.y - last.y) * geometry.pointsPerPixel < slop * 3 { mark.points.removeLast() }
+            guard mark.points.count > 2 else { return nil }
+        }
+        let frame = mark.bounds
+        if mark.shape == .rectangle || mark.shape == .ellipse, frame.width <= 0 || frame.height <= 0 { return nil }
+        if mark.shape == .line, mark.points[0] == mark.points[1] { return nil }
+        return mark
+    }
+
+    private mutating func drop() {
+        active = nil
+        live = nil
+    }
+
+    private mutating func lift(_ contact: CanvasContact) {
+        fingers.remove(contact.id)
+        if fingers.isEmpty { fingersZoom = false }
+    }
+}
