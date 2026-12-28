@@ -1,0 +1,160 @@
+//
+//  PadFrameStateTests.swift
+//  What each press in the iPad frame does, what a drag on the bottom line ends in, and what the line says.
+//
+
+import XCTest
+@testable import ShellPad
+
+nonisolated final class PadFrameStateTests: XCTestCase {
+    private let high = CGSize(width: 1376, height: 1032), low = CGSize(width: 1210, height: 834), upright = CGSize(width: 834, height: 1210)
+    private let map = PadPicture(id: "map", name: "Map", size: CGSize(width: 75, height: 55))
+    private let pattern = PadPicture(id: "pattern", name: "Pattern", size: CGSize(width: 60, height: 60))
+
+    // MARK: Settings
+
+    @MainActor func testTheSettingsButtonAlwaysChangesWhatIsOnScreen() {
+        for window in [high, low, upright] {
+            for tray in [false, true] {
+                let state = PadFrameState()
+                state.setTray(open: tray)
+                for _ in 0..<4 {
+                    let before = state.showsSettings(in: window)
+                    state.pressSettings(in: window)
+                    XCTAssertEqual(state.showsSettings(in: window), !before, "\(window), tray \(tray)")
+                }
+            }
+        }
+    }
+
+    @MainActor func testInALowWindowSettingsCloseTheTrayAndTheTrayHidesSettings() {
+        let state = PadFrameState()
+        state.toggleTray()
+        XCTAssertFalse(state.showsSettings(in: low))
+        state.pressSettings(in: low)
+        XCTAssertFalse(state.isTrayOpen)
+        XCTAssertTrue(state.showsSettings(in: low))
+        // In a high window both have room.
+        state.toggleTray()
+        XCTAssertTrue(state.showsSettings(in: high))
+    }
+
+    @MainActor func testSettingsHeldUprightAreTheTraysSecondTab() {
+        let state = PadFrameState()
+        XCTAssertFalse(state.showsSettings(in: upright))
+        state.pressSettings(in: upright)
+        XCTAssertTrue(state.isTrayOpen)
+        XCTAssertEqual(state.trayTab, .settings)
+        state.showTray(.results)
+        state.pressSettings(in: upright)
+        XCTAssertEqual(state.trayTab, .settings, "from the results the button goes to the settings, it does not close the tray")
+        state.toggleTray()
+        state.toggleTray()
+        XCTAssertEqual(state.trayTab, .results, "the line opens the results it speaks of")
+    }
+
+    @MainActor func testTurningTheIPadKeepsTheSettingsInView() {
+        let state = PadFrameState()
+        state.pressSettings(in: high)
+        XCTAssertFalse(state.showsSettings(in: high))
+        state.windowChanged(from: high, to: upright)
+        state.pressSettings(in: upright)
+        state.windowChanged(from: upright, to: low)
+        XCTAssertTrue(state.showsSettings(in: low))
+        XCTAssertFalse(state.isTrayOpen)
+        // The other way the picture is not covered unasked.
+        state.windowChanged(from: low, to: upright)
+        XCTAssertFalse(state.isTrayOpen)
+    }
+
+    @MainActor func testOpenResultsStayOpenWhenTheIPadTurns() {
+        let state = PadFrameState()
+        state.toggleTray()
+        state.windowChanged(from: upright, to: high)
+        XCTAssertTrue(state.isTrayOpen)
+        state.windowChanged(from: high, to: upright)
+        XCTAssertTrue(state.isTrayOpen)
+        XCTAssertEqual(state.trayTab, .results)
+    }
+
+    // MARK: Pictures
+
+    @MainActor func testTheZoomButtonsActOnTheTouchedPictureAndOnTheMainOneOfANewStep() {
+        let state = PadFrameState()
+        XCTAssertEqual(state.activePicture(of: [map, pattern])?.id, "map")
+        state.touch("pattern")
+        XCTAssertEqual(state.activePicture(of: [map, pattern])?.id, "pattern")
+        XCTAssertEqual(state.activePicture(of: [map])?.id, "map")
+        XCTAssertNil(state.activePicture(of: []))
+    }
+
+    @MainActor func testTwoPicturesChangePlacesAndTheStepRemembersIt() {
+        let state = PadFrameState()
+        state.swap([map, pattern])
+        XCTAssertEqual(state.ordered([map, pattern]).map(\.id), ["pattern", "map"])
+        XCTAssertEqual(state.ordered([pattern, map]).map(\.id), ["pattern", "map"], "another step with another main picture is as it was")
+        state.swap([map, pattern])
+        XCTAssertEqual(state.ordered([map, pattern]).map(\.id), ["map", "pattern"])
+        state.swap([map])
+        XCTAssertEqual(state.ordered([map]).map(\.id), ["map"])
+    }
+
+    // MARK: The drag
+
+    @MainActor func testTheTrayFollowsTheFingerBetweenItsEnds() {
+        XCTAssertEqual(PadTrayDrag.height(isOpen: false, translation: -100, closed: 60, open: 300), 160)
+        XCTAssertEqual(PadTrayDrag.height(isOpen: false, translation: 100, closed: 60, open: 300), 60)
+        XCTAssertEqual(PadTrayDrag.height(isOpen: true, translation: 100, closed: 60, open: 300), 200)
+        XCTAssertEqual(PadTrayDrag.height(isOpen: true, translation: -100, closed: 60, open: 300), 300)
+        XCTAssertEqual(PadTrayDrag.height(isOpen: true, translation: 0, closed: 60, open: 40), 60, "no room to open: the line")
+    }
+
+    @MainActor func testAFlickOrADistanceDecidesAndATrembleDoesNot() {
+        XCTAssertTrue(PadTrayDrag.endsOpen(isOpen: false, translation: -60, velocity: 0))
+        XCTAssertFalse(PadTrayDrag.endsOpen(isOpen: true, translation: 60, velocity: 0))
+        XCTAssertFalse(PadTrayDrag.endsOpen(isOpen: false, translation: -10, velocity: -100))
+        XCTAssertTrue(PadTrayDrag.endsOpen(isOpen: true, translation: 10, velocity: 100))
+        XCTAssertTrue(PadTrayDrag.endsOpen(isOpen: false, translation: -10, velocity: -900))
+        XCTAssertFalse(PadTrayDrag.endsOpen(isOpen: false, translation: -200, velocity: 900), "pulled up, then thrown down again")
+    }
+
+    // MARK: The line
+
+    @MainActor func testTheLineSaysInWordsWhatItsMarkSays() {
+        XCTAssertEqual(PadSentence(.empty, "Draw a line across the fringes").spoken, "Draw a line across the fringes")
+        XCTAssertEqual(PadSentence(.result, "This grain 25.3 µm", detail: "Mean 14.0 µm over 48 grains").spoken,
+                       "Result: This grain 25.3 µm. Mean 14.0 µm over 48 grains")
+        XCTAssertEqual(PadSentence(.check, "Strain εxx −0.86 %", spokenTitle: "Strain epsilon x x minus 0.86 percent").spoken,
+                       "Result to check: Strain epsilon x x minus 0.86 percent")
+        XCTAssertEqual(PadSentence(.working(0.456), "Indexing").spoken, "Working, 45 percent: Indexing")
+        XCTAssertEqual(PadSentence(.working(nil), "Opening").spoken, "Working: Opening")
+    }
+
+    @MainActor func testAHundredPercentIsSaidOnlyWhenTheWorkIsDone() {
+        XCTAssertEqual(PadSentence.percent(0.9999), 99)
+        XCTAssertEqual(PadSentence.percent(1), 100)
+        XCTAssertEqual(PadSentence.percent(-1), 0)
+        XCTAssertEqual(PadSentence.percent(.nan), 0)
+    }
+
+    // MARK: The top row
+
+    @MainActor func testTheStepsFoldByMeasuredWidth() {
+        // Electron Microscopy Studio's three steps stand on every full screen.
+        XCTAssertTrue(PadTopRow.showsSteps(window: 834, steps: 290, name: 190))
+        // The five steps of 4DSTEM Studio need about 1050 points.
+        XCTAssertTrue(PadTopRow.showsSteps(window: 1100, steps: 560, name: 170))
+        XCTAssertFalse(PadTopRow.showsSteps(window: 834, steps: 560, name: 170))
+        // A long name does not fold them: it is shortened.
+        XCTAssertTrue(PadTopRow.showsSteps(window: 1210, steps: 560, name: 900))
+        // The window's own buttons take room too.
+        XCTAssertFalse(PadTopRow.showsSteps(window: 840, steps: 290, name: 190, windowControls: 80))
+        XCTAssertFalse(PadTopRow.showsSteps(window: 699, steps: 100, name: 100))
+        XCTAssertFalse(PadTopRow.showsSteps(window: 1376, steps: 0, name: 100), "not measured yet")
+    }
+
+    @MainActor func testRedoLeavesTheNarrowTopRow() {
+        XCTAssertTrue(PadTopRow.showsRedo(window: 700))
+        XCTAssertFalse(PadTopRow.showsRedo(window: 699))
+    }
+}

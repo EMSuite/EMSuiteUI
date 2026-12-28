@@ -1,0 +1,133 @@
+//
+//  PadPictureLayoutTests.swift
+//  One picture and two linked ones: whole, undistorted, in the free area, and as large as the window lets them be.
+//
+
+import XCTest
+@testable import ShellPad
+
+nonisolated final class PadPictureLayoutTests: XCTestCase {
+    private let image = PadPicture(id: "image", name: "Image", size: CGSize(width: 2048, height: 2048))
+    private let map = PadPicture(id: "map", name: "Map", size: CGSize(width: 75, height: 55))
+    private let pattern = PadPicture(id: "pattern", name: "Pattern", size: CGSize(width: 60, height: 60))
+    private let scan = PadPicture(id: "scan", name: "Virtual image", size: CGSize(width: 143, height: 62))
+    private let mean = PadPicture(id: "mean", name: "Mean pattern", size: CGSize(width: 172, height: 172))
+    private let strip = PadPicture(id: "strip", name: "Strain", size: CGSize(width: 200, height: 20))
+
+    private func layout(_ window: CGSize, trayOpen: Bool = false, key: Bool = false) -> PadFrameLayout {
+        var input = PadFrameLayout.Input(window: window)
+        input.safeArea = PadInsets(top: 78, bottom: 20)
+        input.toolCount = 2
+        input.isTrayOpen = trayOpen
+        input.hasKey = key
+        return PadFrameLayout(input)
+    }
+
+    // MARK: One
+
+    func testOnePictureIsFittedWhereNoGlassIsAndMayFillTheWindow() {
+        for window in PadFrameLayoutTests.windows {
+            let layout = layout(window)
+            let slot = PadPictureLayout.slots([image], in: layout)[0]
+            XCTAssertEqual(slot.cell, CGRect(origin: .zero, size: window))
+            XCTAssertEqual(slot.clear, layout.free)
+            XCTAssertEqual(slot.fit.midX, layout.free.midX, accuracy: 1e-9)
+            XCTAssertEqual(slot.fit.midY, layout.free.midY, accuracy: 1e-9)
+            XCTAssertEqual(slot.fit.width, min(layout.free.width, layout.free.height), accuracy: 1e-9)
+        }
+    }
+
+    func testTheCentredPaneCoversTheCellAboutThePicturesCentre() {
+        for window in PadFrameLayoutTests.windows {
+            for slot in PadPictureLayout.slots([image], in: layout(window)) + PadPictureLayout.slots([map, pattern], in: layout(window)) {
+                let pane = slot.centredPane
+                XCTAssertTrue(pane.holds(slot.cell))
+                XCTAssertEqual(pane.midX, slot.fit.midX, accuracy: 1e-9)
+                XCTAssertEqual(pane.midY, slot.fit.midY, accuracy: 1e-9)
+            }
+        }
+    }
+
+    func testTheSeenPartOfAZoomedPictureStaysOutOfTheGlass() {
+        let layout = layout(CGSize(width: 1376, height: 1032))
+        let slot = PadPictureLayout.slots([image], in: layout)[0]
+        XCTAssertEqual(slot.visible(), slot.fit)
+        XCTAssertEqual(slot.visible(zoom: 40), layout.free)
+        // Pushed to the right by a tenth of its width, it ends where the free area ends.
+        let moved = slot.visible(zoom: 1, offset: CGSize(width: 100, height: 0))
+        XCTAssertEqual(moved.minX, slot.fit.minX + 100, accuracy: 1e-9)
+        XCTAssertLessThanOrEqual(moved.maxX, layout.free.maxX)
+        XCTAssertEqual(slot.visible(offset: CGSize(width: 9000, height: 0)).size, .zero)
+    }
+
+    // MARK: Two
+
+    private var pairs: [[PadPicture]] {
+        [[map, pattern], [scan, mean], [image, mean], [strip, mean], [mean, strip], [image, PadPicture(id: "tiny", name: "", size: CGSize(width: 16, height: 16))]]
+    }
+
+    func testTwoPicturesAreWholeInTheirCellsAndNeverOverlap() {
+        for window in PadFrameLayoutTests.windows {
+            for tray in [false, true] {
+                for pair in pairs {
+                    let layout = layout(window, trayOpen: tray)
+                    let slots = PadPictureLayout.slots(pair, in: layout)
+                    XCTAssertEqual(slots.map(\.id), pair.map(\.id))
+                    let free = layout.free
+                    for (slot, picture) in zip(slots, pair) {
+                        XCTAssertTrue(free.holds(slot.cell), "\(picture.id) in \(window)")
+                        XCTAssertTrue(slot.cell.holds(slot.fit), "\(picture.id) in \(window)")
+                        XCTAssertGreaterThan(slot.fit.width, 0)
+                        XCTAssertEqual(slot.fit.width / slot.fit.height, picture.size.width / picture.size.height, accuracy: 1e-6)
+                    }
+                    let shared = slots[0].cell.intersection(slots[1].cell)
+                    XCTAssertTrue(shared.isNull || shared.isEmpty)
+                }
+            }
+        }
+    }
+
+    func testAWideWindowPutsThemSideBySideAndATallOneAboveEachOther() {
+        let wide = PadPictureLayout.slots([image, mean], in: layout(CGSize(width: 1376, height: 700)))
+        XCTAssertEqual(wide[0].cell.minY, wide[1].cell.minY)
+        XCTAssertLessThan(wide[0].cell.maxX, wide[1].cell.minX)
+        let tall = PadPictureLayout.slots([image, mean], in: layout(CGSize(width: 834, height: 1210)))
+        XCTAssertEqual(tall[0].cell.minX, tall[1].cell.minX)
+        XCTAssertLessThan(tall[0].cell.maxY, tall[1].cell.minY)
+    }
+
+    func testAWideScanStandsAboveItsPatternEvenInAWideWindow() {
+        // As in the design: 143 by 62 points over a square pattern on a 13 inch iPad lying down.
+        let slots = PadPictureLayout.slots([scan, mean], in: layout(CGSize(width: 1376, height: 1032)))
+        XCTAssertLessThan(slots[0].cell.maxY, slots[1].cell.minY)
+        XCTAssertGreaterThan(slots[0].fit.width, 850)
+    }
+
+    func testTheSecondPictureIsNeverCoarserThanSixPointsAPixel() {
+        for window in PadFrameLayoutTests.windows {
+            let slots = PadPictureLayout.slots([map, pattern], in: layout(window))
+            XCTAssertLessThanOrEqual(slots[1].fit.width, 360 + 1e-9)
+        }
+        // A tiny one is small, and the main picture gets the room it leaves.
+        let tiny = PadPicture(id: "tiny", name: "", size: CGSize(width: 16, height: 16))
+        let slots = PadPictureLayout.slots([image, tiny], in: layout(CGSize(width: 1376, height: 1032)))
+        XCTAssertEqual(slots[1].fit.width, 96, accuracy: 1e-9)
+        XCTAssertGreaterThan(slots[0].fit.width, 600)
+    }
+
+    func testTheMainPictureIsTheLargerOneOfTwoAlike() {
+        for window in PadFrameLayoutTests.windows {
+            let slots = PadPictureLayout.slots([image, mean], in: layout(window))
+            XCTAssertGreaterThanOrEqual(slots[0].fit.width, slots[1].fit.width, "\(window)")
+        }
+    }
+
+    func testAPictureWithoutASizeTakesNoPlaceAndDoesNotCrash() {
+        let none = PadPicture(id: "none", name: "", size: .zero)
+        XCTAssertEqual(PadPictureLayout.slots([none], in: layout(CGSize(width: 834, height: 1210)))[0].fit.size, .zero)
+        let slots = PadPictureLayout.slots([image, none], in: layout(CGSize(width: 834, height: 1210)))
+        XCTAssertGreaterThan(slots[0].fit.width, 300)
+        XCTAssertEqual(slots[1].fit.size, .zero)
+        XCTAssertTrue(PadPictureLayout.slots([], in: layout(CGSize(width: 834, height: 1210))).isEmpty)
+    }
+}

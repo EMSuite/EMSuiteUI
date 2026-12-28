@@ -1,0 +1,199 @@
+//
+//  PadFrameLayout.swift
+//  Role: where every part of the iPad frame stands, from the window's size alone: the tool strip, the bottom line and its tray, the
+//        settings, the zoom buttons, and the area they leave free for the picture. Plain arithmetic, no SwiftUI, so every window size is
+//        tested without a screen. The rules are the iPad design's (`frame.md` of 28 December 2026).
+//
+
+import Foundation
+
+/// The frame's numbers, in points, named once.
+public nonisolated enum PadMetrics {
+    /// The least side of a touch target.
+    public static let target: CGFloat = 44
+
+    /// Settings are a panel from this width on, in a window that is wider than tall.
+    public static let settingsPanelLeastWidth: CGFloat = 1000
+    /// Under this height the panel makes room while the tray is open.
+    public static let panelBesideTrayLeastHeight: CGFloat = 950
+    /// Under this width the tools are a row above the bottom line, and Redo leaves the top row.
+    public static let toolColumnLeastWidth: CGFloat = 700
+
+    public static let margin: CGFloat = 16
+    public static let narrowMargin: CGFloat = 12
+    /// Between two floating parts, and between a floating part and the picture's free area.
+    public static let gap: CGFloat = 12
+    /// Between the top row and the free area.
+    static let topGap: CGFloat = 8
+
+    public static let settingsWidth: CGFloat = 320
+    public static let toolSize = CGSize(width: 64, height: 58)
+    static let toolRowHeight: CGFloat = 52
+    static let toolSpacing: CGFloat = 2
+    static let stripPadding: CGFloat = 5
+
+    public static let lineHeight: CGFloat = 60
+    /// The open tray's least height under its line, so a plot or two table rows can be read at any text size.
+    static let leastTrayBody: CGFloat = 120
+    /// The colour key's strip above a map.
+    public static let keyHeight: CGFloat = 44
+    /// The zoom buttons' and the scale bar's distance from the corners of the free area.
+    static let cornerInset: CGFloat = 10
+    /// What the open tray must leave of a small window for the picture.
+    static let leastPictureHeight: CGFloat = 120
+}
+
+/// Distances from the four edges. SwiftUI's `EdgeInsets` without SwiftUI.
+public nonisolated struct PadInsets: Equatable, Sendable {
+    public var top, left, bottom, right: CGFloat
+
+    public init(top: CGFloat = 0, left: CGFloat = 0, bottom: CGFloat = 0, right: CGFloat = 0) {
+        self.top = top; self.left = left; self.bottom = bottom; self.right = right
+    }
+}
+
+/// Where the step's settings are.
+public nonisolated enum PadSettingsPlacement: Equatable, Sendable {
+    /// A panel on the right of the picture.
+    case panel
+    /// The second tab of the tray.
+    case tray
+
+    /// The window decides, not the device: a 13 inch iPad held upright is 1032 pt wide, and a column would take a third of its picture.
+    public init(window: CGSize) {
+        self = window.width >= PadMetrics.settingsPanelLeastWidth && window.width > window.height ? .panel : .tray
+    }
+}
+
+/// Which way the tools run.
+public nonisolated enum PadToolAxis: Equatable, Sendable {
+    case column, row
+
+    public init(window: CGSize) { self = window.width >= PadMetrics.toolColumnLeastWidth ? .column : .row }
+}
+
+/// Every part's rectangle, in the window's coordinates from its top left corner.
+public nonisolated struct PadFrameLayout: Equatable, Sendable {
+    /// What the arrangement depends on.
+    public struct Input: Equatable, Sendable {
+        /// The whole window, edge to edge.
+        public var window: CGSize
+        /// The window's safe area, the top row included, the keyboard not.
+        public var safeArea = PadInsets()
+        /// What a keyboard on screen covers, from the window's bottom edge.
+        public var keyboard: CGFloat = 0
+        public var toolCount = 0
+        public var isTrayOpen = false
+        /// Whether the tray shows the settings (only where they have no panel).
+        public var trayShowsSettings = false
+        /// Whether the person wants the settings panel, where there is one.
+        public var isSettingsPanelOpen = true
+        /// The bottom line as it is drawn; it grows with the text size.
+        public var lineHeight = PadMetrics.lineHeight
+        /// The open tray's natural height with its line; nil takes all it may have (a plot).
+        public var trayNaturalHeight: CGFloat?
+        /// Whether a colour key stands above the picture.
+        public var hasKey = false
+
+        public init(window: CGSize) { self.window = window }
+    }
+
+    public let window: CGSize
+    public let settingsPlacement: PadSettingsPlacement
+    public let toolAxis: PadToolAxis
+    /// The tool strip; nil without tools. A column is as high as its tools, less where the free area is lower: it scrolls then.
+    public let strip: CGRect?
+    /// The bottom line, with the tray above it when that is open.
+    public let tray: CGRect
+    /// The bottom line's height in this window, and the height the tray has when it is open: the two ends of a drag on the line.
+    public let closedTrayHeight: CGFloat
+    public let openTrayHeight: CGFloat
+    /// The settings panel; nil while it is closed, makes room for the tray, or the settings are in the tray.
+    public let settings: CGRect?
+    /// The part of the window no glass covers: the fitted picture stands in it.
+    public let free: CGRect
+    /// The strip above `free` for the colour key; nil without one.
+    public let key: CGRect?
+
+    /// The bottom right corner of the zoom buttons.
+    public var zoomCorner: CGPoint { CGPoint(x: free.maxX - PadMetrics.cornerInset, y: free.maxY - PadMetrics.cornerInset) }
+
+    public init(_ input: Input) {
+        let window = input.window, safe = input.safeArea
+        let placement = PadSettingsPlacement(window: window), axis = PadToolAxis(window: window)
+        let margin = axis == .row ? PadMetrics.narrowMargin : PadMetrics.margin
+        let left = safe.left + margin, right = window.width - safe.right - margin
+        let bottom = window.height - max(margin, safe.bottom)
+        let top = safe.top + PadMetrics.topGap
+        let hasTools = input.toolCount > 0
+
+        // The settings panel, from the top row to the bottom edge, above a keyboard.
+        let isPanelShown = Self.isSettingsPanelShown(window: window, isWanted: input.isSettingsPanelOpen, isTrayOpen: input.isTrayOpen)
+        let settings: CGRect? = isPanelShown
+            ? CGRect(x: right - PadMetrics.settingsWidth, y: top, width: PadMetrics.settingsWidth,
+                     height: max(0, min(bottom, window.height - input.keyboard - margin) - top))
+            : nil
+
+        // The free area's sides.
+        let columnWidth = PadMetrics.toolSize.width + 2 * PadMetrics.stripPadding
+        let freeLeft = hasTools && axis == .column ? left + columnWidth + PadMetrics.gap : left
+        let freeRight = max(freeLeft, settings.map { $0.minX - margin } ?? right)
+
+        // The line and the tray. In a wide window they stand between the strip and the panel, else they take the full width.
+        // Settings in the tray have fields to type in, so the tray rises above the keyboard with them.
+        let trayLeft = placement == .panel ? freeLeft : left
+        let trayRight = placement == .panel ? freeRight : right
+        let isTyping = placement == .tray && input.isTrayOpen && input.trayShowsSettings && input.keyboard > 0
+        let trayBottom = isTyping ? min(bottom, window.height - input.keyboard - margin) : bottom
+        let line = max(PadMetrics.lineHeight, input.lineHeight)
+        let rowHeight = hasTools && axis == .row ? PadMetrics.toolRowHeight + 2 * PadMetrics.stripPadding + PadMetrics.gap : 0
+        let leastPicture = isTyping ? 0 : PadMetrics.leastPictureHeight + rowHeight + (input.hasKey ? PadMetrics.keyHeight : 0)
+        let open = Self.openTrayHeight(line: line, natural: input.trayNaturalHeight, window: window, placement: placement,
+                                       available: trayBottom - top - PadMetrics.gap - leastPicture)
+        let height = input.isTrayOpen ? open : line
+        let tray = CGRect(x: trayLeft, y: trayBottom - height, width: max(0, trayRight - trayLeft), height: height)
+
+        // The picture keeps its size while a keyboard is up: the area is measured to where the tray stands without one.
+        let restingTop = bottom - height
+        let freeTop = top + (input.hasKey ? PadMetrics.keyHeight : 0)
+        let freeBottom = max(freeTop, restingTop - PadMetrics.gap - rowHeight)
+        let free = CGRect(x: freeLeft, y: freeTop, width: freeRight - freeLeft, height: freeBottom - freeTop)
+
+        self.window = window
+        self.settingsPlacement = placement
+        self.toolAxis = axis
+        self.settings = settings
+        self.tray = tray
+        self.closedTrayHeight = line
+        self.openTrayHeight = open
+        self.free = free
+        self.key = input.hasKey ? CGRect(x: free.minX, y: top, width: free.width, height: PadMetrics.keyHeight) : nil
+        if !hasTools {
+            self.strip = nil
+        } else if axis == .column {
+            let count = CGFloat(input.toolCount)
+            let natural = count * PadMetrics.toolSize.height + (count - 1) * PadMetrics.toolSpacing + 2 * PadMetrics.stripPadding
+            let room = restingTop - PadMetrics.gap - top
+            let height = max(0, min(natural, room))
+            self.strip = CGRect(x: left, y: top + (room - height) / 2, width: columnWidth, height: height)
+        } else {
+            let height = PadMetrics.toolRowHeight + 2 * PadMetrics.stripPadding
+            self.strip = CGRect(x: left, y: restingTop - PadMetrics.gap - height, width: max(0, right - left), height: height)
+        }
+    }
+
+    /// Whether the settings panel is on screen: it needs a wide window, and in a low one it makes room for the open tray.
+    static func isSettingsPanelShown(window: CGSize, isWanted: Bool, isTrayOpen: Bool) -> Bool {
+        PadSettingsPlacement(window: window) == .panel && isWanted && !(isTrayOpen && window.height < PadMetrics.panelBesideTrayLeastHeight)
+    }
+
+    /// As high as its content, never above 34 % of the window (300 pt) beside a panel's column, 40 % (420 pt) otherwise. At the largest text
+    /// sizes the line alone may pass that, so the body keeps a least height. `available` is what the window has to give.
+    private static func openTrayHeight(line: CGFloat, natural: CGFloat?, window: CGSize, placement: PadSettingsPlacement,
+                                       available: CGFloat) -> CGFloat {
+        let cap = placement == .panel ? min(300, window.height * 0.34) : min(420, window.height * 0.4)
+        let least = line + PadMetrics.leastTrayBody
+        let wanted = min(natural ?? .infinity, max(cap, least))
+        return max(line, min(wanted, available))
+    }
+}
