@@ -98,14 +98,16 @@ public struct CentrePanel<Content: View, Controls: View, Readout: View>: View {
     private let content: Content
     private let controls: Controls
     private let readout: Readout
+    @ScaledMetric(relativeTo: .headline) private var nameWidth = LayoutPolicy.centrePanelNameWidth
 
     /// - Parameters:
     ///   - title: The panel's name ("Spectrum", "Diffraction (CBED)").
     ///   - toolLine: The tool in hand and its one-line instruction, after the title, in a panel with picture tools
-    ///     (`pictureTools`). In a tight header it shortens after the title and before the readout.
+    ///     (`pictureTools`). A tight header drops the instruction first, then the tool's name.
     ///   - content: What the panel shows; it is given the whole space under the header.
     ///   - controls: The panel's display controls (a picker, an overlay toggle), at the header's right, small.
-    ///   - readout: The value under the pointer (a `Text`); it is set in caption monospaced digits, secondary, one line.
+    ///   - readout: The value under the pointer (a `Text`); it is set in caption monospaced digits, secondary, one line. It is shown whole
+    ///     or not at all. Several views are one value in shorter and shorter words: the first that fits is shown.
     public init(
         title: String,
         toolLine: PictureToolLine? = nil,
@@ -130,33 +132,67 @@ public struct CentrePanel<Content: View, Controls: View, Readout: View>: View {
         .clipped()
     }
 
-    /// Who keeps its width when the header is tight: the controls, the readout, the tool line, the title. The gap is greedy, so it
-    /// comes last; ahead of the title it left the title no width at all.
+    /// What goes when the header is tight, whole parts and never half words: the tool's instruction, its name, the readout. The controls
+    /// stay, because a control that goes away can't be reached, and the title stays whole beside them (`PanelNameLayout`). The gap is greedy,
+    /// so it comes last.
     private var header: some View {
         HStack {
-            Text(title)
-                .font(.headline)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .layoutPriority(-3)
-                .help(title)
-                .accessibilityAddTraits(.isHeader)
+            PanelNameLayout(keeps: nameWidth) {
+                Text(title)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .truncationMode(.middle)   // a file name's end tells it from its neighbours
+                    .help(title)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .layoutPriority(-1)
             if let toolLine {
-                toolLine
-                    .layoutPriority(-2)
+                ViewThatFits(in: .horizontal) {
+                    toolLine
+                    toolLine.nameOnly
+                    nothing
+                }
+                .layoutPriority(-3)
             }
             Spacer(minLength: LayoutPolicy.centrePanelReadoutGap)
                 .layoutPriority(-4)
-            readout
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .allowsHitTesting(false)
-                .layoutPriority(-1)
+            ViewThatFits(in: .horizontal) {
+                readout
+                nothing
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .allowsHitTesting(false)
+            .layoutPriority(-2)
             controls
                 .controlSize(LayoutPolicy.stripControlSize)
         }
         .frame(height: LayoutPolicy.paneHeaderHeight)
+        // Exactly the panel's width: a row that needs more would widen the panel and move the picture under it. What is too much is cut at
+        // the trailing side by the panel.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var nothing: some View { Color.clear.frame(width: 0, height: 0) }
+}
+
+/// A panel's name in its header: whole up to `keeps` points whatever stands beside it, so "Pattern" never becomes a dot; a longer one, a file
+/// name, gives way down to that.
+struct PanelNameLayout: Layout {
+    let keeps: CGFloat
+
+    nonisolated static func width(offered: CGFloat?, whole: CGFloat, keeps: CGFloat) -> CGFloat {
+        min(whole, max(offered ?? whole, keeps))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let whole = subviews.first?.sizeThatFits(.unspecified) ?? .zero
+        return CGSize(width: Self.width(offered: proposal.width, whole: whole.width, keeps: keeps), height: whole.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
     }
 }
 
