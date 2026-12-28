@@ -69,7 +69,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   person's first click to what they did; `settled()` returns once Auto ID has answered on the image.
 - The crystal view (`ShellCrystal`, `docs/crystal-view.md`): a phase's unit cell in 3D with RealityKit, seen down the beam in
   parallel projection, turned by drag, ⌥ drag, the arrow keys and VoiceOver actions; plain atoms, a cell and an orientation
-  in, orientation changes out; its own element colours in one file; a still mode and an offscreen snapshot.
+  in, orientation changes out; its own element colours in one file; a still mode and an offscreen snapshot. Space filling,
+  coordination polyhedra, shared sites and perspective are drawn by `CrystalPicture`; `CrystalView` does not offer them yet.
 - Figures (`ShellExport`, since 0.14.0): a figure as one value, `FigureScene` (a picture at its own pixels, paths,
   markers in six shapes, one-line labels, a ruled table, a legend; 90, 140 or 190 mm wide, 7 pt Helvetica), drawn by
   `FigureRenderer` as PDF and SVG with live text and as PNG, each carrying its title, software line and methods record. Two shared

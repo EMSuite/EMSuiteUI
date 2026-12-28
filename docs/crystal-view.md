@@ -59,5 +59,35 @@ a key light from the upper left with a shadow and a fill from the lower right, b
 - The camera stands 2 r + 0.1 from the centre (at least 2) with its far plane 2 r + 1 beyond (at least 10), r the scene's radius,
   so a long block or a slab is never clipped (#232). A slab's outline is drawn in place of the cell.
 
-Later: space filling,
-polyhedra and perspective (MU4, 2.4); the slab and its box (2.5).
+## Styles and the lens (#202)
+
+`CrystalAppearance` holds the reader's two choices as plain data: the style and `perspective`. The files are in
+`Sources/ShellCrystal/Styles/`. `CrystalPicture.image` draws any of them at any width and height with no window;
+`CrystalStylePicker` and `CrystalPerspectiveToggle` are the controls both apps use. The pane (`CrystalStyledPane`) is not yet
+connected to `CrystalView`, which draws ball and stick in parallel projection as before.
+
+- **Ball and stick**: the radii of the view as it was, every bond.
+- **Space filling**: covalent radii (Cordero 2008) times one factor per structure, so that the closest pair of neighbours just
+  touches, neighbours across the cell's faces included. The factor stays between 0.5 and 1.7. Two partly filled places that hold one
+  atom at most between them (a split site) and lie closer than their radii do not count, nor do positions closer than half the sum
+  of their radii; those balls overlap. The sizes are drawing data, not ionic or metallic radii.
+- **Polyhedra**: the hull of the neighbours the app's bonds name. A place is a centre when it has at least four neighbours, they
+  span a solid (the flat squares in CuO or PdO do not) and each is more electronegative (Pauling's scale, as pymatgen's periodic
+  table carries it). Against groups 15 to 17 any other element is the cation (Mo in MoTe2), and one of them is a centre only among
+  its own kind, as P in a phosphate. A bond between two cations that share an anion (Ca-P in apatite) makes no corner. Partly filled
+  positions of one element that lie closer than a bond (1.4 Å; 1.05 Å for B, C and N) are one split atom and one corner at their
+  middle; this style draws them as one ball there. So are positions of two anions, or two cations, within 0.8 Å. Places with more
+  than eight neighbours (Sr in SrTiO3) stay balls without sticks unless the structure has no smaller polyhedron; with eight, as the
+  bond table gives Ca in CaTiO3, they are solids. This style alone draws `CrystalCoordination.completed`, the cell with the corners
+  that lie outside it. Without any polyhedron (`hasPolyhedra`) the control says so and ball and stick is drawn. Up to 160 polyhedra
+  are glass, more are opaque, and the chip then names the atom inside the face.
+- **Shared sites**: atoms on one position are one ball, one corner and one centre. The ball is cut into wedges by occupancy, the vacant
+  part in grey; the wedges go round twice, so every element is in sight from every side.
+- **Perspective** starts off: only in parallel projection do atom columns line up the way the pattern is indexed. The lens spans 30°
+  on the pane's shorter side and stands where the crystal just fits. `CrystalViewpoint` gives the camera, the pointer and the symbols
+  the same numbers.
+
+The light is a studio around the camera (`CrystalStudio`): a soft key at the upper left, a rim strip behind on the right, a weak fill.
+Each vertex carries how open it lies among the balls near it (the share of light spheres above its horizon block, cosine weighted, computed
+once per layout) and how far back it is (rewritten for each turn); both read one small table that darkens the colour. No custom shader.
+Balls get fewer triangles as the atoms grow in number: 5 120 up to 80 balls, 80 above 4 000.
