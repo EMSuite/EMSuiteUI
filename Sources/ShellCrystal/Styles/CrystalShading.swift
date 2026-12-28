@@ -47,7 +47,8 @@ nonisolated enum CrystalShading {
         return open
     }
 
-    /// For every ball, the balls around it that block the most light, at most `limit`, in one array with a range per ball.
+    /// For every ball, the balls around it that block the most light, strongest first and at most `limit`, in one array with a range
+    /// per ball.
     static func neighbours(of balls: [CrystalBall], centre: SIMD3<Double>, limit: Int) -> (blockers: [Blocker], ranges: [Range<Int>]) {
         let grid = CrystalNeighbourGrid(balls.map(\.position), edge: Double(reach))
         var blockers: [Blocker] = [], ranges: [Range<Int>] = []
@@ -58,7 +59,7 @@ nonisolated enum CrystalShading {
                 near.append((balls[j].radius * balls[j].radius / (d * d) * (1 - d * d / Double(reach * reach)), j))
             }
             // The index breaks ties, so one scene is shaded the same way every time.
-            if near.count > limit { near.sort { ($1.weight, $0.index) < ($0.weight, $1.index) } }
+            near.sort { ($1.weight, $0.index) < ($0.weight, $1.index) }
             let start = blockers.count
             for n in near.prefix(limit) {
                 blockers.append(Blocker(centre: SIMD3<Float>(balls[n.index].position - centre), radius: Float(balls[n.index].radius)))

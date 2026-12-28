@@ -211,8 +211,8 @@ struct CrystalBallChip: View {
     }
 }
 
-/// Element symbols on the visible balls, under Differentiate Without Color. On a shared ball the letters lie across wedges of several
-/// colours, so they get a dark ground of their own. The nearest come first, and a label that would lie over one of them is left out.
+/// Element symbols on the visible balls, under Differentiate Without Color. Letters that lie across the wedges of a shared ball or
+/// reach past the edge of a small one get a dark ground of their own. The nearest come first, and a label that would lie over one of them is left out.
 struct CrystalBallSymbols: View {
     let viewpoint: CrystalViewpoint
 
@@ -222,16 +222,16 @@ struct CrystalBallSymbols: View {
             for label in viewpoint.labelledBalls() {
                 let shares = viewpoint.layout.balls[label.index].shares
                 let symbols = shares.compactMap(\.atomicNumber).map(CrystalElements.symbol(z:)).joined(separator: "/")
-                let isShared = shares.count > 1
-                let text = context.resolve(Text(symbols).font(.caption.weight(.semibold))
-                    .foregroundStyle(!isShared && viewpoint.takesBlackLetters(label.index) ? Color.black : Color.white))
-                let size = text.measure(in: CGSize(width: 200, height: 50))
+                let letters = Text(symbols).font(.caption.weight(.semibold))
+                let size = context.resolve(letters).measure(in: CGSize(width: 200, height: 50))
+                let needsGround = shares.count > 1 || size.width / 2 > viewpoint.seenRadius(label.index)
+                let isBlack = !needsGround && viewpoint.takesBlackLetters(label.index)
                 let ground = CGRect(x: label.point.x - size.width / 2, y: label.point.y - size.height / 2, width: size.width, height: size.height)
-                    .insetBy(dx: isShared ? -4 : 0, dy: isShared ? -1 : 0)
+                    .insetBy(dx: needsGround ? -4 : 0, dy: needsGround ? -1 : 0)
                 guard !kept.contains(where: ground.intersects) else { continue }
                 kept.append(ground)
-                if isShared { context.fill(Path(roundedRect: ground, cornerRadius: 4), with: .color(.black.opacity(0.75))) }
-                context.draw(text, at: label.point)
+                if needsGround { context.fill(Path(roundedRect: ground, cornerRadius: 4), with: .color(.black.opacity(0.75))) }
+                context.draw(letters.foregroundStyle(isBlack ? Color.black : Color.white), at: label.point)
             }
         }
         .allowsHitTesting(false)

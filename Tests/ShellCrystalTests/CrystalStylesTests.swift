@@ -308,6 +308,20 @@ nonisolated final class CrystalStylesTests: XCTestCase {
         XCTAssertEqual(alone.surfaces[0].openness.min(), 1)
     }
 
+    /// The strongest blockers come first however few there are: a stick is shaded by the first six, which around titanium are its oxygens.
+    func testTheStrongestBlockersComeFirst() {
+        let a = 3.905, sr = [SIMD3(0.0, 0, 0), SIMD3(a, 0, 0), SIMD3(0, a, 0), SIMD3(0, 0, a), SIMD3(a, a, 0), SIMD3(a, 0, a), SIMD3(0, a, a), SIMD3(a, a, a)]
+        let o = [SIMD3(a / 2, a / 2, 0), SIMD3(a / 2, 0, a / 2), SIMD3(0, a / 2, a / 2), SIMD3(a / 2, a / 2, a), SIMD3(a / 2, a, a / 2), SIMD3(a, a / 2, a / 2)]
+        let atoms = [CrystalAtom(position: [a / 2, a / 2, a / 2], atomicNumber: 22)] + sr.map { CrystalAtom(position: $0, atomicNumber: 38) }
+            + o.map { CrystalAtom(position: $0, atomicNumber: 8) }
+        let layout = CrystalLayout(scene: CrystalScene(atoms: atoms))
+        let around = CrystalShading.neighbours(of: layout.balls, centre: layout.centre, limit: 40)
+        let middle = SIMD3<Float>(layout.balls[0].position - layout.centre)
+        let first = around.blockers[around.ranges[0]].prefix(6)
+        XCTAssertEqual(first.count, 6)
+        for b in first { XCTAssertEqual(Double(simd_distance(b.centre, middle)), a / 2, accuracy: 1e-4) }
+    }
+
     /// The table: brighter with openness and towards the front, white only at its best corner, and never black.
     func testShadeTable() {
         let n = CrystalStudio.shadeSize, table = CrystalStudio.shadeTable()
