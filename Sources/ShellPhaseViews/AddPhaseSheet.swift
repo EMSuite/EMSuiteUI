@@ -54,7 +54,12 @@ public struct AddPhaseSheet: View {
             Divider()
             footer
         }
+        #if os(macOS)
         .frame(minWidth: 600, idealWidth: 720, maxWidth: .infinity, minHeight: 400, idealHeight: 500, maxHeight: .infinity)
+        #else
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .presentationSizing(.page)   // the form size an iPad picks by itself is narrower than the two columns
+        #endif
         .onAppear { searchFocused = page == .search }
         .onChange(of: page) { searchFocused = page == .search }
         .task(id: model.searchKey) { await model.search() }

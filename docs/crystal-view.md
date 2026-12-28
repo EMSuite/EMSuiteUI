@@ -23,7 +23,7 @@ room after Index and the Add Phase preview (plan 5.1, design 5.4). EMSuiteUI iss
 | Input | Turn |
 |---|---|
 | Drag | Tilts about the screen axes (right turns the near side right; 400 pt = 180°) |
-| ⌥ drag | Rotates in the plane about the beam |
+| ⌥ drag (Mac; iPad: #294) | Rotates in the plane about the beam |
 | ← → ↑ ↓ | Tilt by 1° |
 | ⌥ ← ⌥ → | Rotate in the plane by 1° |
 | VoiceOver | One element: the app's label (phase, zone axis, tilt), the view's value (atoms per element, bonds, cell); actions Tilt Left, Right, Up, Down, Rotate Clockwise, Counterclockwise, Return to Zone Axis |

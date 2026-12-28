@@ -1,8 +1,8 @@
 //
 //  CrystalEntities.swift
 //  Role: the RealityKit entity tree of a CrystalScene. One sphere mesh instanced per element (MeshInstancesComponent with
-//        LowLevelInstanceData, macOS 26 and iPadOS 26), one cylinder mesh instanced per element for half-bonds (each bond is drawn as two halves in
-//        the colours of its two atoms, as VESTA does), twelve unlit edges for the cell. Scene units: 1 Å = 1 cm, so lights and
+//        LowLevelInstanceData, macOS 26 and iPadOS 26), one cylinder mesh instanced per element for half-bonds (each bond is
+//        drawn as two halves in the colours of its two atoms, as VESTA does), twelve unlit edges for the cell. Scene units: 1 Å = 1 cm, so lights and
 //        shadows behave at a table-top scale. Lights hang on the root, not on the pivot: they stay with the camera while the
 //        crystal turns, so the light always comes from the upper left as the user sees it.
 //

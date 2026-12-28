@@ -1,8 +1,9 @@
 //
 //  DiagnosticsSummary.swift
-//  Role: the few facts a problem report needs to name its build and its Mac: the app's version and build, where it came from (the
-//        website or the App Store), macOS, the Mac's model and its memory; on iPad, iPadOS and the iPad's. Read on this device and shown to the person before any of it
-//        leaves (`FeedbackComposer`, `FeedbackView`); nothing about their files, their data or their use is in it.
+//  Role: the few facts a problem report needs to name its build and its Mac or iPad: the app's version and build, where it
+//        came from (the website or the App Store), the system, the model and its memory. Read on this device and shown to the
+//        person before any of it leaves (`FeedbackComposer`, `FeedbackView`); nothing about their files, their data or their
+//        use is in it.
 //
 
 import Darwin
@@ -60,8 +61,9 @@ public nonisolated struct DiagnosticsSummary: Equatable, Sendable {
         return "\(version) (\(build))"
     }
 
-    /// The memory in whole gigabytes, as the Mac's About window states it ("36 GB").
-    public var memoryText: String { "\(memoryBytes / (1 << 30)) GB" }
+    /// The memory in whole gigabytes, as the Mac's About window states it ("36 GB"). Rounded up: a Mac reports whole
+    /// gigabytes, an iPad a little less than it was sold with.
+    public var memoryText: String { "\((memoryBytes + (1 << 30) - 1) / (1 << 30)) GB" }
 
     /// The summary as lines a person reads and a report carries, in a fixed order.
     public var lines: [String] {

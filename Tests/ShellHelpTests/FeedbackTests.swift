@@ -26,6 +26,15 @@ nonisolated final class FeedbackTests: XCTestCase {
         XCTAssertEqual(summary.lines, ["Electron Microscopy Studio 2.3.0 (52) (App Store)", system, device])
     }
 
+    /// An iPad reports a little less than its memory, because the system keeps some. Red before: an 8 GB iPad read "7 GB".
+    func testMemoryALittleUnderAWholeGigabyteIsRoundedUp() {
+        var iPad = summary
+        iPad.memoryBytes = (7 << 30) + (1 << 29)
+        XCTAssertEqual(iPad.memoryText, "8 GB")
+        iPad.memoryBytes = 8 << 30
+        XCTAssertEqual(iPad.memoryText, "8 GB")
+    }
+
     /// On this device (the CI runner): the model and the memory are read, not left unknown.
     func testTheCurrentSummaryReadsThisMac() {
         let here = DiagnosticsSummary.current(appName: "Test", channel: .development)

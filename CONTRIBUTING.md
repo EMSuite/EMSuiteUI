@@ -29,8 +29,10 @@ On iPad a test keeps a picture of its own beside the Mac's, `<name>.ipad.<light|
 
 ```bash
 TEST_RUNNER_SNAPSHOTS=1 TEST_RUNNER_SNAPSHOT_ARTIFACTS=/tmp/snapshots xcodebuild test -scheme MacEMUI-Package \
-  -destination 'platform=iOS Simulator,name=<an iPad>' -only-testing:ShellSnapshotTestingTests
+  -destination 'platform=iOS Simulator,name=<an iPad>' -only-testing:ShellPhaseViewsTests
 ```
+
+`ShellSnapshotTestingTests` checks the drawing and the comparison themselves, on both, and needs no `SNAPSHOTS`.
 
 A picture narrower than 600 points has the compact width class; `.dynamicTypeSize(.accessibility5)` on the view gives the
 largest text. In a package's tests blur, glass and Metal views are left out of the picture; in an app's tests they are drawn.
