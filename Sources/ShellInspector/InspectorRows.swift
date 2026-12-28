@@ -32,8 +32,8 @@ enum InspectorMetrics {
 /// How much room the inspector's rows take (EMSuiteUI#295). `.regular` is the Mac's own control size, as the rows
 /// always were; `.roomy` is the touch size, for an iPad and a Mac with a touchscreen: every row at least 44 pt high
 /// (HIG, Layout: a 44 by 44 pt target), large controls, the rows of a section on one grouped ground with hairlines
-/// between them. A host sets it once at its root (`.environment(\.inspectorDensity, .roomy)`); the default is `.regular`,
-/// so an app that sets nothing looks as it did.
+/// between them. A host sets it once at its root (`.environment(\.inspectorDensity, .roomy)`); the default on the Mac is `.regular`,
+/// so an app that sets nothing looks as it did, and on iPad `.roomy`.
 public nonisolated enum InspectorDensity: Sendable, Hashable, CaseIterable {
     case regular
     case roomy
@@ -55,11 +55,15 @@ public nonisolated enum InspectorDensity: Sendable, Hashable, CaseIterable {
 }
 
 private struct InspectorDensityKey: EnvironmentKey {
+    #if os(macOS)
     static let defaultValue: InspectorDensity = .regular
+    #else
+    static let defaultValue: InspectorDensity = .roomy
+    #endif
 }
 
 extension EnvironmentValues {
-    /// The inspector rows' density; `.regular` unless a host sets it.
+    /// The inspector rows' density; `.regular` on the Mac and `.roomy` on iPad unless a host sets it.
     public var inspectorDensity: InspectorDensity {
         get { self[InspectorDensityKey.self] }
         set {

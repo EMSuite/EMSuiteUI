@@ -86,7 +86,22 @@ public nonisolated enum LayoutPolicy {
     /// image and becomes a smudge.
     public static let imagePaneMinimum: CGFloat = 180
     /// Both science panes' header row, so their images start at one height.
+    #if os(macOS)
     public static let paneHeaderHeight: CGFloat = 26
+    #else
+    public static let paneHeaderHeight: CGFloat = 44   // its controls are touch targets
+    #endif
+    /// The size of the controls in the shell's strips and headers: small under a pointer, regular under a finger.
+    #if os(macOS)
+    static let stripControlSize: ControlSize = .small
+    /// The least side of a button in a strip; nil leaves the button at its own size.
+    static let stripTarget: CGFloat? = nil
+    static let stripToggleLabelHeight: CGFloat? = nil
+    #else
+    static let stripControlSize: ControlSize = .regular
+    static let stripTarget: CGFloat? = 44
+    static let stripToggleLabelHeight: CGFloat? = 30   // the button style adds 7 pt above and below: 44 in all
+    #endif
     /// A centre panel's inset on every side and the gap between its header and its content (`CentrePanel`: mac4DSTEM's
     /// image panes' 8 and 6).
     public static let centrePanelPadding: CGFloat = 8
@@ -125,12 +140,20 @@ public nonisolated enum LayoutPolicy {
     // fixed point in that surface is named here.
 
     /// The header row of each process pane (Output · Lineage).
+    #if os(macOS)
     public static let bottomTabBarHeight: CGFloat = 26
+    #else
+    public static let bottomTabBarHeight: CGFloat = 44   // its action is a touch target
+    #endif
 
     /// The permanent status strip — the infobar. Phase 1 made this row the centre column's own divider. 34 pt is what
     /// it takes to hold the Run tab's live numbers at 12-pt text with a
     /// Stop button.
+    #if os(macOS)
     public static let statusStripHeight: CGFloat = 34
+    #else
+    public static let statusStripHeight: CGFloat = 44   // its buttons, and the strip as the bottom pane's divider, are touch targets
+    #endif
     public static let infobarHorizontalPadding: CGFloat = 10
     public static let infobarItemSpacing: CGFloat = 12
     public static let infobarProgressSpacing: CGFloat = 8
@@ -169,7 +192,11 @@ public nonisolated enum LayoutPolicy {
     /// provenance line. A drag, a restored fraction or a window that shrank
     /// can no longer leave a header-only sliver. At the window's minimum
     /// height (640) the column keeps over 200 pt of canvas beside it.
+    #if os(macOS)
     public static let processAreaMinimumHeight: CGFloat = 140
+    #else
+    public static let processAreaMinimumHeight: CGFloat = 160   // the header is taller by 18
+    #endif
 
     /// A drag below this height closes the area — half the floor, so the
     /// bottom edge still hides it as it always did. The snap is live: it
@@ -217,7 +244,11 @@ public nonisolated enum LayoutPolicy {
     /// the inset of the segments inside the glass capsule, and a segment's
     /// vertical padding.
     public static let inspectorTabInset: CGFloat = 3
+    #if os(macOS)
     public static let inspectorTabVerticalPadding: CGFloat = 4
+    #else
+    public static let inspectorTabVerticalPadding: CGFloat = 12   // a segment at least 44 pt high
+    #endif
 
     /// The editable value field beside an `AdjustmentSlider`.
     public static let adjustmentValueWidth: CGFloat = 64
@@ -245,6 +276,14 @@ public nonisolated enum LayoutPolicy {
     /// 1 pt zone put the drag on the focus ring (owner finding (c)); this
     /// is the same 9 pt the AppKit columns use.
     public static let dividerGrabWidth: CGFloat = 9
+
+    #if !os(macOS)
+    /// The iPad's divider: a finger needs 44 pt, and a zone that wide along the whole line would take drags meant for the images on
+    /// both sides. So the wide zone is only where the handle is drawn, and the rest of the line keeps a narrower one.
+    static let touchDividerGrabWidth: CGFloat = 20
+    static let dividerHandleSize = CGSize(width: 5, height: 40)
+    static let dividerHandleZone = CGSize(width: 44, height: 100)
+    #endif
 
     /// Largest box with `aspect` (width / height) that fits inside `size`.
     /// Letterboxing is the pane's job everywhere an image is drawn: a
