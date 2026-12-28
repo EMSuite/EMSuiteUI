@@ -222,9 +222,11 @@ public nonisolated enum LayoutPolicy {
     #endif
 
     /// The infobar's give-way order (Paul, 2026-11-14): the status words keep their width longest (truncating with … only when
-    /// nothing else is left), then the run's numbers, then the memory glance. Idle, the "Last run" line gives way with the glance.
+    /// nothing else is left), then the run's numbers, then the memory glance. Idle, the "Last run" line stands where the numbers stood. The
+    /// glance has a priority of its own in both states: a stack keeps a view's minimum free only while it lays out views of a higher priority,
+    /// so beside a "Last run" line of the same priority the glance's icon had no width reserved and the row came out too wide (#330).
     public static func infobarPriorities(isRunning: Bool) -> (status: Double, run: Double, glance: Double) {
-        isRunning ? (status: 0, run: -1, glance: -2) : (status: 0, run: -1, glance: -1)
+        (status: 0, run: -1, glance: -2)
     }
 
     /// The live run's readout in the infobar — done / total · rate · elapsed

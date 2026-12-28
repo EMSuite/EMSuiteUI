@@ -348,7 +348,9 @@ struct Infobar<Run: View, Glance: View>: View {
 
     private var priorities: (status: Double, run: Double, glance: Double) { LayoutPolicy.infobarPriorities(isRunning: isRunning) }
 
-    var body: some View {
+    /// What stands in the strip. Asked for the strip's width it never needs more, down to its fixed parts (the toggles, the glance's icon and
+    /// the gaps): each text answers with the width it is offered. Apart from `body` so that a test can measure it before the strip cuts it.
+    var row: some View {
         HStack(spacing: LayoutPolicy.infobarItemSpacing) {
             // One line, truncating — the message never dictates the bar's
             // height; `.help` carries the rest of a long line.
@@ -356,6 +358,7 @@ struct Infobar<Run: View, Glance: View>: View {
                 .font(.callout)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .frame(minWidth: LayoutPolicy.compressibleSlotMinimum, alignment: .leading)
                 .help(statusText)
                 // The message is the line that says what is happening, so it keeps its width longest (Paul, 2026-11-14, over the
                 // 2026-10-21 order that put the run's numbers first): under compression the run's numbers give way first, ETA, then
@@ -396,12 +399,19 @@ struct Infobar<Run: View, Glance: View>: View {
         }
         .controlSize(LayoutPolicy.stripControlSize)
         .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding)
+    }
+
+    var body: some View {
+        row
         .frame(height: LayoutPolicy.statusStripHeight)
         #if !os(macOS)
         // One line of a fixed height, like a toolbar: past this text size its buttons would overprint each other.
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         #endif
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // Exactly the column's width, whatever the row needs: without the minimum a row that was too wide widened the whole column, and the
+        // inspector then covered the edge of the science (#330). What does not fit is cut at the left; the toggles stay.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
+        .clipped()
         .overlay(alignment: .top) { Divider() }
         .overlay(alignment: .bottom) { Divider() }
         .contentShape(Rectangle())
@@ -514,7 +524,7 @@ public struct InfobarRunReadout: View {
     }
 }
 
-/// The idle "Last run" line (`OperationMetricsFormat.lastRun` is its wording): secondary text that gives way first.
+/// The idle "Last run" line (`OperationMetricsFormat.lastRun` is its wording): secondary text that gives way before the status words.
 public struct InfobarLastRun: View {
     private let text: String
 
@@ -529,6 +539,7 @@ public struct InfobarLastRun: View {
             .foregroundStyle(.secondary)
             .lineLimit(1)
             .truncationMode(.tail)
+            .frame(minWidth: LayoutPolicy.compressibleSlotMinimum, alignment: .leading)
             .accessibilityIdentifier("status.footer.lastRun")
     }
 }
