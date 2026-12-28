@@ -84,10 +84,10 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
         return session
     }
 
-    @MainActor private func check<V: View>(_ name: String, _ view: V, size: CGSize, file: StaticString = #filePath, line: UInt = #line) {
+    @MainActor private func check<V: View>(_ name: String, _ view: V, size: CGSize, file: StaticString = #filePath, line: UInt = #line) async {
         for appearance in SnapshotAppearance.allCases {
-            // The maps are drawn off the main actor.
-            let result = Snapshot.verify(view, named: name, size: size, appearance: appearance, settling: 1, testFile: file)
+            // The maps are made in tasks of the view.
+            let result = await Snapshot.verify(view, named: name, size: size, appearance: appearance, settling: 1, testFile: file)
             if let failure = result.failure { XCTFail(failure, file: file, line: line) }
         }
     }
@@ -97,19 +97,19 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
         let session = await openRoom(), state = EDXRoomState()
         let room = EDXRoom(session: session, state: state, actions: EDXRoomActions(report: { _ in }, present: { _ in }), openExtensions: ["emd"])
         #if os(macOS)
-        check("room", room, size: CGSize(width: 1100, height: 800))
+        await check("room", room, size: CGSize(width: 1100, height: 800))
         #else
-        check("room-landscape", room, size: CGSize(width: 1080, height: 860))
+        await check("room-landscape", room, size: CGSize(width: 1080, height: 860))
         // A pixel and an energy read by a tap.
         state.probe(x: 27, y: 27)
         state.energyCursor = 1.74
-        check("room-read", room, size: CGSize(width: 1080, height: 860))
-        check("room-portrait", room, size: CGSize(width: 820, height: 1060))
-        check("room-narrow", room, size: CGSize(width: 480, height: 860))
+        await check("room-read", room, size: CGSize(width: 1080, height: 860))
+        await check("room-portrait", room, size: CGSize(width: 820, height: 1060))
+        await check("room-narrow", room, size: CGSize(width: 480, height: 860))
         state.showsEachMap = true
-        check("room-each-map", room, size: CGSize(width: 820, height: 1060))
+        await check("room-each-map", room, size: CGSize(width: 820, height: 1060))
         state.showsEachMap = false
-        check("room-largest-text", room.dynamicTypeSize(.accessibility5), size: CGSize(width: 820, height: 1060))
+        await check("room-largest-text", room.dynamicTypeSize(.accessibility5), size: CGSize(width: 820, height: 1060))
         #endif
     }
 
@@ -123,9 +123,9 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
             .padding()
         }
         #if os(macOS)
-        check("settings", settings, size: CGSize(width: 300, height: 900))
+        await check("settings", settings, size: CGSize(width: 300, height: 900))
         #else
-        check("settings", settings.environment(\.inspectorDensity, .roomy), size: CGSize(width: 320, height: 1000))
+        await check("settings", settings.environment(\.inspectorDensity, .roomy), size: CGSize(width: 320, height: 1000))
         #endif
     }
 
@@ -136,9 +136,9 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
         #else
         let session = await openRoom()
         let sheet = PeriodicTouchSheet(actions: EDXPeriodicActions.make(session))
-        check("elements", sheet, size: CGSize(width: 780, height: 640))
-        check("elements-narrow", sheet, size: CGSize(width: 440, height: 760))
-        check("elements-largest-text", sheet.dynamicTypeSize(.accessibility5), size: CGSize(width: 780, height: 900))
+        await check("elements", sheet, size: CGSize(width: 780, height: 640))
+        await check("elements-narrow", sheet, size: CGSize(width: 440, height: 760))
+        await check("elements-largest-text", sheet.dynamicTypeSize(.accessibility5), size: CGSize(width: 780, height: 900))
         #endif
     }
 }

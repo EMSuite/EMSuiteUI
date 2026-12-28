@@ -73,11 +73,24 @@ public enum Snapshot {
     /// Draws `view` at `size` points in `appearance` and compares it with the picture named `pictureName(_:appearance:)` in
     /// `<folder of testFile>/__Snapshots__/<testFile name>/`.
     ///
-    /// `settling`: how long the view gets before it is drawn, in seconds; longer for one that makes its pictures off the main actor.
     /// SNAPSHOT_RECORD=1 also writes the new picture over the reference (a deliberate change).
     public static func verify<V: View>(_ view: V, named name: String, size: CGSize, appearance: SnapshotAppearance,
-                                       settling: TimeInterval = 0.1, testFile: StaticString = #filePath) -> SnapshotResult {
-        guard isEnabled else { return .skipped("snapshots are compared only where SNAPSHOTS=1 is set") }
+                                       testFile: StaticString = #filePath) -> SnapshotResult {
+        guard isEnabled else { return notCompared }
+        return verdict(on: render(view, size: size, appearance: appearance), named: name, appearance: appearance, testFile: testFile)
+    }
+
+    /// The same for a view that makes its pictures in tasks: it gets `settling` seconds in which they run. An async test holds the main
+    /// actor while it draws, so no task of the view runs in the synchronous form, however long that waits.
+    public static func verify<V: View>(_ view: V, named name: String, size: CGSize, appearance: SnapshotAppearance,
+                                       settling: TimeInterval, testFile: StaticString = #filePath) async -> SnapshotResult {
+        guard isEnabled else { return notCompared }
+        return verdict(on: await render(view, size: size, appearance: appearance, settling: settling), named: name, appearance: appearance, testFile: testFile)
+    }
+
+    private static var notCompared: SnapshotResult { .skipped("snapshots are compared only where SNAPSHOTS=1 is set") }
+
+    private static func verdict(on png: Data?, named name: String, appearance: SnapshotAppearance, testFile: StaticString) -> SnapshotResult {
         let file = URL(fileURLWithPath: "\(testFile)")
         let group = file.deletingPathExtension().lastPathComponent
         let fileName = pictureName(name, appearance: appearance)
@@ -85,7 +98,7 @@ public enum Snapshot {
             .appendingPathComponent(group, isDirectory: true).appendingPathComponent(fileName)
         let written = artifactsFolder.appendingPathComponent(group, isDirectory: true).appendingPathComponent(fileName)
 
-        guard let png = render(view, size: size, appearance: appearance, settling: settling) else {
+        guard let png else {
             return .failed("no bitmap for \(fileName)")
         }
         return check(png, against: reference, writingTo: written,
