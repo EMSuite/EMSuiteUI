@@ -191,7 +191,7 @@ nonisolated final class EDXWorkTests: XCTestCase {
         await session.quantify()?.value
         await session.settled()
         let work = try XCTUnwrap(session.work)
-        await session.restore(work)
+        await session.restore(work)?.value
         XCTAssertEqual(session.intensitiesOnly, "SEM")
         await session.settled()
         XCTAssertTrue(try XCTUnwrap(session.fit).rows.allSatisfy { $0.atomicPercent == nil })
@@ -302,14 +302,14 @@ nonisolated final class EDXWorkTests: XCTestCase {
         await session.settled()
         XCTAssertEqual(read, [work])
         XCTAssertTrue(session.picks.contains { $0.symbol == "Mg" }, "precondition: a new file, with Auto ID")
-        await session.restore(work)
+        await session.restore(work)?.value
         await session.settled()
         XCTAssertEqual(session.work, work)
         XCTAssertNil(session.workLeftOut)
         XCTAssertEqual(read.count, 1)
         session.close()
         XCTAssertEqual(read, [work, work])
-        await session.restore(work)
+        await session.restore(work)?.value
         XCTAssertNil(session.source, "nothing to restore onto")
     }
 
@@ -384,5 +384,48 @@ nonisolated final class EDXWorkTests: XCTestCase {
             XCTAssertTrue(heard.withLock { $0 }, name)
         }
         await session.settled()
+    }
+
+    /// The app hears of each image once the room is on it, and gives its work back at once: `work` answers with it before the task has
+    /// ended, so what the app writes meanwhile is not the empty room. A restore is no other image. Mutations: `onBind` called before the
+    /// room has begun, or by a restore too; the work set only when the task runs.
+    @MainActor func testTheAppHearsOfTheImageAndGivesItsWork() async throws {
+        let first = await openRoom()
+        first.toggle("Cu")
+        let work = try stored(XCTUnwrap(first.work))
+
+        let session = EDXSession(host: .test)
+        var bound = 0
+        var restoring: Task<Void, Never>?
+        session.onBind = { [unowned session] source in
+            bound += 1
+            XCTAssertTrue(session.source === source)
+            XCTAssertNil(session.work)
+            restoring = session.restore(work)
+            XCTAssertEqual(session.work, work)
+        }
+        await session.bind(EDXSessionTests.source()).value
+        await restoring?.value
+        await session.settled()
+        XCTAssertEqual(bound, 1)
+        XCTAssertEqual(session.work, work)
+    }
+
+    /// Mutations: the elements kept; the app's hooks called, as for another image.
+    @MainActor func testStartOverIsTheFileAsItOpened() async {
+        let session = await openRoom()
+        let found = session.picks
+        session.setIntensitiesOnly("no standards")
+        session.toggle("Cu")
+        session.drawRectangle(Self.left)
+        XCTAssertNotNil(session.work)
+        session.onWillReplace = { XCTFail("the same image") }
+        session.onBind = { _ in XCTFail("the same image") }
+        await session.startOver()?.value
+        await session.settled()
+        XCTAssertNil(session.work)
+        XCTAssertEqual(session.picks, found)
+        XCTAssertTrue(session.pins.isEmpty)
+        XCTAssertEqual(session.intensitiesOnly, "no standards")
     }
 }
