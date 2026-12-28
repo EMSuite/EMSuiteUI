@@ -22,3 +22,24 @@ typealias PlatformHostingController = UIHostingController
     UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: 10_000, height: 10_000))
     #endif
 }
+
+/// A view that stays hosted while a test changes what it shows.
+@MainActor final class LiveHost<Content: View> {
+    #if os(macOS)
+    private let view: NSHostingView<Content>
+
+    init(_ content: Content) { view = NSHostingView(rootView: content) }
+
+    func layOut() { view.layoutSubtreeIfNeeded() }
+    #else
+    /// In a window: UIKit does not update a view that has none.
+    private let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+
+    init(_ content: Content) {
+        window.rootViewController = UIHostingController(rootView: content)
+        window.isHidden = false
+    }
+
+    func layOut() { window.rootViewController?.view.setNeedsLayout(); window.layoutIfNeeded() }
+    #endif
+}
