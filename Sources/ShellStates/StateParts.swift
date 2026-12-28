@@ -107,11 +107,11 @@ struct StateHeading: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            Text(title)
+            FileNameText(title)
                 .font(.title2.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
             if let text, !text.isEmpty {
-                Text(text)
+                FileNameText(text)
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: textWidth)

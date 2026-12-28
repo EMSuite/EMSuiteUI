@@ -4,6 +4,7 @@
 //        show; `problemPanel` lays the same words over data that is still good, at the foot of the picture.
 //
 
+import ShellControls
 import SwiftUI
 
 public struct ProblemScreen: View {
@@ -165,9 +166,9 @@ struct ProblemPanel: View {
             ProblemMark().font(.title3)
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(problem.title).font(.headline)
+                    FileNameText(problem.title).font(.headline)
                     if !problem.reason.isEmpty {
-                        Text(problem.reason).foregroundStyle(.secondary)
+                        FileNameText(problem.reason).foregroundStyle(.secondary)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -241,8 +242,8 @@ private struct ProblemFiles: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(files) { file in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(file.name).fontWeight(.medium)
-                    Text(file.reason).font(.callout).foregroundStyle(.secondary)
+                    FileNameText(file.name).fontWeight(.medium)
+                    FileNameText(file.reason).font(.callout).foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
             }
