@@ -45,7 +45,7 @@ struct EDXRegionStack: View {
     nonisolated static func numbers(of row: EDXPins.Row, locale: Locale = .autoupdatingCurrent) -> [Number] {
         var out = [Number(name: "Pixels", value: "\(row.pixels)"), Number(name: "Counts", value: EDXRoomFormat.counts(Double(row.counts)))]
         for (symbol, net) in zip(row.elements, row.net) { out.append(Number(name: "\(symbol) net", value: net.map { EDXRoomFormat.counts($0) } ?? "–")) }
-        for (symbol, percent) in zip(row.elements, row.atomicPercent ?? []) { out.append(Number(name: "\(symbol) at%", value: Num.sig(percent, 3, locale: locale))) }
+        for (symbol, percent) in zip(row.elements, row.atomicPercent ?? []) { out.append(Number(name: "\(symbol) at%", value: EDXRoomFormat.regionPercent(percent, locale: locale))) }
         return out
     }
 }
@@ -103,9 +103,9 @@ struct EDXRegionTable: View {
                             if hasComposition {
                                 ForEach(Array(elements.enumerated()), id: \.offset) { i, symbol in
                                     let at = row.atomicPercent?[i]
-                                    Text(at.map { Num.sig($0, 3) } ?? "–").monospacedDigit()
+                                    Text(EDXRoomFormat.regionPercent(at)).monospacedDigit()
                                         .accessibilityLabel("\(row.pin.name) \(symbol) at%")
-                                        .accessibilityValue(at.map { String(format: "%.1f", $0) } ?? "")
+                                        .accessibilityValue(at.map { $0 > 0 ? String(format: "%.1f", $0) : EDXRoomFormat.notDetected } ?? "")
                                         .accessibilityIdentifier("edx.regionTable.\(row.pin.name).\(symbol).at")
                                 }
                             }

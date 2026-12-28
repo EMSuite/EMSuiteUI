@@ -90,6 +90,13 @@ struct EDXResultsPanel: View {
                 EDXRegionTable(rows: session.pinRows)
                     .frame(height: regionsHeight(session.pinRows.count))
             }
+            if let fit, let caveat = EDXRoomFormat.absorptionCaveat(fit) {
+                // In sight, not among the notes: it can be as large as the error of the k-factors and always goes one way.
+                InspectorWarning(caveat, systemImage: "exclamationmark.circle")
+                    .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("edx.absorptionCaveat")
+            }
             if let failure {
                 InspectorWarning(failure, systemImage: "xmark.octagon.fill")
                     .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, 4)
