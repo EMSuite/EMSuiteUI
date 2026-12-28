@@ -19,12 +19,22 @@ nonisolated final class SpectrumCursorTests: XCTestCase {
     }
 
     func testADragNearTheCursorTakesHoldOfIt() {
-        func held(_ x: CGFloat, cursor: Double? = 3) -> Bool { SpectrumCursor.isHeld(cursor: cursor, startX: x, left: 52, width: 400, window: window) }
+        func held(_ x: CGFloat, y: CGFloat = 100, cursor: Double? = 3) -> Bool {
+            SpectrumCursor.isHeld(cursor: cursor, start: CGPoint(x: x, y: y), bottom: 264, left: 52, width: 400, window: window)
+        }
+        XCTAssertTrue(held(152, y: 270), "the knob's lower half")
+        XCTAssertFalse(held(152, y: 280), "the axis under it zooms")
         XCTAssertTrue(held(152))
         XCTAssertTrue(held(176))
         XCTAssertFalse(held(177))
         XCTAssertFalse(held(152, cursor: nil))
         XCTAssertFalse(held(452, cursor: 6.5), "a cursor out of sight holds no drag")
+    }
+
+    func testTheCursorStepsInsideTheWindow() {
+        XCTAssertEqual(SpectrumCursor.stepped(nil, up: true, window: window), 4)
+        XCTAssertEqual(SpectrumCursor.stepped(4, up: true, window: window), 4.08, accuracy: 1e-12)
+        XCTAssertEqual(SpectrumCursor.stepped(2.01, up: false, window: window), 2)
     }
 
     func testTheReadingIsTheChannelsCounts() throws {

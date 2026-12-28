@@ -147,7 +147,7 @@ struct EDXMapTileHost: View {
         MapTileView(title: spec.title, detail: spec.detail, image: image, size: size, scanWidth: nx, scanHeight: ny,
                     pixelSize: session.scanPixel?.size, pixelUnit: session.scanPixel?.unit,
                     regions: regions.map { set in
-                        MapTileRegions(set: set, tool: state.tool,
+                        var tile = MapTileRegions(set: set, tool: state.tool,
                                        onRectangle: { state.linesFocused = false; session.drawRectangle(PixelRect(x0: $0, y0: $1, x1: $2, y1: $3)) },
                                        onEllipse: { state.linesFocused = false; session.drawEllipse(PixelRect(x0: $0, y0: $1, x1: $2, y1: $3)) },
                                        onPolygon: { state.linesFocused = false; session.drawPolygon($0.map { PixelPoint(x: $0.x, y: $0.y) }) },
@@ -156,6 +156,8 @@ struct EDXMapTileHost: View {
                                        onDrag: { session.previewRegion($0.flatMap { EDXRegionBridge.region($0.geometry) }) },
                                        onSelect: { EDXRegionBridge.select($0, in: session, state: state) },
                                        onDelete: { EDXRegionBridge.deleteSelected(in: session, state: state) })
+                        if isRoomy { tile.sketch = state.polygonSketch }
+                        return tile
                     },
                     filteredTag: spec.filtered,
                     inMix: inMix, onToggleMix: toggleMix, placeholder: isMix ? EDXMapsComposition.placeholder : nil, transform: $state.mapView,
@@ -174,7 +176,8 @@ struct EDXMapTileHost: View {
             .onKeyPress(.return) { EDXRegionBridge.drawByKeyboard(in: session, state: state) ? .handled : .ignored }
             .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
                 guard let step = EDXRegionBridge.arrowStep(press.key, shift: press.modifiers.contains(.shift)) else { return .ignored }
-                return EDXRegionBridge.nudgeSelected(dx: step.dx, dy: step.dy, in: session, state: state) ? .handled : .ignored
+                if EDXRegionBridge.nudgeSelected(dx: step.dx, dy: step.dy, in: session, state: state) { return .handled }
+                return state.stepProbe(dx: Int(step.dx), dy: Int(step.dy), width: nx, height: ny) ? .handled : .ignored
             }
             // Busy is said, not only dimmed (EMSuiteUI Q8): a word on the tile beside the faded picture.
             .opacity(mapsState == .running ? 0.5 : 1)

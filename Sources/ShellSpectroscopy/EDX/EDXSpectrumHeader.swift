@@ -22,6 +22,11 @@ struct EDXSpectrumHeader: View {
                 HStack(spacing: 12) { energyChip; pixelChip; title }
                 // No room for both: the energy stays, the pixel is in the menu and still marked on the maps.
                 HStack(spacing: 12) { if hasEnergy { energyChip } else { pixelChip }; title }
+                if let energy {
+                    chip("\(energy.energy)\n\(energy.counts)", clear: "Clears the energy reading") { state.energyCursor = nil }
+                } else {
+                    HStack(spacing: 12) { pixelChip; title }
+                }
             }
             Spacer(minLength: 8)
             button("Zoom Out", "minus.magnifyingglass") { step(.zoomOut) }
@@ -45,7 +50,7 @@ struct EDXSpectrumHeader: View {
             .accessibilityIdentifier("edx.spectrum.more")
         }
         .padding(.leading, LayoutPolicy.infobarHorizontalPadding)
-        .frame(height: Self.height)
+        .frame(minHeight: Self.height)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("edx.spectrum.header")
     }
@@ -75,14 +80,14 @@ struct EDXSpectrumHeader: View {
     private func chip(_ text: String, clear: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                Text(text).font(.callout.weight(.medium)).monospacedDigit().lineLimit(1)
+                Text(text).font(.callout.weight(.medium)).monospacedDigit().lineLimit(2)
                 Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).imageScale(.small)
             }
             .frame(minHeight: PictureControlMetrics.target)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(text)
+        .accessibilityLabel(text.replacingOccurrences(of: "\n", with: ", "))
         .accessibilityHint(clear)
     }
 

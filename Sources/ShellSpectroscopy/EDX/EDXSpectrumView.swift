@@ -207,6 +207,7 @@ struct EDXSpectrumView: View {
                 .accessibilityLabel("Spectrum, \(String(format: "%.2f", w.lowerBound)) to \(String(format: "%.2f", w.upperBound)) keV"
                     + (hasFit && !plot.model.isEmpty ? ", with the fitted continuum and fit" : "")
                     + (markers.isEmpty ? "" : ", lines: " + EDXRoomFormat.lines(markers)))
+                .modifier(EnergyByVoiceOver(plot: plot, window: w, state: state))
                 .accessibilityIdentifier("edx.spectrum")
                 .accessibilityAction(named: EDXSpectrumWindow.Step.zoomIn.name) { step(.zoomIn, from: w) }
                 .accessibilityAction(named: EDXSpectrumWindow.Step.zoomOut.name) { step(.zoomOut, from: w) }
@@ -245,8 +246,7 @@ struct EDXSpectrumView: View {
                 // Both gestures write the window: while two fingers zoom it, the drag under the first of them does nothing, to its end.
                 guard claim.takes(v.startLocation, whileTwoFingers: pinchStart != nil) else { return }
                 if isRoomy, panStart == nil, yStart == nil, !movesCursor {
-                    movesCursor = v.startLocation.y <= size.height - axisHeight
-                        && SpectrumCursor.isHeld(cursor: state.energyCursor, startX: v.startLocation.x, left: Self.left, width: plotWidth, window: w)
+                    movesCursor = SpectrumCursor.isHeld(cursor: state.energyCursor, start: v.startLocation, bottom: size.height - Self.bottom, left: Self.left, width: plotWidth, window: w)
                 }
                 if movesCursor {
                     state.energyCursor = SpectrumCursor.draggedEnergy(at: v.location.x, left: Self.left, width: plotWidth, window: w)
@@ -401,7 +401,7 @@ struct EDXSpectrumView: View {
         if let cursor, let at = SpectrumCursor.position(of: cursor, left: area.minX, width: area.width, window: w) {
             var p = Path(); p.move(to: CGPoint(x: at, y: area.minY)); p.addLine(to: CGPoint(x: at, y: area.maxY))
             context.stroke(p, with: .color(.primary), lineWidth: 1.5)
-            context.fill(Path(ellipseIn: CGRect(x: at - 6, y: area.maxY - 6, width: 12, height: 12)), with: .color(.primary))
+            context.fill(Path(ellipseIn: CGRect(x: at - SpectrumCursor.knob, y: area.maxY - SpectrumCursor.knob, width: 2 * SpectrumCursor.knob, height: 2 * SpectrumCursor.knob)), with: .color(.primary))
         }
     }
 }
@@ -459,5 +459,27 @@ private struct SpectrumGestures<Pinch: Gesture, Drag: Gesture>: ViewModifier {
         // Together: the first finger of a pinch begins a drag, which would keep the pinch from ever beginning.
         content.gesture(pinch.simultaneously(with: drag))
         #endif
+    }
+}
+
+/// VoiceOver's way to the energy a finger reads: the reading as the spectrum's value, moved by a swipe up or down, a fiftieth of the window
+/// at a time. Only where the spectrum is worked by touch.
+private struct EnergyByVoiceOver: ViewModifier {
+    let plot: EDXPlot
+    let window: ClosedRange<Double>
+    let state: EDXRoomState
+    @Environment(\.roomyControls) private var isRoomy
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if isRoomy {
+            let reading = state.energyCursor.flatMap { SpectrumCursor.reading(at: $0, in: plot) }
+            content
+                .accessibilityValue(reading.map { "\($0.energy), \($0.counts)" } ?? "No energy read")
+                .accessibilityAdjustableAction { direction in
+                    state.energyCursor = SpectrumCursor.stepped(state.energyCursor, up: direction == .increment, window: window)
+                }
+        } else {
+            content
+        }
     }
 }

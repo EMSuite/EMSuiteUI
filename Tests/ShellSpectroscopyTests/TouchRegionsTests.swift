@@ -32,6 +32,18 @@ nonisolated final class TouchRegionsTests: XCTestCase {
         XCTAssertEqual(hit(line, 102, 102), .handle(.vertex(0)))
         XCTAssertEqual(hit(line, 139, 98), .handle(.vertex(1)))
         XCTAssertNil(hit(line, 120, 140))
+        XCTAssertEqual(hit(line, 152, 100), .handle(.vertex(1)), "past its end the whole reach is the end's")
+    }
+
+    /// Zoomed into the selected region a drag moves the view, never the region under it.
+    func testARegionLargerThanTheViewIsNotMovedByItsInside() {
+        let size = CGSize(width: 100, height: 100), region = RegionGeometry.rectangle(x0: 20, y0: 20, x1: 80, y1: 80)
+        var view = MapViewTransform()
+        XCTAssertTrue(RegionReach.isInView(region, sx: 1, sy: 1, view: view, size: size))
+        XCTAssertTrue(RegionReach.isInView(.rectangle(x0: 0, y0: 0, x1: 100, y1: 100), sx: 1, sy: 1, view: view, size: size))
+        view.zoom(by: 4, about: CGPoint(x: 0.5, y: 0.5))
+        XCTAssertFalse(RegionReach.isInView(region, sx: 1, sy: 1, view: view, size: size))
+        XCTAssertTrue(RegionReach.isInView(.rectangle(x0: 45, y0: 45, x1: 55, y1: 55), sx: 1, sy: 1, view: view, size: size))
     }
 
     func testASecondFingerEndsTheDragUnderTheFirst() {

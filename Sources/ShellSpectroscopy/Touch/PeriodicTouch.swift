@@ -92,7 +92,8 @@ struct PeriodicTouchSheet: View {
                         ForEach(PeriodicTouchTable.blocks(width: width)) { block in table(block) }
                     }
                 }
-                .frame(maxWidth: .infinity)
+                // The least width too: without it the frame is never narrower than the cells in it, and the table stays wide in a narrowed sheet.
+                .frame(minWidth: 0, maxWidth: .infinity)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .padding(Self.margin)
             }
@@ -110,6 +111,7 @@ struct PeriodicTouchSheet: View {
         #else
         .presentationSizing(.page)
         #endif
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("periodicTable.sheet")
     }
 
@@ -192,8 +194,7 @@ private struct PeriodicElementBar: View {
             .accessibilityIdentifier("periodicTable.role")
             if !actions.families(z).isEmpty {
                 Menu("Lines") { PeriodicLinesMenu(z: z, actions: actions) }
-                    .controlSize(.large)
-                    .frame(minHeight: PictureControlMetrics.target)
+                    .buttonStyle(.bordered).controlSize(.large)
                     .accessibilityIdentifier("periodicTable.lines")
             }
         }

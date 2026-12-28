@@ -77,7 +77,7 @@ nonisolated final class EDXRoomTests: XCTestCase {
         XCTAssertTrue(inspector.contains("SegmentedPicker(label: \"Maps\""));  XCTAssertTrue(inspector.contains("accessibilityIdentifier(\"edx.mapMode\")"))
         XCTAssertTrue(inspector.contains("SegmentedPicker(label: \"Region tool\"")); XCTAssertTrue(inspector.contains("accessibilityIdentifier(\"edx.tool\")"))
         XCTAssertFalse(inspector.contains(".pickerStyle(.segmented)"), "a segmented Picker keeps its intrinsic width")
-        XCTAssertTrue(inspector.contains("InspectorRow(\"Filter\")")); XCTAssertTrue(inspector.contains("$state.mapFilter"))
+        XCTAssertTrue(inspector.contains("InspectorRow(\"Filter\"")); XCTAssertTrue(inspector.contains("$state.mapFilter"))
 
         // The zoom is read in the body, before the GeometryReader, so a drag redraws continuously.
         let spectrum = squeezed(try source("Sources/ShellSpectroscopy/EDX/EDXSpectrumView.swift"))
@@ -146,7 +146,7 @@ nonisolated final class EDXRoomTests: XCTestCase {
         XCTAssertEqual(EDXRegionBridge.defaultColoring("Mg"), EDXRegionBridge.defaultColoring("Mg"))
         if case .color = EDXRegionBridge.defaultColoring("Si") {} else { XCTFail("an element map runs from black to its colour") }
         let room = squeezed((try? source("Sources/ShellSpectroscopy/EDX/EDXRoom.swift")) ?? "")
-        XCTAssertTrue(room.contains("state.appearance = MapAppearance()"), "a new file starts from the defaults")
+        XCTAssertTrue(room.contains("state.resetForNewFile()"), "a new file starts from the defaults (EDXProbePixelTests)")
     }
 
     @MainActor func testTheRoomStatesStartWithNothingSolo() {

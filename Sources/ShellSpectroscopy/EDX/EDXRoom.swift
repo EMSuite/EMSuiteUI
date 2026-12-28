@@ -13,6 +13,7 @@
 //        spectrum are all text; no accessory is needed, which is what the Image room's AppKit panel exists for).
 //
 
+import ShellControls
 import ShellLayout
 import SwiftUI
 import UniformTypeIdentifiers

@@ -6,6 +6,7 @@
 //        every number and sentence is the kit's (`PooledQuantification`), formatted by `EDXRoomFormat`.
 //
 
+import ShellControls
 import ShellInspector
 import ShellLayout
 import SwiftUI
@@ -71,7 +72,7 @@ struct EDXResultsPanel: View {
             Group {
                 if let fit {
                     if isRoomy {
-                        EDXResultGrid(titles: ["Net", "at%", "wt%"], rows: EDXResultRow.rows(of: EDXRoomFormat.fitRows(fit))).accessibilityIdentifier("edx.compositionTable")
+                        EDXResultGrid(titles: ["Net", "at%", "wt%"], rows: EDXResultRow.rows(of: EDXRoomFormat.fitRows(fit)), identifier: "edx.compositionTable")
                     } else {
                         FitTable(fit: fit)
                     }
@@ -79,7 +80,8 @@ struct EDXResultsPanel: View {
                     ContentUnavailableView("No results yet", systemImage: "list.bullet.rectangle",
                                            description: Text(EDXRoomFormat.noElementsDetail))
                 } else if isRoomy {
-                    EDXResultGrid(titles: ["Net counts"], rows: EDXResultRow.rows(of: rows)).accessibilityIdentifier("edx.results.table")
+                    EDXResultGrid(titles: ["Net counts"], rows: EDXResultRow.rows(of: rows), identifier: "edx.results.table",
+                                  footer: "± is 1σ of the counting alone: σ² = G + s²B.")
                 } else {
                     WindowTable(rows: rows)
                 }

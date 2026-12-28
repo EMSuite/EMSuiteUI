@@ -5,6 +5,7 @@
 //        (`EDXPins.rows`, SpectroKit's windows and quantification); this file lays them out.
 //
 
+import ShellControls
 import ShellLayout
 import SwiftUI
 import ShellEDXModel

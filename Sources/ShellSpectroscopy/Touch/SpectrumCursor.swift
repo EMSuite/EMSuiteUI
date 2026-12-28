@@ -11,6 +11,8 @@ import ShellEDXModel
 nonisolated enum SpectrumCursor {
     /// How near a drag must begin to move the cursor and not the spectrum, in points.
     static let reach: CGFloat = 24
+    /// The knob's radius.
+    static let knob: CGFloat = 7
 
     /// The energy under `x` of a plot that begins at `left` and is `width` wide; nil beside the plot.
     static func energy(at x: CGFloat, left: CGFloat, width: CGFloat, window: ClosedRange<Double>) -> Double? {
@@ -29,9 +31,18 @@ nonisolated enum SpectrumCursor {
         return left + CGFloat((energy - window.lowerBound) / span) * width
     }
 
-    static func isHeld(cursor: Double?, startX: CGFloat, left: CGFloat, width: CGFloat, window: ClosedRange<Double>) -> Bool {
-        guard let cursor, let x = position(of: cursor, left: left, width: width, window: window) else { return false }
-        return abs(x - startX) <= reach
+    /// Whether a drag beginning at `start` moves the cursor: near its line, down to its knob on the plot's bottom edge and no lower, where
+    /// the axis' own drag begins.
+    static func isHeld(cursor: Double?, start: CGPoint, bottom: CGFloat, left: CGFloat, width: CGFloat, window: ClosedRange<Double>) -> Bool {
+        guard start.y <= bottom + knob, let cursor, let x = position(of: cursor, left: left, width: width, window: window) else { return false }
+        return abs(x - start.x) <= reach
+    }
+
+    /// A fiftieth of the window up or down; from the middle of it when there is no cursor in sight.
+    static func stepped(_ cursor: Double?, up: Bool, window: ClosedRange<Double>) -> Double {
+        guard let cursor, window.contains(cursor) else { return (window.lowerBound + window.upperBound) / 2 }
+        let step = (window.upperBound - window.lowerBound) / 50
+        return min(max(cursor + (up ? step : -step), window.lowerBound), window.upperBound)
     }
 
     /// "1.487 keV" and "3582 counts" of the channel the energy is in; nil outside the spectrum.

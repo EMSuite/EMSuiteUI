@@ -26,6 +26,9 @@ public struct MapTileRegions {
     /// A click on a region selects it (nil: on none); the delete key removes the selected region.
     public var onSelect: (UUID?) -> Void
     public var onDelete: () -> Void
+    /// The polygon being drawn, where it outlives the tile: turning the iPad lays the maps out anew, and a half-drawn polygon stays. nil: the
+    /// tile's own.
+    var sketch: PolygonSketch?
 
     public init(set: SpectralRegionSet, tool: RegionTool,
                 onRectangle: @escaping (Int, Int, Int, Int) -> Void, onEllipse: @escaping (Int, Int, Int, Int) -> Void,
@@ -84,7 +87,8 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
     @State private var local: MapPixel?
     @FocusState private var focused: Bool
     @State private var showControls = false
-    @State private var sketch = PolygonSketch()
+    @State private var ownSketch = PolygonSketch()
+    private var sketch: PolygonSketch { regions?.sketch ?? ownSketch }
     @Environment(\.roomyControls) private var isRoomy
 
     /// - `pixelSize` / `pixelUnit`: the scan's real-space step ("nm") for the scale bar; nil draws the bar in scan pixels.
@@ -123,37 +127,7 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
             // The picture and what is drawn on it zoom and pan together in the shared viewport; the name and scale bar stay at the tile's corners.
             // The viewport publishes nothing to View > Zoom: the room publishes the shared transform once (`mapZoomCommandTarget`).
             ImageViewport(zoomModel, box: size, accessibilityActions: false, isCommandTarget: false, publishesCommands: false) { zoom in
-                // What the tile draws: the live zoom never below the fit (a pinch out shows the fit, as every other tile does), the same
-                // transform the regions map their points through.
-                let view = MapViewTransform(pane: zoom, in: size)
-                ZStack(alignment: .topLeading) {
-                    if let image { Image(decorative: image, scale: 1).interpolation(.none).resizable() }
-                    overlay(MapTileOverlayContext(size: size, scanWidth: scanWidth, scanHeight: scanHeight, zoom: view.zoom))
-                        .frame(width: size.width, height: size.height, alignment: .topLeading)
-                        .allowsHitTesting(false)
-                    // The regions and their tools (anchor tile) or just the hover (every other tile). Only the tile under the pointer draws the cursor.
-                    if let regions {
-                        RegionDrawingLayer(tool: regions.tool, set: regions.set, scanWidth: scanWidth, scanHeight: scanHeight, pointer: markedPixel,
-                                           onRectangle: regions.onRectangle, onEllipse: regions.onEllipse, onPolygon: regions.onPolygon, onLine: regions.onLine,
-                                           onHover: { setPointer($0) }, onEdit: regions.onEdit, onDrag: regions.onDrag, view: view,
-                                           onPan: { transform.pan(by: $0, in: size) }, onSelect: { focused = true; regions.onSelect($0) })
-                            .touch(sketch: sketch, isPinching: MapTileZoomSync.inFlight(zoom), onProbe: touchProbe?.onTap,
-                                   onDoubleTap: touchProbe == nil ? nil : { zoomByTap(at: $0) })
-                    } else {
-                        HoverReader(scanWidth: scanWidth, scanHeight: scanHeight) { setPointer($0) }
-                        RegionOverlay(set: SpectralRegionSet(), scanWidth: scanWidth, scanHeight: scanHeight, pixel: markedPixel, strokeScale: 1 / view.zoom)
-                    }
-                    if let pixel = touchProbe?.pixel {
-                        ProbeCross(pixel: pixel, scanWidth: scanWidth, scanHeight: scanHeight, zoom: view.zoom)
-                    }
-                }
-                .frame(width: size.width, height: size.height)
-                .contentShape(Rectangle())
-                // The tile's clicks, inside the viewport so they come before its own double click: one gesture, the double click tried first, so it
-                // never also fires the single click (the single click waits for the double-click interval, as in Finder and Preview).
-                .gesture(clicks, isEnabled: touchProbe == nil)
-                .gesture(taps(in: view), isEnabled: touchProbe != nil)
-                .zoomPanPlacement(view.paneState(in: size))
+                picture(zoom)
             }
             if image == nil, let placeholder {
                 Text(placeholder).font(.callout).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center).padding(16)
@@ -224,6 +198,7 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
         .help(onToggleMix == nil || touchProbe != nil ? "" : (inMix == true ? "Shown in the colour mix: click to take it out" : "Click to show this map in the colour mix"))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityName)
+        .accessibilityValue(touchProbe?.reading ?? "")
         // VoiceOver's zoom and pan actions, the viewport's, listed once, on the labelled tile.
         .zoomPanAccessibilityActions(zoomModel, box: size)
         .modifier(MixAccessibilityAction(name: TileClickAction.mixActionName(inMix: inMix), toggle: onToggleMix))
@@ -253,10 +228,52 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
                         .accessibilityIdentifier("maps.polygon.close")
                 }
             } else if let selected = regions.set.selected {
-                PictureButton("trash", label: "Delete \(selected.name)", action: regions.onDelete)
-                    .accessibilityIdentifier("maps.region.delete")
+                // In two steps: the button lies where a finger reads pixels, and a region has no undo.
+                Menu {
+                    Button("Delete \(selected.name)", systemImage: "trash", role: .destructive, action: regions.onDelete)
+                } label: {
+                    PictureButtonFace(symbol: "trash")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Delete \(selected.name)")
+                .accessibilityIdentifier("maps.region.delete")
             }
         }
+    }
+
+    /// The picture with what is drawn on it, at the live zoom.
+    private func picture(_ zoom: ZoomPan) -> some View {
+        // What the tile draws: the live zoom never below the fit (a pinch out shows the fit, as every other tile does), the same
+        // transform the regions map their points through.
+        let view = MapViewTransform(pane: zoom, in: size)
+        return ZStack(alignment: .topLeading) {
+            if let image { Image(decorative: image, scale: 1).interpolation(.none).resizable() }
+            overlay(MapTileOverlayContext(size: size, scanWidth: scanWidth, scanHeight: scanHeight, zoom: view.zoom))
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
+                .allowsHitTesting(false)
+            // The regions and their tools (anchor tile) or just the hover (every other tile). Only the tile under the pointer draws the cursor.
+            if let regions {
+                RegionDrawingLayer(tool: regions.tool, set: regions.set, scanWidth: scanWidth, scanHeight: scanHeight, pointer: markedPixel,
+                                   onRectangle: regions.onRectangle, onEllipse: regions.onEllipse, onPolygon: regions.onPolygon, onLine: regions.onLine,
+                                   onHover: { setPointer($0) }, onEdit: regions.onEdit, onDrag: regions.onDrag, view: view,
+                                   onPan: { transform.pan(by: $0, in: size) }, onSelect: { focused = true; regions.onSelect($0) })
+                    .touch(sketch: sketch, isPinching: zoomModel.hasTwoFingers || MapTileZoomSync.inFlight(zoom), onProbe: touchProbe?.onTap,
+                           onDoubleTap: touchProbe == nil ? nil : { zoomByTap(at: $0) })
+            } else {
+                HoverReader(scanWidth: scanWidth, scanHeight: scanHeight) { setPointer($0) }
+                RegionOverlay(set: SpectralRegionSet(), scanWidth: scanWidth, scanHeight: scanHeight, pixel: markedPixel, strokeScale: 1 / view.zoom)
+            }
+            if let pixel = touchProbe?.pixel {
+                ProbeCross(pixel: pixel, scanWidth: scanWidth, scanHeight: scanHeight, zoom: view.zoom)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .contentShape(Rectangle())
+        // The tile's clicks, inside the viewport so they come before its own double click: one gesture, the double click tried first, so it
+        // never also fires the single click (the single click waits for the double-click interval, as in Finder and Preview).
+        .gesture(clicks, isEnabled: touchProbe == nil)
+        .gesture(taps(in: view), isEnabled: touchProbe != nil)
+        .zoomPanPlacement(view.paneState(in: size))
     }
 
     private var clicks: some Gesture {

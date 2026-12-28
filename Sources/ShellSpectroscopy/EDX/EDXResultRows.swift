@@ -37,9 +37,12 @@ nonisolated struct EDXResultRow: Identifiable, Equatable {
     /// The wt% as a number, for the accessibility value a UI test reads.
     var wtValue: Double?
 
+    static let referenceNote = "The reference element: its computed k is 1 by definition, the others are relative to it."
+
     static func rows(of fit: [EDXRoomFormat.FitRow]) -> [EDXResultRow] {
         fit.map { r in
-            EDXResultRow(id: r.id, element: r.element, line: r.line, isReference: r.isReference, values: [r.net, r.atPercent, r.wtPercent], note: r.note,
+            EDXResultRow(id: r.id, element: r.element, line: r.line, isReference: r.isReference, values: [r.net, r.atPercent, r.wtPercent],
+                         note: r.isReference ? [referenceNote, r.note].compactMap { $0 }.joined(separator: "\n\n") : r.note,
                          wtValue: r.wtValue)
         }
     }
@@ -55,6 +58,8 @@ nonisolated struct EDXResultRow: Identifiable, Equatable {
 struct EDXResultGrid: View {
     let titles: [String]
     let rows: [EDXResultRow]
+    let identifier: String
+    var footer: String?
     @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 52
 
     var body: some View {
@@ -64,8 +69,15 @@ struct EDXResultGrid: View {
                 grid
                 ScrollView(.horizontal) { grid }
             }
+            if let footer {
+                Text(footer).font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, 8)
+            }
         }
         .scrollBounceBehavior(.basedOnSize)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(identifier)
     }
 
     private var grid: some View {
@@ -92,7 +104,7 @@ struct EDXResultGrid: View {
         HStack(spacing: 4) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(row.element).font(.body.weight(.semibold))
-                Text(row.isReference ? "reference" : row.line).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(row.isReference ? "\(row.line) · reference" : row.line).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             .fixedSize()
             .accessibilityElement(children: .combine)

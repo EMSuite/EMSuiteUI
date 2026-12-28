@@ -178,8 +178,8 @@ public struct RegionDrawingLayer: View {
             ZStack {
                 Color.clear.contentShape(Rectangle())
                     .gesture(drag(size: size))
-                    .gesture(tap(size: size), including: onDoubleTap == nil && takesTaps ? .all : .none)
-                    .gesture(doubleTap.exclusively(before: tap(size: size)), including: onDoubleTap != nil && takesTaps ? .all : .none)
+                    .gesture(tap(size: size), isEnabled: onDoubleTap == nil && takesTaps)
+                    .gesture(doubleTap.exclusively(before: tap(size: size)), isEnabled: onDoubleTap != nil && takesTaps)
                 RegionOverlay(set: shownSet, scanWidth: scanWidth, scanHeight: scanHeight, pixel: pointer, strokeScale: 1 / view.zoom)
                 if let region = shownSelected {
                     ForEach(Array(RegionEditing.handles(of: region.geometry).enumerated()), id: \.offset) { _, h in
@@ -226,6 +226,13 @@ public struct RegionDrawingLayer: View {
         }
     }
 
+    /// What a finger takes hold of. A region that reaches out of view is not moved by its inside: there a drag means the view.
+    private func touched(_ geometry: RegionGeometry, at point: CGPoint, sx: CGFloat, sy: CGFloat, size: CGSize) -> RegionHit? {
+        let hit = RegionReach.hit(geometry, at: point, sx: sx, sy: sy, radius: handleRadius / view.zoom)
+        guard hit == .body, tool == .pointer else { return hit }
+        return RegionReach.isInView(geometry, sx: sx, sy: sy, view: view, size: size) ? hit : nil
+    }
+
     /// Nothing is left of a drag that ended without its end; after a drag that did end there is nothing to give up.
     private func giveUpDrag() {
         lastPan = .zero
@@ -242,7 +249,7 @@ public struct RegionDrawingLayer: View {
                 let v = Converted(start: local(v0.startLocation, size), location: local(v0.location, size), translation: v0.translation)
                 let sx = size.width / CGFloat(max(scanWidth, 1)), sy = size.height / CGFloat(max(scanHeight, 1))
                 if editing == nil, dragging == nil, draggingLine == nil, let selected = shownSelected,
-                   let hit = isRoomy ? RegionReach.hit(selected.geometry, at: v.start, sx: sx, sy: sy, radius: handleRadius / view.zoom)
+                   let hit = isRoomy ? touched(selected.geometry, at: v.start, sx: sx, sy: sy, size: size)
                        : RegionEditing.hit(selected.geometry, at: v.start, sx: sx, sy: sy, radius: handleRadius / view.zoom) {
                     editing = (selected.id, selected.geometry, hit, selected.geometry)
                 }

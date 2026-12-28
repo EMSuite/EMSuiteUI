@@ -104,6 +104,8 @@ public final class EDXRoomState {
     package var hoverPixel: EDXHoverPixel?
     /// The pixel a tap left the mark on (iPad); it stays until the same pixel is tapped again, its chip is closed or another file opens.
     package var probePixel: EDXHoverPixel?
+    /// The polygon a finger is drawing on the maps, kept while the room is laid out anew.
+    @ObservationIgnored let polygonSketch = PolygonSketch()
     /// The pixel whose spectrum and map values are shown: the pointer's, else the tapped one.
     package var readPixel: EDXHoverPixel? { hoverPixel ?? probePixel }
     /// The energy read on the spectrum (iPad), keV; nil for none.
@@ -115,10 +117,17 @@ public final class EDXRoomState {
         probePixel = probePixel == tapped ? nil : tapped
     }
 
+    /// An arrow key: the mark a pixel (shift: ten) further, inside the scan. False without a mark, so the key is left to others.
+    package func stepProbe(dx: Int, dy: Int, width: Int, height: Int) -> Bool {
+        guard let at = probePixel, width > 0, height > 0 else { return false }
+        probePixel = EDXHoverPixel(x: min(max(at.x + dx, 0), width - 1), y: min(max(at.y + dy, 0), height - 1))
+        return true
+    }
+
     /// What a new file starts with: nothing of the last one's pixels, energies and colours.
     func resetForNewFile() {
         window = nil; soloTile = nil; appearance = MapAppearance()
-        hoverPixel = nil; probePixel = nil; energyCursor = nil
+        hoverPixel = nil; probePixel = nil; energyCursor = nil; polygonSketch.clear()
     }
 
     /// The status line's cursor readout: the pixel and its value over a map, the energy and counts over the spectrum; nil when the pointer is elsewhere.

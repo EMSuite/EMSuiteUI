@@ -7,6 +7,7 @@
 //        a session: the app answers each question through `PeriodicTableActions`.
 //
 
+import ShellControls
 import SwiftUI
 
 /// What a cell shows: mapped (quantify), fit only, off, proposed by the proposer (with the role it suggests), or not detectable (with the reason).

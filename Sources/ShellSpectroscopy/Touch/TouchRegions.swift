@@ -24,14 +24,24 @@ nonisolated enum RegionReach {
         let distance = hypot(CGFloat(at.x) * sx - point.x, CGFloat(at.y) * sy - point.y)
         let inside: Bool, side: CGFloat
         if case .line(let a, let b) = geometry {
-            inside = true
-            side = hypot(CGFloat(b.x - a.x) * sx, CGFloat(b.y - a.y) * sy)
+            let ax = CGFloat(a.x) * sx, ay = CGFloat(a.y) * sy, dx = CGFloat(b.x) * sx - ax, dy = CGFloat(b.y) * sy - ay
+            let along = (point.x - ax) * dx + (point.y - ay) * dy   // between the ends, not beyond one
+            inside = along > 0 && along < dx * dx + dy * dy
+            side = hypot(dx, dy)
         } else {
             let box = geometry.bounds
             inside = RegionEditing.contains(geometry, RegionPoint(x: Double(point.x / sx), y: Double(point.y / sy)), tolerance: 0)
             side = min(CGFloat(box.x1 - box.x0) * sx, CGFloat(box.y1 - box.y0) * sy)
         }
         return inside && distance > side / 4 ? .body : hit
+    }
+
+    /// Whether the whole region is in the tile's view at this zoom.
+    static func isInView(_ geometry: RegionGeometry, sx: CGFloat, sy: CGFloat, view: MapViewTransform, size: CGSize) -> Bool {
+        let shown = (view.contentPoint(forTile: .zero, in: size), view.contentPoint(forTile: CGPoint(x: size.width, y: size.height), in: size))
+        let box = geometry.bounds, rounding: CGFloat = 0.5
+        return CGFloat(box.x0) * sx >= shown.0.x - rounding && CGFloat(box.y0) * sy >= shown.0.y - rounding
+            && CGFloat(box.x1) * sx <= shown.1.x + rounding && CGFloat(box.y1) * sy <= shown.1.y + rounding
     }
 }
 

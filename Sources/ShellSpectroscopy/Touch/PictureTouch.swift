@@ -38,7 +38,6 @@ struct PictureButton: View {
     let symbol: String
     let label: String
     let action: () -> Void
-    @Environment(\.isEnabled) private var isEnabled
 
     init(_ symbol: String, label: String, action: @escaping () -> Void) {
         self.symbol = symbol; self.label = label; self.action = action
@@ -46,15 +45,25 @@ struct PictureButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.white.opacity(isEnabled ? 1 : 0.4))
-                .frame(width: 30, height: 30)
-                .background(.black.opacity(PictureLook.plateOpacity), in: Circle())
-                .frame(width: PictureControlMetrics.target, height: PictureControlMetrics.target)
-                .contentShape(Rectangle())
+            PictureButtonFace(symbol: symbol)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+    }
+}
+
+/// What a button or a menu on a picture looks like.
+struct PictureButtonFace: View {
+    let symbol: String
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(.white.opacity(isEnabled ? 1 : 0.4))
+            .frame(width: 30, height: 30)
+            .background(.black.opacity(PictureLook.plateOpacity), in: Circle())
+            .frame(width: PictureControlMetrics.target, height: PictureControlMetrics.target)
+            .contentShape(Rectangle())
     }
 }

@@ -17,14 +17,27 @@ nonisolated final class EDXProbePixelTests: XCTestCase {
         XCTAssertNil(state.readPixel)
     }
 
+    @MainActor func testTheArrowsStepTheMarkInsideTheScan() {
+        let state = EDXRoomState()
+        XCTAssertFalse(state.stepProbe(dx: 1, dy: 0, width: 20, height: 10), "no mark, the key is left to others")
+        state.probe(x: 18, y: 0)
+        XCTAssertTrue(state.stepProbe(dx: 10, dy: -1, width: 20, height: 10))
+        XCTAssertEqual(state.probePixel, EDXHoverPixel(x: 19, y: 0))
+    }
+
     @MainActor func testANewFileStartsWithoutTheLastOnesReadings() {
         let state = EDXRoomState()
         state.probe(x: 500, y: 500)
         state.energyCursor = 1.5
         state.window = 0...2
+        state.polygonSketch.add(RegionPoint(x: 1, y: 1))
+        state.appearance.mix.isCustom = true
+        XCTAssertNotEqual(state.appearance, MapAppearance())
         state.resetForNewFile()
         XCTAssertNil(state.readPixel)
         XCTAssertNil(state.energyCursor)
         XCTAssertNil(state.window)
+        XCTAssertTrue(state.polygonSketch.isEmpty)
+        XCTAssertEqual(state.appearance, MapAppearance())
     }
 }
