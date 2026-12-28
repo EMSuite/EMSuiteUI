@@ -53,6 +53,26 @@ public nonisolated struct CrystalProjection: Sendable {
         return best?.index
     }
 
+    /// The atom a finger at `point` means: the one whose ball it covers, else the one with the nearest centre within `reach` points,
+    /// half of Apple's smallest touch target.
+    func atom(touchedAt point: CGPoint, in scene: CrystalScene, reach: Double = 22) -> Int? {
+        if let index = atom(at: point, in: scene, minimumReach: 0) { return index }
+        let near = scene.atoms.enumerated().map { index, atom in
+            let p = project(atom.position)
+            return (index: index, distance: Double(hypot(p.point.x - point.x, p.point.y - point.y)), depth: p.depth)
+        }.filter { $0.distance <= reach }
+        guard let nearest = near.map(\.distance).min() else { return nil }
+        // Atoms of one column share a centre: the front one, as everywhere here.
+        return near.filter { $0.distance <= nearest + 0.5 }.max { $0.depth < $1.depth }?.index
+    }
+
+    /// Where the name of a tapped atom goes, as the offset of its top left corner: centred above the finger, inside the view
+    /// and beside the menu button in the top left corner (`CrystalMenu`, 44 points and its margin).
+    static func chipOffset(above point: CGPoint, chip: CGSize, width: CGFloat) -> CGSize {
+        let top = max(point.y - 30 - chip.height, 4)
+        return CGSize(width: max(min(point.x - chip.width / 2, width - chip.width - 4), top < 54 ? 54 : 4), height: top)
+    }
+
     /// The atoms whose centres face the viewer unhidden enough to carry a label: drawn back to front, and an atom is skipped when a
     /// nearer atom's ball covers its centre. At most `limit` labels, nearest first.
     public func labelledAtoms(in scene: CrystalScene, limit: Int = 300) -> [(index: Int, point: CGPoint)] {

@@ -71,6 +71,9 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   parallel projection, turned by drag, ⌥ drag, the arrow keys and VoiceOver actions; plain atoms, a cell and an orientation
   in, orientation changes out; its own element colours in one file; a still mode and an offscreen snapshot. Space filling,
   coordination polyhedra, shared sites and perspective are drawn by `CrystalPicture`; `CrystalView` does not offer them yet.
+  parallel projection, turned by drag, ⌥ drag, two fingers, the arrow keys and VoiceOver actions (on iPad also a tap for an
+  atom's name and a menu in the corner); plain atoms, a cell and an orientation
+  in, orientation changes out; its own element colours in one file; a still mode and an offscreen snapshot.
 - Figures (`ShellExport`, since 0.14.0): a figure as one value, `FigureScene` (a picture at its own pixels, paths,
   markers in six shapes, one-line labels, a ruled table, a legend; 90, 140 or 190 mm wide, 7 pt Helvetica), drawn by
   `FigureRenderer` as PDF and SVG with live text and as PNG, each carrying its title, software line and methods record. Two shared
@@ -108,6 +111,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   An app that sets `AgentDoor.jobHost` also has `run_steps`, `get_job` and `cancel_job`: a list of its tools run as one job.
   Named accesses (unreleased): a key per agent that looks only or looks and runs, expires and is revoked by itself, with the MCP
   configuration written to a file; an app shows them with `AgentDoorSettingsSection(accessList: true)`. The one token stays good.
+  On iPad the door is for tests: only a debug build has the listener, no pane turns it on, and a test that launches the app opens
+  it (`openForTest`, `docs/agent-door.md`). No iPad app opens it yet.
 - Snapshot tests (`ShellSnapshotTesting`, test support for this package and the apps): a view drawn in light and dark and
   compared with its committed PNG on CI's macos-26 leg; new and changed pictures are attached to the pull request. In the
   iPad Simulator a view has a picture of its own, `<name>.ipad.<light|dark>.png` (run by hand, no CI leg yet).
@@ -149,6 +154,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   cache in memory that stops counting when it is let go, which a large Swift array does not (macOS 27). For tests a debug build takes
   `--memory-limit-gb 3` and `--address-limit-gb 8`: the Simulator, which has the Mac's memory, then warns and ends the app as an
   iPad would.
+  edited, and Reset to Source reading its source again. On iPad both pages of the sheet show the list and the chosen entry one at a
+  time where the window is narrower than 600 points or the text is at an accessibility size.
 
 Since 0.3.2: 0.4.0 (2026-10-29) brought the shared EDS room; 0.5.0 (2026-11-01) `ImageViewport`, the keyboard and zoom routes,
 the narrowed EDS room API and the deletion of the superseded map tile API; 0.5.1 (2026-11-05) the EDS sheet and header fixes.

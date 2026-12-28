@@ -22,14 +22,16 @@ room after Index and the Add Phase preview (plan 5.1, design 5.4). EMSuiteUI iss
 
 | Input | Turn |
 |---|---|
-| Drag | Tilts about the screen axes (right turns the near side right; 400 pt = 180°) |
-| ⌥ drag (Mac; iPad: #294) | Rotates in the plane about the beam |
+| Drag | Tilts about the screen axes (right turns the near side right; 400 pt = 180°); a finger's counts from 10 pt on, so a tap or the landing of a second finger does not tilt |
+| Two fingers turning (iPad, a trackpad) | Rotates in the plane with the fingers |
+| ⌥ drag (Mac) | Rotates in the plane about the beam |
 | ← → ↑ ↓ | Tilt by 1° |
 | ⌥ ← ⌥ → | Rotate in the plane by 1° |
 | VoiceOver | One element: the app's label (phase, zone axis, tilt), the view's value (atoms per element, bonds, cell); actions Tilt Left, Right, Up, Down, Rotate Clockwise, Counterclockwise, Return to Zone Axis |
-| Context menu | Copy Image, Return to Zone Axis |
+| Context menu (Mac) | Copy Image, Return to Zone Axis |
+| Menu in the top left corner (iPad) | Return to Zone Axis, Copy Image, and every turn by 1°; it stays open over the turns |
 
-Hovering an atom shows a chip with its symbol and name; the legend in the top right names every element drawn. Both are
+Hovering an atom, or tapping it on iPad, shows a chip with its symbol and name (a finger reaches the nearest atom within 22 pt); the legend in the top right names every element drawn. Both are
 picked by the view's own projection (`CrystalProjection`), not RealityKit hit testing. Under Differentiate Without Color the
 visible atoms carry their element symbol. An orientation set from outside (a typed zone axis, Return to Zone Axis, Index)
 turns over 0.35 s, or crossfades under Reduce Motion; drags and key steps are set at once.
