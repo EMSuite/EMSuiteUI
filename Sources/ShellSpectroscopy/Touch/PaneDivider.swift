@@ -25,7 +25,7 @@ nonisolated enum PaneShare {
 }
 
 struct PaneDivider: View {
-    enum Panes { case sideBySide, stacked }
+    nonisolated enum Panes { case sideBySide, stacked }
 
     let panes: Panes
     /// The divider's VoiceOver label, and the first pane's name in its value.
