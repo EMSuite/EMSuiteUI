@@ -192,6 +192,8 @@ public final class EDXSession {
     @ObservationIgnored public var onFailure: ((any Error) -> Void)?
     /// Told before the room lets its image go, for another file or because it closes, while `work` can still be read.
     @ObservationIgnored public var onWillReplace: (() -> Void)?
+    /// Told when the room has begun on another image, whichever button opened it: an app that keeps the work looks for it now (`restore`).
+    @ObservationIgnored public var onBind: ((any SpectrumImageSource) -> Void)?
     /// Told when `quantMaps` land or clear (mac4DSTEM's precipitate joins read them).
     @ObservationIgnored public var onQuantMapsChange: (() -> Void)?
     /// Regions another view of the window supplies as masks (mac4DSTEM: the 4D scan's pools), offered by the Source row
@@ -350,15 +352,25 @@ public final class EDXSession {
     @discardableResult
     public func bind(_ source: any SpectrumImageSource, restoring work: @autoclosure () -> EDXWork? = nil) -> Task<Void, Never> {
         if self.source != nil { onWillReplace?() }
-        return start(on: source, restoring: work())
+        let chain = start(on: source, restoring: work())
+        onBind?(source)
+        return chain
     }
 
-    /// Starts the room over on the image it has, with `work` (`bind(_:restoring:)`); returns when the spectrum and, where it had run, the
-    /// fit are there. For an app that learns of the work only once the file is open: `open(url:restoring:)` spares the first Auto ID.
-    /// What the app said of the file (`setIntensitiesOnly`) stands.
-    public func restore(_ work: EDXWork) async {
-        guard let source else { return }
-        await start(on: source, restoring: work, intensitiesOnly: intensitiesOnly).value
+    /// Starts the room over on the image it has, with `work` (`bind(_:restoring:)`): `EDXSession.work` answers with it from this call on, and
+    /// the returned task ends when the spectrum and, where it had run, the fit are there. For an app that learns of the work only once the
+    /// file is open: `open(url:restoring:)` spares the first Auto ID. What the app said of the file (`setIntensitiesOnly`) stands.
+    @discardableResult
+    public func restore(_ work: EDXWork) -> Task<Void, Never>? {
+        guard let source else { return nil }
+        return start(on: source, restoring: work, intensitiesOnly: intensitiesOnly)
+    }
+
+    /// Lets go of everything done on this image: it is as it opened, Auto ID run again. The settings that outlive a file stay (`bind`).
+    @discardableResult
+    public func startOver() -> Task<Void, Never>? {
+        guard let source else { return nil }
+        return start(on: source, restoring: nil, intensitiesOnly: intensitiesOnly)
     }
 
     private func start(on source: any SpectrumImageSource, restoring work: EDXWork?, intensitiesOnly reason: String? = nil) -> Task<Void, Never> {
