@@ -241,7 +241,9 @@ nonisolated struct CanvasFingers {
         let (middle, spread) = Self.measure(points)
         guard let held = grip, held.ids == ids else {
             model.update { $0.settle(in: box) }
-            grip = Grip(ids: ids, middle: middle, spread: spread, holds: ids.count == 2 || grip != nil)
+            // One of two zooming fingers goes on at once; a touch that comes in place of another may still be a tap.
+            let goesOn = grip.map { $0.holds && !$0.ids.isDisjoint(with: ids) } ?? false
+            grip = Grip(ids: ids, middle: middle, spread: spread, holds: ids.count == 2 || goesOn)
             return
         }
         if !held.holds {
