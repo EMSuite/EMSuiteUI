@@ -10,9 +10,9 @@ import SwiftUI
 
 /// The numbers of the look, named once.
 public nonisolated enum PictureLook {
-    /// The plate's black. White words on it keep a contrast of 4.5 to 1 or better over any picture, a white one included.
-    public static let plateOpacity = 0.6
-    /// White at this opacity for the plate's second words (a unit, a title): still 4.5 to 1 over a white picture.
+    /// The plate's black. White words on it keep a contrast of 7 to 1 or better over any picture, a white one included.
+    public static let plateOpacity = 0.7
+    /// White at this opacity for the plate's second words (a unit, a title): 6 to 1 or better over a white picture.
     public static let secondaryOpacity = 0.85
     public static let plateRadius: CGFloat = 6
     public static let horizontalPadding: CGFloat = 8
@@ -50,6 +50,27 @@ public nonisolated enum PictureLook {
     /// The width a mark is stroked with in a layer drawn at `zoom`, so it is `width` points on screen at any zoom.
     public static func onScreen(_ width: CGFloat, zoom: CGFloat) -> CGFloat {
         zoom > 0 && zoom.isFinite ? width / zoom : width
+    }
+}
+
+// MARK: - The ground
+
+/// The quiet ground a room's pictures stand on, edge to edge between the panes: gray enough that a white map ends where it ends, and not so
+/// black in a dark window that dark data run into it. `panes.background(PictureStage(), ignoresSafeAreaEdges: [])`: without the empty set
+/// SwiftUI draws a background on under a toolbar the panes touch.
+public nonisolated struct PictureStage: ShapeStyle {
+    public init() {}
+
+    public func resolve(in environment: EnvironmentValues) -> Color { Self.color(in: environment.colorScheme) }
+
+    /// The same for a `Canvas`.
+    public static func color(in scheme: ColorScheme) -> Color {
+        let ground = rgb(in: scheme)
+        return Color(.sRGB, red: ground.red / 255, green: ground.green / 255, blue: ground.blue / 255)
+    }
+
+    static func rgb(in scheme: ColorScheme) -> (red: Double, green: Double, blue: Double) {
+        scheme == .dark ? (18, 18, 20) : (228, 228, 232)
     }
 }
 

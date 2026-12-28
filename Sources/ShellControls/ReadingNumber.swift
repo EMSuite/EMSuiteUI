@@ -1,8 +1,9 @@
 //
 //  ReadingNumber.swift
-//  Role: a number as a person writes it, for the screen and for figures: a real minus sign, the reader's decimal mark, no grouping, and
-//        "8.75 × 10⁻⁵" where a program writes "8.75e-05". Copied text, tables and everything a program reads keep their plain form.
-//        SwiftUI-free and off the main actor, so an app's figure renderer can write the same number the screen shows.
+//  Role: a number as a person reads it on screen: a real minus sign, the reader's decimal mark, no grouping, and "8.75 × 10⁻⁵" where a
+//        program writes "8.75e-05". A file keeps a decimal point whatever the reader's region is: whoever writes one of these into an
+//        exported figure hands in `Locale(identifier: "en_US_POSIX")`. Copied text and tables keep their plain form.
+//        SwiftUI-free and off the main actor, so a figure's renderer can use it too.
 //
 
 import Foundation
@@ -68,9 +69,15 @@ public nonisolated struct ColorbarWords: Equatable, Sendable {
     public var high: String
     /// The shared power of ten and the unit; empty where there is neither.
     public var unit: String
+    /// The power of ten both ends share ("× 10⁻⁵"); empty where each end is the number it is.
+    public private(set) var power = ""
     /// `unit` begins with a power of ten that belongs to both ends. It then stands on a line of its own: between the ends,
     /// "1.2 × 10⁶ counts 3.4" reads as the low end's own power.
-    public var sharesPower = false
+    public var sharesPower: Bool { !power.isEmpty }
+    /// The range as it is said, without the unit: "−1.235 × 10⁻⁵ to 1.235 × 10⁻⁵", the digits on screen and each end with its power.
+    public var spokenRange: String {
+        [low, high].map { sharesPower && $0 != "0" ? "\($0) \(power)" : $0 }.joined(separator: " to ")
+    }
 
     public init(low: Double, high: Double, unit: String, locale: Locale = .autoupdatingCurrent) {
         self.low = ReadingNumber.text(low, locale: locale)
@@ -91,8 +98,8 @@ public nonisolated struct ColorbarWords: Equatable, Sendable {
         self.low = Self.end(from, span: span, places: places, locale: locale)
         self.high = Self.end(to, span: span, places: places, locale: locale)
         guard exponent != 0 else { return }
-        self.unit = "× " + ReadingNumber.powerOfTen(exponent) + (unit.isEmpty ? "" : " " + unit)
-        sharesPower = true
+        power = "× " + ReadingNumber.powerOfTen(exponent)
+        self.unit = power + (unit.isEmpty ? "" : " " + unit)
     }
 
     /// What the arithmetic leaves of a zero, not a value.

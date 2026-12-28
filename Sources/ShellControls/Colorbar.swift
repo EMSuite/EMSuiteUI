@@ -36,7 +36,8 @@ public struct Colorbar: View {
                 Text(words.low).lineLimit(1)
                 Text(words.high).lineLimit(1)
                 Text(words.unit).lineLimit(1).foregroundStyle(.white.opacity(PictureLook.secondaryOpacity))
-                Text(zero == nil ? "" : "0").lineLimit(1)
+                // The layout gives it no size where there is no room for it; the frame then takes none and cuts the word away.
+                Text(zero == nil ? "" : "0").lineLimit(1).frame(minWidth: 0, minHeight: 0).clipped()
             }
             if showsMasked {
                 HStack(spacing: 6) {
@@ -53,8 +54,8 @@ public struct Colorbar: View {
         // transparent to real clicks, though AXPress would still open the
         // popover. Plain (non-button) uses opt out at their call site instead.
         .accessibilityElement(children: .ignore)
-        // Each end in full: a power of ten said once, under the bar, is for the eye.
-        .accessibilityLabel("Color scale from \(Self.format(low)) to \(Self.format(high))" + (unitLabel.isEmpty ? "" : " \(unitLabel)")
+        // The numbers on screen, each end with its own power of ten: said once under the bar, it is for the eye.
+        .accessibilityLabel("Color scale from \(words.spokenRange)" + (unitLabel.isEmpty ? "" : " \(unitLabel)")
                             + (showsMasked ? ", gray marks masked pixels with no fit" : ""))
     }
 
@@ -104,7 +105,8 @@ public struct Colorbar: View {
         return (entry(lower) * (1 - weight) + entry(upper) * weight) / 255
     }
 
-    /// One end of the range as the bar writes it, in the reader's locale: "11600", "−0,02908", "1.25 × 10⁶".
+    /// A value of a map in the bar's spelling, in the reader's locale: "11600", "−0,02908", "1.25 × 10⁶". The bar's own ends are
+    /// `ColorbarWords`, which gives them the digits their range needs.
     public nonisolated static func format(_ value: Double, locale: Locale = .autoupdatingCurrent) -> String {
         ReadingNumber.text(value, locale: locale)
     }
@@ -134,29 +136,33 @@ struct ColorbarLayout: Layout {
         var low: CGPoint
         var high: CGPoint
         var unit: CGPoint
-        var zero: CGPoint
+        /// Nil where "0" is not written; its tick is drawn all the same.
+        var zero: CGPoint?
     }
 
-    /// "0" is written where its tick is far enough from both ends; nearer to one the tick stands alone, or the bar would grow without end.
-    static func writesZero(at zero: CGFloat?) -> Bool { zero.map { (0.25...0.75).contains($0) } ?? false }
+    /// The width at which "0" stands under its tick, clear of both ends; nil where the bar would have to grow by more than a tenth for it.
+    /// A zero in the middle always has its word; one near an end would make the bar twice as wide and cover the picture for a single digit.
+    static func widthWithZero(at zero: CGFloat?, low: CGFloat, high: CGFloat, word: CGFloat) -> CGFloat? {
+        guard let zero, zero > 0, zero < 1 else { return nil }
+        let needed = max((low + gap + word / 2) / zero, (high + gap + word / 2) / (1 - zero))
+        let sideBySide = max(minimumWidth, low + gap + word + gap + high)
+        return needed <= 1.1 * sideBySide ? max(needed, minimumWidth) : nil
+    }
 
     static func placement(low l: CGSize, high h: CGSize, unit u: CGSize, zeroWord z: CGSize, zero: CGFloat?, unitStandsAlone: Bool = false) -> Placement {
-        var width = max(minimumWidth, l.width + gap + h.width)
-        let at = writesZero(at: zero) ? zero : nil
-        if let at {
-            width = max(width, (l.width + gap + z.width / 2) / at, (h.width + gap + z.width / 2) / (1 - at))
-        }
+        let withZero = widthWithZero(at: zero, low: l.width, high: h.width, word: z.width)
+        var width = withZero ?? max(minimumWidth, l.width + gap + h.width)
         // A tick takes the place of the space under the strip.
         let row = stripHeight + tickHeight + (zero == nil ? 0 : 1)
         let line = max(l.height, h.height)
-        let sitsBetween = !unitStandsAlone && at == nil && u.width > 0 && l.width + gap + u.width + gap + h.width <= width
+        let sitsBetween = !unitStandsAlone && withZero == nil && u.width > 0 && l.width + gap + u.width + gap + h.width <= width
         if !sitsBetween { width = max(width, u.width) }
         // Between the ends the unit stays in the middle of the bar, or as near to it as a long end lets it.
         let middle = min(max((width - u.width) / 2, l.width + gap), width - h.width - gap - u.width)
         let unit = sitsBetween ? CGPoint(x: middle, y: row) : CGPoint(x: (width - u.width) / 2, y: row + line)
         let height = row + line + (sitsBetween || u.width == 0 ? 0 : u.height)
         return Placement(size: CGSize(width: width, height: height), low: CGPoint(x: 0, y: row), high: CGPoint(x: width - h.width, y: row),
-                         unit: unit, zero: CGPoint(x: (at ?? 0) * width - z.width / 2, y: row))
+                         unit: unit, zero: withZero == nil ? nil : zero.map { CGPoint(x: $0 * width - z.width / 2, y: row) })
     }
 
     private func ideal(_ subviews: Subviews, _ index: Int) -> CGSize {
@@ -182,8 +188,7 @@ struct ColorbarLayout: Layout {
         place(1, p.low, ideal(subviews, 1))
         place(2, p.high, ideal(subviews, 2))
         place(3, p.unit, ideal(subviews, 3))
-        // A zero too near an end has its tick and no word.
-        place(4, p.zero, Self.writesZero(at: zero) ? ideal(subviews, 4) : .zero)
+        place(4, p.zero ?? .zero, p.zero == nil ? .zero : ideal(subviews, 4))
     }
 }
 
