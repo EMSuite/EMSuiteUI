@@ -43,7 +43,8 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
             GeometryReader { proxy in
                 let safe = proxy.safeAreaInsets
                 let window = CGSize(width: proxy.size.width + safe.leading + safe.trailing, height: proxy.size.height + safe.top + safe.bottom)
-                let situation = PadSituation(window: window, hasResults: content.stage.results != .none, text: PadTextClass(typeSize))
+                let situation = PadSituation(window: window, hasResults: content.stage.results != .none, hasSettings: hasSettings,
+                                             text: PadTextClass(typeSize))
                 let isOpen = state.showsTray(in: situation)
                 parts(layout: layout(window: window, safe: safe, situation: situation), situation: situation, safeTop: safe.top,
                       moment: PadTrayHeights.Moment(step: content.step.wrappedValue, document: content.document?.name, width: window.width,
@@ -74,7 +75,9 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
         // Kept free for the step as it opened, and drawn as high as it is now needed.
         input.restingLineHeight = restingLine(width: window.width, text: situation.text, hasVerb: startsWithVerb)
         input.lineHeight = max(heights.line, restingLine(width: window.width, text: situation.text, hasVerb: heights.lineHasVerb ?? startsWithVerb))
-        input.trayBodyHeight = heights.body(tab: tab, results: content.stage.results, hasTabs: situation.hasTabs)
+        // The words of a tab are as large as the verb's.
+        input.tabsHeight = !situation.hasTabs ? 0 : situation.text == .accessibility ? PadTrayHeights.largeTabs(row: verbRow) : PadTrayHeights.tabs
+        input.trayBodyHeight = heights.body(tab: tab, results: content.stage.results, tabs: input.tabsHeight)
         input.hasKey = content.stage.hasColourKey && !content.stage.panes.isEmpty
         input.zoomButtons = zoomButtons
         return PadFrameLayout(input)
@@ -86,6 +89,8 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
         return PadTrayHeights.restingLine(width: width, text: text, words: isLarge ? min(48, titleRow) : titleRow + 1 + detailRow,
                                           verb: isStacked && hasVerb ? max(PadMetrics.target, min(40, verbRow) + 2 * PadTrayHeights.verbPadding) : nil)
     }
+
+    private var hasSettings: Bool { content.stage.hasSettings ?? (content.document != nil || !content.stage.panes.isEmpty) }
 
     private var isSwappable: Bool { PadFrameState.swappable(content.stage.panes.map(\.picture)) != nil }
 

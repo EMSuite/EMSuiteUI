@@ -311,12 +311,13 @@ public nonisolated enum PadPictureLayout {
         }
 
         let numbers = numbers(on: slots, keyed: keyed, isZoomed: true, in: layout)
-        func isClear(_ place: CGRect, of pictures: [PadPictureSlot]) -> Bool {
-            !(numbers + pictures.map(\.fit)).contains { $0.intersects(place) }
+        /// Off the numbers, and `distance` off the pictures.
+        func isClear(_ place: CGRect, of pictures: [PadPictureSlot], by distance: CGFloat = 0) -> Bool {
+            !numbers.contains { $0.intersects(place) } && !pictures.contains { $0.fit.intersects(place.insetBy(dx: -distance, dy: -distance)) }
         }
         func inRow() -> Arrangement {
             let row = CGRect(x: corner.minX, y: free.maxY - buttons.height, width: buttons.width, height: buttons.height)
-            return arranged(Self.slots(pictures, keyed: keyed, in: layout.withFree(to: row.minY - edge)), row, isRow: true)
+            return arranged(Self.slots(pictures, keyed: keyed, in: layout.withFree(to: row.minY - gap)), row, isRow: true)
         }
         if let held, held.isRow { return inRow() }
         if let held {
@@ -324,13 +325,16 @@ public nonisolated enum PadPictureLayout {
             return arranged(slots, nearest(to: held.rect, clearOf: Self.numbers(on: slots, keyed: keyed, isZoomed: false, in: layout), in: free))
         }
         if !slots.contains(where: { $0.kind == .spectrum }) {
-            if isClear(corner, of: slots) { return arranged(slots, corner) }
+            // At the area's very edge where that keeps them off a picture that ends just beside them.
+            let ends = [corner, corner.offsetBy(dx: min(edge, max(0, free.maxX - corner.maxX)), dy: 0)]
+            if let place = ends.first(where: { isClear($0, of: slots, by: gap) }) { return arranged(slots, place) }
             let other = inRow()
             let isCheap = zip(other.slots, slots).allSatisfy { new, old in
                 let share = old.id == main.id ? PadMetrics.zoomRowLeastShare : PadMetrics.zoomRowLeastSecondShare
                 return new.fit.width >= share * old.fit.width && new.fit.height >= share * old.fit.height
             }
             if isCheap { return other }
+            if let place = ends.last, isClear(place, of: slots) { return arranged(slots, place) }
         }
         guard slots.count > 1 else {
             // Not half on the picture's edge: a picture that ends under them has them in its own corner.

@@ -73,11 +73,17 @@ struct PadTray<Results: View, Settings: View>: View {
     private var content: some View {
         VStack(spacing: 0) {
             if situation.hasTabs {
-                SegmentedPicker(label: "Tray", items: [(PadTrayTab.results, .title("Results")), (.settings, .title("Settings"))], selection: tab)
-                    .environment(\.roomyControls, true)
-                    .accessibilityIdentifier(identifiers.trayTabs)
-                    .padding(.horizontal, 16)
-                    .frame(height: PadTrayHeights.tabs, alignment: .top)
+                Group {
+                    if situation.text == .accessibility {
+                        PadLargeTabs(tab: tab)
+                    } else {
+                        SegmentedPicker(label: "Tray", items: PadTrayTab.allCases.map { ($0, .title($0.title)) }, selection: tab)
+                            .environment(\.roomyControls, true)
+                    }
+                }
+                .accessibilityIdentifier(identifiers.trayTabs)
+                .padding(.horizontal, 16)
+                .frame(height: layout.tabsHeight, alignment: .top)
             }
             switch state.tab(in: situation) {
             case .settings:
@@ -88,7 +94,7 @@ struct PadTray<Results: View, Settings: View>: View {
                 // The words over a plot can take all the room at the largest text: the plot keeps its least height, and the two scroll. One
                 // tree for every text size, so the plot keeps what a person did in it.
                 ScrollView(.vertical) {
-                    PadFillingLayout(height: layout.plotHeight(hasTabs: situation.hasTabs)) {
+                    PadFillingLayout(height: layout.plotHeight) {
                         VStack(spacing: 0) { if let hiddenDetail { PadSentenceDetail(detail: hiddenDetail).padding(.bottom, 8) } }
                         // One view, however many the app gives.
                         VStack(alignment: .leading, spacing: 8) { results }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -132,6 +138,38 @@ struct PadTray<Results: View, Settings: View>: View {
     /// A height that is known only now that its content is there: the opening tray goes on to it instead of jumping.
     private func settle(_ measured: PadMeasured, of tab: PadTrayTab) {
         withAnimation(motion) { heights.measure(measured.height, of: tab, at: measured.moment) }
+    }
+}
+
+/// The tray's tabs at the accessibility sizes, where the system's segmented control keeps its small words. Side by side in every window: the words
+/// shrink a little in the narrowest, which still leaves them larger than the smallest of these sizes, and a second row would take the
+/// height of the results.
+private struct PadLargeTabs: View {
+    @Binding var tab: PadTrayTab
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(PadTrayTab.allCases) { item in
+                let shape = RoundedRectangle(cornerRadius: 14, style: .continuous), isShown = item == tab
+                Button { tab = item } label: {
+                    Text(verbatim: item.title)
+                        .font(.body.weight(isShown ? .semibold : .regular))
+                        .dynamicTypeSize(...PadLook.largestTitle)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .padding(.horizontal, 10)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(.primary.opacity(isShown ? 0.16 : 0.05), in: shape)
+                        .contentShape(shape)
+                }
+                .buttonStyle(.plain)
+                .padPointer()
+                .accessibilityAddTraits(isShown ? .isSelected : [])
+            }
+        }
+        .padding(.bottom, PadTrayHeights.tabGap)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Tray")
     }
 }
 

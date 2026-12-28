@@ -138,6 +138,8 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         public var restingLineHeight = PadMetrics.lineHeight
         /// The natural height of what the open tray shows under its line; nil takes all it may have (a plot).
         public var trayBodyHeight: CGFloat?
+        /// The tray's two tabs with the gap under them; zero without them.
+        public var tabsHeight: CGFloat = 0
         /// Whether a colour key stands above the picture.
         public var hasKey = false
         /// The size of the zoom buttons, which share a narrow window's tool row where both fit; zero without any.
@@ -162,6 +164,8 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
     /// The closed tray's height, which is the bottom line's, and the open one's: the two ends of a drag on the line.
     public let closedTrayHeight: CGFloat
     public let openTrayHeight: CGFloat
+    /// What the tabs take of the open tray.
+    let tabsHeight: CGFloat
     /// The settings panel; nil while it is closed, makes room for the tray, or the settings are in the tray.
     public let settings: CGRect?
     /// The part of the window no glass covers: the fitted picture stands in it.
@@ -202,7 +206,7 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         let line = max(PadMetrics.lineHeight, input.lineHeight), restingLine = max(PadMetrics.lineHeight, input.restingLineHeight)
         // A line that has become lower (its verb is gone) leaves the tools and an open tray where they are.
         let keptLine = max(line, restingLine)
-        let leastBody = placement == .tray ? PadMetrics.leastTrayBodyWithTabs : PadMetrics.leastTrayBody
+        let leastBody = placement == .tray ? PadMetrics.leastTrayBodyWithTabs + max(0, input.tabsHeight - PadTrayHeights.tabs) : PadMetrics.leastTrayBody
         // In a low window the open tray takes the tool row's place, before the picture gives up more than its least height.
         let isRowHidden = axis == .row && input.isTrayOpen
             && bottom - top - 2 * PadMetrics.gap - PadMetrics.toolRowHeight - 2 * PadMetrics.stripPadding - (input.hasKey ? PadMetrics.keyHeight : 0)
@@ -237,6 +241,7 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         self.openLineHeight = keptLine
         self.closedTrayHeight = line
         self.openTrayHeight = open
+        self.tabsHeight = input.tabsHeight
         self.free = free
         self.glassBottom = min(free.maxY, lineTop - PadMetrics.gap - rowHeight)
         self.key = input.hasKey ? CGRect(x: free.minX, y: top, width: free.width, height: PadMetrics.keyHeight) : nil
@@ -266,9 +271,7 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
     func lineHeight(inTray height: CGFloat) -> CGFloat { min(openLineHeight, max(closedTrayHeight, height)) }
 
     /// What the open tray has under its line, its tabs and over its lower margin.
-    func plotHeight(hasTabs: Bool) -> CGFloat {
-        max(0, openTrayHeight - openLineHeight - (hasTabs ? PadTrayHeights.tabs : 0) - PadTrayHeights.bottomPadding)
-    }
+    var plotHeight: CGFloat { max(0, openTrayHeight - openLineHeight - tabsHeight - PadTrayHeights.bottomPadding) }
 
     /// Whether the zoom buttons have a place off the other controls. In the very lowest windows an open tray, or a line that has grown, leaves
     /// the pictures less than their height; two fingers still zoom there.

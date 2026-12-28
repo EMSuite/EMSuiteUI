@@ -254,6 +254,26 @@ nonisolated final class PadFrameStateTests: XCTestCase {
         XCTAssertFalse(PadTopRow.showsSteps(window: 1376, steps: 0, name: 100), "not measured yet")
     }
 
+    /// A start page has nothing to set and no results: no window's line can be opened there, and Settings does nothing.
+    @MainActor func testAStepWithoutSettingsPromisesNone() {
+        for window in [CGSize(width: 375, height: 667), CGSize(width: 834, height: 1210), CGSize(width: 1376, height: 1032)] {
+            let state = PadFrameState(), start = PadSituation(window: window, hasResults: false, hasSettings: false)
+            XCTAssertFalse(start.canOpenTray)
+            XCTAssertFalse(state.showsSettings(in: start))
+            state.pressSettings(in: start)
+            state.toggleTray(in: start)
+            XCTAssertFalse(state.showsTray(in: start))
+            XCTAssertFalse(state.showsTray(in: PadSituation(window: window, hasResults: true)), "nothing opens by itself with the file")
+            // With results the tray opens, and has no tabs to choose from.
+            let results = PadSituation(window: window, hasResults: true, hasSettings: false)
+            state.toggleTray(in: results)
+            XCTAssertTrue(state.showsTray(in: results))
+            XCTAssertFalse(results.hasTabs)
+            state.show(.settings)
+            XCTAssertEqual(state.tab(in: results), .results)
+        }
+    }
+
     @MainActor func testRedoLeavesTheNarrowTopRow() {
         XCTAssertTrue(PadTopRow.showsRedo(window: 700, canRedo: false, stepsAreMenu: true))
         XCTAssertFalse(PadTopRow.showsRedo(window: 699, canRedo: false, stepsAreMenu: true))

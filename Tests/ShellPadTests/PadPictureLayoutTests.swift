@@ -474,7 +474,8 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
                     if pictures.count == 1 {
                         let couldHold = slots[0].fit.width >= buttons.width + 20 && slots[0].fit.height >= 130
                         XCTAssertTrue(!couldHold || slots[0].fit.holds(place) || place.isApart(from: slots[0].fit), "\(window) \(trayOpen) \(slots[0].fit) \(place)")
-                        XCTAssertTrue(place.maxX == layout.free.maxX - 10 || abs(place.maxX - slots[0].fit.maxX + 10) < 1e-6)
+                        // Ten points further right where they would touch a picture that ends beside them.
+                        XCTAssertTrue([0, 10].contains(layout.free.maxX - place.maxX) || abs(place.maxX - slots[0].fit.maxX + 10) < 1e-6)
                     }
                     if pictures.count > 1, slots[0].fit.height < 130, layout.free.height >= 180 { XCTAssertTrue(place.isApart(from: slots[0].fit), "\(window) \(pictures[0].id)") }
                     // Or in the row that was made for them, and on no picture.
@@ -499,7 +500,7 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
                     let alone = PadPictureLayout.arrange(step, buttons: .zero, in: layout).slots
                     XCTAssertEqual(alone, PadPictureLayout.slots(step, in: layout), "no buttons take no room: \(what)")
                     for (slot, before) in zip(arrangement.slots, alone) {
-                        XCTAssertTrue(arrangement.zoomButtons.isApart(from: slot.fit), what)
+                        XCTAssertTrue(arrangement.zoomButtons.insetBy(dx: -11.99, dy: -11.99).isApart(from: slot.fit), what)
                         XCTAssertGreaterThanOrEqual(slot.fit.width, (slot.id == step[0].id ? 0.9 : 0.75) * before.fit.width, what)
                     }
                 }

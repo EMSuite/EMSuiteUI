@@ -38,6 +38,8 @@ public struct PadStage<ToolID: Hashable> {
     /// Whether the step has a colour key, which stands above the main picture.
     public var hasColourKey: Bool
     public var results: PadResults
+    /// Whether the step has settings; nil for a step that has them once a file or a picture is there. Without any, the Settings button is off.
+    public var hasSettings: Bool?
 
     public init(panes: [PadPane], tools: [PictureTool<ToolID>], tool: Binding<ToolID>, hasColourKey: Bool = false, results: PadResults = .none) {
         self.panes = panes
