@@ -25,6 +25,18 @@ elsewhere). A picture that is new or differs from its reference fails the test; 
 commit it beside the test (from that branch: `git fetch origin pr-pictures` and `git checkout FETCH_HEAD -- <PR>/snapshots`,
 moved into `__Snapshots__/`). A deliberate change replaces the reference in the same PR.
 
+On iPad a test keeps a picture of its own beside the Mac's, `<name>.ipad.<light|dark>.png`, drawn in the iPad Simulator:
+
+```bash
+TEST_RUNNER_SNAPSHOTS=1 TEST_RUNNER_SNAPSHOT_ARTIFACTS=/tmp/snapshots xcodebuild test -scheme MacEMUI-Package \
+  -destination 'platform=iOS Simulator,name=<an iPad>' -only-testing:ShellPhaseViewsTests
+```
+
+`ShellSnapshotTestingTests` checks the drawing and the comparison themselves, on both, and needs no `SNAPSHOTS`.
+
+A picture narrower than 600 points has the compact width class; `.dynamicTypeSize(.accessibility5)` on the view gives the
+largest text. In a package's tests blur, glass and Metal views are left out of the picture; in an app's tests they are drawn.
+
 ## Scope
 
 EMSuiteUI is the window shell, controls and Metal image view that two apps share. A helper only one app uses belongs in

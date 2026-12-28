@@ -10,7 +10,11 @@
 //        `CrystalInteraction.still` draws the same picture with no gestures and no focus: the thumbnail of the Add Phase sheet.
 //
 
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import RealityKit
 import simd
 import SwiftUI
@@ -125,9 +129,13 @@ public struct CrystalView: View {
         let scene = scene, orientation = shown, cell = showsUnitCell
         Task {
             guard let image = await CrystalSnapshot.image(scene, orientation: orientation, showsUnitCell: cell, pixels: 2048) else { return }
+            #if os(macOS)
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
             pasteboard.writeObjects([NSImage(cgImage: image, size: NSSize(width: image.width / 2, height: image.height / 2))])
+            #else
+            UIPasteboard.general.image = UIImage(cgImage: image, scale: 2, orientation: .up)
+            #endif
         }
     }
 
@@ -152,6 +160,9 @@ private struct CrystalStage: View {
 
     var body: some View {
         RealityView { content in
+            #if !os(macOS)
+            content.camera = .virtual   // iPadOS shows the device's camera behind the scene otherwise, and asks for it
+            #endif
             content.add(holder.anchor)
             holder.rebuild(scene, showsUnitCell: showsUnitCell, increasedContrast: increasedContrast, aspect: aspect)
             holder.turn(orientation, dragging: true, reduceMotion: reduceMotion)
@@ -224,12 +235,22 @@ private struct CrystalInteractionModifier: ViewModifier {
     let copyImage: () -> Void
     let returnToZoneAxis: (() -> Void)?
 
+    /// Whether ⌥ is held, which makes a drag rotate in the plane. iPad has no such reading outside an event; there the arrow keys and
+    /// the VoiceOver actions rotate until the turn with two fingers (#294).
+    private static var optionIsHeld: Bool {
+        #if os(macOS)
+        NSEvent.modifierFlags.contains(.option)
+        #else
+        false
+        #endif
+    }
+
     func body(content: Content) -> some View {
         if enabled {
             content
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 1)
-                    .onChanged { drag($0.translation, NSEvent.modifierFlags.contains(.option)) }
+                    .onChanged { drag($0.translation, Self.optionIsHeld) }
                     .onEnded { _ in dragEnded() })
                 .focusable()
                 .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
