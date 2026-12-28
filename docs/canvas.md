@@ -34,6 +34,10 @@ the loupe stay. Both are in the view's points, and nil means the whole view.
 | `outline` | its vertices | a freehand way round; closed, and thinned to a few vertices (below) |
 | `angle` | first end, vertex, second end | a drag to the vertex, then a tap or a second drag. Until then the mark has two points |
 
+A line can have a `width` in image pixels: the strip its profile averages over, half to each side. The canvas draws the strip's edges, which
+move apart with the zoom, and leaves the inside free. The strip is no grip, and a text stands beside it, not in it. The app sets the width;
+a new line has none.
+
 A freehand outline keeps only the vertices it needs to stay within 1.5 pt of the way drawn, so that they serve as handles. Its sides then
 move outward until it encloses the area that was drawn: for circles and ellipses of 10 to 200 pt radius the area is right to 0.5 %.
 

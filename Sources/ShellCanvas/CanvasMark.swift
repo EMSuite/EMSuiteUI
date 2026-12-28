@@ -21,11 +21,25 @@ public nonisolated struct CanvasMark: Identifiable, Equatable, Sendable, Codable
     /// Image pixels: a spot's one point, a line's two ends, two opposite corners of a rectangle or of an ellipse's frame, an outline's vertices,
     /// an angle's first end, its vertex and its second end. An angle still being drawn has only the first two.
     public var points: [CGPoint]
+    /// How wide the strip is that a line's profile averages over, in image pixels; nil or 1: the line alone. Other shapes ignore it. The
+    /// strip is only shown: a touch takes the line by its ends and its middle as before.
+    public var width: CGFloat?
 
-    public init(id: UUID = UUID(), shape: CanvasShape, points: [CGPoint]) {
+    public init(id: UUID = UUID(), shape: CanvasShape, points: [CGPoint], width: CGFloat? = nil) {
         self.id = id
         self.shape = shape
         self.points = points
+        self.width = width
+    }
+
+    /// The strip's four corners, half its width to each side of the line; nil for a line without one.
+    public var strip: [CGPoint]? {
+        guard shape == .line, points.count == 2, let width, width > 1 else { return nil }
+        let (a, b) = (points[0], points[1])
+        let length = hypot(b.x - a.x, b.y - a.y)
+        guard length > 0 else { return nil }
+        let (x, y) = ((a.y - b.y) / length * width / 2, (b.x - a.x) / length * width / 2)
+        return [CGPoint(x: a.x + x, y: a.y + y), CGPoint(x: b.x + x, y: b.y + y), CGPoint(x: b.x - x, y: b.y - y), CGPoint(x: a.x - x, y: a.y - y)]
     }
 
     /// The frame of all points.

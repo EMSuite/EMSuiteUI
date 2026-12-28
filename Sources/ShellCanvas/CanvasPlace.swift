@@ -40,7 +40,9 @@ nonisolated enum CanvasPlace {
             centers = [CGPoint(x: frame.midX + aside, y: frame.midY), CGPoint(x: frame.midX - aside, y: frame.midY), below, above]
         case .line where points.count == 2:
             let middle = CGPoint(x: frame.midX, y: frame.midY), way = normal(points[0], points[1])
-            centers = [away(from: middle, along: way, size), away(from: middle, along: CGVector(dx: -way.dx, dy: -way.dy), size)]
+            let half = mark.strip == nil ? 0 : (mark.width ?? 0) / 2 * geometry.pointsPerPixel
+            func beside(_ way: CGVector) -> CGPoint { away(from: CGPoint(x: middle.x + way.dx * half, y: middle.y + way.dy * half), along: way, size) }
+            centers = [beside(way), beside(CGVector(dx: -way.dx, dy: -way.dy))]
         case .angle where points.count >= 2:
             let vertex = points[1], down = CGVector(dx: 0, dy: 1), up = CGVector(dx: 0, dy: -1)
             let arms = [points[0]] + points.dropFirst(2)
@@ -71,6 +73,7 @@ nonisolated enum CanvasPlace {
 
     private static func lines(_ mark: CanvasMark, _ points: [CGPoint], _ geometry: CanvasGeometry) -> Lines {
         let handles = mark.handles.map(geometry.point(ofPixel:))
+        if let strip = mark.strip?.map(geometry.point(ofPixel:)) { return Lines(path: points + strip + [strip[0]], handles: handles) }
         switch mark.shape {
         case .spot, .line, .angle: return Lines(path: points, handles: handles)
         case .rectangle, .ellipse, .outline: return Lines(path: handles + handles.prefix(1), handles: handles)

@@ -197,6 +197,8 @@ struct CanvasMarks: View {
         Canvas { context, _ in
             for mark in marks {
                 let selected = mark.id == selection
+                // Its edges alone, thin and faint: what the profile averages stays to be seen.
+                if let strip = Self.strip(of: mark, in: geometry) { context.strokeOnPicture(strip, with: color.opacity(0.7), width: 0.75) }
                 context.strokeOnPicture(Self.path(of: mark, in: geometry), with: color,
                                         width: selected ? PictureLook.selectedMarkWidth : PictureLook.markWidth)
                 guard selected, mark.shape != .spot else { continue }
@@ -217,6 +219,11 @@ struct CanvasMarks: View {
         }
         .pictureMarks()
         .allowsHitTesting(false)
+    }
+
+    /// The outline of the strip a line's profile averages over: it grows with the zoom, its edges do not.
+    nonisolated static func strip(of mark: CanvasMark, in geometry: CanvasGeometry) -> Path? {
+        mark.strip.map { corners in Path { $0.addLines(corners.map(geometry.point(ofPixel:))); $0.closeSubpath() } }
     }
 
     nonisolated static func path(of mark: CanvasMark, in geometry: CanvasGeometry) -> Path {
