@@ -1,5 +1,10 @@
 import SwiftUI
 import XCTest
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 @testable import ShellLayout
 
 /// The science keeps its place and the column's width, whatever the strip below it says (#330): with a long status line the canvas moved right and the
