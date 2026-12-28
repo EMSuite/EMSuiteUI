@@ -354,7 +354,9 @@ public final class EDXSession {
         if self.source != nil { onWillReplace?() }
         let chain = start(on: source, restoring: work())
         onBind?(source)
-        return bindTask ?? chain   // `onBind` may have started the room over (`restore`): the caller waits for that start, not the one it replaced
+        // A `restore` called in `onBind` itself has started the room over: the caller waits for that start, not for the one it replaced. A
+        // `restore` called later has a task of its own to wait for.
+        return bindTask ?? chain
     }
 
     /// Starts the room over on the image it has, with `work` (`bind(_:restoring:)`): `EDXSession.work` answers with it from this call on, and

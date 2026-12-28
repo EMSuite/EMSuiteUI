@@ -388,7 +388,7 @@ nonisolated final class EDXWorkTests: XCTestCase {
 
     /// The app hears of each image once the room is on it, and gives its work back at once: `work` answers with it before the task has
     /// ended, so what the app writes meanwhile is not the empty room. A restore is no other image. Mutations: `onBind` called before the
-    /// room has begun, or by a restore too; the work set only when the task runs.
+    /// room has begun, or by a restore too; the work set only when the task runs; `bind` answering with the start that was replaced.
     @MainActor func testTheAppHearsOfTheImageAndGivesItsWork() async throws {
         let first = await openRoom()
         first.toggle("Cu")
@@ -404,9 +404,10 @@ nonisolated final class EDXWorkTests: XCTestCase {
             restoring = session.restore(work, on: source)
             XCTAssertEqual(session.work, work)
         }
-        await session.bind(EDXSessionTests.source()).value
-        XCTAssertFalse(session.spectrumCounts.isEmpty, "the task of the open ends with the restored room's spectrum, not with the start it replaced")
-        await restoring?.value
+        let opening = session.bind(EDXSessionTests.source())
+        XCTAssertEqual(opening, restoring, "the caller of the open waits for the restored room, not for the start it replaced")
+        await opening.value
+        XCTAssertFalse(session.spectrumCounts.isEmpty)
         await session.settled()
         XCTAssertEqual(bound, 1)
         XCTAssertEqual(session.work, work)
