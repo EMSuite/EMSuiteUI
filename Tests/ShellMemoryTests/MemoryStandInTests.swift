@@ -48,22 +48,29 @@ import Metal
     }
 
     #if !os(iOS)   // each in a process of its own, which iPadOS does not allow
-    /// Memory that is written, and read once at the end: a release build leaves out writing that nobody reads.
-    nonisolated static func written(_ bytes: Int) -> UnsafeMutableRawPointer {
-        let memory = UnsafeMutableRawPointer.allocate(byteCount: bytes, alignment: 16384)
-        memset(memory, 1, bytes)
+    /// Memory that is really written. Not a Swift array: a release build knows that nobody else sees that memory and leaves the writing out
+    /// (Swift 6.3: 0 MB taken instead of 256).
+    nonisolated static func written(_ bytes: Int) throws -> ScanMemory {
+        let memory = try #require(ScanMemory(count: bytes))
+        memset(memory.bytes.baseAddress!, 1, bytes)
         return memory
     }
+
+    /// For the messages of a failure: "512 MB".
+    nonisolated static func megabytes(_ bytes: Int) -> String { "\(bytes / 1_000_000) MB" }
 
     @Test func theFootprintFollowsMemoryThatIsWritten() async {
         await #expect(processExitsWith: .success) {
             let before = SystemMemory.reading()
-            let memory = Self.written(256 << 20)
-            let after = SystemMemory.reading()
-            let one = memory.load(fromByteOffset: 1 << 20, as: UInt8.self)
-            #expect(before.footprint > 0 && before.freeAddresses > 0)
-            #expect(after.footprint - before.footprint > (240 + Int(one)) << 20)
-            #expect(after.peak >= after.footprint)
+            var memory: ScanMemory? = try Self.written(256 << 20)
+            let after = withExtendedLifetime(memory) { SystemMemory.reading() }
+            memory = nil
+            let last = SystemMemory.reading()
+            let numbers = "before \(before), with 256 MB written \(after), given back \(last)"
+            #expect(before.footprint > 0 && before.freeAddresses > 0, "\(numbers)")
+            #expect(after.footprint - before.footprint > 240 << 20, "\(numbers)")
+            #expect(after.peak >= after.footprint, "\(numbers)")
+            #expect(after.footprint - last.footprint > 240 << 20, "\(numbers)")
         }
     }
 
@@ -71,17 +78,19 @@ import Metal
     @Test func whatIsGivenBackLeavesTheFootprint() async {
         await #expect(processExitsWith: .success) { @MainActor in
             final class Cache {
-                var numbers = [Float](repeating: 1, count: 125_000_000)
+                var memory: ScanMemory?
             }
             let cache = Cache(), relief = MemoryRelief()
             relief.add(cache) { cache in
-                defer { cache.numbers = [] }
-                return cache.numbers.count * 4
+                defer { cache.memory = nil }
+                return cache.memory?.bytes.count ?? 0
             }
+            cache.memory = try Self.written(500_000_000)
             let full = SystemMemory.reading().footprint
-            #expect(full > 450_000_000)
-            #expect(relief.giveBack() == 500_000_000)
-            #expect(SystemMemory.reading().footprint < full - 400_000_000)
+            #expect(full > 450_000_000, "\(Self.megabytes(full))")
+            let given = relief.giveBack(), after = SystemMemory.reading().footprint
+            #expect(given == 500_000_000)
+            #expect(after < full - 400_000_000, "\(Self.megabytes(full)) before, \(Self.megabytes(after)) after")
         }
     }
 
@@ -90,9 +99,10 @@ import Metal
         await #expect(processExitsWith: .signal(SIGKILL)) {
             let standIn = MemoryStandIn(memory: SystemMemory.reading().footprint + (128 << 20), addresses: gib)
             await SystemMemory.start(relief: MemoryRelief(), standIn: standIn)
-            let memory = Self.written(512 << 20)
+            let memory = try Self.written(512 << 20)
             try await Task.sleep(for: .seconds(20))
-            print(memory.load(fromByteOffset: 1 << 20, as: UInt8.self))
+            Issue.record("alive after 20 s with \(SystemMemory.reading()) and a limit of \(Self.megabytes(standIn.memory))")
+            _ = memory.bytes[0]
         }
     }
 
@@ -100,24 +110,23 @@ import Metal
     @Test func aProcessThatGivesItsCacheBackLives() async {
         await #expect(processExitsWith: .success) { @MainActor in
             final class Pieces {
-                var all: [UnsafeMutableRawPointer] = []
+                var all: [ScanMemory] = []
             }
             let relief = MemoryRelief(), cache = Pieces()
             relief.add(cache) { cache in
                 defer { cache.all = [] }
-                cache.all.forEach { $0.deallocate() }
                 return cache.all.count * (8 << 20)
             }
             let limit = SystemMemory.reading().footprint + (800 << 20)
             SystemMemory.watch(limit: limit, relief: relief)
-            for _ in 0..<70 { cache.all.append(Self.written(8 << 20)) }
+            for _ in 0..<70 { cache.all.append(try Self.written(8 << 20)) }
             var most = 0
             for _ in 0..<60 where !cache.all.isEmpty {
-                cache.all.append(Self.written(8 << 20))
+                cache.all.append(try Self.written(8 << 20))
                 most = cache.all.count
                 try await Task.sleep(for: .milliseconds(50))
             }
-            #expect(cache.all.isEmpty, "\(most) pieces of 8 MB and no warning")
+            #expect(cache.all.isEmpty, "\(most) pieces of 8 MB and no warning, \(SystemMemory.reading()) of \(Self.megabytes(limit))")
         }
     }
 
@@ -126,11 +135,12 @@ import Metal
     func aProcessThatTakesTooMuchGraphicsMemoryIsEnded() async {
         await #expect(processExitsWith: .signal(SIGKILL)) {
             let relief = await MemoryRelief()
-            SystemMemory.watch(limit: SystemMemory.reading().footprint + (128 << 20), relief: relief)
+            let limit = SystemMemory.reading().footprint + (128 << 20)
+            SystemMemory.watch(limit: limit, relief: relief)
             let buffer = MTLCreateSystemDefaultDevice()?.makeBuffer(length: 512 << 20, options: .storageModeShared)
             if let buffer { memset(buffer.contents(), 1, buffer.length) }
             try await Task.sleep(for: .seconds(20))
-            print(buffer?.length ?? 0)
+            Issue.record("alive after 20 s with a buffer of \(Self.megabytes(buffer?.length ?? 0)), \(SystemMemory.reading()) and a limit of \(Self.megabytes(limit))")
         }
     }
     #endif

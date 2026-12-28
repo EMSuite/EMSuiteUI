@@ -15,16 +15,15 @@ public final class MemoryRelief {
 
     /// `giveBack` drops what `owner` can make again and returns its bytes. Called in the order added. It must not look through the data
     /// it drops: that brings pages back that the system had put away. The owner is held weakly.
+    ///
+    /// What it drops makes room only if it stops counting: `ScanMemory` does. A large Swift array goes on counting after it is freed.
     public func add<Owner: AnyObject>(_ owner: Owner, giveBack: @escaping @MainActor (Owner) -> Int) {
         owners.append { [weak owner] in owner.map(giveBack) }
     }
 
     /// Asks everyone, forgets those that are gone, and returns the bytes given back.
     @discardableResult
-    public func giveBack() -> Int { emptyCaches().given }
-
-    /// `given` by the owners, and what the system took back at once, `released`: also memory freed earlier that still counted.
-    private func emptyCaches() -> (given: Int, released: Int) {
+    public func giveBack() -> Int {
         var total = 0
         let asked = owners
         owners = []   // an owner may add another while it is asked
@@ -35,10 +34,8 @@ public final class MemoryRelief {
             living.append(owner)
         }
         owners = living + owners
-        return (total, SystemMemory.releaseFreed())
+        return total
     }
-
-    private func makesRoom() -> Bool { emptyCaches() != (0, 0) }
 
     /// Runs `attempt`; if an iPad refuses it for want of free memory, takes the caches back and tries once more. For what the person asked for.
     /// Nothing is given back where it cannot help: when a share is used up, when a file fits on no iPad, on a Mac.
@@ -46,7 +43,7 @@ public final class MemoryRelief {
         do {
             return try attempt()
         } catch {
-            guard error.freeingHelps, makesRoom() else { throw error }
+            guard error.freeingHelps, giveBack() > 0 else { throw error }
             return try attempt()
         }
     }
@@ -59,7 +56,7 @@ public final class MemoryRelief {
             try ledger.open(scan, keeping: keeping, beside: held, gpuLimit: gpuLimit, gpuTileLimit: gpuTileLimit)
         }
         let first = try retrying(attempt)
-        guard keeping == .asked, case .streamed(_, let why?) = first.plan, case .noneFree = why.reason, makesRoom() else { return first }
+        guard keeping == .asked, case .streamed(_, let why?) = first.plan, case .noneFree = why.reason, giveBack() > 0 else { return first }
         return try attempt()
     }
 }

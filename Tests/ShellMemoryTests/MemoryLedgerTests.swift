@@ -28,25 +28,6 @@ import UIKit
         #expect(ledger.budget.free == 4 * gib, "after its end a claim changes nothing")
     }
 
-    /// The tiles of the first pass were freed, but the allocator keeps them and they go on counting.
-    @Test func aSecondPassGetsTheMemoryOfTheFirst() throws {
-        let kept = Mutex(0)
-        let ledger = MemoryLedger {
-            .iPad(capacity: gib, free: gib - (200 << 20) - kept.withLock { $0 }, largestMapping: gib)
-        } releaseFreed: {
-            kept.withLock { kept in
-                defer { kept = 0 }
-                return kept
-            }
-        }
-        let scan = ScanDemand(name: "scan.dm4", keptBytes: 100 * gib, rows: 100, bytesPerRow: 128 << 20)
-        try ledger.claimTiles(of: scan, rows: 1).end()
-        kept.withLock { $0 = 384 << 20 }
-        try ledger.claimTiles(of: scan, rows: 1).end()
-        #expect(kept.withLock { $0 } == 0)
-        #expect(throws: MemoryRefusal.self, "twice the size never fits") { try ledger.claimTiles(of: scan, rows: 2) }
-    }
-
     @Test func aClaimNeverPromisesMoreThanItsSize() throws {
         let ledger = PretendIPad(capacity: 6 * gib, app: 0).ledger
         let claim = try ledger.claim(gib, for: .kept, name: "a", instead: "Bin")
