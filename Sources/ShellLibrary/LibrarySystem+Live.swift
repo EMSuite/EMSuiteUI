@@ -71,7 +71,7 @@ public nonisolated extension LibrarySystem {
         isConnected: { FileManager.default.fileExists(atPath: "/Volumes/\($0)") })
 
     private static var keys: Set<URLResourceKey> {
-        [.isDirectoryKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey, .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
+        [.isDirectoryKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey, .ubiquitousItemDownloadingStatusKey]
     }
 
     private static func facts(of url: URL) throws -> LibraryFacts {
@@ -79,7 +79,8 @@ public nonisolated extension LibrarySystem {
         url.removeAllCachedResourceValues()   // a download that has just ended must not read as still missing
         let values = try url.resourceValues(forKeys: keys)
         let isFolder = values.isDirectory == true && values.isPackage != true
-        let isElsewhere = values.isUbiquitousItem == true && values.ubiquitousItemDownloadingStatus == .notDownloaded
+        // The status alone: a file of another service than iCloud may have one too.
+        let isElsewhere = values.ubiquitousItemDownloadingStatus == .notDownloaded
         return LibraryFacts(isFolder: isFolder, bytes: isFolder ? nil : values.fileSize.map(Int64.init), modified: values.contentModificationDate,
                             isElsewhere: isElsewhere)
     }

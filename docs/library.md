@@ -21,15 +21,21 @@ let library = LibraryModel(
 ```
 
 - One model for the whole app. `LibraryView(model:)` fills the window while nothing is open; `.libraryPanel(isPresented:model:library:)` shows it over a picture.
-- Every way in goes through the model: a drop, Open With, `onOpenURL`: `library.open(urls)`.
+- Every way in goes through the model: a drop, Open With, `onOpenURL`: `library.open(urls)`. Give all files of one choice in one call, or a pair opens as
+  two halves: `onOpenURL` is called once for each file, so the app collects them first (Electron Microscopy Studio's `OpenURLRelay`).
 - `LibraryAccess` is the permission to read. Keep it while the file is open and call `release()` at the close; `library.openFile = nil` goes with it.
 - Throw what a person can read. `LibraryNeedsFolder("…")` makes the row offer Choose Folder; `CancellationError` leaves no message.
 - `setPicture(_:for:)` when a result shows the file better than its first frame. Merlin and EMPAD have no first frame here: give a picture.
-- `.libraryPanel` comes back by itself when a file can't be opened. An app that shows the library otherwise watches `library.timesFailed`.
-- On an iPad the library can't see that a picked `.up1`, `.ebsp` or `.ser` has a map or an `.emi` beside it. Where that matters, throw `LibraryNeedsFolder`.
+- `.libraryPanel` belongs around the picture, not around the page that fills an empty window. It leaves when a file has opened, and comes by itself when
+  one can't be opened or has to be downloaded, and for a dropped folder. An app that shows the library otherwise watches `library.panelWish(for:)`.
+- With several windows, a view under the panel says which one a drop came to: `@Environment(\.libraryWindow) var window`, `library.open(urls, from: window)`.
+  Without it every window's panel follows.
+- On an iPad the library can't see what lies beside a picked file that also opens alone: the map of an `.up1` or `.ebsp`, the `.emi` of a `.ser`, the header
+  with the scan's shape beside an EMPAD `.raw`, a JEOL file's `.asw`. Where that matters, throw `LibraryNeedsFolder`; never guess the shape.
 - An EMPAD `.xml` names its data itself: where the app can't read that file, throw `LibraryNeedsFolder` with both names.
 - A Mac app with several windows (`opensSeveral`) is asked to open a file it shows already; it brings that window to the front.
-- The free space is asked for before a download: `PrivacyInfo.xcprivacy` needs `NSPrivacyAccessedAPICategoryDiskSpace` with reason `E174.1`.
+- `PrivacyInfo.xcprivacy` needs `NSPrivacyAccessedAPICategoryDiskSpace` with the reasons `E174.1` (the room is checked before a download) and `85F4.1` (and
+  shown when it is too little), and `NSPrivacyAccessedAPICategoryFileTimestamp` with `DDA9.1` (a folder shows its files' dates).
 - The Mac's Open Recent list is taken over once with `recents.adopt(_:)`.
 - An iPad app needs `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace` in its Info.plist, or files opened from Files are copies.
 
@@ -40,7 +46,9 @@ let library = LibraryModel(
 - An iPad app may read the picked file and nothing beside it. For half a pair the row names the other file and asks
   for the folder, which is remembered; if the file is not in it, the row says so.
 - A file that is not on the device is downloaded before the app sees it, after a look at the free space. Stop is in its row.
-- One file opens at a time. What is still on its way when another is chosen is stopped.
+- One file opens at a time. What is still on its way when another is chosen is stopped. After Stop the row is what it was before.
+- Files picked together stand in the list before the first one opens. The parts of one save are one row, whichever of them were picked.
+- A Merlin save in several files is recognized as FormatoKit's `MerlinSet` reads it: `default1.mib`, `default2.mib` beside `default.hdr`, without a `default.mib`.
 - A file that is gone keeps its row, with Find and Remove. The library never deletes a file; it removes its own small pictures with their rows.
 - 100 files and 12 folders are remembered; of many files picked at once, the first opens and 50 wait in the list; a folder shows 2000 entries.
 

@@ -24,6 +24,8 @@ public nonisolated enum LibraryProblem: Error, Hashable, Sendable {
     case notDownloaded(String)
     /// The app's reader refused it, in its own words.
     case refused(String)
+    /// The app's reader refused the file that Find brought: another one may be the right one.
+    case notTheFile(String)
 
     public var sentence: String {
         switch self {
@@ -31,7 +33,8 @@ public nonisolated enum LibraryProblem: Error, Hashable, Sendable {
         case .inTrash: LibraryWords.inTrash
         case .notConnected(let volume): LibraryWords.notConnected(volume: volume)
         case .notReadable: LibraryWords.notReadable
-        case .needsFolder(let sentence), .incomplete(let sentence), .notDownloaded(let sentence), .refused(let sentence): sentence
+        case .needsFolder(let sentence), .incomplete(let sentence), .notDownloaded(let sentence), .refused(let sentence),
+             .notTheFile(let sentence): sentence
         }
     }
 
@@ -40,7 +43,7 @@ public nonisolated enum LibraryProblem: Error, Hashable, Sendable {
 
     public var remedy: Remedy {
         switch self {
-        case .gone, .inTrash, .notReadable: .find
+        case .gone, .inTrash, .notReadable, .notTheFile: .find
         case .needsFolder: .chooseFolder
         case .notConnected, .incomplete, .notDownloaded, .refused: .tryAgain
         }
@@ -61,7 +64,8 @@ nonisolated struct LibraryDoor: Sendable {
         var bytesToLoad: Int64?
     }
 
-    /// More files than this are reached again through their folder, not one by one.
+    /// More files than this are reached again through their folder, not one by one. Up to here each has its own bookmark, also when its folder
+    /// is remembered: the folder may leave the list before the file does.
     static let partnerBookmarkLimit = 100
 
     // MARK: Picked files
@@ -70,11 +74,11 @@ nonisolated struct LibraryDoor: Sendable {
     @concurrent
     func reach(_ pick: LibraryPick, folders: [LibraryFolder], id: UUID = UUID(), opened: Date? = nil) async throws -> Reached {
         let scopes = LibraryScopes(system)
-        let hasFolder = holdFolders(around: [pick.url], of: folders, in: scopes)
+        holdFolders(around: [pick.url], of: folders, in: scopes)
         for url in pick.all { scopes.hold(url) }
         let whole = try complete(pick)
         let stored = LibraryFile(id: id, path: LibraryPath.stored(whole.url.path(percentEncoded: false), home: system.home), bookmark: nil, opened: opened)
-        return try reached(whole, file: stored, scopes: scopes, renew: true, hasFolder: hasFolder)
+        return try reached(whole, file: stored, scopes: scopes, renew: true)
     }
 
     // MARK: Rows of the library
@@ -84,7 +88,7 @@ nonisolated struct LibraryDoor: Sendable {
         let scopes = LibraryScopes(system)
         let old = URL(fileURLWithPath: LibraryPath.full(file.path, home: system.home))
         var isStale = file.bookmark == nil
-        let url: URL
+        var url: URL
         if let resolved = file.bookmark.flatMap({ try? system.resolve($0) }) {
             url = resolved.url
             isStale = isStale || resolved.isStale
@@ -95,10 +99,15 @@ nonisolated struct LibraryDoor: Sendable {
         }
         // A folder that was renamed has its files along: they are elsewhere now, and it is not where the list says.
         let hasMoved = stored(url) != file.path
-        let hasFolder = holdFolders(around: [old, url], of: folders, in: scopes, evenMoved: hasMoved)
+        holdFolders(around: [old, url], of: folders, in: scopes, evenMoved: hasMoved)
         scopes.hold(url)
+        if LibraryPath.isInTrash(url.path(percentEncoded: false)) {
+            // Saved again under its name, and the old one thrown away: the new one is meant.
+            guard canUse(old) else { throw LibraryProblem.inTrash }
+            url = old
+            isStale = true
+        }
         let path = url.path(percentEncoded: false)
-        guard !LibraryPath.isInTrash(path) else { throw LibraryProblem.inTrash }
         guard (try? system.facts(url)) != nil else {
             if let volume = LibraryPath.volume(of: path), !system.isConnected(volume) { throw LibraryProblem.notConnected(volume) }
             throw LibraryProblem.gone
@@ -113,25 +122,30 @@ nonisolated struct LibraryDoor: Sendable {
                 isStale = isStale || resolved.isStale
             }
             scopes.hold(there)
-            if canUse(there) { pick.partners.append(there) } else { pick.missing.append(LibraryPath.name(partner.path)) }
+            if canUse(there) {
+                pick.partners.append(there)
+            } else if !opensWithout(there, lead: url) {
+                pick.missing.append(LibraryPath.name(partner.path))
+            }
         }
-        return try reached(try complete(pick), file: file, scopes: scopes, renew: isStale, hasFolder: hasFolder)
+        return try reached(try complete(pick), file: file, scopes: scopes, renew: isStale)
     }
 
     // MARK: The parts of both
 
-    /// Begins the access of every remembered folder around one of `urls`; true when one of them is held. A folder that is not around them by
-    /// its remembered path is asked where it is now only with `evenMoved`: each asking may wait for a disk.
-    private func holdFolders(around urls: [URL], of folders: [LibraryFolder], in scopes: LibraryScopes, evenMoved: Bool = false) -> Bool {
+    private func opensWithout(_ partner: URL, lead: URL) -> Bool {
+        sets.contains { $0.opens(lead.pathExtension.lowercased(), without: partner.pathExtension.lowercased()) }
+    }
+
+    /// Begins the access of every remembered folder around one of `urls`. A folder that is not around them by its remembered path is asked
+    /// where it is now only with `evenMoved`: each asking may wait for a disk.
+    private func holdFolders(around urls: [URL], of folders: [LibraryFolder], in scopes: LibraryScopes, evenMoved: Bool = false) {
         let paths = urls.map(stored)
-        var isHeld = false
         for folder in folders where evenMoved || paths.contains(where: { LibraryPath.isInside($0, folder: folder.path) }) {
             guard let bookmark = folder.bookmark, let resolved = try? system.resolve(bookmark) else { continue }
             guard paths.contains(where: { LibraryPath.isInside($0, folder: stored(resolved.url)) }) else { continue }
             scopes.hold(resolved.url)
-            isHeld = true
         }
-        return isHeld
     }
 
     /// Adds the files of the pick's set that lie beside it, where the app may list the folder. On an iPad a picked file's folder is
@@ -172,7 +186,7 @@ nonisolated struct LibraryDoor: Sendable {
         return facts.isElsewhere || system.isReadable(url)
     }
 
-    private func reached(_ pick: LibraryPick, file: LibraryFile, scopes: LibraryScopes, renew: Bool, hasFolder: Bool) throws -> Reached {
+    private func reached(_ pick: LibraryPick, file: LibraryFile, scopes: LibraryScopes, renew: Bool) throws -> Reached {
         guard let facts = try? system.facts(pick.url) else { throw LibraryProblem.gone }
         guard facts.isElsewhere || system.isReadable(pick.url) else { throw LibraryProblem.notReadable }
         let partners = pick.partners.map { (url: $0, facts: try? system.facts($0)) }
@@ -182,7 +196,7 @@ nonisolated struct LibraryDoor: Sendable {
         // try? OK: without a bookmark the row is there after a restart and asks for the file once.
         if renew || moved {
             file.bookmark = (try? system.makeBookmark(pick.url)) ?? file.bookmark
-            let single = !hasFolder && partners.count <= Self.partnerBookmarkLimit
+            let single = partners.count <= Self.partnerBookmarkLimit
             file.partners = partners.map { LibraryFile.Partner(path: stored($0.url), bookmark: single ? try? system.makeBookmark($0.url) : nil) }
         }
         let all = [(url: pick.url, facts: Optional(facts))] + partners

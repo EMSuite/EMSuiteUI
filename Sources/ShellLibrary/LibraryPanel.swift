@@ -1,7 +1,8 @@
 //
 //  LibraryPanel.swift
 //  Role: the library as a panel over the picture on screen (iPad, and a Mac window that shows a file). It leaves when a file has opened, when the
-//        person taps the picture beside it, with its close button and with Escape. It comes when a file can't be opened, and says why.
+//        person taps the picture beside it, with its close button and with Escape. It comes when a file can't be opened, and says why; also
+//        when a file has to be downloaded, or a folder was dropped on the picture.
 //
 
 import SwiftUI
@@ -18,6 +19,9 @@ private struct LibraryPanel: ViewModifier {
     let model: LibraryModel
     let library: () -> LibraryView
 
+    @State private var window = UUID()
+    /// The file picker is over the panel and would go with it.
+    @State private var isPicking = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -54,7 +58,11 @@ private struct LibraryPanel: ViewModifier {
                 }
             }
             .animation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.28), value: isPresented)
-            .onChange(of: model.timesShown) { isPresented = false }
-            .onChange(of: model.timesFailed) { isPresented = true }
+            .environment(\.libraryWindow, window)
+            .environment(\.libraryIsPicking, $isPicking)
+            .onChange(of: model.panelWish(for: window)) { _, wish in
+                guard let wish else { return }
+                if wish.isShown { isPresented = true } else if !isPicking { isPresented = false }
+            }
     }
 }

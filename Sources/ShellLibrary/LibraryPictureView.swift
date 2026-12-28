@@ -48,6 +48,13 @@ extension EnvironmentValues {
     @Entry var libraryPictureCache: LibraryPictureCache?
 }
 
+extension EnvironmentValues {
+    /// The window's part in the library, set by `.libraryPanel` for what it covers: `library.open(urls, from: libraryWindow)` for a drop.
+    @Entry public var libraryWindow: UUID?
+    /// Set by the panel, which stays while its library has the file picker open.
+    @Entry var libraryIsPicking: Binding<Bool>?
+}
+
 /// The picture on its dark ground, filling the frame it is given; a curve is shown whole.
 struct LibraryPictureView: View {
     let entry: LibraryEntry

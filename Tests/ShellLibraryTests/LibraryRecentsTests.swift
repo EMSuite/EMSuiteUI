@@ -68,6 +68,27 @@ import Testing
         #expect(LibraryRecents(store: store).files.count == 1)
     }
 
+    /// An iPad that was not unlocked since its start, a disk error: the list is there, and nothing is written over it.
+    @Test func aListThatCannotBeReadNowIsLeftAlone() throws {
+        let store = LibraryStore(folder: folder())
+        // A folder in its place: there, and no data to read.
+        let place = store.folder.appending(path: "library.json", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        #expect(throws: (any Error).self) { try store.load() }
+        let recents = LibraryRecents(store: store)
+        recents.remember(file("a.dm4"))
+        #expect(recents.files.count == 1)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: store.folder.path) == ["library.json"])
+    }
+
+    @Test func aFileThatWaitsTwiceIsThereOnce() {
+        let recents = LibraryRecents(device: .iPad)
+        let open = recents.remember(file("a.dm4"))
+        recents.add(waiting: [file("a.dm4"), file("b.dm4"), file("b.dm4")], below: open.id)
+        #expect(recents.files.map(\.name) == ["a.dm4", "b.dm4"])
+        #expect(recents.files[0].id == open.id)
+    }
+
     /// A later version may write an entry this one can't read.
     @Test func oneBadEntryCostsOneEntry() throws {
         let store = LibraryStore(folder: folder())

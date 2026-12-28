@@ -47,9 +47,11 @@ public nonisolated struct LibraryStore: Sendable {
             .appending(path: "Library", directoryHint: .isDirectory))
     }
 
-    public func load() -> Contents {
+    /// Throws when the list is there and can't be read now (a disk error, an iPad not unlocked since its start): nothing may be written over it.
+    public func load() throws -> Contents {
         guard FileManager.default.fileExists(atPath: file.path) else { return Contents() }
-        if let data = try? Data(contentsOf: file), let contents = try? JSONDecoder().decode(Contents.self, from: data) { return contents }
+        let data = try Data(contentsOf: file)
+        if let contents = try? JSONDecoder().decode(Contents.self, from: data) { return contents }
         let aside = folder.appending(path: "library-unreadable.json")
         try? FileManager.default.removeItem(at: aside)   // an older one set aside by this same line
         try? FileManager.default.moveItem(at: file, to: aside)
@@ -95,8 +97,9 @@ public final class LibraryRecents {
 
     /// The app's list, kept in `store`.
     public convenience init(store: LibraryStore) {
-        // try? OK: without room to write, the list is right until the app ends.
-        self.init(contents: store.load(), persist: { try? store.save($0) })
+        // try? OK: without room to write, or over a list that can't be read now, this one is right until the app ends.
+        let contents = try? store.load()
+        self.init(contents: contents ?? .init(), persist: { if contents != nil { try? store.save($0) } })
     }
 
     public func file(_ id: UUID) -> LibraryFile? { files.first { $0.id == id } }
@@ -120,12 +123,18 @@ public final class LibraryRecents {
         return kept
     }
 
-    /// Puts files that were picked with the open one below it, in their order.
-    public func add(waiting: [LibraryFile], below open: UUID?) {
-        let new = waiting.prefix(Self.waitingLimit).filter { $0.id != open }
+    /// Puts files that wait to be opened below the open one, or first, in their order. A file the list has already keeps its id, and what is
+    /// known of it.
+    public func add(waiting: [LibraryFile], below open: UUID? = nil) {
+        var paths = Set(files.filter { $0.id == open }.map(\.path))
+        let new = waiting.filter { $0.id != open && paths.insert($0.path).inserted }.prefix(Self.waitingLimit).map { file in
+            guard let old = files.first(where: { $0.path == file.path }) else { return file }
+            return LibraryFile(id: old.id, path: file.path, bookmark: file.bookmark ?? old.bookmark, partners: file.partners, kind: old.kind,
+                               bytes: file.bytes, opened: old.opened, pictureIsCurve: old.pictureIsCurve)
+        }
         guard !new.isEmpty else { return }
-        let ids = Set(new.map(\.id)), paths = Set(new.map(\.path)), before = Set(files.map(\.id))
-        files.removeAll { ids.contains($0.id) || paths.contains($0.path) && $0.id != open }
+        let ids = Set(new.map(\.id)), before = Set(files.map(\.id))
+        files.removeAll { ids.contains($0.id) }
         files.insert(contentsOf: new, at: (files.firstIndex { $0.id == open }).map { $0 + 1 } ?? 0)
         files = Array(files.prefix(Self.fileLimit))
         save()

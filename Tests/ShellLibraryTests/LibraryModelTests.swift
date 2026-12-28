@@ -644,7 +644,7 @@ import Testing
         await model.open(world.pick("/other/s.mib"))?.value
         #expect(model.path.isEmpty)
         #expect(model.problems[model.rows[0].id]?.remedy == .chooseFolder)
-        #expect(model.timesFailed == 1)
+        #expect(model.panelWish(for: nil)?.isShown == true)
         await settle(world)
     }
 
@@ -811,18 +811,296 @@ import Testing
         await settle(world)
     }
 
-    /// The panel over the picture closes on this count, also for the file that is open already.
-    @Test func everyChosenFileCountsAsShown() async {
+    // MARK: The panel over the picture
+
+    @Test func everyChosenFileSendsThePanelAway() async {
         let world = World(), app = App(world)
         world.add(scans + "/a.dm4")
         let model = model(world, app)
         await model.open(world.pick(scans + "/a.dm4"))?.value
-        #expect(model.timesShown == 1)
+        let first = model.panelWish(for: UUID())
+        #expect(first?.isShown == false)
         await model.open(world.pick(scans + "/a.dm4"))?.value
-        #expect(model.timesShown == 2)
+        let second = model.panelWish(for: UUID())
+        #expect(second?.isShown == false && second != first)
         model.open(model.recents.files[0])
-        #expect(model.timesShown == 3 && app.opened.count == 2)
+        #expect(model.panelWish(for: UUID())?.isShown == false && model.panelWish(for: UUID()) != second, "also for the file that is open already")
+        #expect(app.opened.count == 2)
         app.closeAll()
+        await settle(world)
+    }
+
+    @Test func onlyThePanelOfTheWindowThatAskedComesAndGoes() async {
+        let world = World(device: .mac, home: "/Users/a"), app = App(world)
+        world.add("/Users/a/a.dm4")
+        world.add("/Users/a/b.dm4")
+        let model = model(world, app, opensSeveral: true)
+        let one = UUID(), two = UUID()
+        await model.open(world.pick("/Users/a/a.dm4"), from: one)?.value
+        #expect(model.panelWish(for: one)?.isShown == false && model.panelWish(for: two) == nil)
+        app.refusal = Damaged()
+        await model.open(world.pick("/Users/a/b.dm4"), from: two)?.value
+        #expect(model.panelWish(for: one)?.isShown == false && model.panelWish(for: two)?.isShown == true)
+        // A folder looked through in one window while a file is on its way in the other.
+        app.refusal = nil
+        let opening = model.chosen(in: one).open(model.recents.files[0])
+        await model.open(world.pick("/Users/a"), from: two)?.value
+        await opening?.value
+        #expect(model.panelWish(for: two)?.isShown == true)
+        model.leaveFolders()
+        app.closeAll()
+        await settle(world)
+    }
+
+    /// Dropped on the picture while the panel is closed: without it nobody would see the folder, nor a download of an hour.
+    @Test func thePanelComesForAFolderAndForADownload() async {
+        let world = World(), app = App(world)
+        world.add(scans + "/a.dm4", elsewhere: true)
+        let model = model(world, app)
+        let folder = model.open(world.pick(scans))
+        #expect(model.panelWish(for: nil)?.isShown == true)
+        await folder?.value
+        let (gate, go) = AsyncStream.makeStream(of: Void.self)
+        world.gate = gate
+        let window = UUID(), opening = model.open(world.pick(scans + "/a.dm4"), from: window)
+        for _ in 0..<500 where model.working?.stage != .downloading(bytes: 1000) { try? await Task.sleep(for: .milliseconds(1)) }
+        #expect(model.panelWish(for: window)?.isShown == true)
+        go.yield()
+        await opening?.value
+        #expect(model.panelWish(for: window)?.isShown == false)
+        app.closeAll()
+        await settle(world)
+    }
+
+    /// An app that can't stop puts the first file on screen while the second is still being downloaded.
+    @Test func aLateFirstFileLeavesThePanelWithTheSecond() async {
+        let world = World()
+        world.add(scans + "/a.dm4")
+        world.add(scans + "/b.dm4", elsewhere: true)
+        let (gate, go) = AsyncStream.makeStream(of: Void.self)
+        world.gate = gate
+        var opened: [LibraryAccess] = []
+        let model = LibraryModel(recents: LibraryRecents(device: .iPad), extensions: ["dm4"], sets: [], system: world.system, host: LibraryHost { access in
+            await Task.detached { try? await Task.sleep(for: .milliseconds(60)) }.value
+            opened.append(access)
+            return LibraryOpened(kind: "TEM image")
+        })
+        let first = model.open(world.pick(scans + "/a.dm4"))
+        for _ in 0..<500 where model.working?.stage != .opening { try? await Task.sleep(for: .milliseconds(1)) }
+        let second = model.open(world.pick(scans + "/b.dm4"))
+        await first?.value
+        #expect(opened.count == 1 && model.isWorking)
+        #expect(model.panelWish(for: nil)?.isShown != false)
+        go.yield()
+        await second?.value
+        #expect(model.panelWish(for: nil)?.isShown == false)
+        for access in opened { access.release() }
+        await settle(world)
+    }
+
+    // MARK: Find, Stop and Try Again
+
+    @Test func aStoppedFindLeavesTheRowItsFile() async {
+        let world = World(), app = App(world)
+        world.add(scans + "/b.dm4", elsewhere: true)
+        let (gate, go) = AsyncStream.makeStream(of: Void.self)
+        world.gate = gate
+        let row = LibraryFile(path: scans + "/a.dm4", bookmark: Data((scans + "/a.dm4").utf8), kind: "TEM image", opened: Date())
+        let model = model(world, app, recents: LibraryRecents(contents: .init(files: [row]), device: .iPad))
+        await model.open(row)?.value
+        #expect(model.problems[row.id] == .gone)
+        let finding = model.find(row, at: world.pick(scans + "/b.dm4")[0])
+        for _ in 0..<500 where model.working?.stage != .downloading(bytes: 1000) { try? await Task.sleep(for: .milliseconds(1)) }
+        model.stop()
+        await finding?.value
+        #expect(model.problems[row.id] == .gone, "the row says again what it said")
+        world.add(scans + "/a.dm4")   // its disk is back
+        world.gate = nil
+        await model.open(model.rows[0])?.value
+        #expect(app.opened.map(\.url.lastPathComponent) == ["a.dm4"])
+        withExtendedLifetime(go) {}
+        app.closeAll()
+        await settle(world)
+    }
+
+    @Test func aWrongFileFoundIsNotTriedAgain() async {
+        let world = World(), app = App(world)
+        world.add(scans + "/notes.pdf")
+        let row = LibraryFile(path: scans + "/a.dm4", bookmark: Data((scans + "/a.dm4").utf8), kind: "TEM image", opened: Date())
+        let model = model(world, app, recents: LibraryRecents(contents: .init(files: [row]), device: .iPad))
+        app.refusal = Damaged()
+        await model.find(row, at: world.pick(scans + "/notes.pdf")[0])?.value
+        #expect(model.problems[row.id]?.remedy == .find)
+        app.refusal = nil
+        world.add(scans + "/a.dm4")
+        await model.open(model.rows[0])?.value
+        #expect(app.opened.map(\.url.lastPathComponent) == ["a.dm4"])
+        #expect(model.recents.files.map(\.name) == ["a.dm4"])
+        app.closeAll()
+        await settle(world)
+    }
+
+    @Test func stoppingATryAgainKeepsTheRow() async {
+        let world = World(), app = App(world)
+        world.add(scans + "/a.dm4", elsewhere: true)
+        world.downloadError = Damaged()
+        let model = model(world, app)
+        await model.open(world.pick(scans + "/a.dm4"))?.value
+        world.downloadError = nil
+        let (gate, go) = AsyncStream.makeStream(of: Void.self)
+        world.gate = gate
+        let again = model.open(model.rows[0])
+        for _ in 0..<500 where model.working?.stage != .downloading(bytes: 1000) { try? await Task.sleep(for: .milliseconds(1)) }
+        model.stop()
+        await again?.value
+        #expect(model.rows.map(\.name) == ["a.dm4"])
+        #expect(model.problems[model.rows[0].id]?.remedy == .tryAgain)
+        withExtendedLifetime(go) {}
+        await settle(world)
+    }
+
+    @Test func tryingAgainKnowsWhatTheFileWas() async {
+        let world = World(), app = App(world)
+        world.add(scans + "/s.dm4", bytes: 100, elsewhere: true)
+        world.free = 1
+        let row = LibraryFile(path: scans + "/s.dm4", bookmark: nil, kind: "Spectrum", opened: Date(), pictureIsCurve: true)
+        let model = model(world, app, recents: LibraryRecents(contents: .init(files: [row]), device: .iPad))
+        await model.open(world.pick(scans + "/s.dm4"))?.value
+        world.free = 1000
+        await model.open(model.rows[0])?.value
+        #expect(model.recents.files[0].pictureIsCurve)
+        app.closeAll()
+        await settle(world)
+    }
+
+    // MARK: Several files at once
+
+    /// Merlin's 64 files without their header, their folder known: one scan, one row, opened once.
+    @Test(arguments: [LibraryPlace.Device.iPad, .mac]) func thePartsOfOneSaveAreOneFile(_ device: LibraryPlace.Device) async {
+        let world = World(device: device), app = App(world)
+        for name in ["default.hdr"] + (1...64).map({ "default\($0).mib" }) { world.add(scans + "/" + name) }
+        let old = (0..<90).map { LibraryFile(path: "/old/\($0).dm4", bookmark: nil, kind: "TEM image", opened: Date()) }
+        let folder = LibraryFolder(path: scans, bookmark: Data(scans.utf8))
+        let model = model(world, app, recents: LibraryRecents(contents: .init(files: old, folders: [folder]), device: device), opensSeveral: device == .mac)
+        await model.open((1...64).reversed().flatMap { world.pick(scans + "/default\($0).mib") })?.value
+        #expect(app.opened.map(\.url.lastPathComponent) == ["default1.mib"])
+        #expect(app.opened.first?.partners.count == 64)
+        #expect(model.rows.count == 91 && model.rows[0].name == "default1.mib" && model.problems.isEmpty)
+        app.closeAll()
+        await settle(world)
+    }
+
+    /// Without the folder each part asks for it. Once it is given they are all open, as one.
+    @Test func theFolderAnswersForEveryPart() async {
+        let world = World(), app = App(world)
+        for name in ["default.hdr"] + (1...5).map({ "default\($0).mib" }) { world.add(scans + "/" + name) }
+        let model = model(world, app)
+        await model.open((1...5).flatMap { world.pick(scans + "/default\($0).mib") })?.value
+        #expect(model.newcomers.count == 5 && app.opened.isEmpty)
+        await model.open(model.newcomers[2], in: world.pick(scans)[0])?.value
+        #expect(model.rows.map(\.name) == ["default1.mib"] && model.problems.isEmpty)
+        app.closeAll()
+        await settle(world)
+    }
+
+    @Test func aWaitingHeaderKeepsWhatIsKnownOfItsScan() async {
+        let world = World(), app = App(world)
+        for name in ["a.dm4", "s.mib", "s.hdr"] { world.add(scans + "/" + name) }
+        let date = Date(timeIntervalSince1970: 1000)
+        let old = LibraryFile(path: scans + "/s.mib", bookmark: Data((scans + "/s.mib").utf8), kind: "4D-STEM scan", opened: date)
+        let recents = LibraryRecents(contents: .init(files: [old], folders: [LibraryFolder(path: scans, bookmark: Data(scans.utf8))]), device: .iPad)
+        let model = model(world, app, recents: recents)
+        var gone: [UUID] = []
+        recents.onForget = { gone += $0 }
+        await model.open(world.pick(scans + "/a.dm4", scans + "/s.hdr"))?.value
+        #expect(recents.files.map(\.name) == ["a.dm4", "s.mib"])
+        #expect(recents.files.last?.id == old.id && recents.files.last?.kind == "4D-STEM scan" && recents.files.last?.opened == date)
+        #expect(gone.isEmpty, "its picture stays")
+        app.closeAll()
+        await settle(world)
+    }
+
+    @Test(arguments: [false, true]) func stoppingTheFirstLeavesTheOthersInTheList(_ opensSeveral: Bool) async {
+        let world = World(), app = App(world)
+        for name in ["a", "b", "c"] { world.add(scans + "/\(name).dm4") }
+        app.wait = .seconds(5)
+        let model = model(world, app, opensSeveral: opensSeveral)
+        let opening = model.open(world.pick(scans + "/a.dm4", scans + "/b.dm4", scans + "/c.dm4"))
+        for _ in 0..<500 where model.working?.stage != .opening { try? await Task.sleep(for: .milliseconds(1)) }
+        model.stop()
+        await opening?.value
+        #expect(model.rows.map(\.name) == ["b.dm4", "c.dm4"])
+        world.restart()
+        app.wait = nil
+        await model.open(model.rows[0])?.value
+        #expect(app.opened.count == 1, "with their access")
+        app.closeAll()
+        await settle(world)
+    }
+
+    // MARK: What a file is read with
+
+    /// Twelve other folders later, the pair's own is not remembered any more.
+    @Test func aPairOutlivesItsFolderInTheList() async {
+        let world = World(), app = App(world)
+        world.add(scans + "/s.mib")
+        world.add(scans + "/s.hdr")
+        let model = model(world, app)
+        await model.open(world.pick(scans))?.value
+        guard case .listed(let listing) = model.path.last?.content else { Issue.record("not listed"); return }
+        await model.open(listing.items[0])?.value
+        app.closeAll()
+        model.openFile = nil
+        for index in 0..<LibraryRecents.folderLimit {
+            world.add("/f\(index)/x.dm4")
+            await model.open(world.pick("/f\(index)"))?.value
+        }
+        model.leaveFolders()
+        world.restart()
+        await model.open(model.recents.files[0])?.value
+        #expect(model.problems.isEmpty && app.opened.first?.partners.count == 1)
+        app.closeAll()
+        await settle(world)
+    }
+
+    @Test func patternsOpenWithoutTheMapThatWent() async {
+        let world = World(), app = App(world)
+        world.add(scans + "/m.ebsp")
+        world.add(scans + "/m.ctf")
+        let model = model(world, app, sets: LibraryFileSet.electronMicroscopyStudio)
+        await model.open(world.pick(scans + "/m.ebsp", scans + "/m.ctf"))?.value
+        app.closeAll()
+        model.openFile = nil
+        world.delete(scans + "/m.ctf")
+        world.restart()
+        await model.open(model.recents.files[0])?.value
+        #expect(model.problems.isEmpty && app.opened.first?.partners.isEmpty == true)
+        app.closeAll()
+        await settle(world)
+    }
+
+    @Test func aFileSavedAnewIsNotTheOneInTheTrash() async {
+        let world = World(device: .mac, home: "/Users/a"), app = App(world)
+        world.add("/Users/a/a.dm4")
+        let row = LibraryFile(path: "~/a.dm4", bookmark: Data("/Users/a/a.dm4".utf8), kind: "TEM image", opened: Date())
+        let model = model(world, app, recents: LibraryRecents(contents: .init(files: [row]), device: .mac))
+        world.move("/Users/a/a.dm4", to: "/Users/a/.Trash/a.dm4")
+        world.add("/Users/a/a.dm4", openToAll: true)
+        await model.open(row)?.value
+        #expect(app.opened.map(\.url.path) == ["/Users/a/a.dm4"])
+        app.closeAll()
+        await settle(world)
+    }
+
+    /// `run_2.mib` is a scan of its own: opening `run.mib` for it would show another measurement under its name.
+    @Test func aNumberedScanIsNotTakenForThePairBesideIt() async {
+        let world = World(), app = App(world)
+        for name in ["run.mib", "run.hdr", "run2.mib"] { world.add(scans + "/" + name) }
+        let model = model(world, app)
+        await model.open(world.pick(scans))?.value
+        await model.open(world.pick(scans + "/run2.mib"))?.value
+        #expect(app.opened.isEmpty)
+        #expect(model.problems[model.rows[0].id] == .incomplete(LibraryWords.lacksPartners(of: "run2.mib", missing: ["its .hdr file"])))
         await settle(world)
     }
 

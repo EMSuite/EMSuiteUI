@@ -22,7 +22,7 @@ public nonisolated struct LibraryFileSet: Sendable, Hashable {
     /// The lead names its other file inside itself, so the two may have different names (EMPAD: `acquisition_1.xml`, `scan_x256_y256.raw`).
     /// They are one measurement when they are picked together; else the app reads the name, and asks for the folder (`LibraryNeedsFolder`).
     public var namesOthersItself: Bool
-    /// The extension whose files may carry a number after the shared name: `default1.mib` to `default64.mib` beside `default.hdr`,
+    /// The extension whose files carry a number after the shared name: `default1.mib` to `default64.mib` beside `default.hdr`,
     /// `map_1.ser` beside `map.emi`.
     public var numbered: String?
     public var numbering: Numbering
@@ -30,7 +30,7 @@ public nonisolated struct LibraryFileSet: Sendable, Hashable {
     public var beside: [String]
 
     public enum Numbering: Sendable, Hashable {
-        /// `default1`, `default_17`: Merlin.
+        /// `default1` to `default64`, no zero in front, beside a `default.hdr` that has no `default.mib`: Merlin, as FormatoKit's `MerlinSet` reads it.
         case anyNumber
         /// `<name>_0` to `<name>_9` and nothing else, also beside a file that has this very name (`scan_1.ser` is of `scan.emi`, not of `scan_1.emi`): TIA.
         case underscoreDigit
@@ -46,6 +46,11 @@ public nonisolated struct LibraryFileSet: Sendable, Hashable {
         self.numbering = numbering
         self.beside = beside
         self.namesOthersItself = namesOthersItself
+    }
+
+    /// Whether `lead` opens without its file of extension `other`: patterns without their map.
+    func opens(_ lead: String, without other: String) -> Bool {
+        leads.contains(lead) && others.contains(other) && other != numbered && !namesOthersItself && needs[lead]?.contains(other) != true
     }
 
     /// 4DSTEM Studio's: Merlin, and an EMPAD scan with its header.
@@ -95,26 +100,24 @@ public nonisolated enum LibraryGrouping {
 
         let index = Dictionary(grouping: files, by: { Key(folder: $0.folder, stem: $0.stem) })
         for set in sets {
-            // The header of a numbered set takes its numbered files first; one with a header of its own name stays with that one.
+            // The header of a numbered set takes its numbered files first. A file with a header of its own name stays with that one, and a Merlin
+            // header with a file of its own name takes no others: scan_1.hdr and scan_1.mib are a pair, and scan_12.mib is another scan.
             if let numbered = set.numbered {
                 let headers = files.filter { set.isHeader($0.ext) && !taken.contains($0.index) }
                 let isTIA = set.numbering == .underscoreDigit
                 let stems = Set(headers.map { Key(folder: $0.folder, stem: $0.stem) }.filter { key in
-                    // scan_1.hdr beside scan_1.mib is a pair, and scan_12.mib is another scan.
-                    isTIA || key.stem.last?.isNumber != true || index[key]?.contains { $0.ext == numbered } != true
+                    isTIA || index[key]?.contains { $0.ext == numbered } != true
                 })
                 var members: [Key: [File]] = [:]
                 for file in files where file.ext == numbered && !taken.contains(file.index) {
                     let own = Key(folder: file.folder, stem: file.stem)
                     guard isTIA || index[own]?.contains(where: { set.isHeader($0.ext) }) != true else { continue }
-                    if let key = (isTIA ? file.stem.withoutUnderscoreDigit : file.stem.withoutNumber).lazy.map({ Key(folder: file.folder, stem: $0) }).first(where: stems.contains) {
-                        members[key, default: []].append(file)
-                    }
+                    guard let stem = isTIA ? file.stem.withoutUnderscoreDigit : file.stem.withoutNumber else { continue }
+                    let key = Key(folder: file.folder, stem: stem)
+                    if stems.contains(key) { members[key, default: []].append(file) }
                 }
                 for header in headers where !taken.contains(header.index) {
-                    let key = Key(folder: header.folder, stem: header.stem)
-                    guard let members = members[key] else { continue }
-                    add(set, [header] + (isTIA ? [] : index[key] ?? []).filter { $0.ext == numbered && !taken.contains($0.index) } + members)
+                    if let members = members[Key(folder: header.folder, stem: header.stem)] { add(set, [header] + members) }
                 }
             }
             let beside = set.beside.isEmpty ? [:] : Dictionary(grouping: files.filter { file in
@@ -210,18 +213,15 @@ private nonisolated extension LibraryFileSet {
 
 private nonisolated extension String {
     /// "scan_1" is of "scan"; "scan1" and "scan_12" are of nothing.
-    var withoutUnderscoreDigit: [String] {
-        guard let last, last.isASCII, last.isNumber, dropLast().last == "_", count > 2 else { return [] }
-        return [String(dropLast(2))]
+    var withoutUnderscoreDigit: String? {
+        guard let last, last.isASCII, last.isNumber, dropLast().last == "_", count > 2 else { return nil }
+        return String(dropLast(2))
     }
 
-    /// The names this one is a numbered file of, shortest first: "default_17" is of "default", "20281" of "2", "20", "202" and "2028".
-    var withoutNumber: [String] {
-        let digits = reversed().prefix(while: \.isNumber).count
-        guard digits > 0 else { return [] }
-        let base = dropLast(digits)
-        var names = (digits > 1 || !base.isEmpty) ? (0..<digits).map { String(prefix(base.count + $0)) } : []
-        if base.last == "_" || base.last == "-" { names[0] = String(base.dropLast()) }
-        return names.filter { !$0.isEmpty }
+    /// "default17" is of "default"; "default017", "17" and "default" are of nothing.
+    var withoutNumber: String? {
+        let number = reversed().prefix { $0.isASCII && $0.isNumber }
+        guard let first = number.last, first != "0", number.count < count else { return nil }
+        return String(dropLast(number.count))
     }
 }

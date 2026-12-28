@@ -80,6 +80,12 @@ public struct LibraryHost {
     }
 }
 
+/// What the library asks of the panel it stands in: to come, because there is something to see or to say, or to leave the file to the person.
+public nonisolated struct LibraryPanelWish: Sendable, Hashable {
+    let number: Int
+    public let isShown: Bool
+}
+
 @MainActor @Observable
 public final class LibraryModel {
     public nonisolated enum Stage: Sendable, Hashable {
@@ -119,10 +125,8 @@ public final class LibraryModel {
     public private(set) var problems: [UUID: LibraryProblem] = [:]
     /// The file or the example the app shows now. The app clears it when it closes it.
     public var openFile: UUID?
-    /// Counts up whenever a chosen file is on screen, one that was there already included: a panel over the picture has done its work.
-    public private(set) var timesShown = 0
-    /// Counts up whenever something is the matter with a file: a panel that is closed comes back to say it.
-    public private(set) var timesFailed = 0
+    /// The newest wish for each window's panel; under nil, for all of them, where the app did not say which window a file came through.
+    private var wishes: [UUID?: LibraryPanelWish] = [:]
     /// The way into the folder on screen, the folder it began with first; empty while the files are shown.
     public private(set) var path: [Browsing] = []
     /// Counts up when a file's picture is made anew, so a view reads it again.
@@ -133,10 +137,15 @@ public final class LibraryModel {
     @ObservationIgnored private var task: Task<Void, Never>?
     /// The newest opening: what an older one still brings in is dropped.
     @ObservationIgnored private var turn = 0
+    /// The window the next choice comes from, and the one the running opening came from.
+    @ObservationIgnored private var window: UUID?
+    @ObservationIgnored private var openingWindow: UUID?
+    /// What was the matter with the file on its way in before it was tried again: Stop brings it back.
+    @ObservationIgnored private var problemBefore: LibraryProblem?
     /// The app's own opening. It is never overlapped: the next one waits until it has ended.
     @ObservationIgnored private var hostCall: Task<Void, Never>?
     @ObservationIgnored private var listing: Task<Void, Never>?
-    /// The name a row's file was found under, until it has opened: Choose Folder looks for that one, not for the old name.
+    /// The name of the file Find brought for a row, until it has opened: Choose Folder looks for that one, not for the old name.
     @ObservationIgnored private var foundNames: [UUID: String] = [:]
     /// A row's file as it was reached, until it has opened. Trying again starts from this: its bookmark is the access the person gave.
     @ObservationIgnored private var attempts: [UUID: LibraryFile] = [:]
@@ -167,11 +176,31 @@ public final class LibraryModel {
     public var isWorking: Bool { working != nil }
     public func stage(of id: UUID) -> Stage? { working?.id == id ? working?.stage : nil }
 
+    // MARK: The panel
+
+    /// The newest wish for the panel of `window`. A file that has opened sends away the panel it was chosen in, and no other window's.
+    public func panelWish(for window: UUID?) -> LibraryPanelWish? {
+        [wishes[window], wishes[nil]].compactMap(\.self).max { $0.number < $1.number }
+    }
+
+    private func wish(_ isShown: Bool, in window: UUID?) {
+        let last = wishes.values.map(\.number).max() ?? 0
+        wishes[window] = LibraryPanelWish(number: last + 1, isShown: isShown)
+    }
+
+    /// The model for one choice made in `window`.
+    func chosen(in window: UUID?) -> LibraryModel {
+        self.window = window
+        return self
+    }
+
     // MARK: Opening
 
-    /// Opens files that were picked, dropped or handed over by another app. A folder among them is looked through instead.
+    /// Opens files that were picked, dropped or handed over by another app. A folder among them is looked through instead. `window` is the
+    /// `libraryWindow` of the view they were dropped on: only its panel comes and goes with them.
     @discardableResult
-    public func open(_ urls: [URL]) -> Task<Void, Never>? {
+    public func open(_ urls: [URL], from window: UUID? = nil) -> Task<Void, Never>? {
+        self.window = window
         // A dropped or picked folder says so by its URL (Files, Finder and the picker end it with a slash).
         if let folder = urls.first(where: \.hasDirectoryPath) { return browse(folder) }
         // These come from elsewhere: what becomes of them is said among the files, not in the folder on screen.
@@ -186,34 +215,58 @@ public final class LibraryModel {
     }
 
     private func open(_ picks: [LibraryPick]) -> Task<Void, Never>? {
-        guard !picks.isEmpty else { return nil }
+        guard let pick = picks.first else { return nil }
         return start { model, turn in
-            for (index, pick) in picks.enumerated() where index == 0 || model.host.opensSeveral {
-                guard model.turn == turn else { return }
-                await model.run(model.entry(for: pick), turn: turn) { try await $0.reach(pick, folders: $1, id: $2.id, opened: $2.opened) }
-            }
-            guard model.turn == turn, !model.host.opensSeveral, picks.count > 1 else { return }
-            // The app shows one file at a time: the others wait in the library, below the one that was opened.
-            var waiting: [LibraryFile] = []
-            for pick in picks.dropFirst().prefix(LibraryRecents.waitingLimit) {
-                let entry = model.entry(for: pick)
-                do {
-                    let reached = try await model.door.reach(pick, folders: model.recents.folders, id: entry.id, opened: entry.opened)
-                    reached.access.release()
+            let first = model.entry(for: pick)
+            model.begin(first, .reaching)
+            // The others stand in the library before the first one opens: Stop, or an app that refuses it, leaves them there.
+            let others = await model.reachOthers(picks.dropFirst(), than: first, turn: turn)
+            guard model.turn == turn else { return }
+            var opened = await model.run(first, turn: turn) { try await $0.reach(pick, folders: $1, id: $2.id, opened: $2.opened) }
+            if model.host.opensSeveral {
+                // The app has a window or a tab for each. Files that were read with an earlier one are open already.
+                for file in others.files where !opened.contains(file.path) {
                     guard model.turn == turn else { return }
-                    var file = reached.file
-                    file.kind = entry.kind
-                    file.pictureIsCurve = entry.pictureIsCurve
-                    waiting.append(file)
-                } catch {
-                    guard model.turn == turn else { return }
-                    model.arrive(entry)
-                    model.problems[entry.id] = Self.problem(error)
-                    model.timesFailed += 1
+                    opened.formUnion(await model.run(file, turn: turn) { try await $0.reach($2, folders: $1) })
                 }
             }
-            model.recents.add(waiting: waiting, below: model.openFile)
+            guard model.turn == turn, ([first.id] + others.files.map(\.id) + others.failed).contains(where: { model.problems[$0] != nil }) else { return }
+            // One of them opened and sent the panel away; another has something to say.
+            model.wish(true, in: model.openingWindow)
         }
+    }
+
+    /// Reaches the files picked with `first` and puts them in the list. A file that is read with one before it is no other file.
+    private func reachOthers(_ picks: ArraySlice<LibraryPick>, than first: LibraryFile, turn: Int) async -> (files: [LibraryFile], failed: [UUID]) {
+        var files: [LibraryFile] = [], failed: [UUID] = [], known = Set<String>()
+        for pick in picks {
+            guard host.opensSeveral || files.count + failed.count < LibraryRecents.waitingLimit else { break }
+            let entry = entry(for: pick)
+            guard !known.contains(entry.path) else { continue }
+            do {
+                let reached = try await door.reach(pick, folders: recents.folders, id: entry.id, opened: entry.opened)
+                reached.access.release()
+                var file = reached.file
+                let paths = [file.path] + file.partners.map(\.path)
+                let isNew = !known.contains(file.path) && !paths.contains(first.path)
+                known.formUnion(paths)
+                guard isNew else { continue }
+                // The list may have the file under the name of its lead.
+                let old = recents.files.first { $0.path == file.path }
+                if let old { file = LibraryFile(id: old.id, path: file.path, bookmark: file.bookmark, partners: file.partners, bytes: file.bytes, opened: old.opened) }
+                file.kind = old?.kind ?? entry.kind
+                file.pictureIsCurve = old?.pictureIsCurve ?? entry.pictureIsCurve
+                files.append(file)
+            } catch {
+                guard self.turn == turn else { continue }
+                arrive(entry)
+                problems[entry.id] = Self.problem(error)
+                failed.append(entry.id)
+            }
+        }
+        // Stopped meanwhile: they were picked all the same. Another file that was chosen since stays above them.
+        recents.add(waiting: files, below: self.turn == turn ? nil : openFile)
+        return (files, failed)
     }
 
     /// The entry a picked file has already, or a new one.
@@ -239,7 +292,6 @@ public final class LibraryModel {
             do {
                 guard try await model.hand(turn, { try await example.open() }) != nil else { return }
                 model.openFile = example.id
-                model.timesShown += 1
                 if model.turn == turn { model.end(example.id, nil) }
             } catch {
                 if model.turn == turn { model.end(example.id, error is CancellationError ? nil : Self.problem(error)) }
@@ -250,7 +302,7 @@ public final class LibraryModel {
     /// Back to what is on screen: what was on its way is no longer wanted.
     private func stayHere() -> Task<Void, Never>? {
         stop()
-        timesShown += 1
+        wish(false, in: window)
         return nil
     }
 
@@ -258,6 +310,7 @@ public final class LibraryModel {
     @discardableResult
     public func find(_ file: LibraryFile, at url: URL) -> Task<Void, Never>? {
         let pick = LibraryGrouping.picks(from: [url], sets: door.sets).first ?? LibraryPick(url: url)
+        stop()
         foundNames[file.id] = url.lastPathComponent
         return start(keeping: file.id) { model, turn in await model.run(file, turn: turn) { try await $0.reach(pick, folders: $1, id: $2.id, opened: $2.opened) } }
     }
@@ -281,18 +334,26 @@ public final class LibraryModel {
         }
     }
 
-    /// Stops the download or the opening that is running.
+    /// Stops the download or the opening that is running. The row is again what it was before.
     public func stop() {
         turn += 1
         task?.cancel()
         hostCall?.cancel()
-        if let working { end(working.id, nil) }
-        newcomers.removeAll { problems[$0.id] == nil }
+        if let working { halt(working.id) }
+    }
+
+    private func halt(_ id: UUID) {
+        working = nil
+        problems[id] = problemBefore
+        problemBefore = nil
+        if foundNames.removeValue(forKey: id) != nil { attempts[id] = nil }
+        for one in newcomers where problems[one.id] == nil { forget(one.id) }
     }
 
     /// `keeping`: the row this is about. Other newcomers that could not be opened make room.
     private func start(keeping kept: UUID? = nil, _ body: @escaping @MainActor (LibraryModel, Int) async -> Void) -> Task<Void, Never> {
         stop()
+        openingWindow = window
         // One of several picked files may be waiting for its folder still: only a new choice of files sends them away.
         if kept == nil {
             for one in newcomers { forget(one.id) }
@@ -305,6 +366,7 @@ public final class LibraryModel {
     }
 
     private func begin(_ file: LibraryFile, _ stage: Stage) {
+        if working?.id != file.id { problemBefore = problems[file.id] }
         problems[file.id] = nil
         arrive(file)
         working = (file.id, stage)
@@ -325,34 +387,63 @@ public final class LibraryModel {
 
     private func end(_ id: UUID, _ problem: LibraryProblem?) {
         if working?.id == id { working = nil }
+        problemBefore = nil
         problems[id] = problem
-        if problem != nil { timesFailed += 1 }
+        wish(problem != nil, in: openingWindow)
+    }
+
+    /// A file that Find brought and that is not the right one is not tried again: the row stands for the file it had, and offers Find.
+    private func afterFinding(_ id: UUID, _ problem: LibraryProblem) -> LibraryProblem {
+        guard foundNames[id] != nil else { return problem }
+        switch problem {
+        case .needsFolder, .notDownloaded: return problem
+        default: break
+        }
+        foundNames[id] = nil
+        attempts[id] = nil
+        if case .refused(let sentence) = problem { return .notTheFile(sentence) }
+        return problem
     }
 
     private typealias Reach = @Sendable (LibraryDoor, [LibraryFolder], LibraryFile) async throws -> LibraryDoor.Reached
 
-    /// One file, from the row to the screen.
-    private func run(_ file: LibraryFile, turn: Int, reach: Reach) async {
+    /// One file, from the row to the screen. Returns the paths it was read from, once they are known.
+    @discardableResult
+    private func run(_ file: LibraryFile, turn: Int, reach: Reach) async -> Set<String> {
         begin(file, .reaching)
+        var paths = Set<String>()
         do {
             var reached = try await reach(door, recents.folders, file)
-            guard self.turn == turn else { return reached.access.release() }
+            guard self.turn == turn else {
+                reached.access.release()
+                return paths
+            }
+            paths = Set([reached.file.path] + reached.file.partners.map(\.path))
+            reached.file.kind = file.kind
+            reached.file.pictureIsCurve = file.pictureIsCurve
             attempts[file.id] = reached.file
             if !reached.elsewhere.isEmpty {
                 working = (file.id, .downloading(bytes: reached.bytesToLoad))
+                wish(true, in: openingWindow)
                 do {
                     try await door.fetch(reached)
                 } catch {
                     reached.access.release()
                     throw error
                 }
-                guard self.turn == turn else { return reached.access.release() }
+                guard self.turn == turn else {
+                    reached.access.release()
+                    return paths
+                }
             }
             working = (file.id, .opening)
             let access = reached.access
             let opened: LibraryOpened
             do {
-                guard let answer = try await hand(turn, { try await self.host.open(access) }) else { return access.release() }
+                guard let answer = try await hand(turn, { try await self.host.open(access) }) else {
+                    access.release()
+                    return paths
+                }
                 opened = answer
             } catch {
                 access.release()
@@ -371,19 +462,18 @@ public final class LibraryModel {
             }
             let kept = recents.remember(reached.file)
             newcomers.removeAll { $0.id == file.id || $0.id == kept.id }
+            // Files of this one that were picked by themselves and asked for its folder are open with it now.
+            for one in newcomers where paths.contains(one.path) { forget(one.id) }
             openFile = kept.id
             problems[kept.id] = nil
-            timesShown += 1
             if self.turn == turn { end(file.id, nil) }
             keepPicture(opened.picture, of: kept, at: access.url)
         } catch is CancellationError {
-            if self.turn == turn {
-                end(file.id, nil)
-                newcomers.removeAll { $0.id == file.id }
-            }
+            if self.turn == turn { halt(file.id) }
         } catch {
-            if self.turn == turn { end(file.id, Self.problem(error)) }
+            if self.turn == turn { end(file.id, afterFinding(file.id, Self.problem(error))) }
         }
+        return paths
     }
 
     /// Hands an opening to the app once its last one has ended; nil when a newer one came meanwhile and it was not begun.
@@ -502,6 +592,8 @@ public final class LibraryModel {
     private func list(_ name: String, arrive: @escaping Arrive) -> Task<Void, Never> {
         let scopes = LibraryScopes(door.system)
         path = []
+        // A folder that was dropped on the picture is looked through in the panel.
+        wish(true, in: window)
         return show(Browsing(name: name, scopes: scopes)) { model in
             let (url, folder) = try await arrive(model, scopes)
             if let folder { model.recents.remember(folder) }

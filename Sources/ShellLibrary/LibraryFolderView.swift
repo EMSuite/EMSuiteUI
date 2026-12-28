@@ -8,6 +8,7 @@ import SwiftUI
 struct LibraryFolderView: View {
     let model: LibraryModel
     let isPage: Bool
+    let open: (LibraryListing.Item) -> Void
     let helpFor: (LibraryFile, LibraryProblem.Remedy) -> Void
     let chooseFolder: () -> Void
 
@@ -50,7 +51,7 @@ struct LibraryFolderView: View {
         case .listed(let listing):
             ScrollView {
                 LazyVStack(spacing: 2) {
-                    ForEach(listing.items) { item in LibraryFolderItem(model: model, item: item, helpFor: helpFor) }
+                    ForEach(listing.items) { item in LibraryFolderItem(model: model, item: item, open: open, helpFor: helpFor) }
                     if listing.isCut {
                         Text(LibraryWords.tooManyFiles(shown: listing.items.count)).font(.subheadline).foregroundStyle(.secondary).padding()
                     }
@@ -65,11 +66,12 @@ struct LibraryFolderView: View {
 private struct LibraryFolderItem: View {
     let model: LibraryModel
     let item: LibraryListing.Item
+    let open: (LibraryListing.Item) -> Void
     let helpFor: (LibraryFile, LibraryProblem.Remedy) -> Void
 
     var body: some View {
         LibraryRow(entry: model.entry(for: item), actions: LibraryEntryActions(
-            open: { model.open(item) }, stop: model.stop,
+            open: { open(item) }, stop: model.stop,
             remedy: { remedy in if let file = model.row(for: item) { helpFor(file, remedy) } }))
     }
 }

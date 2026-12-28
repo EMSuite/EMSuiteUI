@@ -39,16 +39,22 @@ import Testing
     }
 
     @Test func numberedScansWithTheirOwnHeadersStayApart() {
-        #expect(picks(["scan_1.mib", "scan_1.hdr", "scan_2.mib", "scan_2.hdr", "scan.hdr", "scan_3.mib"], LibraryFileSet.fourDSTEMStudio)
-            == [["scan_1.mib", "scan_1.hdr"], ["scan_2.mib", "scan_2.hdr"], ["scan_3.mib", "scan.hdr"]])
+        #expect(picks(["scan1.mib", "scan1.hdr", "scan2.mib", "scan2.hdr", "scan.hdr", "scan3.mib"], LibraryFileSet.fourDSTEMStudio)
+            == [["scan1.mib", "scan1.hdr"], ["scan2.mib", "scan2.hdr"], ["scan3.mib", "scan.hdr"]])
     }
 
     /// scan_12 is the twelfth scan, not the second file of scan_1.
     @Test func aPairWithANumberTakesNoFurtherNumbers() {
         #expect(picks(["scan_1.mib", "scan_1.hdr", "scan_12.mib"], LibraryFileSet.fourDSTEMStudio) == [["scan_1.mib", "scan_1.hdr"], ["scan_12.mib"]])
-        #expect(picks(["20261228.hdr", "202612281.mib", "202612282.mib"], LibraryFileSet.fourDSTEMStudio)
-            == [["202612281.mib", "202612282.mib", "20261228.hdr"]], "a name that ends in a date is still a name")
         #expect(picks(["1.mib", "2.hdr"], LibraryFileSet.fourDSTEMStudio) == [["1.mib"], ["2.hdr"]])
+    }
+
+    /// The rules of FormatoKit's `MerlinSet`: what it does not read as one save must not stand in one row.
+    @Test(arguments: [["run.mib", "run.hdr", "run2.mib"], ["scan.hdr", "scan_1.mib"], ["scan.hdr", "scan01.mib"], ["20261228.hdr", "202612281.mib"]])
+    func whatTheReaderDoesNotJoinStaysApart(_ names: [String]) {
+        let last = names.last!
+        #expect(picks(names, LibraryFileSet.fourDSTEMStudio).contains([last]))
+        #expect(picks(["scan_.hdr", "scan_1.mib", "scan_2.mib"], LibraryFileSet.fourDSTEMStudio) == [["scan_1.mib", "scan_2.mib", "scan_.hdr"]])
     }
 
     @Test func aTIAHeaderLeadsItsSeries() {

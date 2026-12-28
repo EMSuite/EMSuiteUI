@@ -53,6 +53,13 @@ private struct LibraryContent: View {
     /// What the file picker was opened for. Kept apart from `isPicking`: the picker sets that to false before it answers.
     @State private var ask = Ask.files
     @State private var isPicking = false
+    /// Without a panel around it, the library is a window's page and its choices are no panel's business.
+    @State private var page = UUID()
+    @Environment(\.libraryWindow) private var panel
+    @Environment(\.libraryIsPicking) private var panelIsPicking
+
+    /// The model, told which window is asking.
+    private func chosen() -> LibraryModel { model.chosen(in: panel ?? page) }
 
     private enum Ask {
         case files, folder
@@ -69,13 +76,14 @@ private struct LibraryContent: View {
 
     var body: some View {
         Group {
-            if model.path.isEmpty { files } else { LibraryFolderView(model: model, isPage: isPage, helpFor: help, chooseFolder: { pick(.folder) }) }
+            if model.path.isEmpty { files } else { LibraryFolderView(model: model, isPage: isPage, open: { chosen().open($0) }, helpFor: help, chooseFolder: { pick(.folder) }) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .fileImporter(isPresented: $isPicking, allowedContentTypes: ask.wantsFolder ? [.folder] : contentTypes, allowsMultipleSelection: picksSeveral) { answer in
             // Cancelled, or the picker could not open: the library stays as it is.
             if case .success(let urls) = answer { picked(urls) }
         }
+        .onChange(of: isPicking) { panelIsPicking?.wrappedValue = isPicking }
     }
 
     // MARK: The files
@@ -218,11 +226,11 @@ private struct LibraryContent: View {
     private var folders: some View {
         VStack(spacing: 0) {
             if model.ownFolder != nil {
-                LibraryFolderRow(name: LibraryWords.ownFolder(), place: nil, isEditing: isEditing, open: { model.browseOwnFolder() }, remove: nil)
+                LibraryFolderRow(name: LibraryWords.ownFolder(), place: nil, isEditing: isEditing, open: { chosen().browseOwnFolder() }, remove: nil)
             }
             ForEach(model.recents.folders) { folder in
                 LibraryFolderRow(name: folder.name, place: LibraryPlace.words(for: folder.path), isEditing: isEditing,
-                                 open: { model.browse(folder) }, remove: { model.recents.removeFolder(folder.id) })
+                                 open: { chosen().browse(folder) }, remove: { model.recents.removeFolder(folder.id) })
             }
         }
         .frame(maxWidth: isPage ? 560 : .infinity)
@@ -231,18 +239,18 @@ private struct LibraryContent: View {
     // MARK: What they do
 
     private func actions(for file: LibraryFile) -> LibraryEntryActions {
-        LibraryEntryActions(open: { model.open(file) }, stop: model.stop, remedy: { help(file, $0) }, remove: { model.remove(file.id) })
+        LibraryEntryActions(open: { chosen().open(file) }, stop: model.stop, remedy: { help(file, $0) }, remove: { model.remove(file.id) })
     }
 
     private func actions(for example: LibraryExample) -> LibraryEntryActions {
-        LibraryEntryActions(open: { model.open(example) }, stop: model.stop, remedy: { _ in model.open(example) })
+        LibraryEntryActions(open: { chosen().open(example) }, stop: model.stop, remedy: { _ in chosen().open(example) })
     }
 
     private func help(_ file: LibraryFile, _ remedy: LibraryProblem.Remedy) {
         switch remedy {
         case .find: pick(.find(file))
         case .chooseFolder: pick(.folderOf(file))
-        case .tryAgain: model.open(file)
+        case .tryAgain: chosen().open(file)
         }
     }
 
@@ -256,10 +264,10 @@ private struct LibraryContent: View {
     private func picked(_ urls: [URL]) {
         guard let first = urls.first else { return }
         switch ask {
-        case .files: model.open(urls)
-        case .folder: model.browse(first)
-        case .find(let file): model.find(file, at: first)
-        case .folderOf(let file): model.open(file, in: first)
+        case .files: model.open(urls, from: panel ?? page)
+        case .folder: chosen().browse(first)
+        case .find(let file): chosen().find(file, at: first)
+        case .folderOf(let file): chosen().open(file, in: first)
         }
     }
 }
