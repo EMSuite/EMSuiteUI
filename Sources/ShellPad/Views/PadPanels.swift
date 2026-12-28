@@ -1,0 +1,46 @@
+//
+//  PadPanels.swift
+//  Role: the settings panel on the right, and the settings' scrolling content for the panel and the tray.
+//
+
+import ShellInspector
+import SwiftUI
+
+/// The step's settings in touch-sized rows, scrolling, for the panel and the tray's second tab.
+struct PadSettingsContent<Settings: View>: View {
+    let settings: Settings
+    /// For the tray, which is as high as they are; nil in the panel.
+    var moment: PadTrayHeights.Moment?
+    var measured: ((PadMeasured) -> Void)?
+
+    var body: some View {
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 0) { settings }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .onGeometryChange(for: PadMeasured?.self) { [moment] proxy in
+                    moment.map { PadMeasured(height: proxy.size.height, moment: $0) }
+                } action: { if let height = $0 { measured?(height) } }
+                .padding(.bottom, PadTrayHeights.bottomPadding)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .environment(\.inspectorDensity, .roomy)
+    }
+}
+
+/// The settings beside the picture, in a window with room for them.
+struct PadSettingsPanel<Settings: View>: View {
+    let settings: Settings
+    let identifier: String
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: PadLook.settingsRadius, style: .continuous)
+        PadSettingsContent(settings: settings)
+            .contentMargins(.top, 16, for: .scrollContent)
+            .clipShape(shape)
+            .padSurface(shape, isDense: true)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Settings")
+            .accessibilityIdentifier(identifier)
+    }
+}
