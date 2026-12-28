@@ -53,12 +53,11 @@ nonisolated final class CrystalStyledRenderTests: XCTestCase {
 
     /// Every style through both lenses covers part of the pane, neither black nor burnt out.
     @MainActor func testEveryStyleIsDrawn() async throws {
-        let stage = CrystalPalette.stage * 255
         for style in CrystalStyle.allCases {
             for perspective in [false, true] {
                 let name = "titanate-\(style.rawValue)" + (perspective ? "-perspective" : "")
                 let image = try await picture(Self.titanate, CrystalAppearance(style: style, perspective: perspective), named: name)
-                let pixels = CrystalRenderTests.rgb(image)
+                let pixels = CrystalRenderTests.rgb(image), stage = pixels[0]
                 let covered = pixels.filter { simd_length($0 - stage) > 24 }
                 XCTAssertGreaterThan(Double(covered.count) / Double(pixels.count), 0.08, "\(name): the crystal covers part of the pane")
                 let burnt = covered.filter { $0.min() > 250 }
@@ -74,7 +73,7 @@ nonisolated final class CrystalStyledRenderTests: XCTestCase {
     /// side, 12 Å apart in depth, shows silicon's colour at its projected point.
     @MainActor func testTheFrontBallIsBrighterThanTheBackOne() async throws {
         let scene = CrystalScene(atoms: [CrystalAtom(position: [-4, 0, 6], atomicNumber: 14), CrystalAtom(position: [4, 0, -6], atomicNumber: 14)])
-        let coordination = CrystalCoordination(scene: scene, polyhedra: [])
+        let coordination = CrystalCoordination(scene)
         let orientation = CrystalTurn.lookingDown([0, 0, 1], up: [0, 1, 0])
         for perspective in [false, true] {
             let appearance = CrystalAppearance(style: .spaceFilling, perspective: perspective)
@@ -85,20 +84,32 @@ nonisolated final class CrystalStyledRenderTests: XCTestCase {
             let seen = scene.atoms.map { viewpoint.project($0.position) }
             let front = seen[0].depth > seen[1].depth ? 0 : 1
             let bright = Self.brightness(Self.mean(pixels, at: seen[front].point)), dim = Self.brightness(Self.mean(pixels, at: seen[1 - front].point))
-            XCTAssertGreaterThan(dim, Self.brightness(CrystalPalette.stage * 255) + 15, "a ball is where the numbers say")
+            XCTAssertGreaterThan(dim, Self.brightness(pixels[0]) + 15, "a ball is where the numbers say")
             XCTAssertGreaterThan(bright, dim * 1.15, "depth dims the far ball")
         }
+    }
+
+    /// The light comes from the upper left, as the studio is set up: a picture of the surroundings laid out the wrong way round would show here.
+    @MainActor func testTheLightComesFromTheUpperLeft() async throws {
+        let one = CrystalCoordination(CrystalScene(atoms: [CrystalAtom(position: .zero, atomicNumber: 14)]))
+        let image = try await picture(one, CrystalAppearance(style: .spaceFilling), orientation: matrix_identity_double3x3, named: "one-ball")
+        let pixels = CrystalRenderTests.rgb(image), middle = Double(Self.pixels) / 2, off = middle * 0.55
+        func at(_ x: Double, _ y: Double) -> Double { Self.brightness(Self.mean(pixels, at: CGPoint(x: middle + x * off, y: middle + y * off))) }
+        XCTAssertGreaterThan(at(-1, -1), at(1, 1) * 1.1, "upper left against lower right")
+        XCTAssertGreaterThan(at(0, -1), at(0, 1) * 1.1, "above against below")
+        XCTAssertGreaterThan(at(1, 1), Self.brightness(pixels[0]) + 15, "no side is black")
     }
 
     /// A shared site shows its elements side by side, and a wide picture keeps the crystal whole.
     @MainActor func testAWidePictureAndASharedSite() async throws {
         let scene = CrystalScene(atoms: [CrystalAtom(position: .zero, atomicNumber: 13, occupancy: 0.5), CrystalAtom(position: .zero, atomicNumber: 29, occupancy: 0.3)])
-        _ = try await picture(CrystalCoordination(scene: scene, polyhedra: []), CrystalAppearance(), orientation: matrix_identity_double3x3, named: "shared-site")
+        _ = try await picture(CrystalCoordination(scene), CrystalAppearance(), orientation: matrix_identity_double3x3, named: "shared-site")
         let wide = await CrystalPicture.image(Self.titanate, appearance: CrystalAppearance(style: .polyhedra), orientation: Self.tilted, width: 600, height: 300)
         let image = try XCTUnwrap(wide)
         XCTAssertEqual(image.width, 600)
         XCTAssertEqual(image.height, 300)
-        let pixels = CrystalRenderTests.rgb(image), stage = CrystalPalette.stage * 255
+        // The stage as this picture shows it: its corner, which no crystal reaches.
+        let pixels = CrystalRenderTests.rgb(image), stage = pixels[0]
         for x in 0..<600 { for y in [0, 299] { XCTAssertLessThan(simd_length(pixels[y * 600 + x] - stage), 12, "nothing is cut off") } }
     }
 }

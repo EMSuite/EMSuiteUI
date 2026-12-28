@@ -65,15 +65,18 @@ a key light from the upper left with a shadow and a fill from the lower right, b
 `CrystalStylePicker` and `CrystalPerspectiveToggle` are the controls both apps use. The pane (`CrystalStyledPane`) is not yet
 connected to `CrystalView`, which draws ball and stick in parallel projection as before.
 
-- **Ball and stick**: the radii of the view as it was.
+- **Ball and stick**: the radii of the view as it was, every bond.
 - **Space filling**: covalent radii (Cordero 2008) times one factor per structure, so that the closest pair of neighbours just
-  touches and no two balls overlap. The factor stays between 0.5 and 1.7. The sizes are drawing data, not ionic or metallic radii.
-- **Polyhedra**: the hull of the neighbours the app's bonds name. An atom is a centre when it has at least four neighbours and each
-  is more electronegative (Pauling's scale, as pymatgen's periodic table carries it). Atoms with more than eight neighbours (Sr in
-  SrTiO3) stay balls unless the structure has no smaller polyhedron. `CrystalCoordination.unitCell` adds the corners that lie outside the
-  cell. Where there is none (`hasPolyhedra`), the control says so and ball and stick is drawn. Up to 160 polyhedra are glass, more
-  are opaque.
-- **Shared sites**: atoms on one position are one ball, cut into wedges by occupancy, the vacant part in grey.
+  touches. The factor stays between 0.5 and 1.7. Positions closer than half the sum of their radii are the halves of a split site
+  and do not count; those balls overlap. The sizes are drawing data, not ionic or metallic radii.
+- **Polyhedra**: the hull of the neighbours the app's bonds name. A place is a centre when it has at least four neighbours, they span a
+  solid (the flat squares in CuO or PdO do not) and each is more electronegative (Pauling's scale, as pymatgen's periodic table
+  carries it). An element of groups 15 to 17 is a centre only among its own kind, as P in a phosphate. Places with more than eight
+  neighbours (Sr in SrTiO3) stay balls without sticks unless the structure has no smaller polyhedron. This style alone draws
+  `CrystalCoordination.completed`, the cell with the corners that lie outside it. Without any polyhedron (`hasPolyhedra`) the
+  control says so and ball and stick is drawn. Up to 160 polyhedra are glass, more are opaque.
+- **Shared sites**: atoms on one position are one ball, one corner and one centre. The ball is cut into wedges by occupancy, the vacant
+  part in grey; the wedges go round twice, so every element is in sight from every side.
 - **Perspective** starts off: only in parallel projection do atom columns line up the way the pattern is indexed. The lens spans 30°
   on the pane's shorter side and stands where the crystal just fits. `CrystalViewpoint` gives the camera, the pointer and the symbols
   the same numbers.

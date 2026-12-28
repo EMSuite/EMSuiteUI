@@ -1,7 +1,8 @@
 //
 //  CrystalPolyhedra.swift
 //  Role: coordination polyhedra for the crystal view, from the bonds the app hands over (DiffractoKit's). An atom is the centre of a
-//        polyhedron when it has four or more neighbours and each of them is more electronegative (the cation among its anions). A
+//        polyhedron when it has four or more neighbours that span a solid and each of them is more electronegative (the cation among
+//        its anions). A
 //        polyhedron is only true with every corner, and corners often lie outside the drawn cell, so `CrystalCoordination.unitCell`
 //        lays out the cell as `CrystalScene.unitCell` does and adds the missing neighbours, as VESTA does.
 //        Drawing data, no number a user reads: which neighbours count was decided by the bonds.
@@ -18,31 +19,41 @@ public nonisolated struct CrystalPolyhedron: Equatable, Sendable {
     public var faces: [[Int]]
 }
 
-/// A scene together with its polyhedra.
+/// A structure's scene, and the same scene completed for its polyhedra.
 public nonisolated struct CrystalCoordination: Equatable, Sendable {
-    /// The unit cell's atoms, then the neighbours outside it that complete a polyhedron.
-    public var scene: CrystalScene
-    public var polyhedra: [CrystalPolyhedron]
+    /// The unit cell as `CrystalScene.unitCell` lays it out: what ball and stick and space filling draw.
+    public let scene: CrystalScene
+    /// The scene of the polyhedra: the unit cell's atoms, then those outside it that complete a solid, without the sticks of the large
+    /// ions between the solids. The same as `scene` when there is no polyhedron.
+    public let completed: CrystalScene
+    /// The polyhedra, as indices into the atoms of `completed`.
+    public let polyhedra: [CrystalPolyhedron]
 
-    public init(scene: CrystalScene, polyhedra: [CrystalPolyhedron]) { self.scene = scene; self.polyhedra = polyhedra }
+    /// A scene without polyhedra: a slab, a molecule.
+    public init(_ scene: CrystalScene) { self.init(scene: scene, completed: scene, polyhedra: []) }
+
+    init(scene: CrystalScene, completed: CrystalScene, polyhedra: [CrystalPolyhedron]) {
+        self.scene = scene; self.completed = completed; self.polyhedra = polyhedra
+    }
+
+    /// What `style` draws; for the legend and the spoken counts too.
+    public func scene(for style: CrystalStyle) -> CrystalScene { style == .polyhedra ? completed : scene }
 
     /// The fewest neighbours that span a solid.
     static let fewestCorners = 4
-    /// Sites with more neighbours than this are the large ions between the polyhedra (Sr in SrTiO3 has 12): their solids would hide
+    /// Places with more neighbours than this are the large ions between the polyhedra (Sr in SrTiO3 has 12): their solids would hide
     /// the others, so they stay balls unless the structure has no smaller polyhedron.
     static let mostCornersBesideOthers = 8
 
     /// One unit cell as `CrystalScene.unitCell` lays it out, with its polyhedra and the atoms that complete them. Without any
-    /// polyhedron (an element, or no bonds) the scene is that of `CrystalScene.unitCell` and `polyhedra` is empty: the app then
-    /// offers the style disabled.
+    /// polyhedron (an element, flat squares, or no bonds) `polyhedra` is empty: the app then offers the style disabled.
     public static func unitCell(cell: simd_double3x3, sites: [CrystalSite], bonds: [CrystalBondInput],
                                 repeats: SIMD3<Int> = .one) -> CrystalCoordination {
-        var scene = CrystalScene.unitCell(cell: cell, sites: sites, bonds: bonds, repeats: repeats)
-        let neighbours = neighbours(sites: sites, bonds: bonds)
-        let centres = centreSites(sites: sites, neighbours: neighbours)
-        guard !centres.isEmpty, abs(cell.determinant) > 1e-9 else { return CrystalCoordination(scene: scene, polyhedra: []) }
-        // The large ions between the polyhedra stand alone: a dozen sticks each would hide the solids.
-        let large = cationSites(sites: sites, neighbours: neighbours).subtracting(centres)
+        let plain = CrystalScene.unitCell(cell: cell, sites: sites, bonds: bonds, repeats: repeats)
+        let shells = Shells(cell: cell, sites: sites, bonds: bonds)
+        guard !shells.solids.isEmpty, abs(cell.determinant) > 1e-9 else { return CrystalCoordination(plain) }
+        let places = shells.places
+        var scene = plain
 
         // Every drawn atom by its site and the lattice shift from the site's wrapped coordinates.
         struct Image: Hashable { let site: Int; let shift: SIMD3<Int> }
@@ -56,75 +67,130 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
             shifts.append(shift)
             drawn[Image(site: atom.site, shift: shift)] = i
         }
+        /// The atoms at a place in the cell `shift`, drawn now if they were not; the first site's comes first.
+        func atoms(at place: Int, shift: SIMD3<Int>) -> [Int] {
+            places.members[place].map { site in
+                let image = Image(site: site, shift: shift &- places.offset[site])
+                if let known = drawn[image] { return known }
+                let index = scene.atoms.count
+                drawn[image] = index
+                scene.atoms.append(CrystalAtom(position: cell * (wrapped[site] + SIMD3<Double>(image.shift)),
+                                               atomicNumber: sites[site].atomicNumber, occupancy: sites[site].occupancy, site: site))
+                return index
+            }
+        }
 
         var polyhedra: [CrystalPolyhedron] = []
-        var lines = Set(scene.bonds.filter { !large.contains(scene.atoms[$0.a].site) && !large.contains(scene.atoms[$0.b].site) })
-        for centre in shifts.indices where centres.contains(scene.atoms[centre].site) {
-            var corners: [Int] = []
-            for n in neighbours[scene.atoms[centre].site] {
-                let image = Image(site: n.site, shift: shifts[centre] &+ n.shift)
-                if let known = drawn[image] {
-                    corners.append(known)
-                } else {
-                    let site = sites[n.site]
-                    drawn[image] = scene.atoms.count
-                    corners.append(scene.atoms.count)
-                    scene.atoms.append(CrystalAtom(position: cell * (wrapped[n.site] + SIMD3<Double>(image.shift)),
-                                                   atomicNumber: site.atomicNumber, occupancy: site.occupancy, site: n.site))
-                }
-            }
-            let faces = hull(corners.map { scene.atoms[$0].position })
-            guard !faces.isEmpty else { continue }
+        func isLarge(_ atom: Int) -> Bool { shells.large.contains(places.of[scene.atoms[atom].site]) }
+        var lines = Set(scene.bonds.filter { !isLarge($0.a) && !isLarge($0.b) })
+        for centre in shifts.indices {
+            let place = places.of[scene.atoms[centre].site]
+            // One solid per place, however many sites share it.
+            guard places.members[place][0] == scene.atoms[centre].site, let faces = shells.solids[place] else { continue }
+            let corners = shells.neighbours[place].map { atoms(at: $0.place, shift: shifts[centre] &+ $0.shift)[0] }
             polyhedra.append(CrystalPolyhedron(centre: centre, corners: corners, faces: faces.map { $0.map { corners[$0] } }))
             for corner in corners { lines.insert(CrystalBond(centre, corner)) }
         }
-        guard !polyhedra.isEmpty else {
-            return CrystalCoordination(scene: .unitCell(cell: cell, sites: sites, bonds: bonds, repeats: repeats), polyhedra: [])
-        }
         scene.bonds = lines.sorted { ($0.a, $0.b) < ($1.a, $1.b) }
-        return CrystalCoordination(scene: scene, polyhedra: polyhedra)
+        return CrystalCoordination(scene: plain, completed: scene, polyhedra: polyhedra)
     }
 
     /// Whether the structure has any polyhedron to draw, without laying it out: whether the app offers the style.
-    public static func hasPolyhedra(sites: [CrystalSite], bonds: [CrystalBondInput]) -> Bool {
-        !centreSites(sites: sites, neighbours: neighbours(sites: sites, bonds: bonds)).isEmpty
+    public static func hasPolyhedra(cell: simd_double3x3, sites: [CrystalSite], bonds: [CrystalBondInput]) -> Bool {
+        abs(cell.determinant) > 1e-9 && !Shells(cell: cell, sites: sites, bonds: bonds).solids.isEmpty
     }
 
-    struct Neighbour: Hashable { let site: Int; let shift: SIMD3<Int> }
+    /// The places of a cell: a solid solution is written as several sites with the same coordinates, which are one place for an atom.
+    struct Places {
+        /// Each site's place.
+        private(set) var of: [Int] = []
+        /// The sites at each place, the first in the list first.
+        private(set) var members: [[Int]] = []
+        /// The whole cells between a site's wrapped coordinates and those of its place's first site: 0.999 and 0.001 are neighbours.
+        private(set) var offset: [SIMD3<Int>] = []
 
-    /// Each site's neighbours, relative to wrapped coordinates. A bond counts for both of its ends, whichever way it was reported.
-    static func neighbours(sites: [CrystalSite], bonds: [CrystalBondInput]) -> [[Neighbour]] {
+        init(cell: simd_double3x3, sites: [CrystalSite]) {
+            let wrapped = sites.map { CrystalScene.wrapped($0.fractional) }
+            for s in sites.indices {
+                var found: (place: Int, offset: SIMD3<Int>)?
+                for (place, group) in members.enumerated() {
+                    let d = wrapped[s] - wrapped[group[0]], whole = d.rounded(.toNearestOrAwayFromZero)
+                    if simd_length(cell * (d - whole)) < CrystalLayout.sharedDistance {
+                        found = (place, SIMD3(Int(whole.x), Int(whole.y), Int(whole.z)))
+                        break
+                    }
+                }
+                if let found {
+                    of.append(found.place); offset.append(found.offset); members[found.place].append(s)
+                } else {
+                    of.append(members.count); offset.append(.zero); members.append([s])
+                }
+            }
+        }
+    }
+
+    struct Neighbour: Hashable { let place: Int; let shift: SIMD3<Int> }
+
+    /// Who has which neighbours, and whose neighbours span a solid.
+    struct Shells {
+        let places: Places
+        /// Each place's neighbours, relative to wrapped coordinates.
+        let neighbours: [[Neighbour]]
+        /// The places that carry a polyhedron, with the faces of it as indices into `neighbours`.
+        let solids: [Int: [[Int]]]
+        /// The large ions between the polyhedra. They stand alone: a dozen sticks each would hide the solids.
+        let large: Set<Int>
+
+        init(cell: simd_double3x3, sites: [CrystalSite], bonds: [CrystalBondInput]) {
+            let places = Places(cell: cell, sites: sites)
+            let neighbours = CrystalCoordination.neighbours(sites: sites, bonds: bonds, places: places)
+            let wrapped = places.members.map { CrystalScene.wrapped(sites[$0[0]].fractional) }
+            let elements = places.members.map { $0.map { sites[$0].atomicNumber } }
+            var solids: [Int: [[Int]]] = [:]
+            for place in places.members.indices
+            where CrystalCoordination.isCation(elements[place], among: neighbours[place].map { elements[$0.place] }) {
+                let faces = CrystalCoordination.hull(neighbours[place].map { cell * (wrapped[$0.place] + SIMD3<Double>($0.shift)) })
+                if !faces.isEmpty { solids[place] = faces }      // four in one plane, as around Cu in CuO, span none: sticks show them
+            }
+            let small = solids.filter { neighbours[$0.key].count <= mostCornersBesideOthers }
+            self.places = places
+            self.neighbours = neighbours
+            self.solids = small.isEmpty ? solids : small
+            large = small.isEmpty ? [] : Set(solids.keys).subtracting(small.keys)
+        }
+    }
+
+    /// A bond counts for both of its ends, whichever way it was reported, and once for all sites that share a place.
+    static func neighbours(sites: [CrystalSite], bonds: [CrystalBondInput], places: Places) -> [[Neighbour]] {
         let wraps = sites.map { CrystalScene.wrapShift($0.fractional) }
-        var out = [[Neighbour]](repeating: [], count: sites.count)
-        var seen = [Set<Neighbour>](repeating: [], count: sites.count)
+        var out = [[Neighbour]](repeating: [], count: places.members.count)
+        var seen = [Set<Neighbour>](repeating: [], count: places.members.count)
         func add(_ from: Int, _ to: Int, _ shift: SIMD3<Int>) {
-            let n = Neighbour(site: to, shift: shift)
             if from == to, shift == .zero { return }
+            let n = Neighbour(place: to, shift: shift)
             if seen[from].insert(n).inserted { out[from].append(n) }
         }
         for bond in bonds where sites.indices.contains(bond.from) && sites.indices.contains(bond.to) {
-            let shift = bond.image &- wraps[bond.from] &+ wraps[bond.to]
-            add(bond.from, bond.to, shift)
-            add(bond.to, bond.from, .zero &- shift)
+            let shift = bond.image &- wraps[bond.from] &+ wraps[bond.to] &+ places.offset[bond.to] &- places.offset[bond.from]
+            add(places.of[bond.from], places.of[bond.to], shift)
+            add(places.of[bond.to], places.of[bond.from], .zero &- shift)
         }
         return out
     }
 
-    /// The sites that carry a polyhedron.
-    static func centreSites(sites: [CrystalSite], neighbours: [[Neighbour]]) -> Set<Int> {
-        let cations = cationSites(sites: sites, neighbours: neighbours)
-        let small = cations.filter { neighbours[$0].count <= mostCornersBesideOthers }
-        return small.isEmpty ? cations : small
+    /// Whether a place with these elements is a cation among its neighbours: four or more, each element there more electronegative than
+    /// each here. Pauling's scale puts some metals above phosphorus or tellurium (Pt, W, Pb), so an element of the nitrogen, oxygen or
+    /// fluorine group is a centre only among its own kind, as P is in a phosphate.
+    static func isCation(_ own: [Int], among shell: [[Int]]) -> Bool {
+        guard shell.count >= fewestCorners, let highest = own.map({ electronegativity(z: $0) ?? .infinity }).max() else { return false }
+        let others = shell.joined()
+        if own.contains(where: formsAnions), !others.allSatisfy(formsAnions) { return false }
+        return others.allSatisfy { (electronegativity(z: $0) ?? 0) > highest }
     }
 
-    /// The sites whose neighbours, four or more, all are more electronegative.
-    private static func cationSites(sites: [CrystalSite], neighbours: [[Neighbour]]) -> Set<Int> {
-        Set(sites.indices.filter { s in
-            guard let own = electronegativity(z: sites[s].atomicNumber), neighbours[s].count >= fewestCorners else { return false }
-            return neighbours[s].allSatisfy { n in
-                electronegativity(z: sites[n.site].atomicNumber).map { $0 > own } ?? false
-            }
-        })
+    /// Groups 15 to 17.
+    static func formsAnions(z: Int) -> Bool {
+        switch z { case 7...9, 15...17, 33...35, 51...53, 83...85: true; default: false }
     }
 
     /// The convex hull of a few points (a coordination shell has at most some 24): its faces as rings of indices, counter-clockwise

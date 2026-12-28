@@ -10,27 +10,27 @@
 import simd
 
 /// One mesh of one colour.
-public nonisolated struct CrystalSurface: Equatable, Sendable {
+nonisolated struct CrystalSurface: Equatable, Sendable {
     /// How it is drawn.
-    public enum Finish: Equatable, Sendable {
+    enum Finish: Equatable, Sendable {
         /// Lit, opaque: balls and sticks.
         case solid
         /// Lit, seen through: a polyhedron's faces.
         case glass(opacity: Double)
-        /// One flat colour, no light: the cell and the polyhedra's edges.
-        case line(opacity: Double)
+        /// One flat opaque colour, no light: the cell and the polyhedra's edges.
+        case line
     }
 
-    public var name: String
+    var name: String
     /// sRGB, 0 to 1.
-    public var color: SIMD3<Double>
-    public var finish: Finish
-    public var positions: [SIMD3<Float>] = []
-    public var normals: [SIMD3<Float>] = []
+    var color: SIMD3<Double>
+    var finish: Finish
+    var positions: [SIMD3<Float>] = []
+    var normals: [SIMD3<Float>] = []
     /// 1 where nothing is near, towards 0 where neighbours close the vertex in.
-    public var openness: [Float] = []
+    var openness: [Float] = []
     /// Three indices per triangle, counter-clockwise seen from outside.
-    public var triangles: [UInt32] = []
+    var triangles: [UInt32] = []
 
     init(name: String, color: SIMD3<Double>, finish: Finish) { self.name = name; self.color = color; self.finish = finish }
 
@@ -40,10 +40,10 @@ public nonisolated struct CrystalSurface: Equatable, Sendable {
 }
 
 /// Everything the renderer draws for one layout.
-public nonisolated struct CrystalDrawing: Equatable, Sendable {
-    public let surfaces: [CrystalSurface]
+nonisolated struct CrystalDrawing: Equatable, Sendable {
+    let surfaces: [CrystalSurface]
     /// The radius in Å of the sphere around the origin that holds it all.
-    public let radius: Double
+    let radius: Double
 
     /// Bond radius in Å, as `CrystalEntities.bondRadius`.
     static let bondRadius: Float = 0.16
@@ -53,8 +53,8 @@ public nonisolated struct CrystalDrawing: Equatable, Sendable {
     /// to front. More would hide each other anyway: then they are opaque, in one surface per element.
     static let faceOpacity = 0.62, mostGlass = 160
 
-    /// Draws `layout`. `increasedContrast` thickens the cell and makes it opaque.
-    public init(_ layout: CrystalLayout, increasedContrast: Bool = false) {
+    /// Draws `layout`. `increasedContrast` thickens the cell and brightens it.
+    init(_ layout: CrystalLayout, increasedContrast: Bool = false) {
         let detail = Detail(balls: layout.balls.count)
         var solids = SolidSet()
         let around = CrystalShading.neighbours(of: layout.balls, centre: layout.centre, limit: detail.blockers)
@@ -77,7 +77,7 @@ public nonisolated struct CrystalDrawing: Equatable, Sendable {
         return (layout, CrystalDrawing(layout, increasedContrast: increasedContrast))
     }
 
-    public var triangleCount: Int { surfaces.reduce(0) { $0 + $1.triangles.count / 3 } }
+    var triangleCount: Int { surfaces.reduce(0) { $0 + $1.triangles.count / 3 } }
 
     /// How finely a scene of so many balls is drawn.
     struct Detail: Equatable {
@@ -145,11 +145,12 @@ public nonisolated struct CrystalDrawing: Equatable, Sendable {
                 for n in unit.vertices { add(n, to: &solids.surfaces[slot]) }
                 solids.surfaces[slot].triangles += unit.triangles.map { $0 + base }
             } else {
+                // The wedges go round twice: seen from any side, half a turn is in sight, and it holds every element.
                 var turn = 0.0
-                for share in ball.shares {
+                for share in ball.shares + ball.shares {
                     let slot = solids.slot(z: share.atomicNumber, stick: false)
-                    let wedge = wedge(from: turn, to: turn + share.fraction, rings: detail.rings)
-                    turn += share.fraction
+                    let wedge = wedge(from: turn, to: turn + share.fraction / 2, rings: detail.rings)
+                    turn += share.fraction / 2
                     let base = UInt32(solids.surfaces[slot].positions.count)
                     for n in wedge.vertices { add(n, to: &solids.surfaces[slot]) }
                     solids.surfaces[slot].triangles += wedge.triangles.map { $0 + base }
@@ -203,8 +204,8 @@ public nonisolated struct CrystalDrawing: Equatable, Sendable {
                 let ball = layout.balls[from], other = layout.balls[to]
                 let start = SIMD3<Float>(ball.position - layout.centre), end = SIMD3<Float>(other.position - layout.centre)
                 let half = simd_length(end - start) / 2, along = (end - start) / (2 * half)
-                // From just inside the ball to the middle; a ball that reaches past the middle leaves nothing to draw.
-                let first = Float(ball.radius) * 0.9
+                // From where the stick's whole rim is inside the ball to the middle; a ball that reaches past it leaves nothing to draw.
+                let first = Float(max(ball.radius * ball.radius - Double(bondRadius * bondRadius), 0).squareRoot()) * 0.9
                 guard first < half else { continue }
                 let own = CrystalShading.Blocker(centre: start, radius: Float(ball.radius))
                 let blockers = [own] + around.blockers[around.ranges[from]].prefix(6)
@@ -270,9 +271,10 @@ public nonisolated struct CrystalDrawing: Equatable, Sendable {
                     if edgeSlot[z] == nil {
                         edgeSlot[z] = edges.count
                         // The element's colour, half way to white: the edge reads on its own faces and on the stage.
-                        edges.append(CrystalSurface(name: "edges-\(z)", color: (colour + 1) / 2, finish: .line(opacity: 1)))
+                        edges.append(CrystalSurface(name: "edges-\(z)", color: (colour + 1) / 2, finish: .line))
                     }
                     let length = simd_length(b - a)
+                    guard length > 0 else { continue }
                     tube(from: a, along: (b - a) / length, stops: [0, length], radius: edgeRadius, sides: 6, into: &edges[edgeSlot[z]!]) { _, _ in 1 }
                 }
             }
@@ -283,7 +285,9 @@ public nonisolated struct CrystalDrawing: Equatable, Sendable {
     /// The twelve edges of the cell (or of a slab's outline), with round corners. A large scene is seen from farther away, so its edges
     /// are thicker in Å and stay a line on the pane.
     private static func cell(_ box: simd_double3x3, layout: CrystalLayout, increasedContrast: Bool) -> CrystalSurface {
-        var surface = CrystalSurface(name: "cell", color: CrystalPalette.cellEdge, finish: .line(opacity: increasedContrast ? 1 : 0.75))
+        // A quarter of the stage in its colour, not in its opacity: a line seen through would have to be sorted among the glass.
+        let colour = increasedContrast ? CrystalPalette.cellEdge : CrystalPalette.cellEdge * 0.75 + CrystalPalette.stage * 0.25
+        var surface = CrystalSurface(name: "cell", color: colour, finish: .line)
         let radius = max(0.035, Float(layout.radius) * 0.003) * (increasedContrast ? 1.7 : 1)
         let corners = CrystalScene.unitCorners.map { SIMD3<Float>(box * $0 - layout.centre) }
         for (i, j) in CrystalScene.unitEdges {

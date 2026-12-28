@@ -91,6 +91,12 @@ nonisolated enum CrystalStudio {
     /// 0 below 0, 1 above 1, smooth between.
     static func smooth(_ x: Double) -> Double { let t = min(max(x, 0), 1); return t * t * (3 - 2 * t) }
 
+    /// An sRGB colour as linear light.
+    static func linear(_ c: SIMD3<Double>) -> SIMD3<Double> {
+        func one(_ x: Double) -> Double { x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
+        return SIMD3(one(c.x), one(c.y), one(c.z))
+    }
+
     /// Linear light to an sRGB byte.
     static func byte(_ linear: Double) -> UInt8 {
         let x = min(max(linear, 0), 1)

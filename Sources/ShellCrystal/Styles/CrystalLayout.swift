@@ -8,24 +8,24 @@
 import simd
 
 /// One ball: one atom, or the atoms that share a site.
-public nonisolated struct CrystalBall: Equatable, Sendable {
+nonisolated struct CrystalBall: Equatable, Sendable {
     /// A share of the ball in one element's colour, or in the vacancy's (`atomicNumber` nil).
-    public struct Share: Equatable, Sendable {
-        public var atomicNumber: Int?
-        public var fraction: Double
+    struct Share: Equatable, Sendable {
+        var atomicNumber: Int?
+        var fraction: Double
     }
 
     /// Position in Å, crystal frame.
-    public var position: SIMD3<Double>
+    var position: SIMD3<Double>
     /// Radius in Å.
-    public var radius: Double
+    var radius: Double
     /// The scene's atoms in this ball, the most occupied first.
-    public var atoms: [Int]
+    var atoms: [Int]
     /// The wedges, the largest element first and the vacancy last; the fractions sum to 1.
-    public var shares: [Share]
+    var shares: [Share]
 
     /// "Al · Aluminium", or for a shared site "Al 80 %, Mg 20 %": the hover chip's words.
-    public var words: String {
+    var words: String {
         if shares.count == 1, let z = shares[0].atomicNumber { return "\(CrystalElements.symbol(z: z)) · \(CrystalElements.name(z: z))" }
         return shares.map { share in
             let percent = Int((share.fraction * 100).rounded())
@@ -35,25 +35,29 @@ public nonisolated struct CrystalBall: Equatable, Sendable {
 }
 
 /// A scene laid out in one style: balls, the bonds between them and the sphere that holds everything.
-public nonisolated struct CrystalLayout: Equatable, Sendable {
-    public let scene: CrystalScene
-    public let polyhedra: [CrystalPolyhedron]
-    public private(set) var appearance: CrystalAppearance
-    public let showsUnitCell: Bool
-    public let balls: [CrystalBall]
+nonisolated struct CrystalLayout: Equatable, Sendable {
+    let scene: CrystalScene
+    let polyhedra: [CrystalPolyhedron]
+    private(set) var appearance: CrystalAppearance
+    let showsUnitCell: Bool
+    let balls: [CrystalBall]
     /// For each atom of the scene, its ball.
-    public let ballOfAtom: [Int]
+    let ballOfAtom: [Int]
     /// The middle of the picture, and the radius around it that holds every ball and the cell.
-    public let centre: SIMD3<Double>
-    public let radius: Double
+    let centre: SIMD3<Double>
+    let radius: Double
 
     /// Lays out `coordination`. In the style `polyhedra` without any polyhedron the balls and sticks are drawn.
-    public init(_ coordination: CrystalCoordination, appearance: CrystalAppearance = CrystalAppearance(), showsUnitCell: Bool = true) {
-        self.init(scene: coordination.scene, polyhedra: coordination.polyhedra, appearance: appearance, showsUnitCell: showsUnitCell)
+    init(_ coordination: CrystalCoordination, appearance: CrystalAppearance = CrystalAppearance(), showsUnitCell: Bool = true) {
+        self.init(scene: coordination.scene(for: appearance.style), polyhedra: coordination.polyhedra, appearance: appearance, showsUnitCell: showsUnitCell)
     }
 
-    public init(scene: CrystalScene, polyhedra: [CrystalPolyhedron] = [], appearance: CrystalAppearance = CrystalAppearance(),
+    init(scene: CrystalScene, polyhedra: [CrystalPolyhedron] = [], appearance: CrystalAppearance = CrystalAppearance(),
                 showsUnitCell: Bool = true) {
+        // A damaged file's atom without a position is left out, and with it the polyhedra, which count atoms by index.
+        let whole = Self.finite(scene)
+        let polyhedra = whole.atoms.count == scene.atoms.count ? polyhedra : []
+        let scene = whole
         self.scene = scene
         self.appearance = appearance
         self.showsUnitCell = showsUnitCell
@@ -96,8 +100,21 @@ public nonisolated struct CrystalLayout: Equatable, Sendable {
         self.radius = max(r, 1)
     }
 
+    private static func finite(_ scene: CrystalScene) -> CrystalScene {
+        func isWhole(_ p: SIMD3<Double>) -> Bool { p.x.isFinite && p.y.isFinite && p.z.isFinite }
+        guard !scene.atoms.allSatisfy({ isWhole($0.position) }) else { return scene }
+        var out = scene, place = [Int?](repeating: nil, count: scene.atoms.count)
+        out.atoms = []
+        for (i, atom) in scene.atoms.enumerated() where isWhole(atom.position) { place[i] = out.atoms.count; out.atoms.append(atom) }
+        out.bonds = scene.bonds.compactMap { bond in
+            guard place.indices.contains(bond.a), place.indices.contains(bond.b), let a = place[bond.a], let b = place[bond.b] else { return nil }
+            return CrystalBond(a, b)
+        }
+        return out
+    }
+
     /// The same layout through the other lens: no ball moves, so the meshes stay as they are.
-    public func seen(inPerspective perspective: Bool) -> CrystalLayout {
+    func seen(inPerspective perspective: Bool) -> CrystalLayout {
         var out = self
         out.appearance.perspective = perspective
         return out

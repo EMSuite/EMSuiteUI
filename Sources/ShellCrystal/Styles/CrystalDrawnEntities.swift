@@ -168,12 +168,14 @@ final class CrystalDrawnEntities {
             m.metallic = .init(floatLiteral: 0)
             m.clearcoat = .init(floatLiteral: 0.45)
             m.clearcoatRoughness = .init(floatLiteral: 0.16)
-            if case .glass(let opacity) = surface.finish { m.blending = .transparent(opacity: .init(floatLiteral: Float(opacity))) }
+            if case .glass(let opacity) = surface.finish {
+                m.blending = .transparent(opacity: .init(floatLiteral: Float(opacity)))
+                m.writesDepth = false   // what stands behind the glass is still seen
+            }
             return m
-        case .line(let opacity):
+        case .line:
             var m = UnlitMaterial(applyPostProcessToneMap: false)
             m.color = .init(tint: tint, texture: .init(studio.shade))
-            if opacity < 1 { m.blending = .transparent(opacity: .init(floatLiteral: Float(opacity))) }
             return m
         }
     }

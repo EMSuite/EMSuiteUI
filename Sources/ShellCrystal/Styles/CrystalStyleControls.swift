@@ -30,8 +30,8 @@ public struct CrystalStylePicker: View {
             if let note { Text(note) }
         }
         .pickerStyle(.menu)
-        .help(note ?? style.help)
-        .accessibilityHint(note ?? style.help)
+        .help(style.help)
+        .accessibilityHint(style.help)
         .accessibilityIdentifier("crystal-style")
     }
 

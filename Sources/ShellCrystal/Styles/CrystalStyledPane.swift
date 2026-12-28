@@ -54,7 +54,7 @@ struct CrystalStyledPane: View {
                 stage.frames = content.subscribe(to: SceneEvents.Update.self) { [weak stage] event in stage?.step(event.deltaTime) }
             } update: { _ in
                 stage.show(orientation, dragging: dragging, reduceMotion: reduceMotion)
-                if let viewpoint { stage.look(from: viewpoint) }
+                stage.look(size: proxy.size, perspective: appearance.perspective)
             }
             .overlay {
                 if let viewpoint, differentiateWithoutColor { CrystalBallSymbols(viewpoint: viewpoint) }
@@ -75,14 +75,26 @@ struct CrystalStyledPane: View {
     }
 
     @ViewBuilder private func chip(_ viewpoint: CrystalViewpoint) -> some View {
-        let width = viewpoint.size.width
         if let pointer, let index = viewpoint.ball(at: pointer) {
-            CrystalBallChip(ball: viewpoint.layout.balls[index])
-                .position(x: min(pointer.x + 70, width - 70), y: max(pointer.y - 22, 16))
+            CrystalChipLayout(point: pointer, underFinger: false) { CrystalBallChip(ball: viewpoint.layout.balls[index]) }
         } else if let touched, let index = viewpoint.ball(touchedAt: touched) {
-            // Above the finger, or it would cover the name.
-            CrystalBallChip(ball: viewpoint.layout.balls[index])
-                .position(x: max(min(touched.x, width - 70), 70), y: max(touched.y - 44, 16))
+            CrystalChipLayout(point: touched, underFinger: true) { CrystalBallChip(ball: viewpoint.layout.balls[index]) }
+        }
+    }
+}
+
+/// Puts a chip beside a point of the pane and keeps all of it inside, however many elements it names.
+struct CrystalChipLayout: Layout {
+    let point: CGPoint
+    let underFinger: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions() }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let widest = ProposedViewSize(width: CrystalChipPlace.widest(in: bounds.size), height: nil)
+        for chip in subviews {
+            let place = CrystalChipPlace.origin(of: chip.sizeThatFits(widest), beside: point, underFinger: underFinger, in: bounds.size)
+            chip.place(at: CGPoint(x: bounds.minX + place.x, y: bounds.minY + place.y), proposal: widest)
         }
     }
 }
@@ -97,7 +109,8 @@ final class CrystalStageModel {
     @ObservationIgnored let anchor = Entity()
     @ObservationIgnored var frames: EventSubscription?
     @ObservationIgnored private var entities: CrystalDrawnEntities?
-    @ObservationIgnored private var camera: (entity: Entity, viewpoint: CameraKey)?
+    @ObservationIgnored private var camera: (entity: Entity, key: CameraKey)?
+    @ObservationIgnored private var pane: (size: CGSize, perspective: Bool)?
     /// The orientation asked for, the one drawn, and the spin between them while it runs.
     @ObservationIgnored private var target: simd_double3x3?
     @ObservationIgnored private var spin: CrystalSpin?
@@ -121,6 +134,7 @@ final class CrystalStageModel {
             anchor.addChild(next.root)
             failed = false
             self.layout = layout
+            placeCamera()   // in the same frame, or the new crystal would be seen once at the old one's scale
         } catch {
             guard !Task.isCancelled else { return }
             failed = true
@@ -148,11 +162,20 @@ final class CrystalStageModel {
         if spin?.isOver == true { spin = nil }
     }
 
-    func look(from viewpoint: CrystalViewpoint) {
-        let key = CameraKey(radius: viewpoint.layout.radius, size: viewpoint.size, perspective: viewpoint.layout.appearance.perspective)
-        guard key != camera?.viewpoint else { return }
+    /// The pane's size in points and the lens.
+    func look(size: CGSize, perspective: Bool) {
+        pane = (size, perspective)
+        placeCamera()
+    }
+
+    private func placeCamera() {
+        guard let pane, let layout else { return }
+        let key = CameraKey(radius: layout.radius, size: pane.size, perspective: pane.perspective)
+        guard key != camera?.key else { return }
         camera?.entity.removeFromParent()
-        let entity = CrystalDrawnEntities.camera(viewpoint)
+        // The camera stands still whatever the crystal's orientation.
+        let entity = CrystalDrawnEntities.camera(CrystalViewpoint(layout.seen(inPerspective: pane.perspective),
+                                                                  orientation: matrix_identity_double3x3, size: pane.size))
         anchor.addChild(entity)
         camera = (entity, key)
     }
@@ -176,7 +199,6 @@ struct CrystalBallChip: View {
         .padding(.vertical, 4)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
         .environment(\.colorScheme, .dark)
-        .fixedSize()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -190,7 +212,8 @@ struct CrystalBallSymbols: View {
         Canvas { context, _ in
             for label in viewpoint.labelledBalls() {
                 let symbols = viewpoint.layout.balls[label.index].shares.compactMap(\.atomicNumber).map(CrystalElements.symbol(z:))
-                context.draw(Text(symbols.joined(separator: "/")).font(.caption.weight(.semibold)).foregroundStyle(.black), at: label.point)
+                context.draw(Text(symbols.joined(separator: "/")).font(.caption.weight(.semibold))
+                    .foregroundStyle(viewpoint.takesBlackLetters(label.index) ? Color.black : Color.white), at: label.point)
             }
         }
         .allowsHitTesting(false)

@@ -19,7 +19,7 @@ nonisolated struct CrystalNeighbourGrid {
     }
 
     private func cube(_ p: SIMD3<Double>) -> SIMD3<Int32> {
-        let q = (p / edge).rounded(.down)
+        let q = simd_clamp((p / edge).rounded(.down), SIMD3(repeating: -1e9), SIMD3(repeating: 1e9))
         return SIMD3(Int32(q.x), Int32(q.y), Int32(q.z))
     }
 

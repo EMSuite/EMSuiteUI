@@ -9,19 +9,19 @@ import CoreGraphics
 import simd
 
 /// Where the atoms of a `CrystalLayout` land on a pane, in SwiftUI points (origin top left, y down).
-public nonisolated struct CrystalViewpoint: Sendable {
-    public let layout: CrystalLayout
-    public let size: CGSize
+nonisolated struct CrystalViewpoint: Sendable {
+    let layout: CrystalLayout
+    let size: CGSize
     let rotation: simd_double3x3
     /// The camera's distance from the crystal's middle in Å; nil in parallel projection.
     let distance: Double?
     /// Points per Å at the crystal's middle.
-    public let scale: Double
+    let scale: Double
 
     /// The angle the pane's shorter side spans in perspective: a long lens, near enough to parallel that a cube still reads as one.
     static let fieldOfView = 30 * Double.pi / 180
 
-    public init(_ layout: CrystalLayout, orientation: simd_double3x3, size: CGSize) {
+    init(_ layout: CrystalLayout, orientation: simd_double3x3, size: CGSize) {
         self.layout = layout
         self.size = size
         rotation = CrystalTurn.viewRotation(orientation)
@@ -48,7 +48,7 @@ public nonisolated struct CrystalViewpoint: Sendable {
     }
 
     /// The screen point of a crystal position, its depth in Å towards the viewer, and the points per Å there.
-    public func project(_ position: SIMD3<Double>) -> (point: CGPoint, depth: Double, scale: Double) {
+    func project(_ position: SIMD3<Double>) -> (point: CGPoint, depth: Double, scale: Double) {
         let v = rotation * (position - layout.centre)
         // Nothing drawn reaches the camera; the bound only keeps a stray position from dividing by zero.
         let s = distance.map { scale * $0 / max($0 - v.z, 0.05 * $0) } ?? scale
@@ -65,7 +65,7 @@ public nonisolated struct CrystalViewpoint: Sendable {
     }
 
     /// The front-most ball that covers `point`, or nil. A ball smaller than `minimumReach` points is found within that reach.
-    public func ball(at point: CGPoint, minimumReach: Double = 5) -> Int? {
+    func ball(at point: CGPoint, minimumReach: Double = 5) -> Int? {
         var best: (index: Int, depth: Double)?
         for (i, ball) in layout.balls.enumerated() {
             let p = project(ball.position)
@@ -77,7 +77,7 @@ public nonisolated struct CrystalViewpoint: Sendable {
 
     /// The ball a finger at `point` means: the one it covers, else the one with the nearest middle within `reach` points on the pane,
     /// half of Apple's smallest touch target.
-    public func ball(touchedAt point: CGPoint, reach: Double = 22) -> Int? {
+    func ball(touchedAt point: CGPoint, reach: Double = 22) -> Int? {
         if let index = ball(at: point, minimumReach: 0) { return index }
         var near: [(index: Int, distance: Double, depth: Double)] = []
         for (i, ball) in layout.balls.enumerated() {
@@ -91,7 +91,7 @@ public nonisolated struct CrystalViewpoint: Sendable {
 
     /// The balls that carry a label under Differentiate Without Color: the nearest first, a ball whose middle a nearer one covers left
     /// out, at most `limit`.
-    public func labelledBalls(limit: Int = 300) -> [(index: Int, point: CGPoint)] {
+    func labelledBalls(limit: Int = 300) -> [(index: Int, point: CGPoint)] {
         let nearestFirst = layout.balls.indices.map { (index: $0, seen: project(layout.balls[$0].position)) }
             .sorted { $0.seen.depth > $1.seen.depth }
         var shown: [(index: Int, point: CGPoint, radius: Double)] = []
@@ -104,6 +104,21 @@ public nonisolated struct CrystalViewpoint: Sendable {
         }
         return shown.map { (index: $0.index, point: $0.point) }
     }
+
+    /// Whether the letters on ball `index` are black or white: whichever stands out more from the ball's colour as darkened by its depth.
+    /// The better of the two is always at 4.5 to 1 or more.
+    func takesBlackLetters(_ index: Int) -> Bool { Self.contrast(ofBlackOn: luminance(index)) >= Self.contrast(ofWhiteOn: luminance(index)) }
+
+    /// The relative luminance (WCAG) of the middle of ball `index` in even light.
+    func luminance(_ index: Int) -> Double {
+        let ball = layout.balls[index]
+        let depth = 0.5 - (rotation * (ball.position - layout.centre)).z / (2 * layout.radius)
+        let colour = ball.shares.reduce(SIMD3<Double>.zero) { $0 + CrystalStudio.linear($1.atomicNumber.map(CrystalPalette.color(z:)) ?? CrystalDrawing.vacancy) * $1.fraction }
+        return simd_dot(colour, [0.2126, 0.7152, 0.0722]) * CrystalStudio.shade(openness: 1, depth: depth)
+    }
+
+    static func contrast(ofBlackOn luminance: Double) -> Double { (luminance + 0.05) / 0.05 }
+    static func contrast(ofWhiteOn luminance: Double) -> Double { 1.05 / (luminance + 0.05) }
 
     private static func distance(_ a: CGPoint, _ b: CGPoint) -> Double {
         let dx = Double(a.x - b.x), dy = Double(a.y - b.y)
