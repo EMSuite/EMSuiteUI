@@ -34,6 +34,8 @@ public nonisolated struct EDXMapTile: Identifiable, Equatable {
     public var footer: String?
     /// The largest finite value, found once when the tile is made (the colorbar's upper end), not per render.
     package let maxValue: Double
+    /// What a composition tile draws in place of `values`, which stay the numbers; nil for net counts.
+    package var drawing: EDXTileDrawing?
     public var id: String { symbol }
 
     public init(symbol: String, width: Int, height: Int, values: [Double], version: Int, line: String, note: String?,
@@ -1285,22 +1287,25 @@ public final class EDXSession {
         }
         mapsState = .running
         let setup = prepared.setup
-        let run = mapsRun, dose = dose, nx = source.nx, ny = source.ny
+        let run = mapsRun, dose = dose, nx = source.nx, ny = source.ny, filter = filteredMaps.lastFilter
         let task = Task.detached(priority: .userInitiated) { [weak self] in
             var result: EDXQuantificationMaps?
             var failure: String?
             do { result = try EDXQuantMaps.run(maps: inputs.maps, nx: nx, ny: ny, setup: setup, region: .wholeMap) }
             catch { failure = (error as? LocalizedError)?.errorDescription ?? "\(error)" }
+            // The pictures are part of the pass: the tiles stay busy until they are made, and nobody waits for them on the main actor.
+            let drawn = EDXDrawnComposition(netCounts: inputs.maps, width: nx, height: ny, setup: setup)
+            if result != nil { _ = drawn.maps(filter, cancelled: { Task.isCancelled }) }
             if Task.isCancelled { return }
             let done = result, why = failure
-            await self?.landMaps(done, failure: why, prepared: prepared, dose: dose, run: run)
+            await self?.landMaps(done, failure: why, prepared: prepared, dose: dose, run: run, drawn: drawn)
         }
         mapsTask = task
         return task
     }
 
     private func landMaps(_ result: EDXQuantificationMaps?, failure: String?, prepared: EDXQuantMaps.Prepared,
-                          dose usedDose: EDXDoseInputs, run: Int) {
+                          dose usedDose: EDXDoseInputs, run: Int, drawn: EDXDrawnComposition) {
         guard run == mapsRun, let source else { return }
         isMapsPassQuick = .now - mapsStart <= quickLimit
         guard let result else {
@@ -1317,16 +1322,20 @@ public final class EDXSession {
                 tileVersion += 1
                 let symbol = result.elements[i]
                 let net = tiles.first { $0.symbol == symbol }
-                return EDXMapTile(symbol: symbol, width: source.nx, height: source.ny, values: values, version: tileVersion,
-                                  line: (net?.line ?? symbol) + " \u{00B7} " + mode.title, note: nil, mode: mode, footer: footer)
+                var tile = EDXMapTile(symbol: symbol, width: source.nx, height: source.ny, values: values, version: tileVersion,
+                                      line: (net?.line ?? symbol) + " \u{00B7} " + mode.title, note: nil, mode: mode, footer: footer)
+                tile.drawing = EDXTileDrawing(composition: drawn, element: i, mode: mode)
+                return tile
             }
         }
         if let mass = result.massThickness {
             tileVersion += 1
-            byMode[.massThickness] = [EDXMapTile(symbol: EDXMapMode.massThickness.title, width: source.nx, height: source.ny, values: mass, version: tileVersion,
-                                                 line: "mass thickness", note: nil, mode: .massThickness,
-                                                 footer: EDXQuantMaps.footer(mode: .massThickness, factorText: prepared.factorText, absorptionText: prepared.absorptionText,
-                                                                             dose: prepared.setup.beamCurrentNA == nil ? nil : usedDose, result: result, masked: 0))]
+            var tile = EDXMapTile(symbol: EDXMapMode.massThickness.title, width: source.nx, height: source.ny, values: mass, version: tileVersion,
+                                  line: "mass thickness", note: nil, mode: .massThickness,
+                                  footer: EDXQuantMaps.footer(mode: .massThickness, factorText: prepared.factorText, absorptionText: prepared.absorptionText,
+                                                              dose: prepared.setup.beamCurrentNA == nil ? nil : usedDose, result: result, masked: 0))
+            tile.drawing = EDXTileDrawing(composition: drawn, element: 0, mode: .massThickness)
+            byMode[.massThickness] = [tile]
         }
         quantTiles = byMode
         quantMaps = result

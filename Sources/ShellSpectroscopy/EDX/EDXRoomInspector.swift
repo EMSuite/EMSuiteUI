@@ -56,7 +56,7 @@ private struct EDXMapsSection: View {
                 SegmentedPicker(label: "Maps", items: EDXMapMode.allCases.map { ($0, .title($0.title, help: Self.help($0))) },
                                 selection: Binding(get: { session.mapMode }, set: { session.setMapMode($0) }))
                     .accessibilityIdentifier("edx.mapMode")
-                InspectorRow("Filter", help: "A display kernel on the wt%, at% and Thickness maps, on by default. The readout, the exports and the results use the raw values; a filtered tile says so. Net maps are never filtered.") {
+                InspectorRow("Filter", help: "For the wt%, at% and Thickness maps, on by default: the picture of a pixel is made from the counts around it, with Off from its own. Too few counts stay dark. The readout, the exports and the results use the raw values; a filtered tile says so. Net maps are never filtered.") {
                     Picker("Filter", selection: $state.mapFilter) {
                         ForEach(EDXMapFilter.allCases) { Text($0.title).tag($0) }
                     }
