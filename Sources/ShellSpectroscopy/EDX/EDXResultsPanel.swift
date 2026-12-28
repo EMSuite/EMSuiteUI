@@ -318,7 +318,7 @@ private struct FitFooter: View {
 
     var body: some View {
         // In a low pane a line of its own took the regions' rows, and in the largest text the whole table: on iPad it is in this line.
-        let caveat = isRoomy ? fit.flatMap(EDXRoomFormat.absorptionCaveat) : nil
+        let caveat = isRoomy ? fit.flatMap { EDXRoomFormat.absorptionCaveat($0) } : nil
         let notes = Self.notes(of: fit, autoID: autoID, caveat: caveat)
         Button { open.toggle() } label: {
             HStack(spacing: 6) {
