@@ -73,6 +73,9 @@ struct EDXResultsPanel: View {
                     // One scroll for the results and the regions: with two, each cut the other's rows in half.
                     ScrollView { if isStacked { stacked(fit: fit, rows: rows) } else { listed(fit: fit, rows: rows) } }
                         .scrollBounceBehavior(.basedOnSize)
+                        // More rows under the edge: the bar shows once, without a touch.
+                        .scrollIndicatorsFlash(trigger: session.pinRows.count)
+                        .scrollIndicatorsFlash(onAppear: true)
                 } else if let fit {
                     MacFitTable(fit: fit)
                 } else if rows.isEmpty {
@@ -90,7 +93,7 @@ struct EDXResultsPanel: View {
                 EDXRegionTable(rows: session.pinRows)
                     .frame(height: regionsHeight(session.pinRows.count))
             }
-            if let fit, let caveat = EDXRoomFormat.absorptionCaveat(fit) {
+            if !isRoomy, let fit, let caveat = EDXRoomFormat.absorptionCaveat(fit) {
                 // In sight, not among the notes: it can be as large as the error of the k-factors and always goes one way.
                 InspectorWarning(caveat, systemImage: "exclamationmark.circle")
                     .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, 4)
@@ -180,9 +183,16 @@ struct EDXResultsPanel: View {
                 EDXResultGrid(titles: ["Net counts"], rows: EDXResultRow.rows(of: rows), identifier: "edx.results.table", footer: Self.sigmaNote, scrolls: false)
             }
             if !session.pinRows.isEmpty {
+                // Its own first column names it; the note stands under the rows, so that a short pane shows a region and not only titles.
                 Divider()
-                regionsTitle(fit: fit)
                 EDXRegionTable(rows: session.pinRows, axes: .horizontal)
+                if fit != nil {
+                    Text("Net counts of the regions are from the line windows, not from the fit.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.bottom, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
     }
@@ -288,8 +298,9 @@ private struct FitFooter: View {
     @Environment(\.roomyControls) private var isRoomy
 
     /// What the fit says about its abundances and its lines, each the kit's own sentence (the method is in the panel header), then what the last Auto ID run found and doubted.
-    private static func notes(of fit: PooledQuantification?, autoID: EDXCompute.AutoIDOutcome?) -> [String] {
-        var out: [String] = []
+    /// `caveat` stands first where the panel has no line of its own for it (iPad).
+    private static func notes(of fit: PooledQuantification?, autoID: EDXCompute.AutoIDOutcome?, caveat: String?) -> [String] {
+        var out: [String] = caveat.map { [$0] } ?? []
         if let fit {
             if let why = fit.abundanceRefusal, !fit.hasAbundance { out.append("at% not computed: \(why)") }
             if let caveat = fit.abundanceCaveat { out.append("at% caveat: \(caveat)") }
@@ -306,15 +317,28 @@ private struct FitFooter: View {
     }
 
     var body: some View {
-        let notes = Self.notes(of: fit, autoID: autoID)
+        // In a low pane a line of its own took the regions' rows, and in the largest text the whole table: on iPad it is in this line.
+        let caveat = isRoomy ? fit.flatMap(EDXRoomFormat.absorptionCaveat) : nil
+        let notes = Self.notes(of: fit, autoID: autoID, caveat: caveat)
         Button { open.toggle() } label: {
             HStack(spacing: 6) {
                 let count = notes.isEmpty ? nil : "\(notes.count) \(notes.count == 1 ? "note" : "notes")"
                 if isRoomy {
                     // The notes before the fit's quality where there is no room for both: the popover has it.
-                    ViewThatFits(in: .horizontal) {
-                        Text([count, summary].compactMap { $0 }.joined(separator: " · "))
-                        Text(count ?? summary)
+                    if let caveat {
+                        Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
+                        let short = EDXRoomFormat.shortAbsorptionCaveat(caveat)
+                        ViewThatFits(in: .horizontal) {
+                            Text([short, count, summary].compactMap { $0 }.joined(separator: " · "))
+                            Text([short, count].compactMap { $0 }.joined(separator: " · "))
+                            Text(short)
+                            Text(short).lineLimit(2)
+                        }
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            Text([count, summary].compactMap { $0 }.joined(separator: " · "))
+                            Text(count ?? summary)
+                        }
                     }
                 } else {
                     if let count { Text(count); Text("·") }
@@ -354,7 +378,7 @@ private struct FitFooter: View {
             .frame(width: 360, height: 280)   // science: a popover's text
         }
         .help("What the fit and Auto ID say about their own numbers")
-        .accessibilityLabel("Fit notes")
+        .accessibilityLabel(caveat.map { "Fit notes. \($0)" } ?? "Fit notes")
         .accessibilityIdentifier("edx.notes")
     }
 }

@@ -95,4 +95,16 @@ nonisolated final class RoomArrangementTests: XCTestCase {
         XCTAssertEqual(FlowLines.place([], width: 100, spacing: 8).size, .zero)
         XCTAssertEqual(FlowLines.place([CGSize(width: 200, height: 44), chip], width: 100, spacing: 8).origins, [.zero, CGPoint(x: 0, y: 52)])
     }
+
+    /// The block hangs under the top edge on the Mac, where a taller pane leaves it in place; it never leaves a pane it just fits.
+    func testTheTilesKeepTheirPlaceWhenThePaneUnderThemMoves() {
+        let block = CGSize(width: 300, height: 200)
+        func origin(_ height: CGFloat, isHung: Bool) -> CGPoint {
+            FittedTileLayout.origin(of: block, in: CGRect(x: 10, y: 20, width: 500, height: height), isHung: isHung, spacing: 8)
+        }
+        XCTAssertEqual(origin(300, isHung: true), CGPoint(x: 110, y: 28))
+        XCTAssertEqual(origin(420, isHung: true), origin(300, isHung: true))
+        XCTAssertEqual(origin(300, isHung: false), CGPoint(x: 110, y: 70))
+        XCTAssertEqual(origin(208, isHung: true).y, 24, "less than the gap is left: shared above and below")
+    }
 }

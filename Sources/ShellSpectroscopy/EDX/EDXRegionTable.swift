@@ -65,7 +65,7 @@ struct EDXRegionTable: View {
             let elements = rows.first?.elements ?? []
             let hasComposition = rows.contains { $0.atomicPercent != nil }
             ScrollView(axes) {
-                Grid(alignment: .trailing, horizontalSpacing: 14, verticalSpacing: isRoomy ? 10 : 4) {
+                Grid(alignment: .trailing, horizontalSpacing: 14, verticalSpacing: isRoomy ? 6 : 4) {
                     GridRow {
                         Text("Region").gridColumnAlignment(.leading)
                         Text("Pixels"); Text("Counts")
@@ -113,7 +113,7 @@ struct EDXRegionTable: View {
                         .font(.callout)
                     }
                 }
-                .padding(10)
+                .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, isRoomy ? 8 : 10)
             }
             .scrollBounceBehavior(.basedOnSize, axes: axes)
             .accessibilityIdentifier("edx.regionTable")

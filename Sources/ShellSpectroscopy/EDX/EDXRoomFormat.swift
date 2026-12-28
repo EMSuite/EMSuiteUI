@@ -216,6 +216,11 @@ public nonisolated enum EDXRoomFormat {
         return absorptionCaveat(lines: found, isComputedK: fit.method.kFactorSource == .computed)
     }
 
+    /// The caveat in the few words that the line under the results has room for: "O reads low", or that nothing was corrected.
+    static func shortAbsorptionCaveat(_ caveat: String) -> String {
+        caveat.split(separator: ":").count > 1 ? String(caveat.prefix { $0 != ":" }) : "Absorption not corrected"
+    }
+
     static func absorptionCaveat(lines: [(element: String, keV: Double)], isComputedK: Bool) -> String {
         let soft = lines.filter { $0.keV < softLineKeV }.map(\.element)
         guard isComputedK, !soft.isEmpty, soft.count < lines.count else { return "Absorption in the specimen is not corrected." }

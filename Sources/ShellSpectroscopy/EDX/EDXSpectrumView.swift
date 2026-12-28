@@ -353,7 +353,10 @@ struct EDXSpectrumView: View {
         } else {
             context.draw(axisName, at: CGPoint(x: area.midX, y: area.maxY + 25))
         }
-        context.draw(Text("counts").font(.caption2).foregroundStyle(.secondary), at: CGPoint(x: area.minX - 4, y: area.minY - 8), anchor: .trailing)
+        // Over the labels, off the pane's edge where the text is set larger.
+        let unit = context.resolve(Text("counts").font(.caption2).foregroundStyle(.secondary))
+        let unitWidth = unit.measure(in: CGSize(width: 200, height: 40)).width
+        context.draw(unit, at: CGPoint(x: max(area.minX - 4 - unitWidth, 6), y: area.minY - 8), anchor: .leading)
 
         // The line of one series, one point per pixel column.
         func path(_ values: [Double], start: Double, step: Double, offset: Int = 0) -> Path {

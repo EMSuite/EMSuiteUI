@@ -71,5 +71,7 @@ nonisolated final class EDXHonestResultsTests: XCTestCase {
         XCTAssertEqual(EDXRoomFormat.absorptionCaveat(lines: [o, ni], isComputedK: false), general, "typed k-factors may hold a standard's absorption")
         XCTAssertEqual(EDXRoomFormat.absorptionCaveat(lines: [ni], isComputedK: true), general)
         XCTAssertEqual(EDXRoomFormat.absorptionCaveat(lines: [n, o], isComputedK: true), general, "both soft: which one reads low is not known")
+        XCTAssertEqual(EDXRoomFormat.shortAbsorptionCaveat("N and O read low: absorption in the specimen is not corrected."), "N and O read low")
+        XCTAssertEqual(EDXRoomFormat.shortAbsorptionCaveat(general), "Absorption not corrected")
     }
 }

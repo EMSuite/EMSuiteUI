@@ -25,6 +25,12 @@ public nonisolated enum FittedTileLayout {
         }
         return best
     }
+
+    /// Where the block of tiles begins: `spacing` under the top edge where it hangs, in the middle otherwise.
+    static func origin(of block: CGSize, in bounds: CGRect, isHung: Bool, spacing: CGFloat) -> CGPoint {
+        let middle = (bounds.height - block.height) / 2
+        return CGPoint(x: bounds.minX + (bounds.width - block.width) / 2, y: bounds.minY + (isHung ? min(spacing, middle) : middle))
+    }
 }
 
 /// The tiles in the space given, as large as they fit; a double click shows one alone, another returns the grid. Every tile has the same picture aspect (a scan grid).
@@ -62,7 +68,8 @@ public struct FittedMapGrid<Item: Identifiable, Tile: View>: View {
     }
 }
 
-/// Places its subviews in rows of `columns` tiles of one size, the block centred in the bounds.
+/// Places its subviews in rows of `columns` tiles of one size, the block centred across; on the Mac it hangs from the top
+/// (`LayoutPolicy.pictureAlignment`), so that the maps keep their place when the pane under them changes.
 struct FittedGridLayout: Layout {
     var columns: Int
     var tile: CGSize
@@ -77,7 +84,12 @@ struct FittedGridLayout: Layout {
         let rows = (subviews.count + columns - 1) / columns
         let width = CGFloat(columns) * tile.width + CGFloat(columns - 1) * spacing
         let height = CGFloat(rows) * tile.height + CGFloat(rows - 1) * spacing
-        let origin = CGPoint(x: bounds.minX + (bounds.width - width) / 2, y: bounds.minY + (bounds.height - height) / 2)
+        #if os(macOS)
+        let isHung = LayoutPolicy.pictureAlignment == .top
+        #else
+        let isHung = false
+        #endif
+        let origin = FittedTileLayout.origin(of: CGSize(width: width, height: height), in: bounds, isHung: isHung, spacing: spacing)
         for (i, view) in subviews.enumerated() {
             view.place(at: CGPoint(x: origin.x + CGFloat(i % columns) * (tile.width + spacing), y: origin.y + CGFloat(i / columns) * (tile.height + spacing)),
                        anchor: .topLeading, proposal: ProposedViewSize(tile))
