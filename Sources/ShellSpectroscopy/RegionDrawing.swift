@@ -5,6 +5,7 @@
 //        scan pixels; the room keeps the regions and pools their spectra. The geometry helpers are pure so a test holds them.
 //
 
+import ShellControls
 import SwiftUI
 
 /// The shape the next gesture on a map draws.
@@ -58,10 +59,13 @@ public nonisolated enum RegionDrawing {
     }
 
     /// Whether a click at `point` closes a polygon that has `vertices` (three or more), by landing within `radius` points of its first vertex.
-    public static func closesPolygon(_ vertices: [RegionPoint], click point: CGPoint, in size: CGSize, scanWidth: Int, scanHeight: Int, radius: CGFloat) -> Bool {
+    /// `point` and `size` are the picture's own points; `radius` is on screen, so a polygon in a picture drawn at `zoom` closes no farther
+    /// from its first vertex than one at 1.
+    public static func closesPolygon(_ vertices: [RegionPoint], click point: CGPoint, in size: CGSize, scanWidth: Int, scanHeight: Int, radius: CGFloat,
+                                     zoom: CGFloat = 1) -> Bool {
         guard vertices.count >= 3, let first = vertices.first, scanWidth > 0, scanHeight > 0 else { return false }
         let sx = size.width / CGFloat(scanWidth), sy = size.height / CGFloat(scanHeight)
-        return hypot(first.x * sx - point.x, first.y * sy - point.y) <= radius
+        return hypot(first.x * sx - point.x, first.y * sy - point.y) <= PictureLook.onScreen(radius, zoom: zoom)
     }
 }
 
@@ -143,24 +147,26 @@ public struct RegionDrawingLayer: View {
                             .position(x: h.point.x * sx, y: h.point.y * sy).allowsHitTesting(false)
                     }
                 }
+                // The shape being drawn wears the same mark as a finished one, at the same width at any zoom.
                 if let dragging {
                     let shape = tool == .ellipse ? Path(ellipseIn: dragging) : Path(dragging)
                     shape.fill(.white.opacity(0.12)).allowsHitTesting(false)
-                    shape.stroke(.white, lineWidth: 1.5).allowsHitTesting(false)
+                    shape.strokedOnPicture(.white, zoom: view.zoom).allowsHitTesting(false)
                 }
                 if let (a, b) = draggingLine {
-                    Path { p in p.move(to: a); p.addLine(to: b) }.stroke(.white, lineWidth: 1.5).allowsHitTesting(false)
+                    Path { p in p.move(to: a); p.addLine(to: b) }.strokedOnPicture(.white, zoom: view.zoom).allowsHitTesting(false)
                 }
                 if !vertices.isEmpty {
                     Path { p in
                         p.move(to: CGPoint(x: vertices[0].x * sx, y: vertices[0].y * sy))
                         for v in vertices.dropFirst() { p.addLine(to: CGPoint(x: v.x * sx, y: v.y * sy)) }
                     }
-                    .stroke(.yellow, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                    .strokedOnPicture(.yellow, dash: [4, 3], zoom: view.zoom)
                     .allowsHitTesting(false)
                     ForEach(vertices.indices, id: \.self) { i in
-                        Circle().stroke(.yellow, lineWidth: 1.5)
-                            .frame(width: i == 0 ? Self.firstVertexSize : Self.vertexSize, height: i == 0 ? Self.firstVertexSize : Self.vertexSize)
+                        let side = PictureLook.onScreen(i == 0 ? Self.firstVertexSize : Self.vertexSize, zoom: view.zoom)
+                        Circle().strokedOnPicture(.yellow, zoom: view.zoom)
+                            .frame(width: side, height: side)
                             .position(x: vertices[i].x * sx, y: vertices[i].y * sy).allowsHitTesting(false)
                     }
                 }
@@ -247,7 +253,8 @@ public struct RegionDrawingLayer: View {
                 onSelect(set.visible.last { RegionEditing.contains($0.geometry, p, tolerance: tolerance) }?.id)
                 return
             }
-            if RegionDrawing.closesPolygon(vertices, click: t.location, in: size, scanWidth: scanWidth, scanHeight: scanHeight, radius: Self.closeRadius) {
+            if RegionDrawing.closesPolygon(vertices, click: t.location, in: size, scanWidth: scanWidth, scanHeight: scanHeight,
+                                           radius: Self.closeRadius, zoom: view.zoom) {
                 onPolygon(vertices)
                 vertices = []
                 return
