@@ -486,6 +486,27 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
         }
     }
 
+    /// The end of a line drawn into a picture's corner can be taken by a finger at Fit: in every window of an iPad, with the tray closed or open,
+    /// the buttons stand on the ground, and the main picture gives up a tenth of its side for it at the most. Three pictures
+    /// over an open tray are too small for that.
+    func testTheZoomButtonsStandOnNoPictureAtFit() {
+        for window in PadFrameLayoutTests.windows where window.height >= 740 {
+            for trayOpen in [false, true] {
+                let layout = layout(window, trayOpen: trayOpen)
+                guard layout.free.height >= 540 else { continue }
+                for step in [[image], [map, pattern], [image, mean], [mean, small], [mean, small, overview], [flat, pattern]] where step.count < 3 || !trayOpen {
+                    let arrangement = PadPictureLayout.arrange(step, buttons: buttons, in: layout), what = "\(step.map(\.id)) in \(window), tray \(trayOpen)"
+                    let alone = PadPictureLayout.arrange(step, buttons: .zero, in: layout).slots
+                    XCTAssertEqual(alone, PadPictureLayout.slots(step, in: layout), "no buttons take no room: \(what)")
+                    for (slot, before) in zip(arrangement.slots, alone) {
+                        XCTAssertTrue(arrangement.zoomButtons.isApart(from: slot.fit), what)
+                        XCTAssertGreaterThanOrEqual(slot.fit.width, (slot.id == step[0].id ? 0.9 : 0.75) * before.fit.width, what)
+                    }
+                }
+            }
+        }
+    }
+
     /// A narrow picture's bar goes to the area's corner when the picture is zoomed: the buttons keep off its whole way, not only off its place now.
     func testTheZoomButtonsKeepOffTheBarOfAZoomedPicture() {
         let narrow = PadPicture(id: "narrow", name: "", size: CGSize(width: 60, height: 100))

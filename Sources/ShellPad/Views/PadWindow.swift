@@ -74,7 +74,7 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
         input.lineHeight = max(heights.line, restingLine(width: window.width, text: situation.text, hasVerb: heights.lineHasVerb ?? startsWithVerb))
         input.trayBodyHeight = heights.body(tab: tab, results: content.stage.results, hasTabs: situation.hasTabs)
         input.hasKey = content.stage.hasColourKey && !content.stage.panes.isEmpty
-        if content.stage.panes.contains(where: { !$0.picture.isStill }) { input.zoomButtons = zoomButtons }
+        input.zoomButtons = zoomButtons
         return PadFrameLayout(input)
     }
 
@@ -87,7 +87,12 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
 
     private var isSwappable: Bool { PadFrameState.swappable(content.stage.panes.map(\.picture)) != nil }
 
-    private var zoomButtons: CGSize { CGSize(width: PadMetrics.zoomWidth + (isSwappable ? PadMetrics.swapWidth : 0), height: PadMetrics.target) }
+    /// What the zoom control and Swap take together; nothing without a picture that zooms or two that change places.
+    private var zoomButtons: CGSize {
+        let zooms = content.stage.panes.contains { !$0.picture.isStill }
+        let width = (zooms ? PadMetrics.zoomWidth : 0) + (isSwappable ? PadMetrics.swapWidth : 0)
+        return width > 0 ? CGSize(width: width, height: PadMetrics.target) : .zero
+    }
 
     /// Whether the step had a verb when it opened: the picture has made room for it since. One that comes later stands over the picture.
     private var startsWithVerb: Bool {
