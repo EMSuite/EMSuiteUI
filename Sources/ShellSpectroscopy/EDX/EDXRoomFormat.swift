@@ -244,7 +244,7 @@ public nonisolated enum EDXRoomFormat {
     /// The kit's warning that the elements' mean density is wrong for this composition (O as a gas), or nil. It asks for the density, so the
     /// line under the results shows it like the missing correction.
     static func densityCaveat(_ fit: PooledQuantification) -> String? {
-        guard let used = density(of: fit), !used.isTyped else { return nil }
+        guard fit.hasAbundance, let used = density(of: fit), !used.isTyped else { return nil }
         return fit.warnings.first { $0.contains("Type the specimen's density") }
     }
 

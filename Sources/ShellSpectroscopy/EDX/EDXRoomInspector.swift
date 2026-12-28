@@ -64,6 +64,9 @@ private struct EDXMapsSection: View {
                     .disabled(session.mapMode == .net)
                     .accessibilityIdentifier("edx.mapFilter")
                 }
+                if session.mapMode == .massThickness, session.mapMethod == .cliffLorimer, session.method.densityGPerCm3 != nil {
+                    InspectorNote("The typed thickness times the typed density: the same in every pixel.")
+                }
                 status
             }
         }
@@ -297,6 +300,7 @@ private struct EDXQuantificationSection: View {
             if let densityRefusal {
                 InspectorNote(densityRefusal).accessibilityIdentifier("edx.density.refused")
                     .onChange(of: session.source.map { ObjectIdentifier($0) }) { self.densityRefusal = nil }
+                    .onChange(of: method.densityGPerCm3) { _, used in if used != nil { self.densityRefusal = nil } }
             }
             if let fit {
                 InspectorValueRow("Fit quality", EDXRoomFormat.fitQuality(fit))

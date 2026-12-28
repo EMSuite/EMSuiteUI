@@ -70,7 +70,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   factors sheets read either decimal separator and keep their accessibility identifiers. The wt%, at% and thickness maps are drawn
   from the net counts pooled by the display filter, so few counts do not turn a map around, and too few stay dark; the readout and the exported
   tables keep each pixel's own value (#357). The specimen's density can be typed for the absorption correction (#380); without one it is
-  the weight mean of the elements, which is wrong for oxides and nitrides, and the line under the results asks for it. An app can mark a spectrum
+  the weight mean of the elements, which is wrong for oxides and nitrides, and the line under the results says that none is typed. Another file
+  starts without the last one's thickness and density. An app can mark a spectrum
   intensities-only (`setIntensitiesOnly`, an SEM spectrum as exSpy treats it): the fit shows net counts and no at%.
   `EDXSession.work` is what a person did on a file (elements, regions, lines, settings; no results) as a Codable value, and
   `open(url:restoring:)` or `restore(_:on:)` starts the room on it; `onBind` tells the app of each image the room begins on, whichever

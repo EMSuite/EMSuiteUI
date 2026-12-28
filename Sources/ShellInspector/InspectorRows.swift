@@ -897,7 +897,8 @@ public struct InspectorWarning: View {
 
 /// A numeric field for a value that may be unset: empty shows `prompt`, and an
 /// emptied field commits nothing — the value in effect stays (an emptied
-/// or unparsed entry must never clear a calibration the file supplied).
+/// or unparsed entry must never clear a calibration the file supplied), unless
+/// `onClear` says what an emptied field does.
 public struct OptionalNumericField<Value: Equatable, Format: ParseableFormatStyle>: View
 where Format.FormatInput == Value, Format.FormatOutput == String {
     let title: String

@@ -129,6 +129,8 @@ public final class EDXSession {
     public private(set) var source: (any SpectrumImageSource)?
     /// The scan image's finite range (the HAADF colorbar's ends), found when the source is bound.
     package private(set) var scanRange: ClosedRange<Double>?
+    /// The path of the last image, also after `close()`: whether the next one is another file.
+    @ObservationIgnored private var lastPath: String?
     public private(set) var isOpening = false
     public private(set) var openProgress = 0.0
 
@@ -356,7 +358,7 @@ public final class EDXSession {
     }
 
     /// Starts the room over on `source`: no elements, the whole map, the method kept (it is the person's choice, not a
-    /// property of the file). Auto ID runs on open and its picks are applied (mac4DSTEM ADR 057 item 4); nothing is
+    /// property of the file) but for the specimen's thickness and density, which another file starts without. Auto ID runs on open and its picks are applied (mac4DSTEM ADR 057 item 4); nothing is
     /// quantified until the Quantify verb. With `work` (this file's, from `EDXSession.work`) the room starts on that instead: its elements,
     /// regions and settings, those that do not fit the image left out (`workLeftOut`); Auto ID runs only where it had not answered, and
     /// Quantify and the composition maps run again where they had run and were quick (`quickLimit`). `work` is looked up after
@@ -392,7 +394,8 @@ public final class EDXSession {
     private func start(on source: any SpectrumImageSource, restoring work: EDXWork?, intensitiesOnly reason: String? = nil) -> Task<Void, Never> {
         cancelWork()
         // Thickness and density are the specimen's: on another file they would correct the new at% for the old specimen, without a word.
-        if let before = self.source, before.metadata.filePath != source.metadata.filePath { method.thickness = nil; method.densityGPerCm3 = nil }
+        if let lastPath, lastPath != source.metadata.filePath { method.thickness = nil; method.densityGPerCm3 = nil }
+        lastPath = source.metadata.filePath
         self.source = source
         scanRange = source.scanImage.flatMap { values in
             let finite = values.filter(\.isFinite)

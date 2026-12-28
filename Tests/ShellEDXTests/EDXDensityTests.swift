@@ -74,6 +74,8 @@ nonisolated final class EDXDensityTests: XCTestCase {
         XCTAssertGreaterThan(try oxygen(session), before, "O is absorbed most, so more of it comes back")
         XCTAssertTrue(try XCTUnwrap(session.resultsCSV).contains("density 3.58 g/cm³ (typed)"), "the export states it")
         XCTAssertEqual(fit.method.densityGPerCm3, 3.58)
+        fit.abundanceRefusal = "no k-factor"
+        XCTAssertNil(EDXRoomFormat.densityUsed(fit), "without an at% nothing was corrected")
 
         session.changeMethod { $0.densityGPerCm3 = nil }
         await session.settled()
@@ -131,6 +133,11 @@ nonisolated final class EDXDensityTests: XCTestCase {
         await session.bind(Self.oxide("/data/another.emd")).value
         XCTAssertNil(session.method.densityGPerCm3)
         XCTAssertNil(session.method.thickness)
+
+        session.changeMethod { $0.densityGPerCm3 = 3.58 }
+        session.close()
+        await session.bind(Self.oxide("/data/third.emd")).value
+        XCTAssertNil(session.method.densityGPerCm3, "also when the old file was closed first")
     }
 
     func testADensityNoSpecimenHasIsRefused() {
