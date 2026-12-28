@@ -1322,8 +1322,12 @@ import Testing
         world.add(scans + "/a.dm4")
         world.add(scans + "/b.dm4")
         let pictures = LibraryPictures(folder: FileManager.default.temporaryDirectory.appending(path: "pictures-\(UUID().uuidString)"))
+        // Each file has a first frame of its own: 2 for a.dm4, 1 for b.dm4.
         let model = LibraryModel(recents: LibraryRecents(device: .iPad), pictures: pictures, extensions: ["dm4"], sets: [], system: world.system,
-                                 host: LibraryHost(picture: { _ in try? await Task.sleep(for: .milliseconds(30)); return LibraryPicture(png: Data([1])) }) { access in
+                                 host: LibraryHost(picture: { url in
+                                     try? await Task.sleep(for: .milliseconds(30))
+                                     return LibraryPicture(png: Data([url.lastPathComponent == "a.dm4" ? 2 : 1]))
+                                 }) { access in
             app.opened.append(access)
             return LibraryOpened(kind: "TEM image")
         })
