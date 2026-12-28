@@ -1,8 +1,9 @@
 //
 //  EDXSpectrumView.swift
-//  Role: the EDX room's spectrum: the region's counts against energy, the picked elements' alpha lines marked, and, once
-//        the fit has run, the fitted continuum and the model on the fit's own energy axis. One `Canvas`. Zoom is a pinch
-//        about the pointer or the scroll wheel, pan is a drag in the plot, a drag along an axis zooms that axis, a double click returns to the automatic window (`EDXRoomState.window`, `yZoom`).
+//  Role: the EDX room's spectrum: the region's counts against energy, the picked elements' alpha lines named over it, and, once
+//        the fit has run, the fitted continuum and the model on the fit's own energy axis. One `Canvas`, in the look every plot has
+//        (`PlotLook`). Zoom is a pinch about the pointer or the scroll wheel, pan is a drag in the plot, a drag along an axis zooms that
+//        axis, a double click returns to the automatic window (`EDXRoomState.window`, `yZoom`).
 //        Presentation only: the numbers are `EDXSession.plot`'s; the window rules are `EDXSpectrumWindow` (pure).
 //
 
@@ -102,20 +103,21 @@ public nonisolated enum EDXSpectrumSeries: CaseIterable, Sendable {
         }
     }
 
-    /// The line's dash; empty is solid.
-    public var dash: [CGFloat] { self == .continuum ? [4, 3] : [] }
-    /// Whether the area under the line is filled.
-    public var isFilled: Bool { self == .spectrum }
-    /// The lines' width: Increase Contrast thickens them.
-    public static func lineWidth(increasedContrast: Bool) -> CGFloat { increasedContrast ? 1.75 : 1 }
-
-    var color: Color {
+    /// The curve's ink in the look every plot has: what was measured on its soft fill, the model as a plain line, the continuum dashed.
+    var ink: PlotInk {
         switch self {
-        case .spectrum: .accentColor
-        case .continuum: .orange
-        case .fit: .red
+        case .spectrum: .measured
+        case .continuum: .background
+        case .fit: .model
         }
     }
+
+    /// The line's dash; empty is solid.
+    public var dash: [CGFloat] { ink.dash }
+    /// Whether the area under the line is filled.
+    public var isFilled: Bool { ink.isFilled }
+    /// The lines' width: Increase Contrast thickens them.
+    public static func lineWidth(increasedContrast: Bool) -> CGFloat { PlotLook.lineWidth(increasedContrast: increasedContrast) }
 }
 
 struct EDXSpectrumView: View {
@@ -227,147 +229,218 @@ struct EDXSpectrumView: View {
         state.window = EDXSpectrumWindow.stepped(w, step, domain: domain, minimumSpan: minimumSpan)
     }
 
-    nonisolated static let left: CGFloat = 52, bottom: CGFloat = 36, top: CGFloat = 16, right: CGFloat = 8   // read by the nonisolated gesture rule (macTEM's module is nonisolated by default)
+    nonisolated static let left: CGFloat = 52, right: CGFloat = 8   // read by the nonisolated gesture rule (macTEM's module is nonisolated by default)
+    /// Under the plot: the ticks, the row of energies, the row with the axis's name.
+    nonisolated static let bottom: CGFloat = PlotLook.tickLength + 2 * PlotLook.rowHeight + 4
+    /// Between the marked lines' names and the plot: their leaders cross it.
+    nonisolated static let leaderBand: CGFloat = 14
+    /// The most that stands over the plot: the regions' names, the lines' and the leaders.
+    nonisolated static let rowsHeight: CGFloat = 2 * PlotLook.rowHeight + 4 + leaderBand
+
+    /// Over the plot: the regions' names where there are any (the room lays them over the view), then the marked lines' and the band of
+    /// their leaders. It follows from what is marked and pinned, never from the window, so a zoom leaves the plot's height alone.
+    private var rowsOverPlot: (names: CGFloat, plot: CGFloat) {
+        let row = PlotLook.rowHeight
+        guard !markers.isEmpty else { return (0, row + 4) }
+        let names = layers.contains { !$0.isTemporary } ? row + 4 : 2
+        return (names, names + row + Self.leaderBand)
+    }
 
     fileprivate func draw(_ context: inout GraphicsContext, size: CGSize, window w: ClosedRange<Double>, yZoom: Double, increasedContrast: Bool = false) {
-        let lineWidth = EDXSpectrumSeries.lineWidth(increasedContrast: increasedContrast)
-        let showsFit = hasFit && !plot.model.isEmpty
-        let area = CGRect(x: Self.left, y: Self.top, width: max(size.width - Self.left - Self.right, 1),
-                          height: max(size.height - Self.top - Self.bottom, 1))
-        let span = w.upperBound - w.lowerBound
-        func x(_ e: Double) -> CGFloat { area.minX + CGFloat((e - w.lowerBound) / span) * area.width }
-
-        // The channels inside the window; one point per pixel column (the column's maximum), so a 4096-channel
-        // spectrum draws the same lines at any width.
-        func channels(of start: Double, step: Double, count: Int) -> Range<Int> {
-            guard step > 0, count > 0 else { return 0..<0 }
-            let lo = max(Int(((w.lowerBound - start) / step).rounded(.down)), 0)
-            let hi = min(Int(((w.upperBound - start) / step).rounded(.up)) + 1, count)
-            return lo < hi ? lo..<hi : 0..<0
-        }
-        let dataRange = channels(of: plot.energyStart, step: plot.energyStep, count: plot.data.count)
+        let rows = rowsOverPlot
+        var scale = EDXSpectrumScale(window: w, area: CGRect(x: Self.left, y: rows.plot, width: max(size.width - Self.left - Self.right, 1),
+                                                             height: max(size.height - rows.plot - Self.bottom, 1)))
         // The detector's strobe (zero-energy) peak is electronics, not X-rays, and is often the tallest thing in the file: it
-        // does not set the scale, or every real line is a few pixels high. It is still drawn, clipped at the top.
-        var top = 1.0
-        for i in dataRange where plot.energyStart + Double(i) * plot.energyStep >= EDXSpectrumWindow.strobeCeilingKeV { top = max(top, plot.data[i]) }
-        if let peak = SpectrumLayerPlot.peak(of: layers, in: w, scale: .linear) { top = max(top, peak) }
-        top = top * 1.08 / yZoom
-        func y(_ v: Double) -> CGFloat { area.maxY - CGFloat(min(max(v / top, 0), 1)) * area.height }
+        // does not set the scale, or every real line is a few pixels high. It is still drawn, cut off at the top.
+        let shown = scale.channels(from: plot.energyStart, step: plot.energyStep, count: plot.data.count)
+        for i in shown where plot.energyStart + Double(i) * plot.energyStep >= EDXSpectrumWindow.strobeCeilingKeV { scale.top = max(scale.top, plot.data[i]) }
+        if let peak = SpectrumLayerPlot.peak(of: layers, in: w, scale: .linear) { scale.top = max(scale.top, peak) }
+        scale.top *= 1.08 / yZoom
 
-        // Axes: horizontal grid at the ticks, x labels in keV, y labels in counts.
-        for t in EDXSpectrumWindow.ticks(in: w) {
-            var p = Path(); p.move(to: CGPoint(x: x(t), y: area.minY)); p.addLine(to: CGPoint(x: x(t), y: area.maxY))
-            context.stroke(p, with: .color(.secondary.opacity(0.15)), lineWidth: 0.5)
-            context.draw(Text(Num.sig((t * 1000).rounded() / 1000, 6)).font(.caption2).foregroundStyle(.secondary),
-                         at: CGPoint(x: x(t), y: area.maxY + 10))
-        }
+        drawAxes(&context, size: size, scale: scale, increasedContrast: increasedContrast)
+        drawMarkedLines(&context, size: size, scale: scale, row: rows.names, increasedContrast: increasedContrast)
+        // Zoomed in to a few channels, the first and the last point lie outside the window; the lines stop at its edges.
+        var inside = context
+        inside.clip(to: Path(scale.area.insetBy(dx: 0, dy: -1)))
+        drawCurves(&inside, scale: scale, increasedContrast: increasedContrast)
+        SpectrumLayerPlot.draw(layers, in: &inside, rect: scale.area, xRange: w, top: scale.top, scale: .linear)
+    }
+
+    /// Room to measure a word in.
+    private static let wordSpace = CGSize(width: 400, height: 40)
+
+    /// The counts on the left with a quiet line at each, the energies under their ticks, and the axes' names: "Counts" over its numbers,
+    /// "Energy (keV)" centred under its own.
+    private func drawAxes(_ context: inout GraphicsContext, size: CGSize, scale: EDXSpectrumScale, increasedContrast: Bool) {
+        let area = scale.area
+        func number(_ words: String) -> Text { Text(words).font(PlotLook.numberFont).foregroundStyle(.secondary) }
+        func name(_ words: String) -> Text { Text(words).font(PlotLook.nameFont).foregroundStyle(.secondary) }
+
         // Round counts (1, 2 or 5 times a power of ten), as on the energy axis; they were quarters of the tallest channel
         // ("3 582", "1 194"), and seven-digit labels ran out of the margin on the left.
-        let countTicks = EDXSpectrumWindow.ticks(in: 0...(top / 1.08))
-        let countStep = countTicks.count > 1 ? countTicks[1] - countTicks[0] : top
-        for v in countTicks {
-            var p = Path(); p.move(to: CGPoint(x: area.minX, y: y(v))); p.addLine(to: CGPoint(x: area.maxX, y: y(v)))
-            context.stroke(p, with: .color(.secondary.opacity(0.15)), lineWidth: 0.5)
-            context.draw(Text(EDXRoomFormat.axisCounts(v, step: countStep)).font(.caption2).foregroundStyle(.secondary), at: CGPoint(x: area.minX - 4, y: y(v)), anchor: .trailing)
+        let counts = EDXSpectrumWindow.ticks(in: 0...(scale.top / 1.08))
+        let countStep = counts.count > 1 ? counts[1] - counts[0] : scale.top
+        for v in counts {
+            let rule: PlotRule = v == 0 ? .base : .grid
+            var p = Path(); p.move(to: CGPoint(x: area.minX, y: scale.y(v))); p.addLine(to: CGPoint(x: area.maxX, y: scale.y(v)))
+            context.stroke(p, with: .color(rule.color(increasedContrast: increasedContrast)), lineWidth: rule.width)
+            context.draw(number(EDXRoomFormat.axisCounts(v, step: countStep)), at: CGPoint(x: area.minX - 6, y: scale.y(v)), anchor: .trailing)
         }
-        // The axes are named outside the plot: the energy under the ticks, the unit of the counts over their labels.
-        // With a fit the legend takes the row's leading end and the axis name moves to its trailing end; a legend that would meet
-        // the axis name is left out (VoiceOver's label names the curves either way).
-        let axisName = Text("energy (keV)").font(.caption2).foregroundStyle(.secondary)
-        if showsFit {
-            let axisWidth = context.resolve(axisName).measure(in: CGSize(width: 200, height: 20)).width
-            context.draw(axisName, at: CGPoint(x: area.maxX, y: area.maxY + 25), anchor: .trailing)
-            Self.drawLegend(&context, at: CGPoint(x: area.minX, y: area.maxY + 25), limit: area.maxX - axisWidth - 12, lineWidth: lineWidth)
-        } else {
-            context.draw(axisName, at: CGPoint(x: area.midX, y: area.maxY + 25))
-        }
-        context.draw(Text("counts").font(.caption2).foregroundStyle(.secondary), at: CGPoint(x: area.minX - 4, y: area.minY - 8), anchor: .trailing)
+        context.draw(name("Counts"), at: CGPoint(x: 4, y: area.minY - PlotLook.rowHeight / 2 - 2), anchor: .leading)
 
-        // The line of one series, one point per pixel column.
-        func path(_ values: [Double], start: Double, step: Double, offset: Int = 0) -> Path {
-            var p = Path()
-            let range = channels(of: start, step: step, count: values.count)
-            guard !range.isEmpty else { return p }
-            var column = Int.min
-            var colMax = 0.0
-            var first = true
-            func flush(_ c: Int, _ v: Double) {
-                let pt = CGPoint(x: area.minX + CGFloat(c) + 0.5, y: y(v))
-                if first { p.move(to: pt); first = false } else { p.addLine(to: pt) }
-            }
-            for i in range {
-                let c = Int(x(start + step * Double(i)) - area.minX)
-                if c != column { if column != Int.min { flush(column, colMax) }; column = c; colMax = values[i] } else { colMax = max(colMax, values[i]) }
-            }
-            if column != Int.min { flush(column, colMax) }
-            return p
+        let energies = EDXSpectrumWindow.ticks(in: scale.window)
+        let energyStep = energies.count > 1 ? energies[1] - energies[0] : scale.window.upperBound - scale.window.lowerBound
+        let numbersY = area.maxY + PlotLook.tickLength + PlotLook.rowHeight / 2 + 1
+        for (energy, words) in zip(energies, PlotAxis.words(energies, step: energyStep).labels) {
+            let x = scale.x(energy)
+            var p = Path(); p.move(to: CGPoint(x: x, y: area.maxY)); p.addLine(to: CGPoint(x: x, y: area.maxY + PlotLook.tickLength))
+            context.stroke(p, with: .color(PlotRule.base.color(increasedContrast: increasedContrast)), lineWidth: PlotLook.gridWidth)
+            let label = context.resolve(number(words))
+            // The last number stays on the canvas: "12.25" is wider than twice the margin.
+            context.draw(label, at: CGPoint(x: min(x, size.width - label.measure(in: Self.wordSpace).width / 2), y: numbersY))
         }
-        let line = path(plot.data, start: plot.energyStart, step: plot.energyStep)
-        var fill = line
-        if !fill.isEmpty {
+
+        // With a fit its curves are named at the start of the row and the axis's name makes room for them: it moves aside, then it shortens to
+        // its unit. A key that would meet even that is left out (VoiceOver's label names the curves either way).
+        let namesY = numbersY + PlotLook.rowHeight
+        var (axisName, middle) = (context.resolve(name("Energy (keV)")), area.midX)
+        if hasFit, !plot.model.isEmpty {
+            for words in ["Energy (keV)", "keV"] {
+                let text = context.resolve(name(words)), half = text.measure(in: Self.wordSpace).width / 2
+                let end = Self.drawKey(&context, at: CGPoint(x: area.minX, y: namesY), limit: area.maxX - 2 * half - 24, increasedContrast: increasedContrast)
+                guard let end else { continue }
+                (axisName, middle) = (text, max(middle, end + 24 + half))
+                break
+            }
+        }
+        context.draw(axisName, at: CGPoint(x: middle, y: namesY))
+    }
+
+    /// The measured spectrum on its soft fill; over it, with a fit, the continuum and the model, which cover the fitted channels only.
+    private func drawCurves(_ context: inout GraphicsContext, scale: EDXSpectrumScale, increasedContrast: Bool) {
+        let scheme = context.environment.colorScheme, area = scale.area
+        func stroke(_ line: Path, as series: EDXSpectrumSeries) {
+            context.stroke(line, with: .color(series.ink.color(in: scheme)), style: series.ink.stroke(increasedContrast: increasedContrast))
+        }
+        let line = scale.line(plot.data, start: plot.energyStart, step: plot.energyStep)
+        if !line.isEmpty {
+            var fill = line
             fill.addLine(to: CGPoint(x: area.maxX, y: area.maxY)); fill.addLine(to: CGPoint(x: area.minX, y: area.maxY)); fill.closeSubpath()
-            context.fill(fill, with: .color(.accentColor.opacity(0.12)))
+            context.fill(fill, with: .linearGradient(PlotLook.fillGradient(EDXSpectrumSeries.spectrum.ink.color(in: scheme)),
+                                                     startPoint: CGPoint(x: area.minX, y: area.minY), endPoint: CGPoint(x: area.minX, y: area.maxY)))
         }
-        context.stroke(line, with: .color(EDXSpectrumSeries.spectrum.color), lineWidth: lineWidth)
-        if showsFit {
-            // The fitted curves cover the fitted channels only.
-            func clipped(_ values: [Double]) -> Path {
-                let part = plot.fitted(values)
-                return path(part.values, start: part.start, step: plot.energyStep)
-            }
-            if !plot.background.isEmpty {
-                context.stroke(clipped(plot.background), with: .color(EDXSpectrumSeries.continuum.color),
-                               style: StrokeStyle(lineWidth: lineWidth, dash: EDXSpectrumSeries.continuum.dash))
-            }
-            context.stroke(clipped(plot.model), with: .color(EDXSpectrumSeries.fit.color),
-                           style: StrokeStyle(lineWidth: lineWidth, dash: EDXSpectrumSeries.fit.dash))
+        stroke(line, as: .spectrum)
+        guard hasFit, !plot.model.isEmpty else { return }
+        for (values, series) in [(plot.background, EDXSpectrumSeries.continuum), (plot.model, .fit)] where !values.isEmpty {
+            let part = plot.fitted(values)
+            stroke(scale.line(part.values, start: part.start, step: plot.energyStep), as: series)
         }
+    }
 
-        SpectrumLayerPlot.draw(layers, in: &context, rect: area, xRange: w, top: top, scale: .linear)
-
-        // The picked elements' alpha lines: a dashed rule and the name, quantified ones in the primary colour.
-        // Each label goes on the first of four rows where it clears the one before (measured, not estimated), so neighbouring lines at low
-        // energy (Mg, Al, Si within 0.3 keV) stack instead of printing over each other; a label that fits no row is left to its rule and
-        // to the Elements list.
-        var rowEnds = [CGFloat](repeating: -.infinity, count: 4)
-        for m in markers.sorted(by: { $0.energy < $1.energy }) where w.contains(m.energy) {
-            let text = Text(m.label).font(.caption2).foregroundStyle(m.quantified ? .primary : .secondary)
-            let width = context.resolve(text).measure(in: CGSize(width: 200, height: 20)).width
-            let left = min(max(x(m.energy) - width / 2, area.minX), area.maxX - width)
-            guard let row = rowEnds.firstIndex(where: { left >= $0 + 4 }) else { continue }
-            rowEnds[row] = left + width
-            var p = Path(); p.move(to: CGPoint(x: x(m.energy), y: area.minY + 10 + CGFloat(row) * 11)); p.addLine(to: CGPoint(x: x(m.energy), y: area.maxY))
-            context.stroke(p, with: .color(m.quantified ? .primary.opacity(0.5) : .secondary.opacity(0.4)),
-                           style: StrokeStyle(lineWidth: 0.75, dash: [3, 3]))
-            context.draw(text, at: CGPoint(x: left + width / 2, y: area.minY + 4 + CGFloat(row) * 11))
+    /// The picked elements' alpha lines: the names in one row over the plot and from each a thin leader down to its peak. An element that
+    /// only takes part in the fit is written lighter and its leader is dashed.
+    private func drawMarkedLines(_ context: inout GraphicsContext, size: CGSize, scale: EDXSpectrumScale, row: CGFloat, increasedContrast: Bool) {
+        let area = scale.area
+        let shown = markers.filter { scale.window.contains($0.energy) }.sorted { $0.energy < $1.energy }
+        func text(_ words: String, _ quantified: Bool) -> Text {
+            Text(words).font(quantified ? PlotLook.nameFont : PlotLook.numberFont).foregroundStyle(quantified ? .primary : .secondary)
         }
-        context.stroke(Path(area), with: .color(.secondary.opacity(0.4)), lineWidth: 0.5)
+        let lines = shown.map { EDXLineNames.Line(x: scale.x($0.energy), label: $0.label, symbol: $0.symbol, quantified: $0.quantified) }
+        let names = EDXLineNames.names(of: lines, within: area.minX...max(size.width - 2, area.minX)) { words, quantified in
+            context.resolve(text(words, quantified)).measure(in: Self.wordSpace).width
+        }
+        for (marker, (line, name)) in zip(shown, zip(lines, names)) {
+            var leader = Path()
+            if let name {
+                context.draw(text(name.text, line.quantified), at: CGPoint(x: name.middle, y: row + PlotLook.rowHeight / 2))
+                leader.move(to: CGPoint(x: name.middle, y: row + PlotLook.rowHeight + 1))
+                leader.addLine(to: CGPoint(x: line.x, y: area.minY))
+            } else {
+                leader.move(to: CGPoint(x: line.x, y: area.minY))
+            }
+            // It stops a little over the curve, so it never runs through the peak it names.
+            let end = scale.y(tallest(around: marker.energy, scale: scale)) - 4
+            if end > area.minY { leader.addLine(to: CGPoint(x: line.x, y: end)) }
+            context.stroke(leader, with: .color(.primary.opacity(increasedContrast ? 0.8 : 0.5)),
+                           style: StrokeStyle(lineWidth: 0.75, lineJoin: .round, dash: line.quantified ? [] : [2, 2]))
+        }
+    }
+
+    /// The tallest channel within a point or so of `energy`: how high the curve stands there.
+    private func tallest(around energy: Double, scale: EDXSpectrumScale) -> Double {
+        guard plot.energyStep > 0, !plot.data.isEmpty else { return 0 }
+        let perPoint = (scale.window.upperBound - scale.window.lowerBound) / Double(scale.area.width) / plot.energyStep
+        let reach = max(Int((1.5 * perPoint).rounded(.up)), 1), centre = Int((energy - plot.energyStart) / plot.energyStep)
+        let near = (max(centre - reach, 0)..<max(centre + reach + 1, 1)).clamped(to: plot.data.indices)
+        return plot.data[near].max() ?? 0
     }
 }
 
 extension EDXSpectrumView {
-    /// The legend: a short sample of each curve, drawn as the curve is, and its name, left to right from `origin` (the row's
-    /// vertical middle). Nothing is drawn when the whole legend would pass `limit`.
-    fileprivate static func drawLegend(_ context: inout GraphicsContext, at origin: CGPoint, limit: CGFloat, lineWidth: CGFloat) {
+    /// The fit's key: a short sample of each curve, drawn as the curve is, and its name, left to right from `origin` (the row's vertical
+    /// middle). Returns where it ends; nil, and nothing drawn, when it would pass `limit`.
+    fileprivate static func drawKey(_ context: inout GraphicsContext, at origin: CGPoint, limit: CGFloat, increasedContrast: Bool) -> CGFloat? {
         let sample: CGFloat = 16, gap: CGFloat = 4, spacing: CGFloat = 12
+        let scheme = context.environment.colorScheme
         let entries = EDXSpectrumSeries.allCases.map { series in
-            (series, context.resolve(Text(series.title).font(.caption2).foregroundStyle(.secondary)))
+            let text = context.resolve(Text(series.title).font(PlotLook.numberFont).foregroundStyle(.secondary))
+            return (series: series, text: text, width: text.measure(in: wordSpace).width)
         }
-        let total = entries.reduce(CGFloat(0)) { sum, entry in
-            sum + sample + gap + entry.1.measure(in: CGSize(width: 200, height: 20)).width + spacing
-        } - spacing
-        guard origin.x + total <= limit else { return }
+        let end = entries.reduce(origin.x - spacing) { $0 + spacing + sample + gap + $1.width }
+        guard end <= limit else { return nil }
         var x = origin.x
-        for (series, text) in entries {
+        for (series, text, width) in entries {
+            let color = series.ink.color(in: scheme)
             var p = Path(); p.move(to: CGPoint(x: x, y: origin.y)); p.addLine(to: CGPoint(x: x + sample, y: origin.y))
             if series.isFilled {
-                context.fill(Path(CGRect(x: x, y: origin.y, width: sample, height: 4)), with: .color(series.color.opacity(0.12)))
+                context.fill(Path(CGRect(x: x, y: origin.y, width: sample, height: 4)), with: .color(color.opacity(PlotLook.fillTop)))
             }
-            context.stroke(p, with: .color(series.color), style: StrokeStyle(lineWidth: lineWidth, dash: series.dash))
-            x += sample + gap
-            context.draw(text, at: CGPoint(x: x, y: origin.y), anchor: .leading)
-            x += text.measure(in: CGSize(width: 200, height: 20)).width + spacing
+            context.stroke(p, with: .color(color), style: series.ink.stroke(increasedContrast: increasedContrast))
+            context.draw(text, at: CGPoint(x: x + sample + gap, y: origin.y), anchor: .leading)
+            x += sample + gap + width + spacing
         }
+        return end
+    }
+}
+
+/// The spectrum's scales (pure): an energy across the plot, a count up it, both in the view's points.
+nonisolated struct EDXSpectrumScale {
+    let window: ClosedRange<Double>
+    let area: CGRect
+    /// The count at the plot's top edge.
+    var top = 1.0
+
+    func x(_ energy: Double) -> CGFloat {
+        area.minX + CGFloat((energy - window.lowerBound) / (window.upperBound - window.lowerBound)) * area.width
+    }
+
+    /// A count over the top goes on over the plot's edge, where the canvas clips it, as a region's does.
+    func y(_ count: Double) -> CGFloat { SpectrumLayerPlot.y(count, in: area, top: top) }
+
+    /// The channels inside the window, of `count` channels `step` apart from `start`.
+    func channels(from start: Double, step: Double, count: Int) -> Range<Int> {
+        guard step > 0, count > 0 else { return 0..<0 }
+        let lo = max(Int(((window.lowerBound - start) / step).rounded(.down)), 0)
+        let hi = min(Int(((window.upperBound - start) / step).rounded(.up)) + 1, count)
+        return lo < hi ? lo..<hi : 0..<0
+    }
+
+    /// One curve's line, one point per pixel column (the column's maximum), so a 4096-channel spectrum draws the same line at any width.
+    func line(_ values: [Double], start: Double, step: Double) -> Path {
+        var path = Path()
+        var column = Int.min
+        var tallest = 0.0
+        func flush() {
+            guard column != Int.min else { return }
+            let point = CGPoint(x: area.minX + CGFloat(column) + 0.5, y: y(tallest))
+            if path.isEmpty { path.move(to: point) } else { path.addLine(to: point) }
+        }
+        for i in channels(from: start, step: step, count: values.count) {
+            let next = Int(x(start + step * Double(i)) - area.minX)
+            if next == column { tallest = max(tallest, values[i]) } else { flush(); column = next; tallest = values[i] }
+        }
+        flush()
+        return path
     }
 }
 
@@ -380,5 +453,6 @@ private struct EDXSpectrumCanvas: View {
 
     var body: some View {
         Canvas { context, size in spectrum.draw(&context, size: size, window: window, yZoom: yZoom, increasedContrast: increasedContrast) }
+            .dynamicTypeSize(...PlotLook.largestText)   // the drawing's rows and margins are fixed
     }
 }

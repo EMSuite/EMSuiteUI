@@ -4,8 +4,9 @@
 //        supplies the series; the chart is shared.
 //
 
-import SwiftUI
 import Charts
+import ShellControls
+import SwiftUI
 
 /// One profile along a line: a value per sample, `spacing` apart (in `unit`, e.g. nm, or pixels when the scan is uncalibrated).
 public nonisolated struct ProfileSeries: Identifiable, Equatable, Sendable {
@@ -51,14 +52,31 @@ public nonisolated struct ProfileSeries: Identifiable, Equatable, Sendable {
         }
         return out
     }
+
+    /// The drawn samples in unbroken runs: a sample without a value ends one, whether it is drawn itself or was thinned out. Drawn run by
+    /// run, a curve and its fill leave a gap where nothing was measured.
+    func runs(buckets: Int = 512) -> [[Point]] {
+        var runs: [[Point]] = []
+        var next: Int?   // the sample after the last one drawn, while its run goes on
+        for point in plotted(buckets: buckets) {
+            guard point.value.isFinite else { next = nil; continue }
+            if let from = next, values[from ..< point.index].allSatisfy(\.isFinite) { runs[runs.count - 1].append(point) } else { runs.append([point]) }
+            next = point.index + 1
+        }
+        return runs
+    }
 }
 
-/// The profile along a line: one coloured line per series (one per element, say), distance on x. `pointerDistance` marks where the pointer is on the map's line.
+/// The profile along a line, in the look every plot has (`plotAxes`): distance on x, from the line's start to its end, and one line per series in the series'
+/// own colour (an element's, say). A single series stands on a soft fill; several are named over the plot. `pointerDistance` marks where the pointer is on the
+/// map's line.
 public struct ProfileChart: View {
     private let series: [ProfileSeries]
     private let unit: String
     private let valueTitle: String
     private let pointerDistance: Double?
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     public init(series: [ProfileSeries], unit: String, valueTitle: String = "Value", pointerDistance: Double? = nil) {
         self.series = series
@@ -73,22 +91,43 @@ public struct ProfileChart: View {
                                    description: Text("Draw a line on a map to see the profile along it."))
                 .accessibilityIdentifier("profile.empty")
         } else {
+            let y = PlotAxis.fitting(valueTitle, series.flatMap(\.values), about: 4)
+            let increased = contrast == .increased
             Chart {
+                if let only = series.first, series.count == 1 {
+                    ForEach(Array(only.runs().enumerated()), id: \.offset) { run, points in
+                        ForEach(points, id: \.index) { p in
+                            AreaMark(x: .value("Distance", only.distance(of: p.index)), yStart: .value("Base", y.base), yEnd: .value(valueTitle, p.value),
+                                     series: .value("Run", run))
+                                .foregroundStyle(PlotLook.fill(ink(of: only)))
+                                .alignsMarkStylesWithPlotArea()
+                        }
+                    }
+                }
                 ForEach(series) { s in
                     // A long line is thinned to its per-run extremes: one mark per sample made every redraw cost the line's length.
-                    ForEach(s.plotted(), id: \.index) { p in
-                        LineMark(x: .value("Distance", s.distance(of: p.index)), y: .value(valueTitle, p.value), series: .value("Series", s.name))
-                            .foregroundStyle(s.color.color)
-                            .interpolationMethod(.linear)
+                    ForEach(Array(s.runs().enumerated()), id: \.offset) { run, points in
+                        ForEach(points, id: \.index) { p in
+                            LineMark(x: .value("Distance", s.distance(of: p.index)), y: .value(valueTitle, p.value), series: .value("Series", "\(s.id) \(run)"))
+                                .foregroundStyle(ink(of: s))
+                                .lineStyle(PlotInk.measured.stroke(increasedContrast: increased))
+                                .interpolationMethod(.linear)
+                        }
+                        // Between two gaps a sample can stand alone (a map with few counts has many): a line of one point is none.
+                        if points.count == 1, let alone = points.first {
+                            PointMark(x: .value("Distance", s.distance(of: alone.index)), y: .value(valueTitle, alone.value))
+                                .foregroundStyle(ink(of: s))
+                                .symbolSize(12)
+                        }
                     }
                 }
                 if let pointerDistance {
-                    RuleMark(x: .value("Pointer", pointerDistance)).foregroundStyle(.secondary).lineStyle(StrokeStyle(lineWidth: 0.8, dash: [3, 3]))
+                    RuleMark(x: .value("Pointer", pointerDistance)).plotInk(.selected, increasedContrast: increased)
                 }
             }
-            .chartXAxisLabel("Distance (\(unit))")
-            .chartYAxisLabel(valueTitle)
             .chartLegend(.hidden)
+            .plotAxes(x: .spanning("Distance (\(unit))", [0] + series.map(\.length), about: 4), y: y,
+                      key: series.count > 1 ? series.map { PlotKeyEntry($0.name, style: ink(of: $0)) } : [])
             // On macOS a Chart reaches the accessibility tree as a group of its x bins and drops a label or value set on it; one element that
             // ignores the marks carries the summary (EMSuite/EMSuiteUI#68).
             .accessibilityElement(children: .ignore)
@@ -98,10 +137,14 @@ public struct ProfileChart: View {
         }
     }
 
+    /// The series' colour; a neutral one of the window's own tone turns to the other end of the grey scale.
+    private func ink(of series: ProfileSeries) -> Color { SpectrumLayerPlot.ink(of: series.color, in: colorScheme).line.color }
+
     /// What VoiceOver reads: the axes with their units, then each series with its range.
     nonisolated static func summary(_ series: [ProfileSeries], unit: String, valueTitle: String = "Value") -> String {
         let ranges = series.compactMap { s -> String? in
-            guard let lo = s.values.min(), let hi = s.values.max() else { return nil }
+            let measured = s.values.filter(\.isFinite)
+            guard let lo = measured.min(), let hi = measured.max() else { return nil }
             return "\(s.name): \(lo.formatted(.number.precision(.significantDigits(1...3)))) to \(hi.formatted(.number.precision(.significantDigits(1...3)))) over \(s.length.formatted(.number.precision(.significantDigits(1...3)))) \(unit)"
         }
         return "\(valueTitle) against distance (\(unit)). " + ranges.joined(separator: "; ")

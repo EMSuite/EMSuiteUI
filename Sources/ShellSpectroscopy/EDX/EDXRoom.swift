@@ -135,10 +135,11 @@ private struct EDXLowerPane: View {
                     if !profile.isEmpty {
                         // The profile along the selected line, over the spectrum: its own colours on a faint plate, so the spectrum stays visible.
                         ProfileChart(series: profile, unit: session.scanPixel?.unit ?? "px", valueTitle: session.mapMode.title)
-                            .frame(width: 240, height: 120)   // science: an inset chart
+                            .frame(width: 240, height: 132)   // science: an inset chart
                             .padding(6)
                             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 6))
-                            .padding(8)
+                            // Under the names of the lines, which it would hide.
+                            .padding(.top, EDXSpectrumView.rowsHeight).padding(.trailing, 8)
                     }
                 }
         } trailing: {

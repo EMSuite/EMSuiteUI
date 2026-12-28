@@ -105,7 +105,7 @@ public enum EDXDisplayAgentTools {
                       parameters: [
                           AgentParameter("maps", .text, summary: "The maps to change: \"Ni\", \"Fe, Ni\", \"haadf\" or \"all\"."),
                           AgentParameter("colour", .text, summary: "An element map's colour: a name (red, blue, sky_blue, ...) or #RRGGBB."),
-                          AgentParameter("colormap", .choice(ColormapKind.allCases.map(\.rawValue)), summary: "The scan image's colormap."),
+                          AgentParameter("colormap", .choice(ColormapKind.nonCyclic.map(\.rawValue)), summary: "The scan image's colormap."),
                           AgentParameter("default_colouring", .boolean, summary: "true: back to the map's own colour or colormap."),
                           AgentParameter("low", .number(0...1), summary: "Contrast window: the fraction of full scale drawn as the bottom colour."),
                           AgentParameter("high", .number(0...1), summary: "Contrast window: the fraction of full scale drawn as the top colour."),
@@ -209,7 +209,7 @@ public enum EDXDisplayAgentTools {
         for map in targets {
             if let text = a["colour"] {
                 guard !map.isReference else {
-                    return .failure(Refusal(status: 409, message: "The scan image takes a colormap (\(ColormapKind.allCases.map(\.rawValue).joined(separator: ", "))), as its popover offers; colour is for element maps."))
+                    return .failure(Refusal(status: 409, message: "The scan image takes a colormap (\(ColormapKind.nonCyclic.map(\.rawValue).joined(separator: ", "))), as its popover offers; colour is for element maps."))
                 }
                 guard let color = colour(named: text) else {
                     return .failure(Refusal(status: 400, message: "\(text) is no colour I know: give #RRGGBB or one of " + colours.map(\.name).joined(separator: ", ") + "."))
@@ -315,7 +315,7 @@ public enum EDXDisplayAgentTools {
             "figure_scale_bar": state.exportScaleBar,
             "figure_regions": state.exportRegions,
             "colours": colours.map { ["name": $0.name, "hex": hex($0.color), "colour_blind_safe": $0.colourBlindSafe] as [String: Any] },
-            "colormaps": ColormapKind.allCases.map(\.rawValue),
+            "colormaps": ColormapKind.nonCyclic.map(\.rawValue),
         ]
     }
 

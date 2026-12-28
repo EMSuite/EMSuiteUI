@@ -29,6 +29,37 @@ nonisolated final class PictureMarksTests: XCTestCase {
         XCTAssertTrue(SpotMark.found.path(at: []).isEmpty)
     }
 
+    /// A phase says how bright each of its spots should be; the dot shows it, and a weak spot is still seen.
+    func testAPredictedSpotIsAsLargeAsItShouldBeBright() {
+        let places = [CGPoint(x: 0, y: 0), CGPoint(x: 100, y: 0)]
+        func width(_ mark: SpotMark, _ strength: Double) -> CGFloat { mark.path(at: [places[0]], strengths: [strength]).boundingRect.width }
+        for mark in [SpotMark.predicted, .secondPhase] {
+            XCTAssertGreaterThanOrEqual(width(mark, 0), 2.4, "\(mark)")
+            XCTAssertGreaterThan(width(mark, 1), 1.9 * width(mark, 0), "\(mark)")
+            XCTAssertLessThan(width(mark, 1), 2 * SpotMark.ringRadius, "\(mark): inside the ring of the spot it explains")
+        }
+        for (strength, radius) in [(0.0, 1.2), (0.25, 2.3), (1, 3.4), (.nan, 1.2), (7, 3.4)] {
+            XCTAssertEqual(width(.predicted, strength), 2 * radius, accuracy: 1e-9, "\(strength)")
+            XCTAssertEqual(SpotMark.dotRadius(strength: strength), radius, accuracy: 1e-9, "\(strength)")
+        }
+        XCTAssertEqual(SpotMark.predicted.path(at: places, strengths: [1]).boundingRect.maxX, 101.8, accuracy: 1e-9, "one without a strength is a plain dot")
+        XCTAssertEqual(SpotMark.found.path(at: places, strengths: [0, 1]), SpotMark.found.path(at: places), "a found spot shows its own brightness")
+    }
+
+    /// A second phase's spots differ from the first's in shape as well as in colour, and double diffraction's from both in being hollow.
+    func testASecondPhaseIsADiamondAndDoubleDiffractionIsHollow() {
+        let place = [CGPoint(x: 50, y: 40)]
+        let dot = SpotMark.predicted.path(at: place), diamond = SpotMark.secondPhase.path(at: place)
+        XCTAssertEqual(diamond.boundingRect.width, 6.5, accuracy: 1e-9)
+        XCTAssertTrue(dot.contains(CGPoint(x: 51.2, y: 41.2)), "a dot is round")
+        XCTAssertFalse(SpotMark.secondPhase.path(at: place, strengths: [0]).contains(CGPoint(x: 51.5, y: 41.5)), "a diamond has no such corner")
+        XCTAssertNotEqual(SpotMark.predicted.ink, SpotMark.secondPhase.ink)
+        let hollow = SpotMark.predicted.path(at: place, strengths: [1], hollow: true).boundingRect.width
+        XCTAssertEqual(hollow, SpotMark.predicted.path(at: place, strengths: [0], hollow: true).boundingRect.width, "all of one size: nothing says how bright")
+        XCTAssertGreaterThan(hollow, 2 * SpotMark.dotRadius, "wide enough to see into")
+        XCTAssertEqual(SpotMark.found.path(at: place, hollow: true), SpotMark.found.path(at: place), "a ring is hollow in any case")
+    }
+
     /// The dot says "it lies off", so it shows only where the eye can see that.
     func testAPredictionShowsInItsRingOnlyWhereItLiesOff() {
         let found = CGPoint(x: 10, y: 10)

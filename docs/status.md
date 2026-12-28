@@ -37,13 +37,22 @@ at `github.com/EMSuite/...` (the old org address only redirected).
 - The picture look (`PictureLook` in `ShellControls`, unreleased): what stands on a picture has one dark plate and one family of type, readable on a
   white map and on a dark pattern, in light and in dark windows (`picturePlate()`, `pictureLabelPlate()`, `PictureZoomBadge`, `PictureKey`; the
   scale bar and the colour bar use it), and a mark drawn on a picture has a dark edge, its own width at any zoom and one colour in both
-  appearances (`strokeOnPicture`, `strokedOnPicture`, `labelsOnPicture`, `pictureMarks()`). A spot has one of three marks (`SpotMark`): a ring
-  where it was found, a dashed one where nothing explains it, a dot where a phase puts it. `PictureStage` is the quiet ground behind the
-  pictures. `ReadingNumber` writes a number on screen as a paper does ("8.75 × 10⁻⁴", a real minus sign); a file keeps its decimal point.
+  appearances (`strokeOnPicture`, `strokedOnPicture`, `labelsOnPicture`, `pictureMarks()`). A spot has one mark (`SpotMark`): a ring where it
+  was found, a dashed one where nothing explains it, a dot where a phase puts it, as large as the spot should be bright, a diamond for a second
+  phase; one that only double diffraction gives is hollow. `PictureStage` is the quiet ground behind the pictures, and
+  `pictureEdge()` a hairline round one in a dark window. `ReadingNumber` writes a number on screen as a paper does ("8.75 × 10⁻⁴", a real
+  minus sign); a file keeps its decimal point.
+- The plot look (`PlotLook` in `ShellControls`, unreleased): every plot has the same lines, numbers and axes, in light and in dark. What was
+  measured is a line on a soft fill, a fit or a simulation a plain line, a background a dashed one (`PlotInk`); the vertical axis has its numbers
+  on the left and its name over them, there are quiet lines at those numbers only, and the curve fills the width. A Swift Charts chart takes it
+  with `plotAxes(x:y:key:)`, its axes worked out by `PlotAxis` (`spanning`, `fitting`, `log`). The line profile, the histogram and the EDS
+  spectrum have it; exported figures keep their own.
 - The Metal image view (`ShellMetal`): `MetalEngine`, `MetalImageView` (raw pixels at their own bit depth, a linear or log
   display transfer drawn in the shader; `sampling: .linear` draws a coarse simulated scan smooth, its values blended
-  bilinearly in the shader, while recorded data stay `.nearest`, the default; RGBA and figure exports stay nearest), `MetalDisplayTransform`, the shared colormaps and their shader (compiled from source
-  when the bundle has no metallib); `ImageViewport`, one zoomable container for every room picture.
+  bilinearly in the shader, while recorded data stay `.nearest`, the default; RGBA and figure exports stay nearest),
+  `MetalDisplayTransform`, the shared colormaps (gray, viridis, magma, inferno, cividis, RdBu, and the cyclic twilight for phases and
+  angles) and their shader (compiled from source when the bundle has no metallib); `ImageViewport`, one zoomable container for every
+  room picture.
 - On iPad (`ShellMetal`, `ShellControls`, `ShellInspector`, `ShellLayout`, `ShellHelp`; seen in the Simulator, not on a real iPad): two fingers
   zoom and move a picture together and one drags it (`TouchZoomPan`), a trackpad and a mouse work as on the Mac, controls and inspector
   rows are 44 pt high by default, the divider between two panels has a handle. The Mac's code stands beside it unchanged.

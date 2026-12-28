@@ -42,6 +42,21 @@ nonisolated final class MapColoringTests: XCTestCase {
         XCTAssertEqual(pixel(both, 0), [255, 255, 0, 255], "channels clamp at full")
     }
 
+    /// A later version can save a colour map that is new there. That map takes the room's colour again; the other choices stay.
+    func testAColourMapThisVersionDoesNotKnowCostsOnlyItself() throws {
+        var saved = MapAppearance()
+        saved.set(.color(green), for: "Al")
+        saved.set(.colormap(.inferno), for: "haadf")
+        saved.setAdjustment(MapAdjustment(low: 0.1, high: 0.8), for: "Al")
+        let text = try XCTUnwrap(String(data: JSONEncoder().encode(saved), encoding: .utf8))
+        let later = text.replacingOccurrences(of: "\"inferno\"", with: "\"a_map_of_2028\"")
+        XCTAssertNotEqual(text, later)
+        let read = try JSONDecoder().decode(MapAppearance.self, from: Data(later.utf8))
+        saved.set(nil, for: "haadf")
+        XCTAssertEqual(read, saved)
+        XCTAssertEqual(read.coloring(for: "haadf", default: .colormap(.gray)), .colormap(.gray))
+    }
+
     /// The appearance keeps the person's choices, falls back to the default, resets, and survives a session round trip with a chosen mix.
     func testTheAppearanceKeepsChoicesAndRoundTrips() throws {
         var a = MapAppearance()

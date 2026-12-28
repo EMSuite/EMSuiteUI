@@ -91,19 +91,20 @@ public nonisolated enum SpectrumLayerPlot {
         return m > 0 ? m : 1
     }
 
-    /// Draws the layers into `rect`: x from `xRange`, y from 0 to `top` (transformed values). Regions are solid lines, a temporary layer is dashed, and an under-stroke
+    /// Draws the layers into `rect` and nothing beyond it: x from `xRange`, y from 0 to `top` (transformed values). Regions are solid lines, a temporary layer is dashed, and an under-stroke
     /// of the opposite tone (`ink`) keeps each readable over the room's grid in either appearance.
     public static func draw(_ layers: [SpectrumLayer], in context: inout GraphicsContext, rect: CGRect, xRange: ClosedRange<Double>, top: Double,
                             scale: SpectrumScale, normalized: Bool = false) {
         guard top > 0, xRange.upperBound > xRange.lowerBound else { return }
         let columnCount = max(Int(rect.width), 1)
+        var inside = context
+        inside.clip(to: Path(rect.insetBy(dx: 0, dy: -1)))
         for layer in layers {
             let norm = normalized ? normalizer(of: layer, in: xRange) : 1
             let cols = columns(of: layer, in: xRange, columns: columnCount, scale: scale, normalizedBy: norm)
             guard !cols.isEmpty else { continue }
             func point(_ x: Double, _ v: Double) -> CGPoint {
-                CGPoint(x: rect.minX + (x - xRange.lowerBound) / (xRange.upperBound - xRange.lowerBound) * rect.width,
-                        y: rect.maxY - min(max(v / top, 0), 1) * rect.height)
+                CGPoint(x: rect.minX + (x - xRange.lowerBound) / (xRange.upperBound - xRange.lowerBound) * rect.width, y: y(v, in: rect, top: top))
             }
             var path = Path()
             for (i, c) in cols.enumerated() {
@@ -113,10 +114,14 @@ public nonisolated enum SpectrumLayerPlot {
             }
             let style = StrokeStyle(lineWidth: 1.2, lineJoin: .round, dash: layer.isTemporary ? [4, 3] : [])
             let ink = ink(of: layer.color, in: context.environment.colorScheme)
-            context.stroke(path, with: .color(ink.halo.color.opacity(0.35)), style: StrokeStyle(lineWidth: 2.4, lineJoin: .round, dash: layer.isTemporary ? [4, 3] : []))
-            context.stroke(path, with: .color(ink.line.color), style: style)
+            inside.stroke(path, with: .color(ink.halo.color.opacity(0.35)), style: StrokeStyle(lineWidth: 2.4, lineJoin: .round, dash: layer.isTemporary ? [4, 3] : []))
+            inside.stroke(path, with: .color(ink.line.color), style: style)
         }
     }
+
+    /// Where a transformed value stands. One over the top goes on over the plot's edge, which cuts it: a peak that is cut off must not look
+    /// like one with a flat top. Twenty plots up is far enough for that, and keeps a dashed line short.
+    static func y(_ value: Double, in rect: CGRect, top: Double) -> CGFloat { rect.maxY - CGFloat(min(max(value / top, 0), 20)) * rect.height }
 
     /// The line and under-stroke a layer of `color` is drawn with in `scheme`. A neutral colour of the background's own tone (the hovered
     /// pixel's white on a light window, or a black on a dark one) would vanish, so it flips to the other end of the grey scale with a halo of

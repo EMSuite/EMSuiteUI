@@ -83,7 +83,7 @@ public struct MapDisplayPopover: View {
                         .accessibilityIdentifier("maps.color")
                 case .reference(let colormap):
                     Picker("Colormap", selection: colormap) {
-                        ForEach(ColormapKind.allCases) { kind in
+                        ForEach(ColormapKind.nonCyclic) { kind in
                             Label { Text(kind.displayName) } icon: { Colormaps.swatch(kind).clipShape(RoundedRectangle(cornerRadius: 2)) }.tag(kind)
                         }
                     }

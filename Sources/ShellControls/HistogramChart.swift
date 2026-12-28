@@ -13,11 +13,11 @@ public nonisolated struct HistogramStatistics: Sendable, Equatable {
     }
 }
 
-/// A pure drawing of an intensity histogram: the bars, two draggable contrast-window handles over dimmed tails, the data's
-/// min · mean · max (always those words, always the data's own numbers), the window's two edges beneath them (click one to type
-/// it), and a footer with the Log y-axis switch and, while the window is narrowed, Reset Range (EMSuiteUI#253). It counts
-/// nothing and knows no app: the bins and the statistics come from the caller (computed once per image, off the main actor),
-/// the window is two bindings, and the number text is a closure.
+/// A pure drawing of an intensity histogram, in the look every plot has (`PlotLook`): the counts, grey outside the contrast window,
+/// with a draggable handle at each of its edges, the data's min · mean · max (always those words, always the data's own numbers), the
+/// window's two edges beneath them (click one to type it), and a footer with the Log y-axis switch and, while the window is narrowed,
+/// Reset Range (EMSuiteUI#253). It counts nothing and knows no app: the bins and the statistics come from the caller (computed once
+/// per image, off the main actor), the window is two bindings, and the number text is a closure.
 ///
 /// The window is held as FRACTIONS of the data range in [0, 1] (`rangeLo`, `rangeHi`), as a contrast window is applied to the
 /// image; a caller that keeps raw values passes a Binding that maps them. The log toggle only scales the BAR HEIGHTS, so the two
@@ -32,9 +32,6 @@ public struct HistogramChart: View {
     let reset: (() -> Void)?
 
     private static let barHeight: CGFloat = 100
-    /// The handles' dark halo (the aperture handles' vocabulary): the bars are the accent colour, so an accent handle disappeared
-    /// into them.
-    private static let haloOpacity = 0.6
 
     // Owner decision (R26): linear counts by default — log counts on
     // startup would be unusual; log stays one toggle away.
@@ -74,16 +71,19 @@ public struct HistogramChart: View {
     }
 
     @Environment(\.roomyControls) private var isRoomy
+    @Environment(\.colorSchemeContrast) private var contrast
 
-    /// The numbers under the bars: caption-sized, or a step under body in a roomy inspector (EMSuiteUI#295).
-    private var readoutFont: Font { isRoomy ? .callout.monospacedDigit() : .caption2.monospaced() }
+    /// The numbers under the bars: the size of every plot's numbers, or a step under body in a roomy inspector (EMSuiteUI#295).
+    private var readoutFont: Font { isRoomy ? .callout.monospacedDigit() : PlotLook.numberFont }
 
     private var isWindowed: Bool { rangeLo.wrappedValue > 0 || rangeHi.wrappedValue < 1 }
 
     public var body: some View {
+        // Read here, so that a drag of an edge redraws the bars.
+        let window = (low: CGFloat(rangeLo.wrappedValue), high: CGFloat(rangeHi.wrappedValue))
         VStack(alignment: .leading, spacing: 8) {
             Canvas { context, size in
-                draw(context: context, size: size)
+                draw(context: context, size: size, window: window)
             }
             .frame(height: Self.barHeight)
             .overlay { rangeOverlay }
@@ -115,16 +115,16 @@ public struct HistogramChart: View {
                 .foregroundStyle(.secondary)
 
                 if statistics.maximum > statistics.minimum {
-                    // The window's two edges, under the extremes they start at; a click types one.
+                    // The window's two edges, under the extremes they start at; a click types one. They are the reader's own, so they
+                    // stand out from the data's three.
                     HStack(alignment: .firstTextBaseline) {
                         edgeReadout(isLow: true, statistics: statistics)
                         Spacer()
-                        Text(HistogramWindowRules.windowCaption).foregroundStyle(.tertiary)
+                        Text(HistogramWindowRules.windowCaption).foregroundStyle(.secondary)
                         Spacer()
                         edgeReadout(isLow: false, statistics: statistics)
                     }
                     .font(readoutFont)
-                    .foregroundStyle(.secondary)
                 }
             }
 
@@ -137,7 +137,7 @@ public struct HistogramChart: View {
                 }
                 .toggleStyle(.switch)
                 .controlSize(isRoomy ? .regular : .mini)
-                .font(isRoomy ? .callout : .caption2)
+                .font(isRoomy ? .callout : PlotLook.numberFont)
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("histogram.log")
                 Spacer(minLength: 0)
@@ -145,7 +145,7 @@ public struct HistogramChart: View {
                     Button("Reset Range") {
                         if let reset { reset() } else { rangeLo.wrappedValue = 0; rangeHi.wrappedValue = 1 }
                     }
-                    .font(isRoomy ? .callout : .caption2)
+                    .font(isRoomy ? .callout : PlotLook.numberFont)
                     .linkButtonStyle()
                     .help("Show the full range of values again")
                 }
@@ -159,10 +159,8 @@ public struct HistogramChart: View {
         return "minimum \(valueText(statistics.minimum)), mean \(valueText(statistics.mean)), maximum \(valueText(statistics.maximum))"
     }
 
-    /// Dimmed excluded tails + two handle markers. Instead of tiny per-handle
-    /// hit areas (which clip at the row edges, making the hi handle at x = w
-    /// ungrabbable), the WHOLE histogram takes the drag and moves whichever
-    /// handle is nearest to the touch point.
+    /// The two handles. Instead of tiny per-handle hit areas (which clip at the row edges, making the hi handle at x = w
+    /// ungrabbable), the WHOLE histogram takes the drag and moves whichever handle is nearest to the touch point.
     private var rangeOverlay: some View {
         GeometryReader { geo in
             let w = max(geo.size.width, 1)
@@ -171,13 +169,6 @@ public struct HistogramChart: View {
             let hiX = CGFloat(rangeHi.wrappedValue) * w
 
             ZStack(alignment: .topLeading) {
-                Rectangle()
-                    .fill(Color.black.opacity(0.4))
-                    .frame(width: max(loX, 0), height: h)
-                Rectangle()
-                    .fill(Color.black.opacity(0.4))
-                    .frame(width: max(w - hiX, 0), height: h)
-                    .offset(x: hiX)
                 handleBar(x: min(max(loX, 1), w - 1), height: h)
                 handleBar(x: min(max(hiX, 1), w - 1), height: h)
             }
@@ -201,18 +192,18 @@ public struct HistogramChart: View {
         }
     }
 
-    /// White on a dark halo, the aperture handles' vocabulary: the bars are the accent colour, so an accent handle disappeared into
-    /// them.
+    /// A line in the colour of words with a round grip at its top, set off from the bars by a hair of the ground: in the bars' own colour
+    /// it disappeared into them.
     private func handleBar(x: CGFloat, height: CGFloat) -> some View {
         Rectangle()
-            .fill(Color.black.opacity(Self.haloOpacity))
-            .frame(width: 4, height: height)
-            .overlay { Rectangle().fill(Color.white).frame(width: 2, height: height) }
+            .fill(PlotInk.selected)
+            .frame(width: 1.5, height: height)
+            .background { Rectangle().fill(.background).frame(width: 4, height: height) }
             .overlay(alignment: .top) {
                 Circle()
-                    .fill(Color.white)
-                    .overlay(Circle().stroke(Color.black.opacity(Self.haloOpacity), lineWidth: 1))
-                    .frame(width: 9, height: 9)
+                    .fill(.white)
+                    .overlay(Circle().strokeBorder(PlotInk.selected, lineWidth: 1.5))
+                    .frame(width: 10, height: 10)
                     .offset(y: -4)
             }
             .position(x: x, y: height / 2)
@@ -224,7 +215,7 @@ public struct HistogramChart: View {
 
     private func readout(_ label: String, _ value: Float) -> some View {
         VStack(spacing: 1) {
-            Text(label).foregroundStyle(.tertiary)
+            Text(label)
             Text(valueText(value))
         }
     }
@@ -280,34 +271,45 @@ public struct HistogramChart: View {
         .accessibilityIdentifier(isLow ? "histogram.min.field" : "histogram.max.field")
     }
 
-    private func draw(context: GraphicsContext, size: CGSize) {
-        guard !counts.isEmpty else { return }
-        let maxCount = counts.max() ?? 0
-        guard maxCount > 0 else {
-            // Flat line for degenerate (all-equal) data.
-            let y = size.height - 1
-            context.stroke(
-                Path { $0.move(to: CGPoint(x: 0, y: y)); $0.addLine(to: CGPoint(x: size.width, y: y)) },
-                with: .color(.secondary),
-                lineWidth: 1
-            )
-            return
+    /// The counts as every plot draws what was measured, a line on a soft fill: in its ink inside the window, grey and fainter outside it,
+    /// where the picture is all black or all white.
+    private func draw(context: GraphicsContext, size: CGSize, window: (low: CGFloat, high: CGFloat)) {
+        let scheme = context.environment.colorScheme, increased = contrast == .increased
+        let line = outline(in: size), base = size.height - PlotLook.baseWidth
+        var area = line
+        if !line.isEmpty { area.addLine(to: CGPoint(x: size.width, y: base)); area.addLine(to: CGPoint(x: 0, y: base)); area.closeSubpath() }
+        let inside = Path(CGRect(x: window.low * size.width, y: 0, width: max(window.high - window.low, 0) * size.width, height: size.height))
+        var kept = context, cut = context
+        kept.clip(to: inside)
+        cut.clip(to: inside, options: .inverse)
+        for (part, ink, fill) in [(kept, PlotInk.measured, 0.4), (cut, .background, 0.2)] {
+            let color = ink.color(in: scheme)
+            part.fill(area, with: .color(color.opacity(increased ? fill * 1.5 : fill)))
+            part.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: increased ? 1.5 : 1, lineJoin: .round))
         }
+        context.stroke(
+            Path { $0.move(to: CGPoint(x: 0, y: base + PlotLook.baseWidth / 2)); $0.addLine(to: CGPoint(x: size.width, y: base + PlotLook.baseWidth / 2)) },
+            with: .color(PlotRule.base.color(increasedContrast: increased)),
+            lineWidth: PlotLook.baseWidth
+        )
+    }
 
-        let top = useLog ? log1p(Double(maxCount)) : Double(maxCount)
-        let barWidth = size.width / CGFloat(counts.count)
-
-        for (i, count) in counts.enumerated() {
-            guard count > 0 else { continue }
-            let value = useLog ? log1p(Double(count)) : Double(count)
-            let h = CGFloat(value / top) * size.height
-            let rect = CGRect(
-                x: CGFloat(i) * barWidth,
-                y: size.height - h,
-                width: max(barWidth - 0.5, 0.5),
-                height: h
-            )
-            context.fill(Path(rect), with: .color(.accentColor))
+    /// The tops of all the bars in one line, a step at each bin's edge: 256 bars are a point wide each, and a gap after every one made a comb
+    /// of them. Empty for degenerate (all-equal) data, which leaves the base line.
+    private func outline(in size: CGSize) -> Path {
+        let tallest = counts.max() ?? 0
+        guard tallest > 0 else { return Path() }
+        func share(_ count: Int) -> CGFloat {
+            CGFloat(useLog ? log1p(Double(count)) / log1p(Double(tallest)) : Double(count) / Double(tallest))
+        }
+        // The tallest bar leaves the line its own width under the canvas's edge.
+        let top: CGFloat = 1, base = size.height - PlotLook.baseWidth, width = size.width / CGFloat(counts.count)
+        return Path { path in
+            for (i, count) in counts.enumerated() {
+                let y = base - share(count) * (base - top), left = CGPoint(x: CGFloat(i) * width, y: y)
+                if i == 0 { path.move(to: left) } else { path.addLine(to: left) }
+                path.addLine(to: CGPoint(x: left.x + width, y: y))
+            }
         }
     }
 }

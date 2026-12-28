@@ -25,6 +25,10 @@ public nonisolated enum PictureLook {
     /// The dark edge under a mark: black at this opacity, showing `edge` points on each side of the mark.
     public static let edgeOpacity = 0.6
     public static let edge: CGFloat = 1
+    /// The line round a picture on a dark ground.
+    static let hairline: CGFloat = 0.5
+    static let hairlineOpacity = 0.14
+
     /// A mark's own width, and the width of the one that is selected.
     public static let markWidth: CGFloat = 1.5
     public static let selectedMarkWidth: CGFloat = 2.5
@@ -71,6 +75,28 @@ public nonisolated struct PictureStage: ShapeStyle {
 
     static func rgb(in scheme: ColorScheme) -> (red: Double, green: Double, blue: Double) {
         scheme == .dark ? (18, 18, 20) : (228, 228, 232)
+    }
+}
+
+/// A hairline just inside a picture's border, in a dark window only: black data are as dark as the ground there, and the line says where the
+/// picture ends. A light ground needs none.
+private struct PictureEdge: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if scheme == .dark {
+            Rectangle()
+                .strokeBorder(.white.opacity(PictureLook.hairlineOpacity), lineWidth: PictureLook.hairline)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+extension View {
+    /// For a picture on a `PictureStage`, on the picture's own frame: a hairline round it in a dark window.
+    public func pictureEdge() -> some View {
+        overlay { PictureEdge() }
     }
 }
 

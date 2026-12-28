@@ -38,6 +38,16 @@ nonisolated final class SpectrumLayersTests: XCTestCase {
         XCTAssertEqual(SpectrumLayerPlot.normalizer(of: layer([0, 0]), in: 0...1), 1, "an empty layer does not divide by zero")
         XCTAssertNil(SpectrumLayerPlot.peak(of: [], in: 0...1, scale: .linear))
     }
+
+    /// With the counts zoomed, a region's peak runs out at the plot's top as the whole map's does; it was drawn with a flat roof along it.
+    func testAPeakOverTheTopGoesOnPastThePlotsEdge() {
+        let plot = CGRect(x: 40, y: 30, width: 400, height: 200)
+        XCTAssertEqual(SpectrumLayerPlot.y(0, in: plot, top: 50), 230)
+        XCTAssertEqual(SpectrumLayerPlot.y(50, in: plot, top: 50), 30)
+        XCTAssertEqual(SpectrumLayerPlot.y(150, in: plot, top: 50), -370, "three plots up, where the edge cuts it")
+        XCTAssertEqual(SpectrumLayerPlot.y(1e9, in: plot, top: 50), 230 - 20 * 200, "not without end: a dashed line there would cost the redraw")
+        XCTAssertEqual(SpectrumLayerPlot.y(-3, in: plot, top: 50), 230, "a net count below zero stands on the base line")
+    }
 }
 
 nonisolated final class ProfileSeriesTests: XCTestCase {
@@ -53,5 +63,7 @@ nonisolated final class ProfileSeriesTests: XCTestCase {
     func testTheSummaryNamesTheAxesAndUnits() {
         let s = ProfileSeries(id: "fe", name: "Fe", color: RegionPalette.color(at: 1), values: [10, 30], spacing: 2)
         XCTAssertEqual(ProfileChart.summary([s], unit: "px", valueTitle: "Net counts"), "Net counts against distance (px). Fe: 10 to 30 over 2 px")
+        let gap = ProfileSeries(id: "fe", name: "Fe", color: RegionPalette.color(at: 1), values: [.nan, 10, 30], spacing: 1)
+        XCTAssertEqual(ProfileChart.summary([gap], unit: "px"), "Value against distance (px). Fe: 10 to 30 over 2 px", "never \"nan\"")
     }
 }
