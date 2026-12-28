@@ -1,7 +1,8 @@
 //
 //  EDXSpectrumHeader.swift
 //  Role: the line over the spectrum where the room is worked by touch (iPad): what the energy cursor and the tapped pixel read, and the
-//        zoom of both axes as buttons. On a Mac the pointer, the axes and the keys do this, and there is no such line.
+//        zoom of both axes as buttons. The peak under the cursor is named, with the lines too near to tell apart, and an element named there
+//        can be added. On a Mac the pointer, the axes and the keys do this, and there is no such line.
 //
 
 import ShellControls
@@ -12,18 +13,20 @@ import SwiftUI
 struct EDXSpectrumHeader: View {
     static let height: CGFloat = 48
 
+    let session: EDXSession
     let plot: EDXPlot
     let markers: [EDXMarker]
     @Bindable var state: EDXRoomState
 
     var body: some View {
+        let names = self.names
         HStack(spacing: 0) {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { energyChip; pixelChip; title }
+                HStack(spacing: 12) { energyChip(names); pixelChip; title }
                 // No room for both: the energy stays, the pixel is in the menu and still marked on the maps.
-                HStack(spacing: 12) { if hasEnergy { energyChip } else { pixelChip }; title }
+                HStack(spacing: 12) { if hasEnergy { energyChip(names) } else { pixelChip }; title }
                 if let energy {
-                    chip("\(energy.energy)\n\(energy.counts)", clear: "Clears the energy reading") { state.energyCursor = nil }
+                    chip(names.first?.text ?? energy.energy, below: names.isEmpty ? energy.counts : energy.energy, clear: "Clears the energy reading") { state.energyCursor = nil }
                 } else {
                     HStack(spacing: 12) { pixelChip; title }
                 }
@@ -39,6 +42,13 @@ struct EDXSpectrumHeader: View {
                 Divider()
                 Button("Show Lower Energies", systemImage: "arrow.left") { step(.panToLower) }
                 Button("Show Higher Energies", systemImage: "arrow.right") { step(.panToHigher) }
+                let missing = names.filter { !$0.isPicked }
+                if !missing.isEmpty {
+                    Divider()
+                    ForEach(missing) { name in
+                        Button("Add \(name.symbol) (\(name.line) \(Num.sig(name.energy, 4)) keV)", systemImage: "plus") { session.toggle(name.symbol) }
+                    }
+                }
                 if state.probePixel != nil {
                     Divider()
                     Button("Clear the Pixel", systemImage: "xmark") { state.probePixel = nil }
@@ -58,9 +68,20 @@ struct EDXSpectrumHeader: View {
     private var energy: (energy: String, counts: String)? { state.energyCursor.flatMap { SpectrumCursor.reading(at: $0, in: plot) } }
     private var hasEnergy: Bool { energy != nil }
 
-    @ViewBuilder private var energyChip: some View {
+    /// What the energy may be; read again when the elements, the energy or the image change.
+    private var names: [EDXPeakNames.Name] {
+        state.energyCursor.map { EDXPeakNames.names(at: $0, picked: session.picks.map(\.symbol), beam: session.beamEnergy) } ?? []
+    }
+
+    /// "Si Kα, near W Mα": the first name and the lines too near to tell apart.
+    static func words(_ names: [EDXPeakNames.Name]) -> String? {
+        guard let first = names.first else { return nil }
+        return names.count == 1 ? first.text : first.text + ", near " + names.dropFirst().map(\.text).joined(separator: ", ")
+    }
+
+    @ViewBuilder private func energyChip(_ names: [EDXPeakNames.Name]) -> some View {
         if let energy {
-            chip("\(energy.energy) · \(energy.counts)", clear: "Clears the energy reading") { state.energyCursor = nil }
+            chip("\(energy.energy) · \(energy.counts)", below: Self.words(names), clear: "Clears the energy reading") { state.energyCursor = nil }
                 .accessibilityIdentifier("edx.spectrum.reading")
         }
     }
@@ -77,17 +98,20 @@ struct EDXSpectrumHeader: View {
     }
 
     /// One reading, which goes away by a tap on it.
-    private func chip(_ text: String, clear: String, action: @escaping () -> Void) -> some View {
+    private func chip(_ text: String, below: String? = nil, clear: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                Text(text).font(.callout.weight(.medium)).monospacedDigit().lineLimit(2)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(text).font(.callout.weight(.medium)).monospacedDigit().lineLimit(1)
+                    if let below { Text(below).font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(1) }
+                }
                 Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).imageScale(.small)
             }
             .frame(minHeight: PictureControlMetrics.target)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(text.replacingOccurrences(of: "\n", with: ", "))
+        .accessibilityLabel([text, below].compactMap { $0 }.joined(separator: ", "))
         .accessibilityHint(clear)
     }
 

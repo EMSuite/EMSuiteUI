@@ -223,7 +223,11 @@ struct EDXSpectrumView: View {
     private func taps(_ w: ClosedRange<Double>, plotWidth: CGFloat) -> some Gesture {
         TapGesture(count: 2).onEnded { showAll() }.exclusively(before: SpatialTapGesture().onEnded { tap in
             focused = true
-            state.energyCursor = SpectrumCursor.energy(at: tap.location.x, left: Self.left, width: plotWidth, window: w)
+            // A finger is as wide as a peak: the tap means the peak it fell on or beside, and its own energy where there is none.
+            state.energyCursor = SpectrumCursor.energy(at: tap.location.x, left: Self.left, width: plotWidth, window: w).map { energy in
+                let reach = Double(SpectrumCursor.tapReach / plotWidth) * (w.upperBound - w.lowerBound)
+                return EDXPeakNames.peak(near: energy, reach: reach, in: plot) ?? energy
+            }
         })
     }
 

@@ -32,7 +32,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
 - The spectroscopy room (`ShellSpectroscopy`): map tiles (with an overlay slot) and the fitted map grid, the colour mix, regions
   (draw, edit, list, a keyboard route; Esc returns to the arrow tool), spectrum and profile panes, the periodic table, the map display popover.
 - By touch (iPad, and a Mac whose host sets `inspectorDensity` to `.roomy`): a tap on a map marks the pixel on every map with each map's
-  value and shows its spectrum, a tap on the spectrum reads an energy, and what the Mac does by click, key or right click has a button
+  value and shows its spectrum, a tap on the spectrum reads the peak under it and names its line with those too near to tell apart
+  (`EDXPeakNames`), and what the Mac does by click, key or right click has a button
   (a map in or out of the mix, delete a region, close a polygon, an element's role and lines). `PeriodicTable` is chips and a sheet with
   44-pt cells there. An app's own map tiles take part by passing `MapTileProbe`. The colour mix stands above the maps, and the spectrum
   and the results share one place, where the window is too narrow for both. Not yet seen on a screen.

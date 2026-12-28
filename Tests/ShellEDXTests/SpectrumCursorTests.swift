@@ -41,7 +41,7 @@ nonisolated final class SpectrumCursorTests: XCTestCase {
         let plot = EDXPlot(energyStart: 0, energyStep: 0.01, data: (0..<200).map(Double.init))
         let reading = try XCTUnwrap(SpectrumCursor.reading(at: 1.487, in: plot))
         XCTAssertTrue(reading.energy.hasSuffix(" keV"))
-        XCTAssertEqual(reading.counts, "148 counts")
+        XCTAssertEqual(reading.counts, "149 counts")
         XCTAssertNil(SpectrumCursor.reading(at: 2.0, in: plot))
         XCTAssertNil(SpectrumCursor.reading(at: -0.01, in: plot))
     }

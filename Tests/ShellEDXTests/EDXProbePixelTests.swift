@@ -1,6 +1,7 @@
 // The pixel a tap reads on the maps (iPad): it stays, the pointer goes before it, the same tap takes it away, a new file starts without it.
 
 import XCTest
+@testable import ShellEDXModel
 @testable import ShellSpectroscopy
 
 nonisolated final class EDXProbePixelTests: XCTestCase {
@@ -23,6 +24,13 @@ nonisolated final class EDXProbePixelTests: XCTestCase {
         state.probe(x: 18, y: 0)
         XCTAssertTrue(state.stepProbe(dx: 10, dy: -1, width: 20, height: 10))
         XCTAssertEqual(state.probePixel, EDXHoverPixel(x: 19, y: 0))
+    }
+
+    @MainActor func testThePeaksNameIsSaidWithItsNeighbours() {
+        let names = EDXPeakNames.names(at: 1.740, picked: ["Si"], beam: 200)
+        XCTAssertEqual(EDXSpectrumHeader.words(Array(names.prefix(1))), "Si Kα")
+        XCTAssertTrue(EDXSpectrumHeader.words(names)?.hasPrefix("Si Kα, near ") ?? false)
+        XCTAssertNil(EDXSpectrumHeader.words([]))
     }
 
     @MainActor func testANewFileStartsWithoutTheLastOnesReadings() {

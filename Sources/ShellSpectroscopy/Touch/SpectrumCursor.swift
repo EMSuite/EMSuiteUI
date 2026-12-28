@@ -11,6 +11,8 @@ import ShellEDXModel
 nonisolated enum SpectrumCursor {
     /// How near a drag must begin to move the cursor and not the spectrum, in points.
     static let reach: CGFloat = 24
+    /// How far from a peak's top a tap still means the peak, in points.
+    static let tapReach: CGFloat = 16
     /// The knob's radius.
     static let knob: CGFloat = 7
 
@@ -45,10 +47,10 @@ nonisolated enum SpectrumCursor {
         return min(max(cursor + (up ? step : -step), window.lowerBound), window.upperBound)
     }
 
-    /// "1.487 keV" and "3582 counts" of the channel the energy is in; nil outside the spectrum.
+    /// "1.487 keV" and "3582 counts" of the channel nearest to the energy; nil outside the spectrum.
     static func reading(at energy: Double, in plot: EDXPlot) -> (energy: String, counts: String)? {
         guard plot.energyStep > 0 else { return nil }
-        let channel = ((energy - plot.energyStart) / plot.energyStep).rounded(.down)
+        let channel = ((energy - plot.energyStart) / plot.energyStep).rounded()
         guard channel >= 0, channel < Double(plot.data.count) else { return nil }
         return ("\(Num.sig(energy, 4)) keV", "\(EDXRoomFormat.counts(plot.data[Int(channel)])) counts")
     }

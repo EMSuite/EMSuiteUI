@@ -202,7 +202,7 @@ private struct EDXHoverSpectrum: View {
         let pixel = EDXHoverSpectrumValue.shown(hover, for: state.readPixel)
         let layers = EDXRegionBridge.layers(session, pixel: pixel, plot: session.plot)
         VStack(spacing: 0) {
-            if isRoomy { EDXSpectrumHeader(plot: session.plot, markers: session.markers, state: state) }
+            if isRoomy { EDXSpectrumHeader(session: session, plot: session.plot, markers: session.markers, state: state) }
             EDXSpectrumView(plot: session.plot, markers: session.markers, hasFit: session.fit != nil, layers: layers, state: state)
                 .overlay(alignment: .topLeading) {
                     SpectrumLayerLegend(layers: layers.filter { !$0.isTemporary }).padding(.leading, 56).padding(.top, 2)
