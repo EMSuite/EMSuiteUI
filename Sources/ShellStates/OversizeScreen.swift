@@ -59,6 +59,16 @@ private struct OversizeRow: View {
     let perform: () -> Void
     @Environment(\.locale) private var locale
     @Environment(\.appearsActive) private var appearsActive
+    /// The room around the words grows with them.
+    @ScaledMetric private var sidePadding = StateMetrics.rowSidePadding
+    @ScaledMetric private var edgePadding = StateMetrics.rowPadding
+
+    init(way: Oversize.Way, isNextStep: Bool, answersKeys: Bool, perform: @escaping () -> Void) {
+        self.way = way
+        self.isNextStep = isNextStep
+        self.answersKeys = answersKeys
+        self.perform = perform
+    }
 
     /// As the system's own button on the Mac: no blue in a window that is not in front.
     private var isBlue: Bool { isNextStep && appearsActive }
@@ -77,6 +87,8 @@ private struct OversizeRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(.horizontal, sidePadding)
+            .padding(.vertical, edgePadding)
         }
         .buttonStyle(OversizeRowStyle(isBlue: isBlue))
         .keyboardShortcut(answersKeys && isNextStep ? .defaultAction : nil)
@@ -109,8 +121,6 @@ private struct OversizeRowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(isBlue ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-            .padding(.horizontal, 16)
-            .padding(.vertical, StateMetrics.rowPadding)
             .frame(maxWidth: .infinity, minHeight: StateMetrics.target)
             .background(isBlue ? AnyShapeStyle(StateLook.blue) : AnyShapeStyle(.quaternary), in: shape)
             .contentShape(shape)

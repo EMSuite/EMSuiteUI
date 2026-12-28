@@ -17,6 +17,7 @@ nonisolated enum StateMetrics {
     static let panelPadding: CGFloat = 16
     static let rowRadius: CGFloat = 12
     static let rowPadding: CGFloat = 10
+    static let rowSidePadding: CGFloat = 16
     #else
     static let columnWidth: CGFloat = 520
     static let textWidth: CGFloat = 440
@@ -26,6 +27,7 @@ nonisolated enum StateMetrics {
     static let panelPadding: CGFloat = 22
     static let rowRadius: CGFloat = 20
     static let rowPadding: CGFloat = 14
+    static let rowSidePadding: CGFloat = 18
     #endif
     static let margin: CGFloat = 24
     /// The least side of a touch target (HIG, Layout).
@@ -53,14 +55,21 @@ extension EnvironmentValues {
 
 /// The centred column. `art` stands over the words while there is height for both.
 struct StateColumn<Art: View, Words: View>: View {
-    @ViewBuilder let art: (_ width: CGFloat) -> Art
-    @ViewBuilder let words: Words
+    private let art: (_ width: CGFloat) -> Art
+    private let words: Words
+    /// Large type gets a wider column, up to the pane's own width.
+    @ScaledMetric private var columnWidth = StateMetrics.columnWidth
+
+    init(@ViewBuilder art: @escaping (_ width: CGFloat) -> Art, @ViewBuilder words: () -> Words) {
+        self.art = art
+        self.words = words()
+    }
 
     var body: some View {
         // The words keep their full height: offered the pane's, a column would press its rows down to their least height first.
         let words = self.words.fixedSize(horizontal: false, vertical: true)
         GeometryReader { pane in
-            let width = max(min(pane.size.width - 2 * StateMetrics.margin, StateMetrics.columnWidth), 0)
+            let width = max(min(pane.size.width - 2 * StateMetrics.margin, columnWidth), 0)
             ViewThatFits(in: .vertical) {
                 VStack(spacing: StateMetrics.margin) {
                     art(min(StateMetrics.drawingWidth(inPane: pane.size.width), width))
@@ -89,6 +98,12 @@ struct StateColumn<Art: View, Words: View>: View {
 struct StateHeading: View {
     let title: String
     let text: String?
+    @ScaledMetric private var textWidth = StateMetrics.textWidth
+
+    init(title: String, text: String?) {
+        self.title = title
+        self.text = text
+    }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -99,7 +114,7 @@ struct StateHeading: View {
                 Text(text)
                     .font(.body)
                     .foregroundStyle(.secondary)
-                    .frame(maxWidth: StateMetrics.textWidth)
+                    .frame(maxWidth: textWidth)
             }
         }
         .multilineTextAlignment(.center)
