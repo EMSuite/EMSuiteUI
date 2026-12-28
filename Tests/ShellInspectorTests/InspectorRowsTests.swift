@@ -239,7 +239,8 @@ nonisolated final class InspectorDensityTests: XCTestCase {
         XCTAssertEqual(height(label: 200, isOneLine: false), 8 + 20 + 4 + 20 + 4 + 30 + 8)
     }
 
-    /// A number that is being typed outlives a change of the text size. Red under: an `if` or a `ViewThatFits` between a row's arrangements.
+    /// A number that is being typed outlives a change of the text size. Red under an `if` between a row's arrangements, and on iPad, where the
+    /// text grows, under a `ViewThatFits`.
     @MainActor func testALegibleRowKeepsItsControlWhenTheTextGrows() {
         final class Seen: ObservableObject {
             @Published var size = DynamicTypeSize.large

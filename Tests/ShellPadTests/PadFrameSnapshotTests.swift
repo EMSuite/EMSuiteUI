@@ -33,23 +33,24 @@ nonisolated final class PadFrameSnapshotTests: XCTestCase {
     }
 
     /// At rest: a picture taken in the middle of a movement holds nothing.
-    @MainActor private func view(_ scene: PadDemo.Scene, _ state: PadFrameState, _ textSize: DynamicTypeSize) -> some View {
+    @MainActor private func view(_ scene: PadDemo.Scene, _ state: PadFrameState, _ textSize: DynamicTypeSize, isPicture: Bool = true) -> some View {
         PadDemo(scene, frame: state)
             .dynamicTypeSize(textSize)
-            .environment(\.padIsOpaque, true)
+            .environment(\.padIsOpaque, isPicture)
             .transaction {
                 $0.animation = nil
                 $0.disablesAnimations = true
             }
     }
 
-    /// Runs always, without a comparison: every scene is laid out, with its tray closed, open and at the largest text, from no size at all through the sizes a window passes when it is resized.
+    /// Runs always, without a comparison: every scene is laid out, with its tray closed, open and at the largest text, with
+    /// the real top row, from no size at all through the sizes a window passes when it is resized.
     @MainActor func testEverySceneIsLaidOutAtAnySize() {
         for scene in PadDemo.Scene.allCases {
             for (isTrayOpen, textSize) in [(false, .large), (true, .large), (true, .accessibility5)] as [(Bool, DynamicTypeSize)] {
                 let state = PadFrameState()
                 state.setTray(open: isTrayOpen, in: PadSituation(window: Self.windows[0], hasResults: true))
-                let host = UIHostingController(rootView: view(scene, state, textSize))
+                let host = UIHostingController(rootView: view(scene, state, textSize, isPicture: false))
                 let window = UIWindow(frame: .zero)
                 window.rootViewController = host
                 window.isHidden = false

@@ -22,7 +22,7 @@ public nonisolated enum PadResults: Equatable, Sendable {
     case none
     /// Numbers or a table: the tray is as high as they are, up to its limit, and scrolls then.
     case fitting
-    /// A plot: it gets the whole height the tray may have, and does not scroll.
+    /// A plot: it gets the whole height the tray may have, and scrolls only under the sentence's words at the accessibility sizes.
     case filling
 }
 
