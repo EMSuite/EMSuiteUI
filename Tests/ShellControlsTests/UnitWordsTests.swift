@@ -10,7 +10,7 @@ nonisolated final class UnitWordsTests: XCTestCase {
             ("detector_px", "detector px", "detector pixels"), ("detector_px_scan_px", "detector px × scan px", "detector pixels × scan pixels"),
             ("log_intensity", "log intensity", "logarithm of the intensity"), ("normalized_intensity", "relative intensity", "relative intensity"),
             ("arbitrary_phase", "arb. units", "phase in arbitrary units"), ("dimensionless", "", "no unit"), ("boolean", "", "yes or no"),
-            ("flag", "", "yes or no"), ("rgba", "", "colour"), ("group", "group", "group number"), ("phase", "phase", "phase number"),
+            ("flag", "", "yes or no"), ("rgba", "", "colour"), ("group", "", "group number"), ("phase", "", "phase number"),
             ("cosine", "similarity", "similarity (cosine)"), ("inv_angstrom", "Å⁻¹", "Å⁻¹"), ("intensity", "intensity", "intensity"),
             ("strain", "strain", "strain"), ("rad", "rad", "rad"), ("mrad", "mrad", "mrad"), ("peaks", "peaks", "peaks"),
             ("reliability", "reliability", "reliability"), ("orientation", "orientation", "orientation"),
@@ -24,7 +24,7 @@ nonisolated final class UnitWordsTests: XCTestCase {
     func testOneLabelForEverySpellingInAFile() {
         for (spellings, label) in [(["1/nm", "nm^-1", "nm⁻¹", " 1/nm "], "nm⁻¹"), (["1/A", "A^-1", "Å⁻¹", "1/Å", "1/A\u{30A}"], "Å⁻¹"), (["1/um", "µm^-1"], "µm⁻¹"),
                                    (["um", "\u{B5}m", "\u{3BC}m", "micron"], "µm"), (["A", "Å", "angstrom", "Ångström"], "Å"), (["nm", "nanometers"], "nm"),
-                                   (["px", "[pix]", "pixels"], "px"), (["1/px"], "px⁻¹"), (["deg", "°", "degrees"], "°"), (["m"], "m")] {
+                                   (["px", "[pix]", "pixels"], "px"), (["1/px"], "px⁻¹"), (["1/Å/px", "Å^-1/px"], "Å⁻¹/px"), (["nm/px"], "nm/px"), (["deg", "°", "degrees"], "°"), (["m"], "m")] {
             for spelling in spellings { XCTAssertEqual(UnitWords(spelling).label, label, spelling) }
         }
     }
@@ -59,7 +59,9 @@ nonisolated final class UnitWordsTests: XCTestCase {
         XCTAssertEqual(UnitReading(-12.5, unit: "deg", locale: en).text, "\u{2212}12.5°")
         XCTAssertEqual(UnitReading(0.88, unit: "dimensionless", locale: de).text, "0,88")
         XCTAssertEqual(UnitReading(5.681e-5, unit: "detector_px", locale: en).text, "5.681 × 10⁻⁵ detector px")
-        XCTAssertEqual(UnitReading(.nan, unit: "nm", locale: en).text, "— nm")
+        XCTAssertEqual(UnitReading(.nan, unit: "nm", locale: en).text, "—")
+        XCTAssertEqual(UnitReading(length: .infinity, unit: "nm", locale: en).spoken, "no value")
+        XCTAssertEqual(UnitReading(3, unit: "group", locale: en).text, "3")
     }
 
     /// The walk of 28 December: particles of a few nm stood as 0.00257 µm.

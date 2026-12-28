@@ -12,10 +12,11 @@ nonisolated final class CodeNameCheckTests: XCTestCase {
 
     func testAStoredKeyBecomesARowTitle() {
         for (key, title) in [("fit_rms_px", "Fit RMS (px)"), ("minimum_object_area_px", "Minimum object area (px)"), ("origin_x_px", "Origin x (px)"), ("a_px", "a (px)"),
-                             ("theta_deg", "Theta (°)"), ("q_highpass_inv_a", "q highpass (Å⁻¹)"), ("matching_backend", "Matching backend"), ("phaseMap", "Phase map"),
-                             ("imported_file", "From the file"), ("measured_in_app", "Measured here"), ("acom_Phi", "Acom Phi"), ("Threshold", "Threshold"),
-                             ("connectivity", "connectivity")] {
+                             ("theta_deg", "Theta (°)"), ("q_highpass_inv_a", "q highpass (Å⁻¹)"), ("matching_backend", "Matching processor"), ("idpc_phase", "iDPC phase"), ("exposure_ms", "Exposure (ms)"), ("saed_camera_length_mm", "SAED camera length (mm)"), ("phaseMap", "Phase map"),
+                             ("imported_file", "From the file"), ("measured_in_app", "Measured here"), ("acom_Phi", "ACOM Phi"), ("Threshold", "Threshold"),
+                             ("connectivity", "Connectivity"), ("rms", "RMS")] {
             XCTAssertEqual(CodeNames.words(key), title, key)
+            XCTAssertEqual(found(title), [], "a title passes the check itself")
         }
     }
 
@@ -34,21 +35,31 @@ nonisolated final class CodeNameCheckTests: XCTestCase {
     }
 
     func testItSaysWhatToWriteInstead() {
-        XCTAssertEqual(CodeNameCheck.findings(in: "detector_px").map(\.instead), ["detector px"])
-        XCTAssertEqual(CodeNameCheck.findings(in: "fit_rms_px").map(\.instead), ["Fit RMS (px)"])
+        XCTAssertEqual(CodeNameCheck.findings(in: "detector_px").map(\.instead), ["detector pixels"])
+        XCTAssertEqual(CodeNameCheck.findings(in: "session_sidecar").map(\.instead), ["From the session file"])
+        XCTAssertEqual(CodeNameCheck.findings(in: "num_std").map(\.instead), [nil], "only the room knows")
         XCTAssertEqual(CodeNameCheck.findings(in: "the marks are not saved to 2 sidecars").map(\.instead), ["session file"])
     }
 
     func testItFindsNamesOfCasesAndPrintedOptionals() {
         XCTAssertEqual(found("fitFailed(edge: 3)"), ["fitFailed"])
-        XCTAssertEqual(found("CompositionError.noPower"), ["noPower"])
+        XCTAssertEqual(found("CompositionError.noPower"), ["CompositionError.noPower"])
         XCTAssertEqual(found("Radius Optional(3.5) px"), ["Optional(3.5)"])
         XCTAssertEqual(found("Colour by acom_Phi."), ["acom_Phi"])
+        XCTAssertEqual(found("Failed: DatasetError(code: 3)"), ["DatasetError(code:"])
+        XCTAssertEqual(found("NSCocoaErrorDomain 260"), ["NSCocoaErrorDomain"])
+    }
+
+    /// Help texts cite the reference's own settings on purpose.
+    func testAPackagesNamesMayBeCited() {
+        XCTAssertEqual(found("Width of the filter (kikuchipy’s cutoff_width)"), [])
+        XCTAssertEqual(found("Grains (DefDAP’s find_grains)"), [])
+        XCTAssertEqual(found("As py4DSTEM's fit_lattice_vectors. Shown in detector_px"), ["detector_px"])
     }
 
     /// Symbols, units, space groups and products look like code and are not.
     func testItLeavesTheLanguageOfTheFieldAlone() {
-        for text in ["P6_3mc (186)", "0.00251 nm, 200 keV, 25 mrad", "k_x and L_D, σ_k 0.05", "iDPC (qualitative)", "as in py4DSTEM, abTEM, exSpy and HyperSpy", "macOS and iPadOS",
+        for text in ["P6_3mc (186)", "0.00251 nm, 200 keV, 25 mrad", "k_x and L_D, σ_k 0.05, d_hkl up to q_max", "focus at infinity", "Error in the fit", "[0,1] and (0,5)", "iDPC (qualitative)", "as in py4DSTEM, abTEM, exSpy and HyperSpy", "macOS and iPadOS",
                      "Fm-3m [011]", "Cu Kα 8.05 keV", "1.25 × 10⁶ counts", "The toolkit reads it", "Info", "2.7.0", "3,812 points", "1e⁻/Å²", "C-K 284 eV", "—"] {
             XCTAssertEqual(found(text), [], text)
         }
@@ -58,11 +69,13 @@ nonisolated final class CodeNameCheckTests: XCTestCase {
         XCTAssertEqual(found("Opened al_cube_scan.dm4"), [])
         XCTAssertEqual(found("/Volumes/data/al_cube_scan is missing"), [])
         XCTAssertEqual(found("Opened al_cube_scan · detector_px", names: ["al_cube", "al_cube_scan"]), ["detector_px"])
+        XCTAssertEqual(found("scan · detector_px_scan_px", names: ["scan"]), ["detector_px_scan_px"], "a file's name hides no code name")
     }
 
     func testItFindsNumbersAsAProgramWritesThem() {
         XCTAssertEqual(found("RMS 8.75e-05 px"), ["8.75e-05"])
         XCTAssertEqual(found("mean nan, max inf"), ["nan", "inf"])
+        XCTAssertEqual(found("NaN% at 8.75e-05px, \u{2212}1e-5, x=1e3"), ["NaN", "8.75e-05", "\u{2212}1e-5", "1e3"])
         XCTAssertEqual(found("\(UnitReading(8.75e-5, unit: "detector_px", locale: en).text)"), [])
     }
 
@@ -71,6 +84,7 @@ nonisolated final class CodeNameCheckTests: XCTestCase {
             CodeNameCheck.findings(in: text, locale: locale).filter { $0.kind == .decimalMark }.map(\.found)
         }
         XCTAssertEqual(marks("Threshold 0.25, radius 2,5 nm (0.4215; 0,2)", de), ["0.25", "0.4215"])
+        XCTAssertEqual(marks("Pixel size 0.135 nm, x=0.25mm on macOS 15.2", de), ["0.135", "0.25"])
         XCTAssertEqual(marks("29.964 Punkte, Version 2.7.0", de), [])
         XCTAssertEqual(marks("radius 2,5 nm, 3,812 points", en), ["2,5"])
         XCTAssertEqual(CodeNameCheck.findings(in: "0.25", locale: de).map(\.instead), ["0,25"])

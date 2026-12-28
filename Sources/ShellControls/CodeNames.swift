@@ -27,36 +27,42 @@ public nonisolated enum CodeNames {
     ]
 
     /// Stored values whose own words would not say enough.
-    private static let values = [
+    static let values = [
         "imported_file": "From the file",
         "session_sidecar": "From the session file",
         "measured_in_app": "Measured here",
         "mixed_sources": "From several sources",
     ]
 
-    /// Short forms that are written in capitals.
-    private static let capitals: Set<String> = ["adf", "bf", "com", "cpu", "df", "dpc", "ebsd", "eds", "eels", "fft", "gpu", "haadf", "hkl", "id", "ipf", "kam",
-                                                "kde", "odf", "rms", "stem", "tem"]
+    /// Short forms as the field writes them.
+    private static let shortForms: [String: String] = {
+        let capitals = ["acom", "adf", "bf", "cbed", "ci", "com", "cpu", "df", "dpc", "ebsd", "eds", "edx", "eels", "fft", "gpu", "haadf", "id", "ipf", "kam", "kde",
+                        "mlls", "odf", "rms", "saed", "stem", "tem", "zlp"]
+        var forms = Dictionary(uniqueKeysWithValues: capitals.map { ($0, $0.uppercased()) })
+        forms["idpc"] = "iDPC"
+        return forms
+    }()
 
     /// Endings of a key that name its unit, longest first.
     private static let units = [("inv_angstrom", "Å⁻¹"), ("inv_a", "Å⁻¹"), ("angstrom", "Å"), ("mrad", "mrad"), ("rad", "rad"), ("deg", "°"), ("px", "px"),
-                                ("nm", "nm"), ("um", "µm"), ("kev", "keV"), ("ev", "eV"), ("kv", "kV"), ("percent", "%")]
+                                ("nm", "nm"), ("um", "µm"), ("kev", "keV"), ("ev", "eV"), ("kv", "kV"), ("percent", "%"), ("mm", "mm"), ("ms", "ms"), ("s", "s")]
 
-    /// A stored key or value as a row title: "minimum_object_area_px" is "Minimum object area (px)", "phaseMap" is "Phase map". Text that is no
-    /// code name comes back as it is.
+    /// A stored key or value as a row title: "minimum_object_area_px" is "Minimum object area (px)", "phaseMap" is "Phase map". Text that is
+    /// no key comes back as it is.
     public static func words(_ key: String) -> String {
         if let value = values[key] { return value }
-        guard isCode(key) || capitals.contains(key) else { return key }
+        // One small word is a key too: "connectivity", "rms".
+        guard isCode(key) || (key.count > 1 && key.allSatisfy { $0.isASCII && $0.isLowercase }) else { return key }
         var name = key, unit = ""
         for (ending, label) in units where key.lowercased().hasSuffix("_" + ending) {
             name = String(key.dropLast(ending.count + 1))
             unit = " (\(label))"
             break
         }
-        let text = spaced(name)
+        let text = terms.reduce(spaced(name)) { $0.replacingOccurrences(of: $1.code, with: $1.plain, options: .caseInsensitive) }
         // A single letter is a symbol: the ellipse's a and b, a pattern's x.
         let isSymbol = text.prefix { $0 != " " }.count == 1
-        return (isSymbol ? text : text.prefix(1).uppercased() + text.dropFirst()) + unit
+        return (isSymbol || text.hasPrefix("iDPC") ? text : text.prefix(1).uppercased() + text.dropFirst()) + unit
     }
 
     /// "log_intensity" as "log intensity", "phaseMap" as "phase map", "fit_rms" as "fit RMS".
@@ -73,15 +79,17 @@ public nonisolated enum CodeNames {
             }
             previous = letter
         }
-        return out.split(separator: " ").map { capitals.contains($0.lowercased()) ? $0.uppercased() : String($0) }.joined(separator: " ")
+        return out.split(separator: " ").map { shortForms[$0.lowercased()] ?? String($0) }.joined(separator: " ")
     }
 
-    /// Whether one word is a name from the code: "detector_px", "acom_Phi", "fitFailed". Not a symbol with an index (L_D, k_x, P6_3mc),
+    /// Whether one word is a name from the code: "detector_px", "acom_Phi", "fitFailed". Not a symbol with an index (L_D, q_max, P6_3mc),
     /// not a unit or a product (keV, iDPC, macOS, py4DSTEM).
     static func isCode(_ word: String) -> Bool {
         guard word.first?.isLetter == true, word.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }) else { return false }
         let parts = word.split(separator: "_", omittingEmptySubsequences: false)
         if parts.count > 1 {
+            // "d_hkl" is a symbol, "a_px" a key.
+            if parts.count == 2, parts[0].count == 1, parts[1].count <= 3, !units.contains(where: { $0.0 == parts[1] }) { return false }
             return word.first?.isLowercase == true && parts.allSatisfy { !$0.isEmpty } && parts.contains { $0.count > 1 && $0.allSatisfy(\.isLetter) }
         }
         return isCamelCase(word)

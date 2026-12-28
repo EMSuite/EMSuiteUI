@@ -39,8 +39,8 @@ public nonisolated struct UnitWords: Equatable, Sendable {
         "boolean": UnitWords("", name: "yes or no"),
         "flag": UnitWords("", name: "yes or no"),
         "rgba": UnitWords("", name: "colour"),
-        "group": UnitWords("group", name: "group number"),
-        "phase": UnitWords("phase", name: "phase number"),
+        "group": UnitWords("", name: "group number"),
+        "phase": UnitWords("", name: "phase number"),
         "cosine": UnitWords("similarity", name: "similarity (cosine)"),
         "detector_px": UnitWords("detector px", name: "detector pixels"),
         "detector_px_scan_px": UnitWords("detector px × scan px", name: "detector pixels × scan pixels", spoken: "detector pixels times scan pixels"),
@@ -53,6 +53,7 @@ public nonisolated struct UnitWords: Equatable, Sendable {
     /// Lengths, inverse lengths, angles and pixels in the spellings files use.
     private static func physical(_ unit: String) -> UnitWords? {
         let folded = LengthUnit.normalized(unit)
+        if folded.hasSuffix("/px"), let words = physical(String(folded.dropLast(3))) { return UnitWords(words.label + "/px", spoken: words.spoken + " per pixel") }
         switch folded {
         case "px", "pix", "[pix]", "[px]", "pixel", "pixels": return UnitWords("px", spoken: "pixels")
         case "rad", "radian", "radians": return UnitWords("rad", spoken: "radians")

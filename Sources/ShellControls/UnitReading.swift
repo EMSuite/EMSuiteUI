@@ -22,15 +22,15 @@ public nonisolated struct UnitReading: Equatable, Sendable {
         self.number = number
         unit = words.label
         let one = number == "1" && words.spoken != words.label && words.spoken.hasSuffix("s")
-        spoken = words.label.isEmpty ? number : number + " " + (one ? String(words.spoken.dropLast()) : words.spoken)
+        spoken = number == "—" ? "no value" : words.label.isEmpty ? number : number + " " + (one ? String(words.spoken.dropLast()) : words.spoken)
     }
 
-    /// A value in the unit it is stored in.
+    /// A value in the unit it is stored in; a value that is no number is "—" without a unit.
     public init(_ value: Double, unit: String?, digits: Int = 4, locale: Locale = .autoupdatingCurrent) {
-        self.init(number: ReadingNumber.text(value, digits: digits, locale: locale), words: UnitWords(unit))
+        self.init(number: ReadingNumber.text(value, digits: digits, locale: locale), words: UnitWords(value.isFinite ? unit : nil))
     }
 
-    /// A length in the unit that suits its size. Å, inverse lengths, pixels and everything else keep their unit.
+    /// A length in the unit that suits its size (`LengthSteps` says which lengths take part). Inverse lengths, pixels and everything else keep their unit.
     public init(length value: Double, unit: String?, steps: LengthSteps = .size, digits: Int = 3, locale: Locale = .autoupdatingCurrent) {
         let step = steps.step(for: value, unit: unit, digits: digits)
         self.init(step.map { value * $0.factor } ?? value, unit: step?.unit ?? unit, digits: digits, locale: locale)
@@ -39,9 +39,9 @@ public nonisolated struct UnitReading: Equatable, Sendable {
 
 /// The units a length may be read in, and the numbers that suit them.
 public nonisolated enum LengthSteps: Sendable {
-    /// A size or a distance: nm, µm or mm with a number from 1 to below 1000, as the scale bar. Below 1 nm it stays in nm.
+    /// A size or a distance: nm, µm or mm with a number from 1 to below 1000, as the scale bar. Below 1 nm it stays in nm; Å and pm stay.
     case size
-    /// A length per pixel: pm, nm, µm or mm with a number from 0.1 to below 100, three digits (Electron Microscopy Studio issue 1314).
+    /// A length per pixel: pm, nm, µm or mm with a number from 0.1 to below 100, also from Å (Electron Microscopy Studio issue 1314).
     case pixelSize
 
     /// The unit `value` reads best in, and what to multiply the stored numbers with. The number is rounded first, so 999.96 nm is 1 µm. A table asks
