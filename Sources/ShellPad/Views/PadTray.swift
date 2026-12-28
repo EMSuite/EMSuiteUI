@@ -30,7 +30,7 @@ struct PadTray<Results: View, Settings: View>: View {
         VStack(spacing: 0) {
             PadBottomLine(content: sentence, verb: verb, identifiers: identifiers, isOpen: isOpen, canOpen: situation.canOpenTray,
                           isNarrow: situation.window.width < PadMetrics.verbBesideSentenceLeastWidth, height: heights.line,
-                          measured: { heights.measure(line: $0) }) {
+                          moment: moment, measured: { heights.measure(line: $0.height, at: $0.moment) }) {
                 withAnimation(motion) { state.toggleTray(in: situation) }
             }
             .highPriorityGesture(pull(isOpen: isOpen), isEnabled: situation.canOpenTray)
@@ -91,7 +91,8 @@ struct PadTray<Results: View, Settings: View>: View {
                     results
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 20)
-                        .onGeometryChange(for: PadMeasured.self) { [moment] in PadMeasured(height: $0.size.height, moment: moment) } action: { settle($0, of: .results) }
+                        .onGeometryChange(for: PadMeasured.self) { [moment] proxy in PadMeasured(height: proxy.size.height, moment: moment) }
+                            action: { settle($0, of: .results) }
                         .padding(.bottom, PadTrayHeights.bottomPadding)
                 }
                 .scrollBounceBehavior(.basedOnSize)

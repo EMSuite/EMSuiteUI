@@ -232,8 +232,8 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
 }
 
 nonisolated extension CGRect {
-    /// The same size, moved up so far that it ends at `bottom` at the latest.
-    func raised(to bottom: CGFloat) -> CGRect { offsetBy(dx: 0, dy: min(0, bottom - maxY)) }
+    /// The same size, moved up so far that it ends at `bottom` at the latest, and never above `top`.
+    func raised(to bottom: CGFloat, notAbove top: CGFloat) -> CGRect { offsetBy(dx: 0, dy: max(min(0, bottom - maxY), min(0, top - minY))) }
 
     /// The part above `bottom`.
     func cut(at bottom: CGFloat) -> CGRect { CGRect(x: minX, y: minY, width: width, height: max(0, min(maxY, bottom) - minY)) }

@@ -92,22 +92,26 @@ public struct PadPictureContext: Identifiable {
     public let isActive: Bool
     /// The view's size: what a zoomed picture may fill.
     public let size: CGSize
-    /// The part no glass covers. Nothing to read or to press belongs outside it.
+    /// The part no glass covers now. Nothing to read or to press belongs outside it. It ends higher while the bottom line has more to say;
+    /// `fit` stays, so the picture does not move with it.
     public let clear: CGRect
     /// The whole picture at 1x, undistorted, inside `clear`.
     public let fit: CGRect
     /// The smallest rectangle around `fit`, with the same middle, that covers the view: the pane of a view that zooms about its own middle.
     /// It may reach past the view's edges, and the frame clips it.
     public let pane: CGRect
-    let slot: PadPictureSlot
+    private let slot: PadPictureSlot
+    private let clearSlot: PadPictureSlot
 
-    init(slot: PadPictureSlot, zoom: PaneZoomModel, isActive: Bool) {
+    init(slot: PadPictureSlot, glassBottom: CGFloat = .infinity, zoom: PaneZoomModel, isActive: Bool) {
+        let clearSlot = slot.under(glassAt: glassBottom)
         self.id = slot.id
         self.slot = slot
+        self.clearSlot = clearSlot
         self.zoom = zoom
         self.isActive = isActive
         self.size = slot.cell.size
-        self.clear = slot.clear.offsetBy(dx: -slot.cell.minX, dy: -slot.cell.minY)
+        self.clear = clearSlot.clear.offsetBy(dx: -slot.cell.minX, dy: -slot.cell.minY)
         self.fit = slot.fit.offsetBy(dx: -slot.cell.minX, dy: -slot.cell.minY)
         self.pane = slot.centredPane.offsetBy(dx: -slot.cell.minX, dy: -slot.cell.minY)
     }
@@ -115,8 +119,13 @@ public struct PadPictureContext: Identifiable {
     /// Screen points for one data pixel at 1x; times `zoom.state.drawZoom` for now. A scale bar is made from it.
     public func pointsPerPixel(width: CGFloat) -> CGFloat { width > 0 ? fit.width / width : 0 }
 
-    /// The part of the picture that can be seen now, in the view's coordinates.
-    @MainActor public var visible: CGRect {
+    /// The part of the picture that can be seen now, clear of the glass, in the view's coordinates.
+    @MainActor public var visible: CGRect { visible(in: clearSlot) }
+
+    /// The same without regard to a line that has grown: the picture's own edge.
+    @MainActor var outline: CGRect { visible(in: slot) }
+
+    @MainActor private func visible(in slot: PadPictureSlot) -> CGRect {
         slot.visible(zoom: zoom.state.drawZoom, offset: zoom.state.effectiveOffset).offsetBy(dx: -slot.cell.minX, dy: -slot.cell.minY)
     }
 }

@@ -49,13 +49,8 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
                     .modifier(PadTopBar(content: content, state: state, situation: situation, windowControls: windowControls, export: export))
                     .onChange(of: window) { old, new in
                         state.windowChanged(from: old, to: new, hasResults: situation.hasResults)
-                        if old.width != new.width { heights.restartLine() }
                     }
-                    .onChange(of: content.step.wrappedValue) {
-                        state.stepChanged()
-                        heights.restartLine()
-                    }
-                    .onChange(of: typeSize) { heights.restartLine() }
+                    .onChange(of: content.step.wrappedValue) { state.stepChanged() }
                     .onChange(of: PadStepStart(content), initial: true) { start = PadStepStart(content, hasVerb: content.verb() != nil) }
                     .onChange(of: isOpen) { if !isOpen { heights.trayClosed() } }
             }
@@ -93,13 +88,11 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
         let buttons = CGSize(width: PadMetrics.zoomWidth + (isSwappable ? PadMetrics.swapWidth : 0), height: PadMetrics.target)
         let arrangement = PadPictureLayout.arrange(state.ordered(pictures), keyed: pictures.first?.id, buttons: buttons, in: layout)
         let slots = arrangement.slots
-        // Over a line that has grown the buttons stand higher; the picture under them stays.
-        let zoomButtons = arrangement.zoomButtons.raised(to: layout.glassBottom)
         let active = state.activePicture(of: pictures).flatMap { picture in stage.panes.first { $0.id == picture.id } }
         return ZStack(alignment: .topLeading) {
             // A press animates what it changes, inside `withAnimation` where it is taken, so nothing moves when a window opens, turns or is
             // resized. Only the glass moves: a picture that is drawn again at every step of an animation would stutter.
-            PadPictures(slots: slots, panes: stage.panes, activeID: active?.id, state: state, identifierPrefix: content.identifiers.picturePrefix,
+            PadPictures(slots: slots, glassBottom: layout.glassBottom, panes: stage.panes, activeID: active?.id, state: state, identifierPrefix: content.identifiers.picturePrefix,
                         picture: picture)
                 .animation(nil, value: slots)
             PadGround(topFade: safeTop + 28)
@@ -114,7 +107,7 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
                              identifierPrefix: content.identifiers.toolPrefix)
                     .offset(x: strip.minX, y: strip.minY)
             }
-            PadZoomRow(active: active, slots: slots, place: zoomButtons, isSwappable: isSwappable,
+            PadZoomRow(active: active, slots: slots, place: arrangement.zoomButtons, isSwappable: isSwappable,
                        identifiers: content.identifiers) { state.swap(pictures) }
             if let panel = layout.settings {
                 PadSettingsPanel(settings: settings, identifier: content.identifiers.settingsPanel)
@@ -147,6 +140,7 @@ private struct PadStepStart<StepID: Hashable>: Equatable {
 /// The step's pictures in their places. With several, the one last touched has a thin outline, and the zoom buttons act on it.
 private struct PadPictures<Picture: View>: View {
     let slots: [PadPictureSlot]
+    let glassBottom: CGFloat
     let panes: [PadPane]
     let activeID: String?
     let state: PadFrameState
@@ -162,7 +156,7 @@ private struct PadPictures<Picture: View>: View {
             // By identity, not by place: pictures that change places keep their views.
             ForEach(slots) { slot in
                 if let pane = panes.first(where: { $0.id == slot.id }) {
-                    let context = PadPictureContext(slot: slot, zoom: pane.zoom, isActive: slot.id == activeID)
+                    let context = PadPictureContext(slot: slot, glassBottom: glassBottom, zoom: pane.zoom, isActive: slot.id == activeID)
                     picture(context)
                         .frame(width: slot.cell.width, height: slot.cell.height)
                         .modifier(PadPictureEdge(context: context, isLinked: isLinked))
@@ -233,7 +227,7 @@ private struct PadPictureEdge: ViewModifier {
     let isLinked: Bool
 
     func body(content: Content) -> some View {
-        let edge = PadPlacedRectangle(rect: isLinked ? context.visible : CGRect(origin: .zero, size: context.size), radius: isLinked ? PadLook.pictureRadius : 0)
+        let edge = PadPlacedRectangle(rect: isLinked ? context.outline : CGRect(origin: .zero, size: context.size), radius: isLinked ? PadLook.pictureRadius : 0)
         content
             .clipShape(edge)
             .overlay {

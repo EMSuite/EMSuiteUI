@@ -14,7 +14,7 @@ nonisolated struct PadTrayHeights: Equatable {
         private let step, textSize: Int
         private let document: String?
         private let width: CGFloat
-        var isOpen: Bool
+        fileprivate(set) var isOpen: Bool
 
         init(step: some Hashable, document: String?, width: CGFloat, textSize: some Hashable, isOpen: Bool) {
             self.step = step.hashValue
@@ -32,8 +32,7 @@ nonisolated struct PadTrayHeights: Equatable {
 
     /// The line's own height in this step and window: it grows with its words and does not shrink again, so the tools over it stand still.
     private(set) var line = PadMetrics.lineHeight
-    private var measuredLine = PadMetrics.lineHeight
-    private var startsAgain = false
+    private var lineMoment: Moment?
     private var bodies: [PadTrayTab: Body] = [:]
 
     static let tabs: CGFloat = 56
@@ -43,16 +42,12 @@ nonisolated struct PadTrayHeights: Equatable {
 
     // MARK: The line
 
-    mutating func measure(line height: CGFloat) {
-        measuredLine = height
-        line = max(startsAgain ? PadMetrics.lineHeight : line, height)
-        startsAgain = false
-    }
-
-    /// Another step, window or text size: the line starts again, at the height it has or, where it is measured only after this, will have.
-    mutating func restartLine() {
-        line = max(PadMetrics.lineHeight, measuredLine)
-        startsAgain = true
+    mutating func measure(line height: CGFloat, at moment: Moment) {
+        // Opening the tray is no new start.
+        var moment = moment
+        moment.isOpen = false
+        line = max(moment == lineMoment ? line : PadMetrics.lineHeight, height)
+        lineMoment = moment
     }
 
     /// Between the line's edge and its words.

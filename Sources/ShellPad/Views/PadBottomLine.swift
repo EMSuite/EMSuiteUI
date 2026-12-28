@@ -16,7 +16,8 @@ struct PadBottomLine: View {
     let isNarrow: Bool
     /// The height the line keeps, and what it measures of itself.
     let height: CGFloat
-    let measured: (CGFloat) -> Void
+    let moment: PadTrayHeights.Moment
+    let measured: (PadMeasured) -> Void
     let toggle: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -39,7 +40,7 @@ struct PadBottomLine: View {
         .frame(maxWidth: .infinity)
         // At its own height, not the tray's: that follows this one.
         .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured($0) }
+        .onGeometryChange(for: PadMeasured.self) { [moment] in PadMeasured(height: $0.size.height, moment: moment) } action: { measured($0) }
         .frame(minHeight: height)
         .onChange(of: sentence.status) { old, new in announce(sentence, from: old, to: new) }
     }

@@ -156,10 +156,12 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
         XCTAssertEqual(layout.free.maxY, PadFrameLayout(input(CGSize(width: 375, height: 1032))).free.maxY - 59, accuracy: 1e-9)
     }
 
+    private func moment(_ step: String = "Measure", _ document: String = "a", width: CGFloat = 800, textSize: Int = 3,
+                        isOpen: Bool = true) -> PadTrayHeights.Moment {
+        PadTrayHeights.Moment(step: step, document: document, width: width, textSize: textSize, isOpen: isOpen)
+    }
+
     func testAnOpenTrayKeepsTheHeightItOpenedWith() {
-        func moment(_ step: String = "Measure", _ document: String = "a", width: CGFloat = 800, textSize: Int = 3) -> PadTrayHeights.Moment {
-            PadTrayHeights.Moment(step: step, document: document, width: width, textSize: textSize, isOpen: true)
-        }
         var heights = PadTrayHeights()
         func body() -> CGFloat? { heights.body(tab: .results, results: .fitting, hasTabs: false) }
         XCTAssertNil(body(), "not measured yet: all it may have")
@@ -187,12 +189,16 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
     func testTheLineGrowsWithItsWordsAndShrinksOnlyInAnotherStep() {
         var heights = PadTrayHeights()
         for (measured, line) in [(60, 60), (82, 82), (60, 82), (70, 82)] as [(CGFloat, CGFloat)] {
-            heights.measure(line: measured)
+            heights.measure(line: measured, at: moment())
             XCTAssertEqual(heights.line, line)
         }
-        heights.restartLine()
+        // Opening the tray is the same moment; another step begins again, also at the same height as before.
+        heights.measure(line: 82, at: moment(isOpen: false))
+        heights.measure(line: 70, at: moment("FFT"))
         XCTAssertEqual(heights.line, 70)
-        heights.measure(line: 60)
+        heights.measure(line: 60, at: moment("FFT", isOpen: false))
+        XCTAssertEqual(heights.line, 70)
+        heights.measure(line: 60, at: moment("FFT", width: 700))
         XCTAssertEqual(heights.line, 60)
     }
 

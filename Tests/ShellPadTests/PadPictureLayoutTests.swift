@@ -15,13 +15,14 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
     private let mean = PadPicture(id: "mean", name: "Mean pattern", size: CGSize(width: 172, height: 172))
     private let strip = PadPicture(id: "strip", name: "Strain", size: CGSize(width: 200, height: 20))
 
-    private func layout(_ window: CGSize, trayOpen: Bool = false, key: Bool = false, settings: Bool = false) -> PadFrameLayout {
+    private func layout(_ window: CGSize, trayOpen: Bool = false, key: Bool = false, settings: Bool = false, line: CGFloat = 60) -> PadFrameLayout {
         var input = PadFrameLayout.Input(window: window)
         input.safeArea = PadInsets(top: 78, bottom: 20)
         input.toolCount = 2
         input.isTrayOpen = trayOpen
         input.hasKey = key
         input.isSettingsPanelOpen = settings
+        input.lineHeight = line
         return PadFrameLayout(input)
     }
 
@@ -241,6 +242,33 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
         XCTAssertEqual(beside[1].fit.minY, layout(CGSize(width: 1210, height: 834)).free.minY)
     }
 
+    /// The bottom line has grown over the pictures: they stay, and the scale bars and the zoom buttons stand above it, clear of each other.
+    func testUnderAGrownLineTheBarsAndTheButtonsMoveUpAndThePicturesStay() {
+        let steps = [[image], [strip], [upright], [map, pattern], [mean, small], [flat, small], [field, small], [spectrum, map]]
+        for window in windows {
+            for (trayOpen, hasKey) in [(false, false), (true, false), (false, true), (true, true)] {
+                for step in steps {
+                    let resting = PadPictureLayout.arrange(step, buttons: buttons, in: layout(window, trayOpen: trayOpen, key: hasKey))
+                    for line in [60, 82, 101, 119, 180, 320] as [CGFloat] {
+                        let layout = layout(window, trayOpen: trayOpen, key: hasKey, line: line), what = "\(step.map(\.id)) in \(window), tray \(trayOpen), key \(hasKey), line \(line)"
+                        let arrangement = PadPictureLayout.arrange(step, buttons: buttons, in: layout), place = arrangement.zoomButtons
+                        XCTAssertEqual(arrangement.slots, resting.slots, what)
+                        XCTAssertGreaterThanOrEqual(place.minY, layout.free.minY - 1e-6, what)
+                        let room = layout.glassBottom - layout.free.minY
+                        // Two rows of buttons high, there is a place beside any bar; a wall of words over a low picture leaves none.
+                        guard room >= 110 else { continue }
+                        XCTAssertLessThanOrEqual(place.maxY, layout.glassBottom + 1e-6, what)
+                        let shown = arrangement.slots.map { $0.under(glassAt: layout.glassBottom) }
+                        for slot in shown where slot.clear.height > 0 { XCTAssertLessThanOrEqual(slot.visible(zoom: 3).maxY, layout.glassBottom + 1e-6, what) }
+                        if step.count == 1 || room >= PadMetrics.zoomRowLeastArea { checkBars(shown.filter { $0.visible().height >= 54 }, clearOf: place, what) }
+                    }
+                }
+            }
+        }
+    }
+
+    private var upright: PadPicture { PadPicture(id: "upright", name: "Scan", size: CGSize(width: 50, height: 200)) }
+
     func testAPictureTooLowForAFingerIsNoSmallOne() {
         let wide = PadPicture(id: "wide", name: "Phase", size: CGSize(width: 400, height: 60), place: .inset)
         for window in [CGSize(width: 1376, height: 1032), CGSize(width: 1210, height: 834), CGSize(width: 1376, height: 700)] {
@@ -258,12 +286,15 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
     }
 
     func testANarrowMainPictureStandsRightUnderItsWideKey() {
-        let upright = PadPicture(id: "upright", name: "Scan", size: CGSize(width: 50, height: 200))
         let layout = layout(CGSize(width: 1210, height: 834), key: true), slots = PadPictureLayout.slots([upright, map], in: layout)
         let key = PadPictureLayout.key(above: slots[0], among: slots, in: layout)
         XCTAssertGreaterThanOrEqual(key.width, 280 - 1e-6)
         XCTAssertEqual(key.maxY, slots[0].fit.minY, accuracy: 1e-6)
         XCTAssertTrue(key.isApart(from: slots[1].cell))
+        // Beside a spectrum too.
+        let low = self.layout(CGSize(width: 375, height: 667), trayOpen: true, key: true), pair = PadPictureLayout.slots([flat, spectrum], in: low)
+        XCTAssertEqual(pair[0].cell.minY, pair[1].cell.minY)
+        XCTAssertGreaterThanOrEqual(PadPictureLayout.key(above: pair[0], among: pair, zoom: 0.9, in: low).width, 280 - 1e-6)
     }
 
     func testAFlatPictureIsNotCoveredByASmallOne() {
