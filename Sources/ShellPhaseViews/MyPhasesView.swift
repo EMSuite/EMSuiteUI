@@ -26,6 +26,7 @@ public struct MyPhasesView: View {
                 if library.phases.isEmpty {
                     ContentUnavailableView("No Phases Yet", systemImage: "cube.transparent",
                                            description: Text("Search the Materials Project or open a CIF to add one."))
+                        .scrollsAtLargestText()
                 } else {
                     List(library.phases, selection: $selection) { phase in
                         MyPhasesRow(phase: phase)
@@ -47,6 +48,7 @@ public struct MyPhasesView: View {
             } else {
                 ContentUnavailableView("No Phase Chosen", systemImage: "list.bullet.rectangle",
                                        description: Text("Choose a phase to rename it, add notes or reset it to its source."))
+                    .scrollsAtLargestText()
             }
         }
     }

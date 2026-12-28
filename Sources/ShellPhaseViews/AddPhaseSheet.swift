@@ -194,6 +194,7 @@ public struct AddPhaseSheet: View {
                             .accessibilityIdentifier("addPhase.retry")
                     }
                 }
+                .scrollsAtLargestText()
                 .accessibilityIdentifier("addPhase.status")
             }
         }
@@ -249,10 +250,10 @@ public struct AddPhaseSheet: View {
                 }
                 .buttonSizing(.flexible)
             }
+            .dynamicTypeSize(...Self.largestBarText)
         }
         .buttonStyle(.bordered)
         .controlSize(.large)   // 44 points or more to press
-        .dynamicTypeSize(...Self.largestBarText)
         .padding(12)
         #endif
     }
@@ -312,22 +313,36 @@ public struct AddPhaseSheet: View {
 /// One match: formula, id and space group, energy above the hull and site count.
 struct AddPhaseRow: View {
     let row: MaterialsProjectOptimade.Row
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(Self.title(row)).font(.body.weight(.medium))
-                Text(Self.caption(row)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(Self.stability(row.lowestEnergyAboveHull)).font(.caption).monospacedDigit()
-                if let n = row.siteCount { Text(Self.sites(n)).font(.caption).foregroundStyle(.secondary) }
+        Group {
+            if textSize.isAccessibilitySize {   // no room for two columns
+                VStack(alignment: .leading, spacing: 2) {
+                    names
+                    numbers
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) { names }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 2) { numbers }
+                }
             }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("addPhase.row.\(row.materialID)")
+    }
+
+    @ViewBuilder private var names: some View {
+        Text(Self.title(row)).font(.body.weight(.medium))
+        Text(Self.caption(row)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+    }
+
+    @ViewBuilder private var numbers: some View {
+        Text(Self.stability(row.lowestEnergyAboveHull)).font(.caption).monospacedDigit()
+        if let n = row.siteCount { Text(Self.sites(n)).font(.caption).foregroundStyle(.secondary) }
     }
 
     static func sites(_ n: Int) -> String { n == 1 ? "1 site" : "\(n) sites" }
@@ -371,6 +386,7 @@ struct AddPhasePreview: View {
             case .none:
                 ContentUnavailableView("No Entry Chosen", systemImage: "cube.transparent",
                                        description: Text("Choose a match to see its cell before you add it."))
+                    .scrollsAtLargestText()
             case .loading(let id):
                 ProgressView("Downloading \(id)…").controlSize(.small)
             case .failed(let id, let message):
@@ -379,6 +395,7 @@ struct AddPhasePreview: View {
                 } description: {
                     Text(message)
                 }
+                .scrollsAtLargestText()
             case .ready(let preview):
                 details(preview)
             }

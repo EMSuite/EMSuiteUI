@@ -78,6 +78,28 @@ struct ListAndDetail<ListContent: View, DetailContent: View>: View {
     #endif
 }
 
+extension View {
+    /// For a page of a few words in the middle: at iPad's accessibility text sizes they can be higher than the page, which then scrolls.
+    func scrollsAtLargestText() -> some View { modifier(ScrollsAtLargestText()) }
+}
+
+private struct ScrollsAtLargestText: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    func body(content: Content) -> some View {
+        if textSize.isAccessibilitySize {
+            GeometryReader { page in
+                ScrollView {
+                    content.frame(maxWidth: .infinity, minHeight: page.size.height)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
+        } else {
+            content
+        }
+    }
+}
+
 enum ListWidth {
     /// Below this the two columns of either page, or the search field and its button, do not fit side by side. The Mac sheet's least width.
     nonisolated static let twoColumns: CGFloat = 600
