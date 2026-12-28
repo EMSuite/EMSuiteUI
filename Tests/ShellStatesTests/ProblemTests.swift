@@ -97,4 +97,9 @@ nonisolated final class ProblemTests: XCTestCase {
         for _ in 0..<50 { error = cocoa(256, from: error) }
         XCTAssertEqual(Problem.chain(error).count, 8)
     }
+
+    func testEveryWayOutEndsTheMessageButALookAtTheFile() {
+        let ways: [WayOut] = [.tryAgain, .chooseFile, .choosePlace, .showInFiles, .openIn("4DSTEM Studio"), .other("Read Without Calibration"), .close]
+        XCTAssertEqual(ways.filter { !$0.endsProblem }, [.showInFiles])
+    }
 }

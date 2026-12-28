@@ -24,6 +24,11 @@ public nonisolated struct Oversize: Equatable, Sendable {
             self.note = note
             self.bytes = bytes
         }
+
+        /// "4.6 GB", or nil for a way that holds nothing.
+        public func size(locale: Locale = .autoupdatingCurrent) -> String? {
+            bytes.map { StateWords.memory($0, rounding: .up, locale: locale) }
+        }
     }
 
     public var name: String
@@ -45,8 +50,8 @@ public nonisolated struct Oversize: Equatable, Sendable {
 
     /// "It needs 18.4 GB of memory, and this iPad has about 5.2 GB free for it."
     public func reason(locale: Locale = .autoupdatingCurrent) -> String {
-        let sizes = "It needs \(StateWords.size(needed, locale: locale)) of memory, and \(StateWords.device) has about "
-            + "\(StateWords.size(available, locale: locale)) free for it."
+        let sizes = "It needs \(StateWords.memory(needed, rounding: .up, locale: locale)) of memory, and \(StateWords.device) has about "
+            + "\(StateWords.memory(available, rounding: .down, locale: locale)) free for it."
         return ways.isEmpty ? sizes + " No smaller version of it fits either. Closing other files may help." : sizes
     }
 }

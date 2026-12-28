@@ -39,6 +39,9 @@ public nonisolated enum WayOut: Hashable, Sendable {
         }
     }
 
+    /// Whether taking it answers the message, so it goes: every way but a look at the file in the Finder.
+    var endsProblem: Bool { self != .showInFiles }
+
     /// For the control's identifier in UI tests.
     var name: String {
         switch self {
@@ -113,8 +116,11 @@ public nonisolated struct Problem: Equatable, Sendable, Identifiable {
             self = first
             return
         }
-        self.init(title: opened > 0 ? "\(failed.count) of \(failed.count + opened) files can't be opened" : "\(failed.count) files can't be opened", reason: opened > 0 ? "The others are open." : "",
-                  waysOut: [.chooseFile, .close], details: failed.map { "\($0.0): \($0.1.details ?? $0.1.reason)" }.joined(separator: "\n"))
+        self.init(title: opened > 0
+                      ? "\(failed.count) of \(failed.count + opened) files can't be opened"
+                      : "\(failed.count) files can't be opened",
+                  reason: opened > 0 ? "The others are open." : "", waysOut: [.chooseFile, .close],
+                  details: failed.map { "\($0.0): \($0.1.details ?? $0.1.reason)" }.joined(separator: "\n"))
         self.files = failed.enumerated().map { File(id: $0.offset, name: $0.element.0, reason: $0.element.1.reason) }
     }
 

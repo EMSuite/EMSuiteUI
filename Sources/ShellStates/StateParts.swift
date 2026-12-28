@@ -1,0 +1,147 @@
+//
+//  StateParts.swift
+//  Role: what the loading, empty, error and "too large" screens share: one centred column that gives up its drawing, then scrolls, where the
+//        pane is short or the type is large; the buttons; the bar. No card and no border: a state is the pane's own ground with words on it.
+//
+
+import ShellControls
+import SwiftUI
+
+nonisolated enum StateMetrics {
+    #if os(macOS)
+    static let columnWidth: CGFloat = 420
+    static let textWidth: CGFloat = 360
+    static let barWidth: CGFloat = 300
+    static let panelWidth: CGFloat = 520
+    static let panelRadius: CGFloat = 16
+    static let panelPadding: CGFloat = 16
+    static let rowRadius: CGFloat = 12
+    #else
+    static let columnWidth: CGFloat = 520
+    static let textWidth: CGFloat = 440
+    static let barWidth: CGFloat = 380
+    static let panelWidth: CGFloat = 620
+    static let panelRadius: CGFloat = 28
+    static let panelPadding: CGFloat = 22
+    static let rowRadius: CGFloat = 20
+    #endif
+    static let margin: CGFloat = 24
+    /// The least side of a touch target (HIG, Layout).
+    static let target: CGFloat = 44
+
+    /// The drawing grows with its pane, within bounds: a mark, not a picture.
+    static func drawingWidth(inPane width: CGFloat) -> CGFloat { min(max(width * 0.28, 150), 300) }
+}
+
+/// The centred column. `art` stands over the words while there is height for both.
+struct StateColumn<Art: View, Words: View>: View {
+    @ViewBuilder let art: (_ width: CGFloat) -> Art
+    @ViewBuilder let words: Words
+
+    var body: some View {
+        GeometryReader { pane in
+            let width = max(min(pane.size.width - 2 * StateMetrics.margin, StateMetrics.columnWidth), 0)
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: StateMetrics.margin) {
+                    art(min(StateMetrics.drawingWidth(inPane: pane.size.width), width))
+                    words
+                }
+                .frame(width: width)
+                .padding(.vertical, StateMetrics.margin)
+
+                words
+                    .frame(width: width)
+                    .padding(.vertical, StateMetrics.margin)
+
+                ScrollView {
+                    words
+                        .frame(width: width)
+                        .padding(.vertical, StateMetrics.margin)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .frame(width: pane.size.width, height: pane.size.height)
+        }
+    }
+}
+
+/// The title and the sentence under it, read by VoiceOver as one.
+struct StateHeading: View {
+    let title: String
+    let text: String?
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text(title)
+                .font(.title2.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            if let text, !text.isEmpty {
+                Text(text)
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: StateMetrics.textWidth)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One button of a state: blue for the next step, plain for everything else.
+struct StateButton: View {
+    let title: String
+    var isNextStep = false
+    let perform: () -> Void
+
+    @Environment(\.roomyControls) private var isRoomy
+
+    var body: some View {
+        Group {
+            if isNextStep {
+                Button(title, action: perform).buttonStyle(.borderedProminent)
+            } else {
+                Button(title, action: perform).buttonStyle(.bordered)
+            }
+        }
+        .buttonBorderShape(.capsule)
+        .controlSize(isRoomy ? .extraLarge : .large)
+        #if !os(macOS)
+        .frame(minHeight: StateMetrics.target)
+        #endif
+    }
+}
+
+/// Buttons side by side, or under one another where they do not fit.
+struct StateButtons<Buttons: View>: View {
+    var alignment: HorizontalAlignment = .center
+    @ViewBuilder let buttons: Buttons
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { buttons }
+            VStack(alignment: alignment, spacing: 10) { buttons }
+        }
+    }
+}
+
+/// The bar of a wait. Drawn here because the system's determinate bar on the Mac animates towards each value and falls behind work that
+/// reports often (4DSTEM-Studio#445); this one stands where the work stands.
+struct StateBar: View {
+    let fraction: Double
+
+    var body: some View {
+        Capsule()
+            .fill(.quaternary)
+            .frame(height: 4)
+            .overlay {
+                GeometryReader { track in
+                    Capsule()
+                        .fill(.tint)
+                        .frame(width: track.size.width * min(max(fraction, 0), 1))
+                }
+            }
+            .clipShape(Capsule())
+            .transaction { $0.animation = nil }
+    }
+}

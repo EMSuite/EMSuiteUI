@@ -43,6 +43,16 @@ public nonisolated enum StateWords {
         return number(part / unit.bytes, places: unit.places, locale: locale) + " of " + size(total, locale: locale)
     }
 
+    /// Memory as it is sold, in units of 1024: 16 GB in the computer reads "16.0 GB". A need is rounded up and what is free is rounded
+    /// down, so a refusal never reads "needs 1.2 GB, has 1.2 GB".
+    public static func memory(_ bytes: Int64, rounding: FloatingPointRoundingRule, locale: Locale = .autoupdatingCurrent) -> String {
+        let megabyte = 1_048_576.0, value = Double(max(bytes, 0))
+        let megabytes = (value / megabyte).rounded(rounding)
+        guard megabytes >= 1024 else { return number(megabytes, places: 0, locale: locale) + gap + "MB" }
+        let (name, size) = value < 1024 * 1024 * megabyte ? ("GB", 1024 * megabyte) : ("TB", 1024 * 1024 * megabyte)
+        return number((value / size * 10).rounded(rounding) / 10, places: 1, locale: locale) + gap + name
+    }
+
     private static func number(_ value: Double, places: Int, locale: Locale) -> String {
         let text = String(format: "%.*f", places, value)
         guard let mark = locale.decimalSeparator, mark != "." else { return text }

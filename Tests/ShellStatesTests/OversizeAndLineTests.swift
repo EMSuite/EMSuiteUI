@@ -9,24 +9,35 @@ import XCTest
 
 nonisolated final class OversizeAndLineTests: XCTestCase {
     private let us = Locale(identifier: "en_US")
+    private static let gigabyte: Int64 = 1 << 30
     private let ways = [
-        Oversize.Way(id: "bin2", title: "Every second detector pixel", note: "Half the resolution in the patterns", bytes: 4_600_000_000),
-        Oversize.Way(id: "half", title: "Half of the scan", bytes: 9_200_000_000),
+        Oversize.Way(id: "bin2", title: "Every second detector pixel", note: "Half the resolution in the patterns", bytes: 46 * (1 << 30) / 10),
+        Oversize.Way(id: "half", title: "Half of the scan", bytes: 92 * (1 << 30) / 10),
         Oversize.Way(id: "stream", title: "Read from the drive", note: "Every calculation takes longer", bytes: nil),
     ]
 
     func testOnlyWhatFitsIsOfferedInTheCallersOrder() {
-        let scan = Oversize(name: "scan.h5", needed: 18_400_000_000, available: 5_200_000_000, ways: ways)
+        let scan = Oversize(name: "scan.h5", needed: 184 * Self.gigabyte / 10, available: 53 * Self.gigabyte / 10, ways: ways)
         XCTAssertEqual(scan.ways.map(\.id), ["bin2", "stream"])
         XCTAssertEqual(scan.title, "scan.h5 is too large to open whole")
-        XCTAssertEqual(scan.reason(locale: us), "It needs 18.4\u{00A0}GB of memory, and \(StateWords.device) has about 5.2\u{00A0}GB free for it.")
+        XCTAssertEqual(scan.reason(locale: us), "It needs 18.4\u{00A0}GB of memory, and \(StateWords.device) has about 5.3\u{00A0}GB free for it.")
+    }
+
+    func testANeedIsRoundedUpAndWhatIsFreeDown() {
+        let scan = Oversize(name: "a", needed: 121 * Self.gigabyte / 100, available: 119 * Self.gigabyte / 100, ways: [])
+        XCTAssertTrue(scan.reason(locale: us).hasPrefix("It needs 1.3\u{00A0}GB of memory, and \(StateWords.device) has about 1.1\u{00A0}GB free"))
+        XCTAssertEqual(StateWords.memory(16 * Self.gigabyte, rounding: .up, locale: us), "16.0\u{00A0}GB")
+        XCTAssertEqual(StateWords.memory(Self.gigabyte - 1, rounding: .up, locale: us), "1.0\u{00A0}GB")
+        XCTAssertEqual(StateWords.memory(Self.gigabyte - 1, rounding: .down, locale: us), "1023\u{00A0}MB")
+        XCTAssertEqual(StateWords.memory(3 << 40, rounding: .up, locale: us), "3.0\u{00A0}TB")
+        XCTAssertEqual(StateWords.memory(1, rounding: .up, locale: us), "1\u{00A0}MB")
     }
 
     func testWhereNothingFitsItSaysSo() {
-        let scan = Oversize(name: "scan.h5", needed: 18_400_000_000, available: -1, ways: Array(ways.prefix(2)))
+        let scan = Oversize(name: "scan.h5", needed: 184 * Self.gigabyte / 10, available: -1, ways: Array(ways.prefix(2)))
         XCTAssertTrue(scan.ways.isEmpty)
         XCTAssertTrue(scan.reason(locale: us).hasSuffix("No smaller version of it fits either. Closing other files may help."))
-        XCTAssertTrue(scan.reason(locale: us).contains("about 0\u{00A0}bytes free"))
+        XCTAssertTrue(scan.reason(locale: us).contains("about 0\u{00A0}MB free"))
     }
 
     func testALineSaysWhatTheScreenSays() throws {

@@ -1,0 +1,111 @@
+//
+//  OversizeScreen.swift
+//  Role: a file larger than the memory: what it needs, what there is, and the ways that fit as whole-row buttons, the best one first and blue.
+//
+
+import SwiftUI
+
+public struct OversizeScreen: View {
+    private let oversize: Oversize
+    private let drawing: StateDrawing
+    private let choose: (Oversize.Way) -> Void
+    private let close: () -> Void
+
+    public init(_ oversize: Oversize, drawing: StateDrawing = .scan, choose: @escaping (Oversize.Way) -> Void, close: @escaping () -> Void) {
+        self.oversize = oversize
+        self.drawing = drawing
+        self.choose = choose
+        self.close = close
+    }
+
+    public var body: some View {
+        StateColumn { width in
+            StateDrawingView(drawing).frame(width: min(width, 220))
+        } words: {
+            VStack(spacing: 20) {
+                StateHeading(title: oversize.title, text: oversize.reason())
+                if !oversize.ways.isEmpty {
+                    VStack(spacing: 8) {
+                        ForEach(oversize.ways) { way in
+                            OversizeRow(way: way, isNextStep: way.id == oversize.ways.first?.id) { choose(way) }
+                        }
+                    }
+                }
+                StateButton(title: WayOut.close.title, perform: close)
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("state.oversize.close")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("state.oversize")
+    }
+}
+
+private struct OversizeRow: View {
+    let way: Oversize.Way
+    let isNextStep: Bool
+    let perform: () -> Void
+
+    var body: some View {
+        Button(action: perform) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    words.lineLimit(1)
+                    Spacer(minLength: 0)
+                    size
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    words
+                    size
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .buttonStyle(OversizeRowStyle(isNextStep: isNextStep))
+        .keyboardShortcut(isNextStep ? .defaultAction : nil)
+        .accessibilityIdentifier("state.oversize.\(way.id)")
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(way.title).fontWeight(.semibold)
+            if let note = way.note {
+                Text(note)
+                    .font(.callout)
+                    .foregroundStyle(isNextStep ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+            }
+        }
+        .multilineTextAlignment(.leading)
+    }
+
+    @ViewBuilder private var size: some View {
+        if let text = way.size() {
+            Text(text).fontWeight(.medium).monospacedDigit()
+        }
+    }
+}
+
+/// A row that is one button. The system's bordered styles are made for one line of words.
+private struct OversizeRowStyle: ButtonStyle {
+    let isNextStep: Bool
+
+    /// The system's blue, a shade darker: white words of the small size need 4.5 to 1.
+    private static let blue = Color.blue.mix(with: .black, by: 0.2, in: .device)
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(isNextStep ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: StateMetrics.target)
+            .background(isNextStep ? AnyShapeStyle(Self.blue) : AnyShapeStyle(.quaternary), in: shape)
+            .contentShape(shape)
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            #if !os(macOS)
+            .contentShape(.hoverEffect, shape)
+            .hoverEffect(.highlight)
+            #endif
+    }
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: StateMetrics.rowRadius, style: .continuous) }
+}

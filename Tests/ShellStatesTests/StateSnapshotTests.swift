@@ -1,0 +1,81 @@
+//
+//  StateSnapshotTests.swift
+//  Plan 2.22: the loading, empty, error and "too large" screens in light and dark, in a short pane and in large type. Compared where SNAPSHOTS=1
+//  is set (CI's snapshot leg). A wait with no count is left out: its spinner turns.
+//
+
+import Foundation
+import ShellSnapshotTesting
+import SwiftUI
+import XCTest
+@testable import ShellStates
+
+nonisolated final class StateSnapshotTests: XCTestCase {
+    @MainActor private static let pane = CGSize(width: 760, height: 560)
+
+    @MainActor private func check<V: View>(_ view: V, _ name: String, size: CGSize = pane,
+                                           appearances: [SnapshotAppearance] = SnapshotAppearance.allCases, line: UInt = #line) throws {
+        try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set")
+        for appearance in appearances {
+            let result = Snapshot.verify(view.environment(\.locale, Locale(identifier: "en_US")), named: name, size: size, appearance: appearance)
+            if let failure = result.failure { XCTFail("\(name): \(failure)", line: line) }
+        }
+    }
+
+    /// Twelve seconds in, 45 % done.
+    @MainActor private func loading(inFrame: Bool = false) -> LoadingScreen {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        var progress = WaitProgress(.count("patterns"), total: 900, startedAt: start)
+        for second in 1...12 { progress.advance(to: Double(second) * 405 / 12, at: start.addingTimeInterval(Double(second))) }
+        return LoadingScreen("Opening Si/SiGe layers", stage: "Reading the patterns", progress: progress, preview: nil, drawing: .scan,
+                             wordsInFrame: inFrame, stop: {}, moment: start.addingTimeInterval(12))
+    }
+
+    @MainActor private func problem() throws -> Problem {
+        let drive = NSError(domain: NSPOSIXErrorDomain, code: Int(POSIXErrorCode.EIO.rawValue))
+        let error = NSError(domain: NSCocoaErrorDomain, code: 256,
+                            userInfo: [NSUnderlyingErrorKey: drive, NSLocalizedDescriptionKey: "The file couldn’t be opened."])
+        return try XCTUnwrap(Problem(.open("Si/SiGe layers.h5"), error: error))
+    }
+
+    @MainActor private let everyWay: [WayOut: () -> Void] = [.tryAgain: {}, .chooseFile: {}, .showInFiles: {}, .close: {}]
+
+    @MainActor func testLoading() throws { try check(loading(), "loading") }
+
+    @MainActor func testLoadingWithItsWordsInTheFrame() throws { try check(loading(inFrame: true), "loading-in-frame", appearances: [.dark]) }
+
+    @MainActor func testEmpty() throws {
+        try check(EmptyScreen("No spectrum here yet", text: "This file holds images only. Open a file with an EDS or EELS spectrum image.",
+                              drawing: .spectrum, action: StateAction("Open…") {}, secondAction: StateAction("Try an Example") {}), "empty")
+    }
+
+    @MainActor func testTheDrawings() throws {
+        let all = VStack(spacing: 24) { ForEach(StateDrawing.allCases, id: \.self) { StateDrawingView($0).frame(width: 220) } }
+        try check(all, "drawings", size: CGSize(width: 280, height: 860))
+    }
+
+    @MainActor func testProblem() throws {
+        try check(ProblemScreen(problem(), actions: everyWay, showsDetails: true), "problem")
+    }
+
+    @MainActor func testProblemInAShortPaneGivesUpItsMarkNotItsButtons() throws {
+        try check(ProblemScreen(problem(), actions: everyWay), "problem-short", size: CGSize(width: 340, height: 210), appearances: [.light])
+    }
+
+    @MainActor func testProblemOverAPicture() throws {
+        let refused: [(name: String, error: any Error)] = [("grid 1.dm4", CocoaError(.fileReadCorruptFile)),
+                                                           ("grid 2.dm4", CocoaError(.fileReadNoPermission))]
+        let several = try XCTUnwrap(Problem(files: refused, opened: 3))
+        let picture = LinearGradient(colors: [.black, .gray, .white], startPoint: .topLeading, endPoint: .bottomTrailing)
+        try check(picture.problemPanel(.constant(several), actions: everyWay), "problem-panel")
+    }
+
+    @MainActor func testTooLarge() throws {
+        let gigabyte: Int64 = 1 << 30
+        let scan = Oversize(name: "Al-Cu overview.h5", needed: 184 * gigabyte / 10, available: 53 * gigabyte / 10, ways: [
+            .init(id: "bin2", title: "Every second detector pixel", note: "Half the resolution in the patterns", bytes: 46 * gigabyte / 10),
+            .init(id: "stream", title: "Read from the drive", note: "Every calculation takes longer", bytes: nil),
+        ])
+        try check(OversizeScreen(scan, choose: { _ in }, close: {}), "too-large")
+    }
+}
