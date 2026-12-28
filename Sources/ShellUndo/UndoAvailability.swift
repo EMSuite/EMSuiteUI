@@ -4,6 +4,8 @@ import Observation
 // `UndoManager` cannot be observed, so buttons that show what it can do need this beside it.
 
 /// Whether the window can undo and redo, and what, kept current for the undo buttons.
+// `@MainActor` written out: see `UndoRecorder`.
+@MainActor
 @Observable
 public final class UndoAvailability {
     public private(set) var canUndo = false

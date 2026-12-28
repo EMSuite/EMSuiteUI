@@ -1,7 +1,7 @@
 //
 //  UndoRecorderTests.swift
-//  A drag is one step (plan 2.25), on a real `UndoManager`. A call outside `act` or `event` is one that must register nothing: without a group the
-//  manager would stop the test.
+//  A drag is one step (plan 2.25), on a real `UndoManager`. With `makeManager()`, a call outside `act` is one that must register nothing: without a
+//  group that manager would stop the test.
 //
 
 import XCTest
@@ -205,7 +205,7 @@ nonisolated final class UndoRecorderTests: XCTestCase {
         XCTAssertEqual(picture.box, Box(x: 12, y: 90, side: 32))
     }
 
-    /// The state is the one the last press left in each case, but its step is no longer the last on the list.
+    /// The state is the one the last press left in each case, but another step or an undo came between.
     @MainActor func testArrowKeysDoNotJoinAStepThatIsNoLongerTheLast() {
         let picture = Picture(), undo = UndoManager(), recorder = boxRecorder(picture), marks = markRecorder(picture)
         recorder.now = { 100 }
@@ -264,6 +264,37 @@ nonisolated final class UndoRecorderTests: XCTestCase {
         press()                                                                                                  // 17
         undo.undo()
         XCTAssertEqual(picture.box?.x, 16, "after the list was cleared")
+    }
+
+    @MainActor func testArrowKeysDoNotJoinAStepOfAnotherNameFileOrWindow() {
+        let picture = Picture(), undo = UndoManager(), other = UndoManager(), recorder = boxRecorder(picture)
+        recorder.now = { 100 }
+        func press(_ name: UndoName = .move(.fftBox), in manager: UndoManager) {
+            event(manager) { recorder.nudge(name, in: manager) { $0.box?.x += 1 } }
+        }
+        func foreignStep(_ name: UndoName, in manager: UndoManager) {
+            event(manager) {
+                manager.registerUndo(withTarget: picture) { _ in }
+                manager.setActionName(name.text)
+            }
+        }
+        press(in: undo)                                                                                          // 11
+        foreignStep(.change(.fftBox), in: undo)
+        press(.change(.fftBox), in: undo)                                                                        // 12
+        undo.undo()
+        XCTAssertEqual(picture.box?.x, 11, "the list says Change, the last press was a Move")
+
+        press(in: undo)                                                                                          // 12
+        picture.file = 2
+        press(in: undo)                                                                                          // 13
+        undo.undo()
+        XCTAssertEqual(picture.box?.x, 12, "another file with the same box")
+
+        press(in: undo)                                                                                          // 13
+        foreignStep(.move(.fftBox), in: other)
+        press(in: other)                                                                                         // 14
+        other.undo()
+        XCTAssertEqual(picture.box?.x, 13, "another window's undo manager")
     }
 
     @MainActor func testArrowKeysThatEndWhereTheyBeganAreStillUndone() {

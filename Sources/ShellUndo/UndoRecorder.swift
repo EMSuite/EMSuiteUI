@@ -37,6 +37,8 @@ private enum UndoShared {
 /// The undo of one thing in one model: its marks, its FFT box, its detector. Keep it beside the model, as long as the model lives: when
 /// the recorder goes, its steps go. The closures get the model as their argument and must not capture it. Always hand in the same window's
 /// undo manager: with another one, the steps on the first are dropped.
+// `@MainActor` is the module's default anyway, but without the word Swift 6.2 refuses the `isolated deinit` when a release build imports the module.
+@MainActor
 public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
     public typealias State = Change.State
 
@@ -201,15 +203,15 @@ public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
 
     // MARK: Arrow keys
 
-    /// One press of an arrow key, or one repeat of a held one. Presses with the same name less than a second apart are one step, unless
-    /// another step was registered, or something was undone or changed, between them.
+    /// One press of an arrow key, or one repeat of a held one. Presses with the same name less than a second apart are one step, unless a
+    /// recorder registered another step, or anything else one with another name, or something was undone or changed, between them.
     public func nudge(_ name: UndoName, in manager: UndoManager?, _ body: (Target) -> Void) {
         closeDrag()
         guard let target, let before = snapshot() else { return }
         body(target)
         guard let after = snapshot() else { return }
         let time = now()
-        if let last = lastNudge, let step = last.step, step === UndoShared.lastStep, step.scope == after.scope,
+        if let last = lastNudge, let step = last.step, step === UndoShared.lastStep, step.name == name, step.scope == after.scope,
            time - last.time < Self.nudgeGap, let manager, manager === self.manager, !manager.canRedo, manager.undoActionName == name.text,
            Change(from: last.after, to: before.state) == nil, let back = Change(from: after.state, to: last.before.state) {
             step.change = back
