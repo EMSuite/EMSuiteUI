@@ -39,6 +39,28 @@ public nonisolated struct LibraryNeedsFolder: Error, Sendable {
     public init(_ sentence: String) { self.sentence = sentence }
 }
 
+/// Data that comes with the app, or that it computes: something to look at on the first launch.
+public struct LibraryExample: Identifiable {
+    public nonisolated let id: UUID
+    public var name: String
+    /// What it is, in the words of the rows: "Diffraction pattern".
+    public var kind: String
+    /// Its picture in the app's bundle (PNG or JPEG).
+    public var picture: URL?
+    public var pictureIsCurve: Bool
+    /// Opens it and returns once it is on screen.
+    public var open: @MainActor () async throws -> Void
+
+    public init(name: String, kind: String, picture: URL?, pictureIsCurve: Bool = false, open: @escaping @MainActor () async throws -> Void) {
+        id = UUID()
+        self.name = name
+        self.kind = kind
+        self.picture = picture
+        self.pictureIsCurve = pictureIsCurve
+        self.open = open
+    }
+}
+
 /// The app's side of the library.
 public struct LibraryHost {
     /// Opens a file and returns once it is on screen. The app keeps the access while the file is open and releases it at the close.
@@ -86,6 +108,7 @@ public final class LibraryModel {
     public let pictures: LibraryPictures?
     /// The extensions the app opens, lower case.
     public let extensions: Set<String>
+    public let examples: [LibraryExample]
     /// The app's own folder on an iPad ("On My iPad › the app"), where files arrive by cable or AirDrop. It needs no permission.
     public let ownFolder: URL?
 
@@ -93,7 +116,7 @@ public final class LibraryModel {
     public private(set) var newcomer: LibraryFile?
     public private(set) var working: (id: UUID, stage: Stage)?
     public private(set) var problems: [UUID: LibraryProblem] = [:]
-    /// The file the app shows now. The app clears it when it closes the file.
+    /// The file or the example the app shows now. The app clears it when it closes it.
     public var openFile: UUID?
     /// The way into the folder on screen, the folder it began with first; empty while the files are shown.
     public private(set) var path: [Browsing] = []
@@ -110,11 +133,12 @@ public final class LibraryModel {
     @ObservationIgnored private var listing: Task<Void, Never>?
 
     public init(recents: LibraryRecents, pictures: LibraryPictures? = nil, extensions: Set<String>, sets: [LibraryFileSet], system: LibrarySystem,
-                ownFolder: URL? = nil, host: LibraryHost) {
+                ownFolder: URL? = nil, examples: [LibraryExample] = [], host: LibraryHost) {
         self.recents = recents
         self.pictures = pictures
         self.extensions = Set(extensions.map { $0.lowercased() })
         self.ownFolder = ownFolder
+        self.examples = examples
         self.host = host
         door = LibraryDoor(system: system, sets: sets)
         pictures?.keepOnly(Set(recents.files.map(\.id)))
@@ -125,6 +149,13 @@ public final class LibraryModel {
     public var rows: [LibraryFile] {
         guard let newcomer, recents.file(newcomer.id) == nil else { return recents.files }
         return [newcomer] + recents.files
+    }
+
+    /// The library's row for a file of the folder on screen, if there is one: it says what the file is doing and what is the matter with it.
+    public func row(for item: LibraryListing.Item) -> LibraryFile? {
+        guard !item.isFolder else { return nil }
+        let path = LibraryPath.stored(item.pick.url.path(percentEncoded: false), home: door.system.home)
+        return rows.first { $0.path == path }
     }
 
     public var isWorking: Bool { working != nil }
@@ -179,6 +210,22 @@ public final class LibraryModel {
     public func open(_ file: LibraryFile) -> Task<Void, Never>? {
         guard openFile != file.id || problems[file.id] != nil else { return nil }
         return start { model, turn in await model.run(file, turn: turn) { try await $0.reach($2, folders: $1) } }
+    }
+
+    @discardableResult
+    public func open(_ example: LibraryExample) -> Task<Void, Never>? {
+        guard openFile != example.id || problems[example.id] != nil else { return nil }
+        return start { model, turn in
+            model.problems[example.id] = nil
+            model.working = (example.id, .opening)
+            do {
+                guard try await model.hand(turn, { try await example.open() }) != nil else { return }
+                model.openFile = example.id
+                if model.turn == turn { model.end(example.id, nil) }
+            } catch {
+                if model.turn == turn { model.end(example.id, error is CancellationError ? nil : Self.problem(error)) }
+            }
+        }
     }
 
     /// Find: the file of a row, picked again. The row keeps its place in the list and its picture.
@@ -256,14 +303,11 @@ public final class LibraryModel {
                 guard self.turn == turn else { return reached.access.release() }
             }
             working = (file.id, .opening)
-            await hostCall?.value
-            guard self.turn == turn else { return reached.access.release() }
             let access = reached.access
-            let call = Task { try await host.open(access) }
-            hostCall = Task { _ = await withTaskCancellationHandler { await call.result } onCancel: { call.cancel() } }
             let opened: LibraryOpened
             do {
-                opened = try await call.value
+                guard let answer = try await hand(turn, { try await self.host.open(access) }) else { return access.release() }
+                opened = answer
             } catch {
                 access.release()
                 throw error
@@ -285,6 +329,15 @@ public final class LibraryModel {
         } catch {
             if self.turn == turn { end(file.id, Self.problem(error)) }
         }
+    }
+
+    /// Hands an opening to the app once its last one has ended; nil when a newer one came meanwhile and it was not begun.
+    private func hand<Answer: Sendable>(_ turn: Int, _ open: @escaping @MainActor () async throws -> Answer) async throws -> Answer? {
+        await hostCall?.value
+        guard self.turn == turn else { return nil }
+        let call = Task { try await open() }
+        hostCall = Task { _ = await withTaskCancellationHandler { await call.result } onCancel: { call.cancel() } }
+        return try await call.value
     }
 
     static func problem(_ error: any Error) -> LibraryProblem {

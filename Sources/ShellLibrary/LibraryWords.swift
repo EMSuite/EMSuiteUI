@@ -6,6 +6,41 @@
 import Foundation
 
 public nonisolated enum LibraryWords {
+    public static let title = "Library"
+    public static let recent = "Recent"
+    public static let folders = "Folders"
+    public static let examples = "Examples"
+    public static let firstExamples = "Try it with an example"
+    public static let nothingYet = "Files you open appear here with their pictures."
+    public static let find = "Find…"
+    public static let remove = "Remove"
+    public static let chooseFolder = "Choose Folder…"
+    public static let tryAgain = "Try Again"
+    public static let stop = "Stop"
+    public static let opening = "Opening"
+    public static let looking = "Looking for the file"
+    public static let isOpen = "Open now"
+    public static let clearQuestion = "Remove all files and folders from the library? The files themselves stay where they are."
+
+    public static func open(device: LibraryPlace.Device = .current) -> String { device == .mac ? "Open File…" : "Open from Files" }
+    public static func openFolder(device: LibraryPlace.Device = .current) -> String { device == .mac ? "Open Folder…" : "Open Folder" }
+
+    public static func title(of remedy: LibraryProblem.Remedy) -> String {
+        switch remedy {
+        case .find: find
+        case .chooseFolder: chooseFolder
+        case .tryAgain: tryAgain
+        }
+    }
+
+    /// The line of a file in a folder: "2.4 GB · 3 Dec".
+    public static func line(for item: LibraryListing.Item, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent,
+                            locale: Locale = .autoupdatingCurrent) -> String {
+        guard !item.isFolder else { return "Folder" }
+        return [item.bytes.map { size($0, locale: locale) }, item.modified.map { day($0, now: now, calendar: calendar, locale: locale) }]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
     /// "TEM image · Yesterday"; the kind of the name's extension while the app has not said what the file is.
     public static func line(for file: LibraryFile, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent,
                             locale: Locale = .autoupdatingCurrent) -> String {

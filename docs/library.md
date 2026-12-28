@@ -1,0 +1,41 @@
+# The library
+
+The view both apps open with, and the panel over a picture that changes the file. `ShellLibrary` has the list, the way to each file and the views; the
+app opens the file and says what it was.
+
+## What an app does
+
+```swift
+let library = LibraryModel(
+    recents: LibraryRecents(store: LibraryStore.standard()!),
+    pictures: .standard(),
+    extensions: ["dm3", "dm4", "mib"],          // what the app opens
+    sets: LibraryFileSet.fourDSTEMStudio,         // which files belong together
+    system: .live,
+    ownFolder: URL.documentsDirectory,             // iPad only
+    examples: [LibraryExample(name: "Gold", kind: "Diffraction pattern", picture: url) { try await app.openGold() }],
+    host: LibraryHost(picture: { await LibraryPicture.firstFrame(of: $0) }) { access in
+        try await app.open(access)                 // returns once it is on screen
+        return LibraryOpened(kind: "4D-STEM scan", picture: app.libraryPicture)
+    })
+```
+
+- One model for the whole app. `LibraryView(model:)` fills the window while nothing is open; `.libraryPanel(isPresented:model:library:)` shows it over a picture.
+- Every way in goes through the model: a drop, Open With, `onOpenURL`: `library.open(urls)`.
+- `LibraryAccess` is the permission to read. Keep it while the file is open and call `release()` at the close; `library.openFile = nil` goes with it.
+- Throw what a person can read. `LibraryNeedsFolder("…")` makes the row offer Choose Folder; `CancellationError` leaves no message.
+- `setPicture(_:for:)` when a result shows the file better than its first frame. Merlin and EMPAD have no first frame here: give a picture.
+- The Mac's Open Recent list is taken over once with `recents.adopt(_:)`.
+- An iPad app needs `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace` in its Info.plist, or files opened from Files are copies.
+
+## How it behaves
+
+- A bookmark keeps the access after a restart; a file that was moved is followed. An iPad app's own files are kept by their path under its folder, because
+  an update moves that folder.
+- An iPad app may read the picked file and nothing beside it. For half a pair the row names the other file and asks for the folder, which is remembered.
+- A file that is not on the device is downloaded before the app sees it, after a look at the free space. Stop is in its row.
+- One file opens at a time. What is still on its way when another is chosen is stopped.
+- A file that is gone keeps its row, with Find and Remove. The library never deletes a file; it removes its own small pictures with their rows.
+- 40 files and 12 folders are remembered; a folder shows 2000 entries.
+
+The cloud sign stands on files in a folder. The recent files don't have it: finding out would wake every disk and server at each launch.

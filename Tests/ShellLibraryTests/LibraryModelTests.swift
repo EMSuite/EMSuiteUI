@@ -393,6 +393,26 @@ import Testing
         await settle(world)
     }
 
+    @Test func anExampleOpensAndSaysWhatIsWrong() async {
+        let world = World(), app = App(world)
+        var opened = 0
+        let good = LibraryExample(name: "Gold", kind: "TEM image", picture: nil) { opened += 1 }
+        let bad = LibraryExample(name: "Nickel", kind: "EBSD scan", picture: nil) { throw Damaged() }
+        let model = LibraryModel(recents: LibraryRecents(device: .iPad), extensions: ["dm4"], sets: [], system: world.system, examples: [good, bad], host: app.host())
+        await model.open(good)?.value
+        #expect(opened == 1 && model.openFile == good.id && !model.isWorking)
+        #expect(model.open(good) == nil)
+        await model.open(bad)?.value
+        #expect(model.problems[bad.id]?.sentence == "a.dm4 is cut short.")
+        #expect(model.openFile == good.id, "what was open stays")
+        #expect(model.recents.files.isEmpty && model.rows.isEmpty)
+        world.add(scans + "/a.dm4")
+        await model.open(world.pick(scans + "/a.dm4"))?.value
+        #expect(model.openFile == model.recents.files[0].id)
+        app.closeAll()
+        await settle(world)
+    }
+
     // MARK: Folders
 
     @Test func aFolderShowsItsMeasurementsAndOpensThem() async {
@@ -408,6 +428,8 @@ import Testing
         #expect(model.recents.folders.map(\.name) == ["Scans"])
         await model.open(listing.items[2])?.value
         #expect(app.opened.first?.partners.count == 1)
+        #expect(model.row(for: listing.items[2])?.id == model.openFile)
+        #expect(model.row(for: listing.items[3]) == nil && model.row(for: listing.items[0]) == nil)
         // Deeper, back, and out.
         await model.open(listing.items[0])?.value
         #expect(model.path.map(\.name) == ["Scans", "Old"])

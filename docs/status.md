@@ -71,6 +71,11 @@ at `github.com/EMSuite/...` (the old org address only redirected).
 - Quick Look (`ShellQuickLook`, unreleased): 4DSTEM Studio's thumbnail pixels and preview card moved here for both apps'
   extensions, the card now with a scale bar from the file's pixel size (the detector step for a pattern) times the frame's
   decimation, through ImagoKit's `ScaleBarMath`. 4DSTEM Studio still builds its own copy until it switches.
+- The library (`ShellLibrary`, unreleased, `docs/library.md`): the view both apps open with on the Mac and the iPad, cards on a page or rows in a
+  panel by its width (`LibraryView`, `.libraryPanel`): the recent files with pictures, Open, folders looked through in place, the app's examples.
+  `LibraryModel` reaches a file again after a restart, after it was moved and after an update of an iPad app, downloads one that is in
+  iCloud, opens files that belong together (`.mib` with `.hdr`) as one, and says in the file's own row what is the matter and what helps.
+  The logic is tested against a stand-in for the system; access after a restart on an iPad is not proven on one yet.
 - The phase library (`ShellPhaseLibrary`, since 0.15.0): a `Phase` (name, notes, source, the structure as DiffractoKit's
   snapshot and the fingerprint it came with, so an edit shows), kept one folder per phase in Application Support with the
   downloaded file beside it; `MaterialsProjectClient` searches and downloads politely (one search at a time, a pause while
