@@ -16,6 +16,8 @@ import Testing
         var refusal: (any Error)?
         var picture: LibraryPicture?
         var wait: Duration?
+        /// While true an opening goes no further, unless it is cancelled. The test says when it goes on: on a busy Mac a fixed time is over too soon.
+        var isHeld = false
         /// The files the app could read at the moment it was asked to open them.
         var readable: [Bool] = []
         var running = 0, mostAtOnce = 0
@@ -29,6 +31,8 @@ import Testing
                 defer { running -= 1 }
                 readable.append(([access.url] + access.partners).allSatisfy { world.isHeld($0.path) })
                 if let wait { try await Task.sleep(for: wait) }
+                while isHeld { try await Task.sleep(for: .milliseconds(1)) }
+                try Task.checkCancellation()
                 if let refusal { throw refusal }
                 opened.append(access)
                 return LibraryOpened(kind: "TEM image", picture: picture)
@@ -372,11 +376,12 @@ import Testing
         let world = World(), app = App(world)
         world.add(scans + "/a.dm4")
         world.add(scans + "/b.dm4")
-        app.wait = .milliseconds(50)
+        app.isHeld = true
         let model = model(world, app)
         let first = model.open(world.pick(scans + "/a.dm4"))
-        for _ in 0..<500 where model.working?.stage != .opening { try? await Task.sleep(for: .milliseconds(1)) }
+        for _ in 0..<5000 where app.running == 0 { try? await Task.sleep(for: .milliseconds(1)) }
         let second = model.open(world.pick(scans + "/b.dm4"))
+        app.isHeld = false
         await first?.value
         await second?.value
         #expect(app.opened.map(\.url.lastPathComponent) == ["b.dm4"])
@@ -714,11 +719,12 @@ import Testing
     @Test func removingAllWhileSeveralOpenLeavesNone() async {
         let world = World(), app = App(world)
         for name in ["a", "b", "c"] { world.add(scans + "/\(name).dm4") }
-        app.wait = .milliseconds(50)
+        app.isHeld = true
         let model = model(world, app)
         let task = model.open(world.pick(scans + "/a.dm4", scans + "/b.dm4", scans + "/c.dm4"))
-        for _ in 0..<500 where model.working?.stage != .opening { try? await Task.sleep(for: .milliseconds(1)) }
+        for _ in 0..<5000 where app.running == 0 { try? await Task.sleep(for: .milliseconds(1)) }
         model.clear()
+        app.isHeld = false
         await task?.value
         #expect(model.rows.isEmpty)
         app.closeAll()
@@ -1092,11 +1098,12 @@ import Testing
     @Test func aFileRemovedWhileItWaitsIsNotOpened() async {
         let world = World(device: .mac, home: "/Users/a"), app = App(world)
         for name in ["a", "b", "c"] { world.add("/Users/a/\(name).dm4") }
-        app.wait = .milliseconds(100)
+        app.isHeld = true
         let model = model(world, app, opensSeveral: true)
         let opening = model.open(world.pick("/Users/a/a.dm4", "/Users/a/b.dm4", "/Users/a/c.dm4"))
-        for _ in 0..<500 where model.working?.stage != .opening { try? await Task.sleep(for: .milliseconds(1)) }
+        for _ in 0..<5000 where app.running == 0 { try? await Task.sleep(for: .milliseconds(1)) }
         model.remove(model.recents.files[0].id)
+        app.isHeld = false
         await opening?.value
         #expect(app.opened.map(\.url.lastPathComponent) == ["a.dm4", "c.dm4"])
         app.closeAll()
