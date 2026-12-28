@@ -21,6 +21,10 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   Under the region tools stand Zoom In, Fit and Zoom Out for all maps at once; an app's own room gets them by handing in `zoom`.
   An app whose own menu lists the EDS room's files sets `EDXRoomState.showsExportSection` to false (default true), and the inspector
   has no Export section.
+- The picture look (`PictureLook` in `ShellControls`, unreleased): what stands on a picture has one dark plate and one type size, readable on a
+  white map and on a dark pattern, in light and in dark windows (`picturePlate()`, `pictureLabelPlate()`, `PictureZoomBadge`, `PictureKey`; the
+  scale bar and the colour bar use it), and a mark drawn on a picture has a dark edge and its own width at any zoom (`strokeOnPicture`,
+  `strokedOnPicture`, `labelsOnPicture`). `ReadingNumber` writes a number as a paper does ("8.75 × 10⁻⁴", a real minus sign), for the screen and for figures.
 - The Metal image view (`ShellMetal`): `MetalEngine`, `MetalImageView` (raw pixels at their own bit depth, a linear or log
   display transfer drawn in the shader; `sampling: .linear` draws a coarse simulated scan smooth, its values blended
   bilinearly in the shader, while recorded data stay `.nearest`, the default; RGBA and figure exports stay nearest), `MetalDisplayTransform`, the shared colormaps and their shader (compiled from source
