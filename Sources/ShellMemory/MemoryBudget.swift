@@ -16,8 +16,8 @@ public enum MemoryUse: CaseIterable, Sendable {
     /// Kept without being asked, to be fast: a scan kept in memory by default, the pictures of open files. A quarter
     /// (4DSTEM Studio's `KeepInMemoryDecision.defaultShareOfRAM`, Electron Microscopy Studio's `OpenItems`).
     case keptByDefault
-    /// One thing the person asked for, held whole: a scan with Keep in memory on, an EELS cube once read, a processed EBSD scan. A half
-    /// (CuboKit's `ResidentCube`, `EELSOpening.memoryShare`, `PatternPipeline.processAdmission`).
+    /// One thing the person asked for, held whole: an EELS cube once read, a processed EBSD scan, a scan kept in CuboKit. A half
+    /// (`EELSOpening.memoryShare`, `PatternPipeline.processAdmission`, `ResidentCube`). A scan with Keep in memory on: ask `plan`.
     case kept
     /// What one calculation needs beside its input: parallax, ptychography. A half; on a Mac never below 1 GiB
     /// (4DSTEM Studio's `PhaseContrastMemoryBudget`).
@@ -35,7 +35,8 @@ public struct MemoryBudget: Equatable, Sendable {
     }
 
     public let device: Device
-    /// The Mac's memory, or what the iPad gives this app in all, in bytes. The shares are of this; it does not change while the app runs.
+    /// The Mac's memory, or what the iPad gives this app in all, in bytes. The shares are of this. On an iPad it is the value at launch:
+    /// the system may change the limit later, which `free` follows, but a tile must keep its size.
     public let capacity: Int
     /// What the app can still take before the system ends it; nil on a Mac, where nothing does.
     public let free: Int?
@@ -97,10 +98,18 @@ public struct MemoryBudget: Equatable, Sendable {
         let limit = limit(for: use, beside: held)
         guard bytes > limit else { return nil }
         return MemoryRefusal(name: name, needed: bytes, available: limit, device: device,
-                             fitsAlone: bytes <= empty.limit(for: use), instead: instead)
+                             fitsAlone: bytes <= empty.limit(for: use), mac: Self.smallestMac(holding: bytes, for: use), instead: instead)
     }
 
-    /// This device with nothing else open.
+    /// Memory sizes Macs are sold with, in GB.
+    static let macMemories = [8, 16, 24, 32, 36, 48, 64, 96, 128, 192, 256, 512]
+
+    /// The smallest Mac, in GB, that gives `bytes` to `use`; nil when none does.
+    static func smallestMac(holding bytes: Int, for use: MemoryUse) -> Int? {
+        macMemories.first { mac(memory: UInt64($0) << 30).limit(for: use) >= bytes }
+    }
+
+    /// This device if the app took nothing at all: the best that closing files can bring.
     var empty: MemoryBudget {
         MemoryBudget(device: device, capacity: capacity, free: free.map { _ in capacity }, largestMapping: largestMapping)
     }

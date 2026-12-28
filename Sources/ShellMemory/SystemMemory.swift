@@ -8,7 +8,9 @@ import UIKit
 
 public enum SystemMemory {
     /// The budget now. Ask again before each large read; in the apps `MemoryLedger.app` does.
-    public static func budget() -> MemoryBudget {
+    public static func budget() -> MemoryBudget { budget(standIn: standIn) }
+
+    static func budget(standIn: MemoryStandIn?) -> MemoryBudget {
         if let standIn { return standIn.budget(footprint: reading().footprint) }
         #if targetEnvironment(simulator)
         return MemoryStandIn.simulator.budget(footprint: reading().footprint)
@@ -25,19 +27,24 @@ public enum SystemMemory {
     @MainActor public static func start(relief: MemoryRelief = .app) {
         guard !started else { return }
         started = true
+        _ = budget()   // fixes `capacity` at launch, always at the same moment
+        warning = listen(relief)
+        if let standIn { watch(limit: standIn.memory, relief: relief) }
+    }
+
+    /// Calls `relief` when the system warns, as long as the result is kept. On a Mac only when memory is critical: a Mac with 8 GB is often at
+    /// the first level for hours (4DSTEM Studio, `AppState+Training`).
+    @MainActor static func listen(_ relief: MemoryRelief) -> any NSObjectProtocol {
         #if os(iOS)
-        warning = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
+        return NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { _ = relief.giveBack() }
         }
         #else
-        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: .critical, queue: .main)
         source.setEventHandler { MainActor.assumeIsolated { _ = relief.giveBack() } }
         source.activate()
-        warning = source
+        return source
         #endif
-        if let standIn {
-            watch(limit: standIn.memory) { Task { @MainActor in relief.giveBack() } }
-        }
     }
 
     @MainActor private static var started = false
@@ -58,7 +65,7 @@ public enum SystemMemory {
     }()
 
     #if os(iOS)
-    /// What the system gives the app in all, to the nearest 256 MB: the footprint and the free memory are read one after the other, and
+    /// What the system gives the app in all when first asked, to the nearest 256 MB: the footprint and the free memory are read one after the other, and
     /// the size of a tile must not change with the difference.
     private static let capacity: Int = {
         let step = 256 << 20
@@ -73,7 +80,8 @@ public enum SystemMemory {
         var footprint = 0
         /// Its highest value since the app started.
         var peak = 0
-        /// Addresses not in use, in all; the largest gap is smaller.
+        /// Addresses not in use, in all; the largest gap is smaller, so half of them is taken as the largest mapping. Unproven until a
+        /// real iPad was asked.
         var freeAddresses = 0
     }
 
@@ -93,16 +101,16 @@ public enum SystemMemory {
 
     // MARK: The stand-in's end
 
-    /// Looks at the footprint every 20 ms from a thread of its own, calls `warn` when the app enters the reserve and ends the app past
+    /// Looks at the footprint every 20 ms from a thread of its own, warns `relief` when the app enters the reserve and ends the app past
     /// `limit`, with the signal iPadOS uses: nothing is saved and no handler runs.
-    static func watch(limit: Int, warn: @escaping @Sendable () -> Void) {
+    static func watch(limit: Int, relief: MemoryRelief) {
         Thread.detachNewThread {
             var watch = MemoryWatch(limit: limit)
             while true {
                 let now = reading()
                 switch watch.look(footprint: now.footprint, peak: now.peak) {
                 case .fine: break
-                case .warn: warn()
+                case .warn: Task { @MainActor in relief.giveBack() }
                 case .end: end(at: max(now.footprint, now.peak), limit: limit)
                 }
                 Thread.sleep(forTimeInterval: 0.02)

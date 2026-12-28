@@ -8,6 +8,7 @@ import Testing
 @testable import ShellMemory
 
 let gib = 1 << 30
+let english = Locale(identifier: "en_US")
 
 @Suite struct MemoryBudgetTests {
     @Test(arguments: [8, 16, 64, 128])
@@ -30,6 +31,8 @@ let gib = 1 << 30
         #expect(mac.limit(for: .working, beside: 50 * gib) == gib, "never below 1 GiB on a Mac")
         #expect(mac.limit(for: .working, beside: .max) == gib)
         #expect(mac.limit(for: .kept, beside: -5) == 32 * gib)
+        #expect(mac.limit(for: .kept, beside: 6 * gib) == 26 * gib)
+        #expect(mac.limit(for: .opening, beside: 6 * gib) == 54 * gib)
         #expect(MemoryBudget.mac(memory: 0).limit(for: .working) == gib)
     }
 
@@ -62,11 +65,15 @@ let gib = 1 << 30
         let iPad = MemoryBudget.iPad(capacity: 3 * gib, free: gib, largestMapping: 8 * gib)
         #expect(iPad.refusal(of: "map.emd", taking: 600 << 20, for: .kept, instead: "Open a binned copy") == nil)
         let busy = try #require(iPad.refusal(of: "map.emd", taking: 1200 << 20, for: .kept, instead: "Open a binned copy"))
-        #expect(busy.message == "map.emd needs about 1.2 GB of memory, and this iPad has 640 MB for it. Close other files first, or do this: open a binned copy.")
+        #expect(busy.message(in: english) == "map.emd needs about 1.2 GB of memory, and this iPad has 640 MB for it. If other files are open, close them. Otherwise open a binned copy.")
+        #expect(busy.message(in: Locale(identifier: "de_DE")).contains("1,2 GB"))
+        #expect(busy.localizedDescription == busy.message())
         let large = try #require(iPad.refusal(of: "map.emd", taking: 9 * gib, for: .kept, instead: "Open a binned copy"))
-        #expect(large.localizedDescription == "map.emd needs about 9 GB of memory, and this iPad has 640 MB for it. Open a binned copy, or use a Mac.")
+        #expect(large.message(in: english) == "map.emd needs about 9 GB of memory, and this iPad has 640 MB for it. Open a binned copy, or use a Mac with 24 GB.")
         let mac = try #require(MemoryBudget.mac(memory: UInt64(16 * gib)).refusal(of: "map.emd", taking: 20 * gib, for: .opening, instead: "Open a binned copy"))
-        #expect(mac.message == "map.emd needs about 20 GB of memory, and this Mac has 12 GB for it. Open a binned copy, or use a Mac with more memory.")
+        #expect(mac.message(in: english) == "map.emd needs about 20 GB of memory, and this Mac has 12 GB for it. Open a binned copy, or use a Mac with 24 GB.")
+        let vast = try #require(MemoryBudget.mac(memory: UInt64(16 * gib)).refusal(of: "map.emd", taking: 3000 * gib, for: .opening, instead: "Open a binned copy"))
+        #expect(vast.message(in: english).hasSuffix("Open a binned copy: no Mac holds it whole."))
     }
 
     /// "Needs 1.2 GB, has 1.2 GB" would be no reason.
@@ -83,7 +90,7 @@ let gib = 1 << 30
         #expect(MemorySize.text(0) == "0 MB")
         #expect(MemorySize.text(512 << 20) == "512 MB")
         #expect(MemorySize.text((1 << 30) - 1, rounding: .up) == "1 GB")
-        #expect(MemorySize.text(gib * 96 / 10) == "9.6 GB")
+        #expect(MemorySize.text(gib * 96 / 10, in: english) == "9.6 GB")
         #expect(MemorySize.text(10 * gib - 1, rounding: .up) == "10 GB")
         #expect(MemorySize.text(19 * gib) == "19 GB")
     }

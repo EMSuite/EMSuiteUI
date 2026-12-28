@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import Synchronization
 import Testing
 @testable import ShellMemory
 #if canImport(Metal)
@@ -39,47 +38,66 @@ import Metal
         #expect(watch.look(footprint: 300, peak: 801) == .end, "a peak between two looks counts")
     }
 
-    @Test func theFootprintFollowsMemoryThatIsWritten() {
-        let before = SystemMemory.reading()
-        #expect(before.footprint > 0)
-        #expect(before.freeAddresses > 0)
-        let memory = UnsafeMutableRawPointer.allocate(byteCount: 256 << 20, alignment: 16384)
-        memset(memory, 1, 256 << 20)
-        let after = SystemMemory.reading()
-        memory.deallocate()
-        #expect(after.footprint - before.footprint > 200 << 20)
-        #expect(after.peak >= after.footprint - (16 << 20))
+    /// The Simulator and a Mac that plays the iPad: the budget is the stand-in's, and its free memory is measured.
+    @Test func theStandInIsAskedFirst() {
+        let budget = SystemMemory.budget(standIn: MemoryStandIn(memory: 64 * gib, addresses: 4 * gib))
+        #expect(budget.device == .iPad && budget.capacity == 64 * gib && budget.largestMapping == 4 * gib)
+        #expect(budget.free! < 64 * gib && budget.free! > 0)
+        #expect(SystemMemory.budget(standIn: nil) != budget)
     }
 
-    #if !os(iOS)   // a process of its own: not on iPadOS
-    @Test func aProcessThatTakesTooMuchIsEnded() async {
-        await #expect(processExitsWith: .signal(SIGKILL)) {
-            SystemMemory.watch(limit: SystemMemory.reading().footprint + (128 << 20)) {}
-            let memory = UnsafeMutableRawPointer.allocate(byteCount: 512 << 20, alignment: 16384)
-            memset(memory, 1, 512 << 20)
-            try await Task.sleep(for: .seconds(20))
-            print(memory.load(fromByteOffset: 1 << 20, as: UInt8.self))   // used, or a release build leaves the writing out
+    #if !os(iOS)   // each in a process of its own, which iPadOS does not allow
+    /// Memory that is written, and read once at the end: a release build leaves out writing that nobody reads.
+    nonisolated static func written(_ bytes: Int) -> UnsafeMutableRawPointer {
+        let memory = UnsafeMutableRawPointer.allocate(byteCount: bytes, alignment: 16384)
+        memset(memory, 1, bytes)
+        return memory
+    }
+
+    @Test func theFootprintFollowsMemoryThatIsWritten() async {
+        await #expect(processExitsWith: .success) {
+            let before = SystemMemory.reading()
+            let memory = Self.written(256 << 20)
+            let after = SystemMemory.reading()
+            let one = memory.load(fromByteOffset: 1 << 20, as: UInt8.self)
+            #expect(before.footprint > 0 && before.freeAddresses > 0)
+            #expect(after.footprint - before.footprint > (240 + Int(one)) << 20)
+            #expect(after.peak >= after.footprint)
         }
     }
 
-    /// The warning comes first, and a process that then gives its cache back lives on.
+    @Test func aProcessThatTakesTooMuchIsEnded() async {
+        await #expect(processExitsWith: .signal(SIGKILL)) {
+            let relief = await MemoryRelief()
+            SystemMemory.watch(limit: SystemMemory.reading().footprint + (128 << 20), relief: relief)
+            let memory = Self.written(512 << 20)
+            try await Task.sleep(for: .seconds(20))
+            print(memory.load(fromByteOffset: 1 << 20, as: UInt8.self))
+        }
+    }
+
+    /// The warning reaches the caches before the end does, and the process lives on.
     @Test func aProcessThatGivesItsCacheBackLives() async {
-        await #expect(processExitsWith: .success) {
-            let limit = SystemMemory.reading().footprint + (800 << 20)
-            let warned = Mutex(false)
-            SystemMemory.watch(limit: limit) { warned.withLock { $0 = true } }
-            var pieces: [UnsafeMutableRawPointer] = []
-            for _ in 0..<60 {
-                let piece = UnsafeMutableRawPointer.allocate(byteCount: 32 << 20, alignment: 16384)
-                memset(piece, 1, 32 << 20)
-                pieces.append(piece)
-                try await Task.sleep(for: .milliseconds(60))
-                if warned.withLock({ $0 }) {
-                    pieces.forEach { $0.deallocate() }
-                    exit(EXIT_SUCCESS)
-                }
+        await #expect(processExitsWith: .success) { @MainActor in
+            final class Pieces {
+                var all: [UnsafeMutableRawPointer] = []
             }
-            exit(EXIT_FAILURE)
+            let relief = MemoryRelief(), cache = Pieces()
+            relief.add(cache) { cache in
+                defer { cache.all = [] }
+                cache.all.forEach { $0.deallocate() }
+                return cache.all.count * (8 << 20)
+            }
+            let limit = SystemMemory.reading().footprint + (800 << 20)
+            SystemMemory.watch(limit: limit, relief: relief)
+            for _ in 0..<70 { cache.all.append(Self.written(8 << 20)) }
+            var most = 0
+            for _ in 0..<60 where !cache.all.isEmpty {
+                cache.all.append(Self.written(8 << 20))
+                most = cache.all.count
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            #expect(cache.all.isEmpty, "\(most) pieces of 8 MB and no warning")
         }
     }
 
@@ -87,10 +105,12 @@ import Metal
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
     func aProcessThatTakesTooMuchGraphicsMemoryIsEnded() async {
         await #expect(processExitsWith: .signal(SIGKILL)) {
-            SystemMemory.watch(limit: SystemMemory.reading().footprint + (128 << 20)) {}
+            let relief = await MemoryRelief()
+            SystemMemory.watch(limit: SystemMemory.reading().footprint + (128 << 20), relief: relief)
             let buffer = MTLCreateSystemDefaultDevice()?.makeBuffer(length: 512 << 20, options: .storageModeShared)
             if let buffer { memset(buffer.contents(), 1, buffer.length) }
             try await Task.sleep(for: .seconds(20))
+            print(buffer?.length ?? 0)
         }
     }
     #endif

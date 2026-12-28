@@ -1,5 +1,6 @@
 // What the app gives back when memory runs short: pictures of files in the background, tiles that can be read again. Everything
-// registered here can be made again from the file. A kept scan belongs here too: the reader goes on from the file.
+// registered here can be made again from the file. On an iPad a kept scan belongs here too, since the reader can go on from the file; not on a
+// Mac, where the system only gets slower and the person asked for the scan to stay.
 import Foundation
 
 @MainActor
@@ -32,7 +33,7 @@ public final class MemoryRelief {
         return total
     }
 
-    /// Runs `attempt`; if memory refuses it, takes the caches back and tries once more. For an open the person asked for.
+    /// Runs `attempt`; if memory refuses it, takes the caches back and tries once more. For what the person asked for.
     public func retrying<Value>(_ attempt: () throws(MemoryRefusal) -> Value) throws(MemoryRefusal) -> Value {
         do {
             return try attempt()
@@ -40,5 +41,17 @@ public final class MemoryRelief {
             guard giveBack() > 0 else { throw error }
             return try attempt()
         }
+    }
+
+    /// `ledger.open` for a scan the person opens: caches are given back before it is refused, and before a scan with Keep in memory
+    /// on is read from the file for want of free memory.
+    public func open(_ scan: ScanDemand, in ledger: MemoryLedger = .app, keeping: ScanKeeping = .byDefault, beside held: Int = 0,
+                     gpuLimit: Int = .max, gpuTileLimit: Int = .max) throws(MemoryRefusal) -> (plan: ScanPlan, claim: MemoryClaim) {
+        func attempt() throws(MemoryRefusal) -> (plan: ScanPlan, claim: MemoryClaim) {
+            try ledger.open(scan, keeping: keeping, beside: held, gpuLimit: gpuLimit, gpuTileLimit: gpuTileLimit)
+        }
+        let first = try retrying(attempt)
+        guard keeping == .asked, case .streamed(_, .aboveLimit(_, _, now: true, _)?) = first.plan, giveBack() > 0 else { return first }
+        return try attempt()
     }
 }

@@ -24,34 +24,47 @@ public final class MemoryLedger: Sendable {
         promised.withLock { read().promising($0) }
     }
 
-    /// Promises `bytes` for `use`, or refuses in words. Hold the claim as long as the memory: letting go of it ends the promise.
+    /// Promises `bytes` for `use`, or refuses in words. Hold the claim until the memory is written and then call `filled` or `end`: from
+    /// then on the system counts it.
     public func claim(_ bytes: Int, for use: MemoryUse, name: String, beside held: Int = 0, instead: String) throws(MemoryRefusal) -> MemoryClaim {
-        let refusal: MemoryRefusal? = promised.withLock { promised in
-            if let refusal = read().promising(promised).refusal(of: name, taking: bytes, for: use, beside: held, instead: instead) { return refusal }
-            promised += max(0, bytes)
-            return nil
-        }
-        if let refusal { throw refusal }
-        return MemoryClaim(bytes, in: self)
+        try promise(bytes) { $0.refusal(of: name, taking: bytes, for: use, beside: held, instead: instead) }
     }
 
-    /// Plans `scan` and promises what the plan takes in the same step. Once a kept scan is in memory, call `filled(scan.keptBytes)`
-    /// on the claim; the tiles stay promised as long as the claim lives. A refused plan is thrown.
+    /// Promises the tiles for one pass over `scan`. Claim them when the pass starts, not when the scan is opened, and call `end` once
+    /// they are written.
+    public func claimTiles(of scan: ScanDemand, rows: Int) throws(MemoryRefusal) -> MemoryClaim {
+        let bytes = scan.tileBytes(rows: rows)
+        return try promise(bytes) { $0.refusal(ofTiles: bytes, for: scan) }
+    }
+
+    /// Plans `scan` and, if it is to be kept, promises its memory in the same step: call `filled` on the claim as the scan is read. The
+    /// claim of a streamed scan is empty; each pass claims its tiles (`claimTiles`). A refused plan is thrown.
     public func open(_ scan: ScanDemand, keeping: ScanKeeping = .byDefault, beside held: Int = 0, gpuLimit: Int = .max,
                      gpuTileLimit: Int = .max) throws(MemoryRefusal) -> (plan: ScanPlan, claim: MemoryClaim) {
         let (plan, bytes) = promised.withLock { promised -> (ScanPlan, Int) in
-            let plan = read().promising(promised).plan(scan, keeping: keeping, beside: held, gpuLimit: gpuLimit, gpuTileLimit: gpuTileLimit)
-            let bytes: Int
-            switch plan {
-            case .kept(let rows, _): bytes = scan.keptBytes.addingClamped(scan.tileBytes(rows: rows))
-            case .streamed(let rows, _): bytes = scan.tileBytes(rows: rows)
-            case .refused: bytes = 0
-            }
-            promised = promised.addingClamped(bytes)
-            return (plan, bytes)
+            let budget = read().promising(promised)
+            let plan = budget.plan(scan, keeping: keeping, beside: held, gpuLimit: gpuLimit, gpuTileLimit: gpuTileLimit)
+            guard case .kept = plan, budget.free != nil else { return (plan, 0) }
+            promised += scan.keptBytes
+            return (plan, scan.keptBytes)
         }
         if case .refused(let refusal) = plan { throw refusal }
         return (plan, MemoryClaim(bytes, in: self))
+    }
+
+    /// Checks and promises in one step. A Mac has no free memory to count down, so nothing is promised there. On an iPad what passes the
+    /// check is at most what is free, so the sum cannot overflow.
+    private func promise(_ bytes: Int, unless refused: (MemoryBudget) -> MemoryRefusal?) throws(MemoryRefusal) -> MemoryClaim {
+        let bytes = max(0, bytes)
+        let (refusal, taken) = promised.withLock { promised -> (MemoryRefusal?, Int) in
+            let budget = read().promising(promised)
+            if let refusal = refused(budget) { return (refusal, 0) }
+            guard budget.free != nil else { return (nil, 0) }
+            promised += bytes
+            return (nil, bytes)
+        }
+        if let refusal { throw refusal }
+        return MemoryClaim(taken, in: self)
     }
 
     fileprivate func settle(_ bytes: Int) {
@@ -83,11 +96,4 @@ public final class MemoryClaim: Sendable {
     public func end() { filled(.max) }
 
     deinit { end() }
-}
-
-private extension Int {
-    func addingClamped(_ other: Int) -> Int {
-        let sum = addingReportingOverflow(other)
-        return sum.overflow ? .max : sum.partialValue
-    }
 }

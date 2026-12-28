@@ -43,10 +43,11 @@ func scan(_ positions: Int, _ detector: Int) -> ScanDemand {
     static let scans = [scan(12, 64), scan(64, 128), scan(128, 128), scan(128, 256), scan(256, 256), scan(512, 256), scan(1024, 256),
                         scan(256, 512), scan(256, 1024), scan(512, 2048), scan(256, 4096)]
 
-    /// Reads `scan` as the plan says: fills it if it is kept, then works through its first tiles.
+    /// Reads `scan` as the plan says: fills it if it is kept, then makes two passes with its tiles.
     static func read(_ scan: ScanDemand, keeping: ScanKeeping, on iPad: PretendIPad, ledger: MemoryLedger) async throws(MemoryRefusal) {
         let (plan, claim) = try ledger.open(scan, keeping: keeping)
         var kept = 0
+        defer { iPad.giveBack(kept) }
         let rows: Int
         switch plan {
         case .kept(let tileRows, _):
@@ -62,12 +63,13 @@ func scan(_ positions: Int, _ detector: Int) -> ScanDemand {
         case .refused(let refusal): throw refusal
         }
         for _ in 0..<2 {
+            let tiles = try ledger.claimTiles(of: scan, rows: rows)
+            await Task.yield()
             iPad.take(scan.tileBytes(rows: rows))
+            tiles.end()
             await Task.yield()
             iPad.giveBack(scan.tileBytes(rows: rows))
         }
-        claim.end()
-        iPad.giveBack(kept)
     }
 
     @Test(arguments: [1, 3, 6], [ScanKeeping.byDefault, .asked, .never])
@@ -82,7 +84,7 @@ func scan(_ positions: Int, _ detector: Int) -> ScanDemand {
                 try await Self.read(scan, keeping: keeping, on: iPad, ledger: ledger)
                 #expect(fits, "\(scan) was read")
             } catch {
-                #expect(!fits, "refused although three tiles fit: \(error.message)")
+                #expect(!fits, "refused although three tiles fit: \(error.message())")
             }
             #expect(iPad.peak <= iPad.capacity - iPad.capacity / 8, "\(scan) went into the reserve")
             #expect(ledger.budget.free == iPad.capacity - app, "everything is given back")
@@ -113,7 +115,7 @@ func scan(_ positions: Int, _ detector: Int) -> ScanDemand {
         guard case .kept = first.plan else { Issue.record("the first is kept"); return }
         let second = try ledger.open(half, keeping: .asked)
         guard case .streamed(_, let why?) = second.plan else { Issue.record("the second is streamed"); return }
-        #expect(why == "Read from the file as needed: 3 GB is more than the 768 MB this iPad can keep now.")
+        #expect(why.message(in: english) == "Read from the file as needed: 3 GB is more than the 1.5 GB this iPad can keep now.")
     }
 
     /// What a Mac does today: the tile of `FourDArray.scanTileRows`, a quarter by default, whatever the GPU holds when asked.
@@ -136,21 +138,44 @@ func scan(_ positions: Int, _ detector: Int) -> ScanDemand {
         let iPad = MemoryBudget.iPad(capacity: 6 * gib, free: 6 * gib, largestMapping: 8 * gib)
         func why(_ plan: ScanPlan) -> String? {
             guard case .streamed(_, let why) = plan else { return nil }
-            return why
+            return why?.message(in: english)
         }
-        #expect(why(iPad.plan(scan(128, 256))) == "Read from the file as needed: 2 GB is more than the 1.5 GB kept by default. Turn on Keep in memory to hold it anyway.")
+        #expect(why(iPad.plan(scan(128, 256))) == "Read from the file as needed: it takes 2 GB. "
+            + "By default this iPad keeps 1.5 GB of scans in memory. Turn on Keep in memory to hold it anyway.")
         #expect(iPad.plan(scan(128, 256), keeping: .asked) == .kept(tileRows: 8, tight: false))
         for keeping in [ScanKeeping.byDefault, .asked] {
-            #expect(why(iPad.plan(scan(256, 256), keeping: keeping)) == "Read from the file as needed: 8 GB is more than the 3 GB this iPad can keep now.")
+            #expect(why(iPad.plan(scan(256, 256), keeping: keeping)) == "Read from the file as needed: 8 GB is more than the 3 GB this iPad can keep.")
         }
+        #expect(why(iPad.plan(scan(128, 256), keeping: .asked, beside: 5 * gib / 2)) == "Read from the file as needed: 2 GB is more than the 512 MB this iPad can keep.")
+        #expect(why(MemoryBudget.mac(memory: UInt64(64 * gib)).plan(scan(256, 256), beside: 16 * gib)) == "Read from the file as needed: it takes 8 GB. "
+            + "By default this Mac keeps 16 GB of scans in memory, and other scans take 16 GB of it. Turn on Keep in memory to hold it anyway.")
     }
 
     @Test func aFullIPadAsksToCloseFiles() {
         let large = scan(256, 1024)   // a row of 1 GB
         let full = MemoryBudget.iPad(capacity: 6 * gib, free: 2 * gib, largestMapping: 8 * gib)
         guard case .refused(let refusal) = full.plan(large) else { Issue.record("three rows of 1 GB do not fit into 1.25 GB"); return }
-        #expect(refusal.message == "scan.dm4 needs about 3 GB of memory, and this iPad has 1.2 GB for it. "
-            + "Close other files first, or do this: open a copy with a binned or cropped detector.")
+        #expect(refusal.message(in: english) == "scan.dm4 needs about 3 GB of memory, and this iPad has 1.2 GB for it. "
+            + "If other files are open, close them. Otherwise open a copy with a binned or cropped detector.")
+    }
+
+    @Test func scansReadFromTheFileTakeNothingWhileTheyRest() throws {
+        let ledger = PretendIPad(capacity: 6 * gib, app: 200 << 20).ledger
+        let before = ledger.budget
+        let open = try (0..<10).map { _ in try ledger.open(scan(256, 256), keeping: .never) }
+        #expect(ledger.budget == before)
+        withExtendedLifetime(open) {}
+        let pass = try ledger.claimTiles(of: scan(256, 256), rows: 4)
+        #expect(ledger.budget.free == before.free! - (768 << 20))
+        pass.end()
+    }
+
+    /// A size from a broken header must not stop the ledger of a Mac, which refuses no scan.
+    @Test func aBrokenSizeDoesNotStopTheNextClaimOnAMac() throws {
+        let ledger = MemoryLedger { .mac(memory: UInt64(64 * gib)) }
+        let broken = try ledger.open(ScanDemand(name: "broken.h5", keptBytes: .max, rows: 4, bytesPerRow: .max), keeping: .asked)
+        let next = try ledger.claim(1, for: .kept, name: "a", instead: "Bin")
+        withExtendedLifetime((broken, next)) {}
     }
 
     @Test func aSizeBeyondCountingIsRefused() {

@@ -6,6 +6,9 @@
 import Foundation
 import Testing
 @testable import ShellMemory
+#if os(iOS)
+import UIKit
+#endif
 
 @Suite struct MemoryLedgerTests {
     @Test func aPromiseCountsUntilTheMemoryIsInUse() throws {
@@ -57,7 +60,7 @@ import Testing
         }
     }
 
-    @Test func aWarningBringsCachesBack() {
+    @Test func everyLivingCacheIsGivenBackOnce() {
         let iPad = PretendIPad(capacity: gib, app: 0)
         let relief = MemoryRelief()
         let cache = Cache(300 << 20, on: iPad)
@@ -72,6 +75,32 @@ import Testing
         #expect(cache.bytes == 0)
         #expect(relief.giveBack() == 0)
     }
+
+    /// Keep in memory is on, and only a cache is in the way.
+    @Test func aCacheMakesRoomForAScanToKeep() throws {
+        let iPad = PretendIPad(capacity: 6 * gib, app: 0)
+        let relief = MemoryRelief()
+        let cache = Cache(4 * gib, on: iPad)
+        relief.add(cache) { $0.empty() }
+        let small = scan(128, 256)
+        guard case .streamed = try relief.open(small, in: iPad.ledger, keeping: .byDefault).plan else { Issue.record("not worth a cache"); return }
+        #expect(cache.bytes > 0)
+        guard case .kept = try relief.open(small, in: iPad.ledger, keeping: .asked).plan else { Issue.record("kept once the cache is gone"); return }
+        #expect(cache.bytes == 0)
+    }
+
+    #if os(iOS)
+    @Test func aWarningOfTheSystemBringsCachesBack() {
+        let iPad = PretendIPad(capacity: gib, app: 0)
+        let relief = MemoryRelief()
+        let cache = Cache(300 << 20, on: iPad)
+        relief.add(cache) { $0.empty() }
+        let listening = SystemMemory.listen(relief)
+        NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+        #expect(cache.bytes == 0)
+        NotificationCenter.default.removeObserver(listening)
+    }
+    #endif
 
     @Test func aRefusedOpenTakesTheCachesBackAndTriesAgain() throws {
         let iPad = PretendIPad(capacity: gib, app: 0)
