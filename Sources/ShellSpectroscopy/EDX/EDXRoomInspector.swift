@@ -62,7 +62,7 @@ private struct EDXMapsSection: View {
                     }
                     .pickerStyle(.menu).labelsHidden().fixedSize()
                     .disabled(session.mapMode == .net)
-                    .help("A display kernel on the wt%, at% and Thickness maps, on by default. The readout, the exports and the results use the raw values; a filtered tile says so. Net maps are never filtered.")
+                    .help("For the wt%, at% and Thickness maps, on by default: each pixel's picture is made from the counts of its neighbourhood. The readout, the exports and the results use the raw values; a filtered tile says so. Net maps are never filtered.")
                     .accessibilityIdentifier("edx.mapFilter")
                 }
                 status

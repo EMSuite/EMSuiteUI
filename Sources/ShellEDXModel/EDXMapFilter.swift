@@ -1,8 +1,8 @@
 // The display filter of the quantified maps (wt%, at%, thickness), the kernel mac4DSTEM's Filter row offers: a 3 × 3 average (the default) or a
-// Gaussian of σ 1 px, from ImagoKit's `SeparableFilters`. It is applied to the values a tile DRAWS, never to the numbers: the status-line readout, the
-// exports and the results use the raw values. A pixel the kit could not make (NaN) is skipped by the kernel (the average of its finite neighbours is
-// taken, normalised by the finite weights) and stays NaN itself, drawn as the scale's bottom. The colour scale of a filtered map is a display range, the
-// 1st to the 99th percentile of the raw map.
+// Gaussian of σ 1 px, from ImagoKit's `SeparableFilters`. It is applied for the picture a tile DRAWS, never to the numbers: the status-line readout, the
+// exports and the results use the raw values. It pools the net counts, and the composition is made from those (`EDXDrawnComposition`). A missing value
+// (NaN) is skipped by the kernel (the average of its finite neighbours is taken, normalised by the finite weights) and stays NaN itself, drawn as the
+// scale's bottom. The colour scale of a filtered map is a display range, the 1st to the 99th percentile of the drawn map.
 import Foundation
 import ImagoFilters
 import os
@@ -22,6 +22,15 @@ package nonisolated enum EDXMapFilter: String, CaseIterable, Identifiable, Senda
 
     /// The kernel as a tile's tag names it.
     package var isOn: Bool { self != .off }
+
+    /// How many pixels' counts the kernel's weighted mean stands for: one over the sum of its squared weights (4πσ² for the Gaussian).
+    var pooledPixels: Double {
+        switch self {
+        case .off: 1
+        case .mean3x3: 9
+        case .gaussian1px: 4 * .pi
+        }
+    }
 
     /// `values` (row-major, `width` × `height`) through the kernel; unchanged when off or when the shape is wrong.
     package func apply(_ values: [Double], width: Int, height: Int) -> [Double] {
@@ -51,16 +60,16 @@ package nonisolated enum EDXMapFilter: String, CaseIterable, Identifiable, Senda
     }
 }
 
-/// The display-filtered values of each map tile and the percentile window of its raw values, made once per tile picture (MacEMUI#158).
+/// The display-filtered values of each map tile and their percentile window, made once per tile picture (MacEMUI#158).
 /// A tile's picture is made again on every contrast or gamma tick, and the filter and the percentile sort ran again each time (twice a
 /// map for a colour mix) though neither depends on the window. Kept by the session, one entry per map symbol: a newer version or another
 /// filter replaces it, so what is held is at most one filtered copy of each shown map. Safe from any thread (the pictures are made off
 /// the main actor); the work runs outside the lock, so two tiles never wait on each other's filter.
 package nonisolated final class EDXFilteredMaps: Sendable {
     package struct Result: Sendable, Equatable {
-        /// The values through the filter (the values themselves with the filter off).
+        /// The values the tile draws: a composition from the pooled counts, else the values through the filter.
         package var values: [Double]
-        /// The 1st to 99th percentile of the raw values, with the filter on; nil with it off or with no span.
+        /// The 1st to 99th percentile of the drawn values, with the filter on; nil with it off or with no span.
         package var displayRange: ClosedRange<Double>?
 
         package init(values: [Double], displayRange: ClosedRange<Double>?) { self.values = values; self.displayRange = displayRange }
@@ -81,15 +90,22 @@ package nonisolated final class EDXFilteredMaps: Sendable {
     /// How many times a result was made rather than found (tests).
     package var computeCount: Int { computed.withLock { $0 } }
 
-    /// The filtered values and window of map `symbol` at `version`, made from `values` only when this symbol, version and filter were
-    /// not asked before. With the filter off nothing is kept: the values are drawn as they are.
-    package func result(symbol: String, version: Int, filter: EDXMapFilter, values: [Double], width: Int, height: Int) -> Result {
-        guard filter.isOn else { return Result(values: values, displayRange: nil) }
+    /// What a tile draws, made afresh. `drawing`: a composition tile's, whose picture comes from the counts and not from `values`.
+    package static func make(filter: EDXMapFilter, values: [Double], width: Int, height: Int, drawing: EDXTileDrawing? = nil) -> Result {
+        let drawn = drawing?.values(filter) ?? filter.apply(values, width: width, height: height)
+        return Result(values: drawn, displayRange: filter.isOn ? EDXMapFilter.displayRange(of: drawn) : nil)
+    }
+
+    /// The drawn values and window of map `symbol` at `version`, made only when this symbol, version and filter were not asked before.
+    /// With the filter off nothing is kept here: there is no window to find, and a composition keeps its own maps.
+    package func result(symbol: String, version: Int, filter: EDXMapFilter, values: [Double], width: Int, height: Int,
+                        drawing: EDXTileDrawing? = nil) -> Result {
+        guard filter.isOn else { return Self.make(filter: filter, values: values, width: width, height: height, drawing: drawing) }
         if let hit = entries.withLock({ entries -> Result? in
             guard let e = entries[symbol], e.version == version, e.filter == filter, e.count == values.count else { return nil }
             return e.result
         }) { return hit }
-        let result = Result(values: filter.apply(values, width: width, height: height), displayRange: EDXMapFilter.displayRange(of: values))
+        let result = Self.make(filter: filter, values: values, width: width, height: height, drawing: drawing)
         computed.withLock { $0 += 1 }
         entries.withLock { $0[symbol] = Entry(version: version, filter: filter, count: values.count, result: result) }
         return result

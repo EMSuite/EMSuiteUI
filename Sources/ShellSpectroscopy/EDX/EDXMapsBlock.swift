@@ -217,7 +217,7 @@ struct EDXMapTileHost: View {
         case .map(let tile):
             let coloring = appearance.coloring(for: tile.symbol, default: EDXRegionBridge.defaultColoring(tile.symbol)), stored = appearance.adjustments[tile.symbol]
             let values = tile.values, width = tile.width, height = tile.height, top = tile.maxValue, filter = Self.filter(of: tile, chosen)
-            let symbol = tile.symbol, version = tile.version
+            let symbol = tile.symbol, version = tile.version, drawing = tile.drawing
             return Spec(title: tile.symbol, detail: tile.line.replacingOccurrences(of: tile.symbol + " ", with: ""),
                         valueText: { [symbol = tile.symbol, unit = tile.mode.unit] x, y in
                             let i = y * width + x
@@ -225,9 +225,9 @@ struct EDXMapTileHost: View {
                         },
                         raster: { @Sendable in
                             let d = EDXTileDisplay.make(values: values, width: width, height: height, top: top, filter: filter, stored: stored,
-                                                       memo: memo.map { (maps: $0, symbol: symbol, version: version) })
+                                                       drawing: drawing, memo: memo.map { (maps: $0, symbol: symbol, version: version) })
                             // A missing pixel is the scale's bottom: no width, no hatching.
-                            return MapRaster.rgba(values: d.values, coloring: coloring, upper: top > 0 ? top : nil, adjustment: d.adjustment)
+                            return MapRaster.rgba(values: d.values, coloring: coloring, upper: d.upper > 0 ? d.upper : nil, adjustment: d.adjustment)
                         },
                         pictureKey: "\(tile.symbol)-\(tile.version)-\(coloring.hashValue)-\(stored.hashValue)-\(filter.rawValue)", filtered: filter.isOn)
         case .mix(let members):
@@ -235,11 +235,11 @@ struct EDXMapTileHost: View {
                 if let tile = member.tile {
                     let color = appearance.coloring(for: tile.symbol, default: EDXRegionBridge.defaultColoring(tile.symbol)).endColor, stored = appearance.adjustments[tile.symbol]
                     let values = tile.values, width = tile.width, height = tile.height, top = tile.maxValue, filter = Self.filter(of: tile, chosen)
-                    let symbol = tile.symbol, version = tile.version
+                    let symbol = tile.symbol, version = tile.version, drawing = tile.drawing
                     return ({ @Sendable in
                         let d = EDXTileDisplay.make(values: values, width: width, height: height, top: top, filter: filter, stored: stored,
-                                                   memo: memo.map { (maps: $0, symbol: symbol, version: version) })
-                        return MapRaster.MixLayer(values: d.values, color: color, upper: top > 0 ? top : nil, adjustment: d.adjustment)
+                                                   drawing: drawing, memo: memo.map { (maps: $0, symbol: symbol, version: version) })
+                        return MapRaster.MixLayer(values: d.values, color: color, upper: d.upper > 0 ? d.upper : nil, adjustment: d.adjustment)
                     }, "\(member.id)-\(color.hashValue)-\(stored.hashValue)-\(filter.rawValue)")
                 }
                 // The scan image is a grey layer under the colours: its finite range shifted to start at 0.
@@ -259,8 +259,9 @@ struct EDXMapTileHost: View {
     }
 }
 
-/// What a numeric tile draws, from its raw values (pure, made off the main actor): the values through the display filter, the scale's top (the raw map's
-/// maximum, so the filter never rescales a map), and the contrast window: the stored one, else the filtered map's default, the 1st to 99th percentile of the raw map.
+/// What a numeric tile draws (pure, made off the main actor): the values through the display filter, for a composition tile the composition of the pooled
+/// counts (`EDXDrawnComposition`); the scale's top (the raw map's maximum, so the filter does not rescale a map, or the drawn one's where that is larger);
+/// and the contrast window: the stored one, else the filtered map's default, the 1st to 99th percentile of what is drawn.
 nonisolated struct EDXTileDisplay {
     var values: [Double]
     var upper: Double
@@ -271,13 +272,15 @@ nonisolated struct EDXTileDisplay {
     /// The tile a session's map draws. `memo` (the session's `filteredMaps`, the map's symbol and version) keeps the filtered values and the
     /// percentile window between pictures, so a contrast or gamma tick only recolours (MacEMUI#158); nil makes them afresh.
     static func make(values: [Double], width: Int, height: Int, top: Double, filter: EDXMapFilter, stored: MapAdjustment?,
-                     memo: (maps: EDXFilteredMaps, symbol: String, version: Int)? = nil) -> EDXTileDisplay {
-        let filtered = memo.map { $0.maps.result(symbol: $0.symbol, version: $0.version, filter: filter, values: values, width: width, height: height) }
-            ?? EDXFilteredMaps.Result(values: filter.apply(values, width: width, height: height),
-                                      displayRange: filter.isOn ? EDXMapFilter.displayRange(of: values) : nil)
+                     drawing: EDXTileDrawing? = nil, memo: (maps: EDXFilteredMaps, symbol: String, version: Int)? = nil) -> EDXTileDisplay {
+        let drawn = memo.map {
+            $0.maps.result(symbol: $0.symbol, version: $0.version, filter: filter, values: values, width: width, height: height, drawing: drawing)
+        } ?? EDXFilteredMaps.make(filter: filter, values: values, width: width, height: height, drawing: drawing)
+        // A drawn pixel can be above every raw one: where one element was seen alone the raw map has no value.
+        let upper = drawing == nil ? top : drawn.values.reduce(top) { $1.isFinite ? max($0, $1) : $0 }
         var fallback = MapAdjustment()
-        if filter.isOn, top > 0, let range = filtered.displayRange { fallback = MapAdjustment(low: range.lowerBound / top, high: range.upperBound / top) }
-        return EDXTileDisplay(values: filtered.values, upper: top, adjustment: stored ?? fallback, fallback: fallback)
+        if filter.isOn, upper > 0, let range = drawn.displayRange { fallback = MapAdjustment(low: range.lowerBound / upper, high: range.upperBound / upper) }
+        return EDXTileDisplay(values: drawn.values, upper: upper, adjustment: stored ?? fallback, fallback: fallback)
     }
 
     /// The scan image's finite range shifted to start at 0, and the span (the full scale).
@@ -359,11 +362,11 @@ private struct EDXMapPopover: View {
             }.value
         case .map(let tile):
             let values = tile.values, (w, h, top) = (tile.width, tile.height, tile.maxValue), filter = EDXMapTileHost.filter(of: tile, chosen)
-            let (symbol, version) = (tile.symbol, tile.version)
+            let (symbol, version, drawing) = (tile.symbol, tile.version, tile.drawing)
             return await Task.detached(priority: .userInitiated) {
                 let d = EDXTileDisplay.make(values: values, width: w, height: h, top: top, filter: filter, stored: nil,
-                                            memo: memo.map { (maps: $0, symbol: symbol, version: version) })
-                return make(values: d.values, top: top, fallback: d.fallback, title: filter.isOn ? "Histogram · filtered, \(filter.title)" : "Histogram")
+                                            drawing: drawing, memo: memo.map { (maps: $0, symbol: symbol, version: version) })
+                return make(values: d.values, top: d.upper, fallback: d.fallback, title: filter.isOn ? "Histogram · filtered, \(filter.title)" : "Histogram")
             }.value
         }
     }

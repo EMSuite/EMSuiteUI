@@ -45,9 +45,9 @@ extension EDXRoomState {
         for tile in session.shownTiles {
             let d = EDXTileDisplay.make(values: tile.values, width: tile.width, height: tile.height, top: tile.maxValue,
                                         filter: EDXMapTileHost.filter(of: tile, mapFilter), stored: nil,
-                                        memo: (maps: memo, symbol: tile.symbol, version: tile.version))
+                                        drawing: tile.drawing, memo: (maps: memo, symbol: tile.symbol, version: tile.version))
             out.append(EDXMapDisplay(id: tile.symbol, title: tile.line, unit: tile.mode.unit, isReference: false, values: d.values,
-                                     top: tile.maxValue, defaultColoring: EDXRegionBridge.defaultColoring(tile.symbol), fallback: d.fallback))
+                                     top: d.upper, defaultColoring: EDXRegionBridge.defaultColoring(tile.symbol), fallback: d.fallback))
         }
         return out
     }
