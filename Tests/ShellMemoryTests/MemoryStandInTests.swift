@@ -67,6 +67,24 @@ import Metal
         }
     }
 
+    /// The footprint must fall, or the second try after giving caches back sees no more memory than the first.
+    @Test func whatIsGivenBackLeavesTheFootprint() async {
+        await #expect(processExitsWith: .success) { @MainActor in
+            final class Cache {
+                var numbers = [Float](repeating: 1, count: 125_000_000)
+            }
+            let cache = Cache(), relief = MemoryRelief()
+            relief.add(cache) { cache in
+                defer { cache.numbers = [] }
+                return cache.numbers.count * 4
+            }
+            let full = SystemMemory.reading().footprint
+            #expect(full > 450_000_000)
+            #expect(relief.giveBack() == 500_000_000)
+            #expect(SystemMemory.reading().footprint < full - 400_000_000)
+        }
+    }
+
     /// Started as an app starts it. That the launch argument reaches `start` in a debug build is seen in a run on the Simulator.
     @Test func aProcessThatTakesTooMuchIsEnded() async {
         await #expect(processExitsWith: .signal(SIGKILL)) {

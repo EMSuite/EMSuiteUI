@@ -11,7 +11,7 @@ public struct ScanDemand: Equatable, Sendable {
     public var rows: Int
     /// What one row of the scan takes while it is read: before binning, in the type the tile is read into.
     public var bytesPerRow: Int
-    /// Tiles in memory at once: the one in work, the next, and a copy.
+    /// Tiles in memory at once: the one in work, the next, and a copy of one. A scan of a single tile has no next.
     public var tilesAtOnce: Int
 
     public init(name: String, keptBytes: Int, rows: Int, bytesPerRow: Int, tilesAtOnce: Int = 3) {
@@ -26,7 +26,8 @@ public struct ScanDemand: Equatable, Sendable {
     func tileBytes(rows: Int) -> Int {
         let tile = max(1, rows).multipliedReportingOverflow(by: max(0, bytesPerRow))
         guard !tile.overflow else { return .max }
-        let all = tile.partialValue.multipliedReportingOverflow(by: max(1, tilesAtOnce))
+        let tilesInScan = (max(1, self.rows) - 1) / max(1, rows) + 1
+        let all = tile.partialValue.multipliedReportingOverflow(by: min(max(1, tilesAtOnce) - 1, tilesInScan) + 1)
         return all.overflow ? .max : all.partialValue
     }
 }

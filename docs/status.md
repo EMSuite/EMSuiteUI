@@ -90,7 +90,7 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   (DiffractoKit's `editingLattice`; the tied ones follow, a change of Laue class is refused), an edit marking the phase
   edited, and Reset to Source reading its source again.
 - Memory (`ShellMemory`, unreleased, used by no app yet): how much a scan, a spectrum image or a calculation may take on this device.
-  `MemoryBudget` answers in bytes, which the app hands to a kit as a plain limit: on a Mac the shares of its memory both apps used
+  `MemoryBudget` answers in bytes, which the app claims in the ledger and hands to a kit as a plain limit: on a Mac the shares of its memory both apps used
   before, on an iPad the same shares of what the system gives the app, less an eighth in reserve. `plan(_:)` says for a 4D scan: kept, read
   from the file in tiles, or refused in words. `MemoryLedger` counts what is promised but not yet taken, so that two files opened
   together do not pass the limit; `MemoryRelief` gives caches back when the system warns. For tests a debug build takes

@@ -24,16 +24,13 @@ public final class MemoryLedger: Sendable {
         promised.withLock { read().promising($0) }
     }
 
-    /// Promises `bytes` for `use`, or refuses in words. Memory that stays taken: call `filled` or `end` once it is written, from then on the
-    /// system counts it. A calculation or a read that frees memory and takes it again: hold the claim until it is over, without `filled`,
-    /// or somebody else is given the space in between.
+    /// Promises `bytes` for `use`, or refuses in words. How to use the claim: `MemoryClaim`.
     public func claim(_ bytes: Int, for use: MemoryUse, name: String, beside held: Int = 0, instead: String) throws(MemoryRefusal) -> MemoryClaim {
         try promise(bytes) { $0.refusal(of: name, taking: bytes, for: use, beside: held, instead: instead) }
     }
 
-    /// Promises the tiles for one pass over `scan`. Claim them when the pass starts, not when the scan is opened, and hold the claim until
-    /// the pass is over, without calling `filled`: a pass frees one tile before it takes the next, and nobody else may take that space.
-    /// While it runs its tiles count twice, as promised and as taken, which can only refuse more.
+    /// Promises the tiles for one pass over `scan`. Claim them when the pass starts, not when the scan is opened: an open scan at rest
+    /// holds no tiles.
     public func claimTiles(of scan: ScanDemand, rows: Int) throws(MemoryRefusal) -> MemoryClaim {
         let bytes = scan.tileBytes(rows: rows)
         return try promise(bytes) { $0.refusal(ofTiles: bytes, for: scan) }
@@ -71,33 +68,51 @@ public final class MemoryLedger: Sendable {
         return MemoryClaim(taken, in: self)
     }
 
-    fileprivate func settle(_ bytes: Int) {
-        promised.withLock { $0 = max(0, $0 - bytes) }
+    /// Changes the sum by what one claim changed.
+    fileprivate func add(_ bytes: Int) {
+        promised.withLock { $0 += bytes }
     }
 }
 
-/// Memory promised to one reader. Ends with its last reference.
+/// Memory promised to one reader or calculation. A byte is counted once, by the ledger while it is promised and by the system while it is
+/// taken, if the holder says when it changes hands:
+///   `filled` after memory was written,
+///   `freeing` before memory is freed that will be taken again, a tile or a buffer between two stages: its place stays reserved,
+///   `end` when nothing more will be taken. The last reference to the claim ends it too.
+/// Who forgets `filled` is counted twice, which only refuses others too early. Who forgets `freeing` may lose the place to somebody else.
 public final class MemoryClaim: Sendable {
     private let ledger: MemoryLedger
-    private let open: Mutex<Int>
+    /// `size`: all that was claimed. `open`: the part of it that is not taken at the moment.
+    private let state: Mutex<(size: Int, open: Int)>
 
     fileprivate init(_ bytes: Int, in ledger: MemoryLedger) {
         self.ledger = ledger
-        open = Mutex(max(0, bytes))
+        state = Mutex((bytes, bytes))
     }
 
-    /// `bytes` of the promise are now in memory to stay: written, not only allocated, because the system counts a page when it is first written.
+    /// `bytes` of the claim are now in memory: written, not only allocated, because the system counts a page when it is first written.
     public func filled(_ bytes: Int) {
-        let settled = open.withLock { open in
-            let settled = min(open, max(0, bytes))
-            open -= settled
-            return settled
-        }
-        ledger.settle(settled)
+        change { $0.open -= min($0.open, max(0, bytes)) }
     }
 
-    /// Ends the promise: everything is in memory, or nothing more will be.
-    public func end() { filled(.max) }
+    /// `bytes` of the claim are about to be freed and will be taken again.
+    public func freeing(_ bytes: Int) {
+        change { $0.open += min($0.size - $0.open, max(0, bytes)) }
+    }
+
+    /// Nothing more will be taken.
+    public func end() {
+        change { $0 = (0, 0) }
+    }
 
     deinit { end() }
+
+    /// The claim's part and the ledger's sum change in one step.
+    private func change(_ body: (inout (size: Int, open: Int)) -> Void) {
+        state.withLock { state in
+            let before = state.open
+            body(&state)
+            ledger.add(state.open - before)
+        }
+    }
 }

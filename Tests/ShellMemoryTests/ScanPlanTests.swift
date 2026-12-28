@@ -64,14 +64,17 @@ func scan(_ positions: Int, _ detector: Int) -> ScanDemand {
         }
         for _ in 0..<2 {
             let tiles = try ledger.claimTiles(of: scan, rows: rows)
-            let tile = scan.tileBytes(rows: rows) / scan.tilesAtOnce
-            for _ in 0..<scan.tilesAtOnce { iPad.take(tile) }
+            let tile = rows * scan.bytesPerRow, count = scan.tileBytes(rows: rows) / tile
+            iPad.take(tile * count)
+            tiles.filled(tile * count)
             for _ in 0..<4 {   // one tile goes, the next comes
+                tiles.freeing(tile)
                 iPad.giveBack(tile)
                 await Task.yield()
                 iPad.take(tile)
+                tiles.filled(tile)
             }
-            iPad.giveBack(tile * scan.tilesAtOnce)
+            iPad.giveBack(tile * count)
             tiles.end()
         }
     }
@@ -119,7 +122,8 @@ func scan(_ positions: Int, _ detector: Int) -> ScanDemand {
         guard case .kept = first.plan else { Issue.record("the first is kept"); return }
         let second = try ledger.open(half, keeping: .asked)
         guard case .streamed(_, let why?) = second.plan else { Issue.record("the second is streamed"); return }
-        #expect(why.message(in: english) == "Read from the file as needed: 3 GB is more than the 1.5 GB this iPad can keep now.")
+        #expect(why.message(in: english) == "Read from the file as needed: 3 GB is more than the 1.7 GB this iPad can keep now.",
+                "6 GB less 3 for the first, 0.75 in reserve and two tiles of 0.25")
     }
 
     /// What a Mac does today: the tile of `FourDArray.scanTileRows`, a quarter by default, whatever the GPU holds when asked.
@@ -187,18 +191,42 @@ func scan(_ positions: Int, _ detector: Int) -> ScanDemand {
     }
 
     /// A calculation that frees memory between two stages keeps its claim, and the space stays its own.
-    @Test func aCalculationKeepsItsPlaceUntilItIsOver() throws {
-        let iPad = PretendIPad(capacity: 6 * gib, app: 200 << 20)
+    /// It takes its whole half, and still gets the tiles to read the scan it works on.
+    @Test(arguments: [1, 3, 6])
+    func aCalculationKeepsItsPlaceAndGetsItsTiles(gigabytes: Int) throws {
+        let iPad = PretendIPad(capacity: gigabytes * gib, app: 100 << 20)
         let ledger = iPad.ledger
-        let calculation = try ledger.claim(2 * gib, for: .working, name: "The ptychography", instead: "Bin")
-        iPad.take(2 * gib)
-        iPad.giveBack(3 * gib / 2)
-        let rest = ledger.budget.limit(for: .kept)
-        try ledger.claim(rest, for: .kept, name: "a", instead: "Bin").end()
+        let half = ledger.budget.limit(for: .working)
+        #expect(half == gigabytes * gib / 2)
+        let calculation = try ledger.claim(half, for: .working, name: "The ptychography", instead: "Bin")
+        iPad.take(half)
+        calculation.filled(half)
+
+        let row = ledger.budget.tileLimit
+        let tiles = try ledger.claimTiles(of: ScanDemand(name: "a", keptBytes: 100 * row, rows: 50, bytesPerRow: row), rows: 1)
+        iPad.take(3 * row)
+        tiles.filled(3 * row)
+
+        calculation.freeing(half / 4 * 3)
+        iPad.giveBack(half / 4 * 3)
+        let rest = ledger.budget.spendable!
+        #expect(abs(rest - (gigabytes * gib / 4 - (100 << 20))) < 100, "an eighth went to the tiles, and the freed part is not offered")
         iPad.take(rest)
-        iPad.take(3 * gib / 2)
+        iPad.take(half / 4 * 3)
+        calculation.filled(half / 4 * 3)
         #expect(iPad.peak <= iPad.capacity - iPad.capacity / 8)
         calculation.end()
+        tiles.end()
+        #expect(ledger.budget.free == iPad.capacity / 8)
+    }
+
+    /// One row of 1 GB: there is no next tile to hold.
+    @Test func aLineScanIsNotChargedForTilesItDoesNotHave() {
+        let line = ScanDemand(name: "line.dm4", keptBytes: gib / 2, rows: 1, bytesPerRow: gib)
+        #expect(line.tileBytes(rows: 1) == 2 * gib)
+        #expect(scan(64, 256).tileBytes(rows: 32) == 3 * 32 * 64 * 256 * 256 * 4)
+        guard case .refused = MemoryBudget.iPad(capacity: 3 * gib, free: 5 * gib / 2, largestMapping: gib).plan(line) else { return }
+        Issue.record("two tiles of 1 GB fit into 2.1 GB")
     }
 
     /// Two passes of three tiles each are down to one tile for a moment: that space stays theirs.
@@ -207,7 +235,12 @@ func scan(_ positions: Int, _ detector: Int) -> ScanDemand {
         let ledger = iPad.ledger
         let one = scan(256, 256)
         let passes = try (0..<2).map { _ in try ledger.claimTiles(of: one, rows: 4) }
-        iPad.take(2 * one.tileBytes(rows: 1))
+        iPad.take(2 * one.tileBytes(rows: 4))
+        for pass in passes {   // each goes from three tiles to one
+            pass.filled(one.tileBytes(rows: 4))
+            pass.freeing(2 * 4 * one.bytesPerRow)
+            iPad.giveBack(2 * 4 * one.bytesPerRow)
+        }
         var others: [MemoryClaim] = []
         for use in [MemoryUse.kept, .working] {
             let bytes = ledger.budget.limit(for: use)
@@ -215,7 +248,7 @@ func scan(_ positions: Int, _ detector: Int) -> ScanDemand {
             iPad.take(bytes)
             others.last?.end()
         }
-        iPad.take(2 * one.tileBytes(rows: 4) - 2 * one.tileBytes(rows: 1))
+        iPad.take(2 * 2 * 4 * one.bytesPerRow)
         #expect(iPad.peak <= iPad.capacity - iPad.capacity / 8)
         withExtendedLifetime(passes) {}
     }

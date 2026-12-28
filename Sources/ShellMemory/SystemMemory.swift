@@ -102,6 +102,10 @@ public enum SystemMemory {
                        freeAddresses: max(0, addresses - Int(clamping: info.virtual_size)))
     }
 
+    /// Hands freed memory back to the system and returns its bytes. The allocator keeps large freed blocks for the next request, and they go
+    /// on counting: measured on a Mac, a freed array of 500 MB kept a footprint of 501 MB (4DSTEM Studio, `MemoryGivenBackTests`).
+    static func releaseFreed() -> Int { Int(malloc_zone_pressure_relief(nil, 0)) }
+
     // MARK: The stand-in's end
 
     /// Looks at the footprint every 20 ms from a thread of its own, warns `relief` when the app enters the reserve and ends the app past

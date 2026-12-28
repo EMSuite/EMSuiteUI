@@ -23,7 +23,19 @@ import UIKit
         claim.end()
         claim.end()
         claim.filled(gib)
-        #expect(ledger.budget.free == 4 * gib, "ending twice gives nothing back twice")
+        claim.freeing(gib)
+        #expect(ledger.budget.free == 4 * gib, "after its end a claim changes nothing")
+    }
+
+    @Test func aClaimNeverPromisesMoreThanItsSize() throws {
+        let ledger = PretendIPad(capacity: 6 * gib, app: 0).ledger
+        let claim = try ledger.claim(gib, for: .kept, name: "a", instead: "Bin")
+        claim.freeing(.max)
+        #expect(ledger.budget.free == 5 * gib)
+        claim.filled(.max)
+        #expect(ledger.budget.free == 6 * gib)
+        claim.freeing(gib / 2)
+        #expect(ledger.budget.free == 6 * gib - gib / 2)
     }
 
     @Test func aClaimLetGoIsGivenBack() throws {
@@ -128,10 +140,9 @@ import UIKit
         let relief = MemoryRelief()
         let cache = Cache(300 << 20, on: iPad)
         relief.add(cache) { $0.empty() }
-        let listening = SystemMemory.listen(relief)
+        SystemMemory.start(relief: relief, standIn: nil)
         NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
         #expect(cache.bytes == 0)
-        NotificationCenter.default.removeObserver(listening)
     }
     #endif
 

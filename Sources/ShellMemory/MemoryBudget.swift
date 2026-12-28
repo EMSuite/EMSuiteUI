@@ -78,7 +78,8 @@ public struct MemoryBudget: Equatable, Sendable {
     public var tileLimit: Int { max(1, capacity / 24) }
 
     /// The bytes `use` may take, with `held` bytes of the same share already taken (the scans other windows keep, what an
-    /// earlier stage of a calculation still holds). This is the number to give a kit.
+    /// earlier stage of a calculation still holds). The number to give a kit, once it was claimed in the ledger: two kits that only
+    /// ask would each be given the same free memory.
     public func limit(for use: MemoryUse, beside held: Int = 0) -> Int {
         let held = min(max(0, held), capacity)
         let share: Int
