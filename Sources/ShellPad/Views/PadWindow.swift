@@ -93,20 +93,8 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
                              identifierPrefix: content.identifiers.toolPrefix)
                     .offset(x: strip.minX, y: strip.minY)
             }
-            let isOverSpectrum = pictures.first?.kind == .spectrum
-            let corner = PadPictureLayout.zoomCorner(slots, main: pictures.first?.kind ?? .image, in: layout)
-            if let active, let slot = slots.first(where: { $0.id == active.id }) {
-                HStack(spacing: 8) {
-                    if PadFrameState.swappable(pictures) != nil {
-                        PadSwapButton(identifier: content.identifiers.swap) { state.swap(pictures) }
-                    }
-                    PadZoomControl(zoom: active.zoom, box: slot.fit.size, pictureName: slots.count > 1 ? active.picture.name : nil,
-                                   identifiers: content.identifiers)
-                }
-                .fixedSize()
-                .placed(in: isOverSpectrum ? CGRect(x: 0, y: corner.y, width: corner.x, height: PadMetrics.target)
-                            : CGRect(x: 0, y: 0, width: corner.x, height: corner.y), alignment: .bottomTrailing)
-            }
+            PadZoomRow(active: active, slots: slots, layout: layout, isSwappable: PadFrameState.swappable(pictures) != nil,
+                       identifiers: content.identifiers) { state.swap(pictures) }
             if let panel = layout.settings {
                 PadSettingsPanel(settings: settings, identifier: content.identifiers.settingsPanel)
                     .placed(in: panel)
@@ -143,7 +131,8 @@ private struct PadPictures<Picture: View>: View {
                         .frame(width: slot.cell.width, height: slot.cell.height)
                         .modifier(PadPictureEdge(context: context, isLinked: isLinked))
                         .contentShape(Rectangle())
-                        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in state.touch(slot.id) }, isEnabled: isLinked)
+                        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in state.touch(slot.id) },
+                                             isEnabled: isLinked && !pane.picture.isStill)
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel(pane.picture.name)
                         .accessibilityIdentifier(identifierPrefix + slot.id)
@@ -163,6 +152,29 @@ private final class PadFittedSizes {
         let old = sizes.updateValue(size, forKey: ObjectIdentifier(zoom))
         guard let old, old != size, size.width > 0, size.height > 0 else { return }
         zoom.update { $0.offset = ZoomPan.clampedOffset(PadPictureLayout.pan($0.offset, from: old, to: size), zoom: $0.zoom, in: size) }
+    }
+}
+
+/// Swap and the zoom buttons at the picture they act on.
+private struct PadZoomRow: View {
+    let active: PadPane?
+    let slots: [PadPictureSlot]
+    let layout: PadFrameLayout
+    let isSwappable: Bool
+    let identifiers: PadIdentifiers
+    let swap: () -> Void
+
+    var body: some View {
+        // Placed by its corner: the row is as wide as its words.
+        let place = PadPictureLayout.zoomButtons(CGSize(width: 0, height: PadMetrics.target), over: slots, in: layout)
+        HStack(spacing: 8) {
+            if isSwappable { PadSwapButton(identifier: identifiers.swap, action: swap) }
+            if let active, let slot = slots.first(where: { $0.id == active.id }) {
+                PadZoomControl(zoom: active.zoom, box: slot.fit.size, pictureName: slots.count > 1 ? active.picture.name : nil, identifiers: identifiers)
+            }
+        }
+        .fixedSize()
+        .placed(in: CGRect(x: 0, y: place.minY, width: place.maxX, height: place.height), alignment: .trailing)
     }
 }
 

@@ -139,9 +139,10 @@ public final class PadFrameState {
         swapped.formSymmetricDifference([pictures[0].id])
     }
 
-    /// The picture the zoom buttons act on: the one last touched, else the step's main one.
+    /// The picture the zoom buttons act on: the one last touched, else the first; never one that does not zoom.
     public func activePicture(of pictures: [PadPicture]) -> PadPicture? {
-        pictures.first { $0.id == touchedPicture } ?? pictures.first
+        let zoomed = pictures.filter { !$0.isStill }
+        return zoomed.first { $0.id == touchedPicture } ?? zoomed.first
     }
 
     /// Another step opened: its main picture is the active one, also where it shows the picture last touched.

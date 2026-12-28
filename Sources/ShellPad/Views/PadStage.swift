@@ -18,8 +18,10 @@ public struct PadPane: Identifiable {
     ///   - name: What the picture shows ("Virtual image"), for VoiceOver and the zoom buttons.
     ///   - size: Width and height as drawn, in data pixels; only an `.image` needs them.
     ///   - place: Where a further picture stands; the first pane is the main picture.
-    public init(id: String, name: String, size: CGSize = .zero, place: PadPicturePlace = .equal, kind: PadPictureKind = .image, zoom: PaneZoomModel) {
-        self.picture = PadPicture(id: id, name: name, size: size, place: place, kind: kind)
+    ///   - isStill: The picture does not zoom (a row of map tiles): the zoom buttons act on the others, and a tap on it is the app's.
+    public init(id: String, name: String, size: CGSize = .zero, place: PadPicturePlace = .equal, kind: PadPictureKind = .image,
+                isStill: Bool = false, zoom: PaneZoomModel) {
+        self.picture = PadPicture(id: id, name: name, size: size, place: place, kind: kind, isStill: isStill)
         self.zoom = zoom
     }
 }

@@ -32,6 +32,12 @@ nonisolated enum PadLook {
     static let accentLine = Color.blue
 }
 
+extension ShapeStyle where Self == Color {
+    /// The second colour of words in the frame. The system's secondary words come out at about 3.5 to 1 on dark glass and on the panels; this
+    /// is above 4.5 to 1 in light and dark. For the app's results, notes and library too.
+    public static var padSecondary: Color { .primary.opacity(0.68) }
+}
+
 extension EnvironmentValues {
     /// The look of Reduce Transparency, for a picture drawn without a screen: glass and what stands on it come out in wrong colours there.
     @Entry var padIsOpaque = false

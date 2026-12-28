@@ -52,7 +52,7 @@ struct PadBottomLine: View {
                 Image(systemName: "chevron.up")
                     .rotationEffect(.degrees(isOpen ? 180 : 0))
                     .font(.body.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.padSecondary)
                     .frame(width: hasVerb ? 24 : 40)
             }
         }
@@ -110,7 +110,7 @@ private struct PadSentenceText: View {
 
     @ViewBuilder private var detail: some View {
         if let detail = sentence.detail {
-            Text(verbatim: detail).font(.subheadline).foregroundStyle(.secondary)
+            Text(verbatim: detail).font(.subheadline).foregroundStyle(.padSecondary)
         }
     }
 }

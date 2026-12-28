@@ -116,6 +116,11 @@ public nonisolated enum PadTopRow {
         return windowControls + 5 * buttonWidth + min(name, nameWidth) + steps + gaps <= window
     }
 
-    /// Redo is in the top row beside Undo from here on; a narrower window has it on the keyboard and as the three-finger swipe.
-    public static func showsRedo(window: CGFloat) -> Bool { window >= PadMetrics.toolColumnLeastWidth }
+    /// Under this width the steps' menu has Library and Redo at its end, and the row only the menu, Undo, Export and Settings.
+    public static func menuHasCommands(window: CGFloat, stepsAreMenu: Bool) -> Bool { stepsAreMenu && window < PadMetrics.verbBesideSentenceLeastWidth }
+
+    /// Redo stands beside Undo; in a narrow window only while there is something to redo, and not where the steps' menu has it.
+    public static func showsRedo(window: CGFloat, canRedo: Bool, stepsAreMenu: Bool) -> Bool {
+        window >= PadMetrics.toolColumnLeastWidth || canRedo && !menuHasCommands(window: window, stepsAreMenu: stepsAreMenu)
+    }
 }

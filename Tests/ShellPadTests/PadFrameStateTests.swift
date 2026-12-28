@@ -128,6 +128,11 @@ nonisolated final class PadFrameStateTests: XCTestCase {
         XCTAssertEqual(state.activePicture(of: [map, pattern])?.id, "pattern")
         XCTAssertEqual(state.activePicture(of: [map])?.id, "map")
         XCTAssertNil(state.activePicture(of: []))
+        // Tiles do not zoom: the buttons stay with the spectrum, whatever was tapped.
+        let tiles = PadPicture(id: "tiles", name: "Maps", size: CGSize(width: 4, height: 1), isStill: true)
+        state.touch("tiles")
+        XCTAssertEqual(state.activePicture(of: [tiles, map])?.id, "map")
+        XCTAssertNil(state.activePicture(of: [tiles]))
     }
 
     @MainActor func testTwoPicturesChangePlacesAndTheStepRemembersIt() {
@@ -196,7 +201,14 @@ nonisolated final class PadFrameStateTests: XCTestCase {
     }
 
     @MainActor func testRedoLeavesTheNarrowTopRow() {
-        XCTAssertTrue(PadTopRow.showsRedo(window: 700))
-        XCTAssertFalse(PadTopRow.showsRedo(window: 699))
+        XCTAssertTrue(PadTopRow.showsRedo(window: 700, canRedo: false, stepsAreMenu: true))
+        XCTAssertFalse(PadTopRow.showsRedo(window: 699, canRedo: false, stepsAreMenu: true))
+        XCTAssertTrue(PadTopRow.showsRedo(window: 699, canRedo: true, stepsAreMenu: true))
+        // Under 440 pt it is in the steps' menu, with the library, and only a window without that menu keeps both in the row.
+        XCTAssertFalse(PadTopRow.menuHasCommands(window: 440, stepsAreMenu: true))
+        XCTAssertTrue(PadTopRow.menuHasCommands(window: 439, stepsAreMenu: true))
+        XCTAssertFalse(PadTopRow.showsRedo(window: 439, canRedo: true, stepsAreMenu: true))
+        XCTAssertFalse(PadTopRow.menuHasCommands(window: 375, stepsAreMenu: false))
+        XCTAssertTrue(PadTopRow.showsRedo(window: 375, canRedo: true, stepsAreMenu: false))
     }
 }

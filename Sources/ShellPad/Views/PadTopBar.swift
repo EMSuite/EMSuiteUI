@@ -51,12 +51,19 @@ struct PadTopBar<StepID: Hashable, ToolID: Hashable, Export: View>: ViewModifier
         PadTopRow.showsSteps(window: situation.window.width, steps: stepsWidth, name: nameWidth, windowControls: windowControls)
     }
 
+    private var stepsAreMenu: Bool { !showsSteps && !content.steps.isEmpty }
+    private var menuHasCommands: Bool { PadTopRow.menuHasCommands(window: situation.window.width, stepsAreMenu: stepsAreMenu) }
+
+    private var library: some View {
+        Button("Library", systemImage: "sidebar.leading") { state.isLibraryOpen = true }
+            .accessibilityIdentifier(content.identifiers.library)
+    }
+
     @ToolbarContentBuilder private var items: some ToolbarContent {
         let identifiers = content.identifiers
         ToolbarItemGroup(placement: .topBarLeading) {
-            Button("Library", systemImage: "sidebar.leading") { state.isLibraryOpen = true }
-                .accessibilityIdentifier(identifiers.library)
-            if showsSteps || content.steps.isEmpty {
+            if !menuHasCommands { library }
+            if !stepsAreMenu {
                 if let document = content.document {
                     PadDocumentName(name: document.name, detail: document.detail)
                         // Its own width: the toolbar gives a flexible one the least.
@@ -79,7 +86,7 @@ struct PadTopBar<StepID: Hashable, ToolID: Hashable, Export: View>: ViewModifier
             }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
-            PadUndoButtons(undo: content.undo, showsRedo: PadTopRow.showsRedo(window: situation.window.width), identifiers: identifiers)
+            PadUndoButtons(undo: content.undo, window: situation.window.width, stepsAreMenu: stepsAreMenu, identifiers: identifiers)
         }
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
         ToolbarItemGroup(placement: .topBarTrailing) {
@@ -95,9 +102,9 @@ struct PadTopBar<StepID: Hashable, ToolID: Hashable, Export: View>: ViewModifier
         }
     }
 
-    /// The steps where they do not fit the row: the step's name with a chevron, and the file's name on top of the menu.
+    /// The steps where they do not fit the row: the step's name with a chevron, and the file's name on top of the menu. In a very narrow
+    /// window the menu ends with Library and Redo.
     private var stepsMenu: some View {
-        let isNarrow = situation.window.width < PadMetrics.verbBesideSentenceLeastWidth
         let current = content.steps.first { $0.id == content.step.wrappedValue }
         return Menu {
             Section(content.document?.name ?? "") {
@@ -109,10 +116,16 @@ struct PadTopBar<StepID: Hashable, ToolID: Hashable, Export: View>: ViewModifier
                     .disabled(step.disabledReason != nil)
                 }
             }
+            if menuHasCommands {
+                Section {
+                    library
+                    PadRedoButton(action: content.undo(), identifier: content.identifiers.redo)
+                }
+            }
         } label: {
             HStack(spacing: 6) {
-                PadDocumentName(name: current?.title ?? "", detail: isNarrow ? "" : content.document?.name ?? "")
-                Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary)
+                PadDocumentName(name: current?.title ?? "", detail: menuHasCommands ? "" : content.document?.name ?? "")
+                Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.padSecondary)
             }
             .frame(maxWidth: situation.window.width * 0.4, alignment: .leading)
             .padding(.trailing, 10)
@@ -133,7 +146,7 @@ private struct PadDocumentName: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(verbatim: name).font(.subheadline.weight(.semibold)).truncationMode(.middle)
             if !detail.isEmpty {
-                Text(verbatim: detail).font(.caption).foregroundStyle(.secondary)
+                Text(verbatim: detail).font(.caption).foregroundStyle(.padSecondary)
             }
         }
         .lineLimit(1)
@@ -153,45 +166,34 @@ private enum PadWords {
     }
 }
 
-/// Undo and Redo. A narrow window has Redo in a menu a long press on Undo opens, beside the keyboard and the three-finger swipe.
+/// Undo, and Redo beside it where the row has it. Its own view, so an undo step re-evaluates only this.
 private struct PadUndoButtons: View {
     let undo: () -> PadUndo
-    let showsRedo: Bool
+    let window: CGFloat
+    let stepsAreMenu: Bool
     let identifiers: PadIdentifiers
 
     var body: some View {
         let action = undo()
-        if showsRedo {
-            Button("Undo", systemImage: "arrow.uturn.backward", action: action.undo)
-                .disabled(!action.canUndo)
-                .accessibilityLabel(action.undoTitle)
-                .accessibilityIdentifier(identifiers.undo)
-            Button("Redo", systemImage: "arrow.uturn.forward", action: action.redo)
-                .disabled(!action.canRedo)
-                .accessibilityLabel(action.redoTitle)
-                .accessibilityIdentifier(identifiers.redo)
-        } else {
-            Group {
-                // With nothing to undo a tap opens the menu, where Redo is.
-                if action.canUndo {
-                    Menu { items(action) } label: { label } primaryAction: { action.undo() }
-                } else {
-                    Menu { items(action) } label: { label }
-                }
-            }
-            .disabled(!action.canUndo && !action.canRedo)
-            .accessibilityLabel(action.canUndo ? action.undoTitle : "Undo and Redo")
+        Button("Undo", systemImage: "arrow.uturn.backward", action: action.undo)
+            .disabled(!action.canUndo)
+            .accessibilityLabel(action.undoTitle)
             .accessibilityIdentifier(identifiers.undo)
+        if PadTopRow.showsRedo(window: window, canRedo: action.canRedo, stepsAreMenu: stepsAreMenu) {
+            PadRedoButton(action: action, identifier: identifiers.redo)
         }
     }
+}
 
-    private var label: some View { Label("Undo", systemImage: "arrow.uturn.backward") }
+private struct PadRedoButton: View {
+    let action: PadUndo
+    let identifier: String
 
-    @ViewBuilder private func items(_ action: PadUndo) -> some View {
-        Button(action.undoTitle, systemImage: "arrow.uturn.backward", action: action.undo).disabled(!action.canUndo)
-        Button(action.redoTitle, systemImage: "arrow.uturn.forward", action: action.redo)
+    var body: some View {
+        Button("Redo", systemImage: "arrow.uturn.forward", action: action.redo)
             .disabled(!action.canRedo)
-            .accessibilityIdentifier(identifiers.redo)
+            .accessibilityLabel(action.redoTitle)
+            .accessibilityIdentifier(identifier)
     }
 }
 #endif

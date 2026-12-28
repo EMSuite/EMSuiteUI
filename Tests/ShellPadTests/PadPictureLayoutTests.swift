@@ -15,12 +15,13 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
     private let mean = PadPicture(id: "mean", name: "Mean pattern", size: CGSize(width: 172, height: 172))
     private let strip = PadPicture(id: "strip", name: "Strain", size: CGSize(width: 200, height: 20))
 
-    private func layout(_ window: CGSize, trayOpen: Bool = false, key: Bool = false) -> PadFrameLayout {
+    private func layout(_ window: CGSize, trayOpen: Bool = false, key: Bool = false, settings: Bool = false) -> PadFrameLayout {
         var input = PadFrameLayout.Input(window: window)
         input.safeArea = PadInsets(top: 78, bottom: 20)
         input.toolCount = 2
         input.isTrayOpen = trayOpen
         input.hasKey = key
+        input.isSettingsPanelOpen = settings
         return PadFrameLayout(input)
     }
 
@@ -138,67 +139,150 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
     private var overview: PadPicture { PadPicture(id: "overview", name: "Scan", size: CGSize(width: 200, height: 50), place: .strip) }
     private var spectrum: PadPicture { PadPicture(id: "spectrum", name: "Spectrum", size: .zero, kind: .spectrum) }
 
-    /// Whatever the step and the window: every picture is drawn, whole, in its cell, in the free area, and only an inset lies on another.
-    func testEveryArrangementShowsEveryPictureWhole() throws {
-        let field = PadPicture(id: "field", name: "Simulated", size: .zero, kind: .field), second = map.at(.equal)
-        let steps = [[mean, small], [field, small], [mean, overview], [mean, small, overview], [field, small, overview], [mean, second, overview],
-                     [spectrum, map], [map, spectrum], [spectrum, map, overview], [mean, PadPicture(id: "square", name: "", size: CGSize(width: 90, height: 90), place: .strip)]]
-        for window in PadFrameLayoutTests.windows {
-            for trayOpen in [false, true] {
+    private var field: PadPicture { PadPicture(id: "field", name: "Simulated", size: .zero, kind: .field) }
+    private var flat: PadPicture { PadPicture(id: "flat", name: "Phase", size: CGSize(width: 200, height: 50)) }
+    private var square: PadPicture { PadPicture(id: "square", name: "Scan", size: CGSize(width: 90, height: 90), place: .strip) }
+    /// Minus, Fit, plus and Swap: 44 + 58 + 44, 8 between, 44.
+    private let buttons = CGSize(width: 198, height: 44)
+
+    /// The windows the frame has rules for, and lower ones.
+    private var windows: [CGSize] {
+        PadFrameLayoutTests.windows + [CGSize(width: 683, height: 500), CGSize(width: 1376, height: 520), CGSize(width: 1133, height: 744), CGSize(width: 375, height: 667)]
+    }
+
+    /// Whatever the step and the window, with and without a key, a strip and changed places: every picture is drawn, whole, in its cell and in
+    /// the free area. Pictures lie beside each other; only an inset may lie on the main one, inside its corner, clear of the zoom buttons.
+    @MainActor func testEveryArrangementShowsEveryPictureWhole() throws {
+        let equal = map.at(.equal)
+        let steps = [[mean, small], [flat, small], [scan, small], [field, small], [mean, overview], [flat, small, overview], [mean, small, overview],
+                     [field, small, overview], [mean, equal, overview], [flat, equal, overview], [mean, square], [field, square],
+                     [spectrum, map], [map, spectrum], [flat, spectrum], [spectrum, map, overview]]
+        for window in windows {
+            for (trayOpen, hasKey, isSwapped) in [(false, false, false), (true, false, false), (false, true, false), (true, true, false),
+                                                  (false, true, true), (true, true, true), (false, false, true)] {
                 for step in steps {
-                    let layout = layout(window, trayOpen: trayOpen), slots = PadPictureLayout.slots(step, in: layout)
-                    let what = "\(step.map(\.id)) in \(window), tray \(trayOpen)"
-                    XCTAssertEqual(slots.map(\.id), step.map(\.id), what)
-                    for (slot, picture) in zip(slots, step) {
-                        XCTAssertTrue(layout.free.holds(slot.cell), "\(picture.id): \(what)")
+                    let layout = layout(window, trayOpen: trayOpen, key: hasKey, settings: !trayOpen && !isSwapped), state = PadFrameState()
+                    if isSwapped { state.swap(step) }
+                    let shown = state.ordered(step), slots = PadPictureLayout.slots(shown, keyed: step[0].id, in: layout)
+                    let what = "\(shown.map(\.id)) in \(window), tray \(trayOpen), key \(hasKey)"
+                    let area = layout.key.map(layout.free.union) ?? layout.free
+                    XCTAssertEqual(slots.map(\.id), shown.map(\.id), what)
+                    for (slot, picture) in zip(slots, shown) {
+                        XCTAssertTrue(area.holds(slot.cell), "\(picture.id): \(what)")
                         XCTAssertTrue(slot.cell.holds(slot.fit), "\(picture.id): \(what)")
                         XCTAssertGreaterThan(min(slot.fit.width, slot.fit.height), 15, "\(picture.id): \(what)")
                         if picture.kind == .image {
                             XCTAssertEqual(slot.fit.width / slot.fit.height, picture.size.width / picture.size.height, accuracy: 1e-6, what)
                         }
                     }
-                    for (i, one) in slots.enumerated() {
-                        for (j, other) in slots.enumerated() where j > i && step[j].place != .inset && step[j].id != "square" {
-                            let shared = one.cell.intersection(other.cell)
-                            XCTAssertTrue(shared.isNull || shared.width < 1e-6 || shared.height < 1e-6, "\(one.id), \(other.id): \(what)")
+                    let zoom = PadPictureLayout.zoomButtons(buttons, over: slots, in: layout)
+                    for (index, slot) in slots.enumerated().dropFirst() {
+                        for other in slots[..<index] where !slot.cell.isApart(from: other.cell) {
+                            XCTAssertTrue([.inset, .strip].contains(shown[index].place) && other.id == slots[0].id, "\(slot.id) on \(other.id): \(what)")
+                            XCTAssertTrue(other.fit.insetBy(dx: 9.99, dy: 0).holds(slot.fit) || hasKey && isSwapped, "\(slot.id) sticks out: \(what)")
+                            XCTAssertTrue(slot.fit.isApart(from: zoom), "buttons on \(slot.id): \(what)")
+                            XCTAssertLessThanOrEqual(slot.fit.width, other.fit.width / 2, what)
                         }
+                    }
+                    guard hasKey, step[0].kind == .image, let keyed = slots.first(where: { $0.id == step[0].id }) else { continue }
+                    let key = PadPictureLayout.key(above: keyed.fit, in: layout), over = CGRect(x: keyed.fit.minX, y: key.minY, width: keyed.fit.width, height: 44)
+                    XCTAssertGreaterThanOrEqual(key.minY, 78, what)
+                    for other in slots where other.id != keyed.id && other.kind != .spectrum && step[0].id != "square" {
+                        XCTAssertTrue(over.isApart(from: other.fit), "key on \(other.id): \(what)")
                     }
                 }
             }
         }
     }
 
-    func testTheSmallPictureLiesInTheMainOnesCornerAndBelowItInATallWindow() {
-        // A wide map fills the area, so the small picture lies on it: 0.3 of the shorter side.
-        let wide = layout(CGSize(width: 1376, height: 1032)), broad = PadPicture(id: "broad", name: "", size: wide.free.size)
-        let slots = PadPictureLayout.slots([broad, small], in: wide)
-        XCTAssertEqual(slots[0].fit.width, wide.free.width, accuracy: 1e-6)
-        XCTAssertEqual(slots[1].fit.width, 0.3 * min(wide.free.width, wide.free.height), accuracy: 1e-6)
-        XCTAssertEqual(slots[1].fit.maxX, slots[0].fit.maxX - 10, accuracy: 1e-6)
-        XCTAssertEqual(slots[1].fit.minY, slots[0].fit.minY + 10, accuracy: 1e-6)
-        let tall = PadPictureLayout.slots([mean, small], in: layout(CGSize(width: 834, height: 1210)))
-        XCTAssertGreaterThanOrEqual(tall[1].fit.minY, tall[0].fit.maxY + 12 - 1e-6)
+    func testTheSmallPictureLiesInTheMainOnesCorner() {
+        // A map that fills the area has it on it: 0.3 of the shorter side, 96 to 300 points.
+        for window in [CGSize(width: 1376, height: 1032), CGSize(width: 1210, height: 834), CGSize(width: 2000, height: 1500)] {
+            let layout = layout(window), slots = PadPictureLayout.slots([field, small], in: layout)
+            XCTAssertEqual(slots[0].fit, layout.free)
+            XCTAssertEqual(slots[1].fit.width, min(300, 0.3 * min(layout.free.width, layout.free.height)), accuracy: 1e-6)
+            XCTAssertEqual(slots[1].fit.maxX, slots[0].fit.maxX - 10, accuracy: 1e-6)
+            XCTAssertEqual(slots[1].fit.minY, slots[0].fit.minY + 10, accuracy: 1e-6)
+        }
+        let low = PadPictureLayout.slots([field, small], in: layout(CGSize(width: 900, height: 420)))
+        XCTAssertEqual(low[1].fit.width, 96, accuracy: 1e-6)
+        // A square one leaves room at its right, so nothing is covered.
+        let beside = PadPictureLayout.slots([mean, small], in: layout(CGSize(width: 1210, height: 834)))
+        XCTAssertTrue(beside[0].cell.isApart(from: beside[1].cell))
+        XCTAssertEqual(beside[1].fit.minY, layout(CGSize(width: 1210, height: 834)).free.minY)
+    }
+
+    func testAFlatPictureIsNotCoveredByASmallOne() {
+        // A phase of 200 by 50 scan points and its pattern, with the settings open: the ground below the phase is empty.
+        let slots = PadPictureLayout.slots([flat, small], in: layout(CGSize(width: 1376, height: 1032), settings: true))
+        XCTAssertGreaterThanOrEqual(slots[1].fit.minY, slots[0].fit.maxY + 12 - 1e-6)
+        XCTAssertGreaterThan(slots[1].fit.width, 300)
+    }
+
+    func testATallWindowHasThemOneAboveTheOtherUnlessAStripIsThere() {
+        for window in [CGSize(width: 834, height: 1210), CGSize(width: 507, height: 1032), CGSize(width: 744, height: 1133)] {
+            let layout = layout(window)
+            let recorded = PadPictureLayout.slots([mean, small], in: layout)
+            XCTAssertGreaterThanOrEqual(recorded[1].fit.minY, recorded[0].fit.maxY + 12 - 1e-6)
+            // The crystal the finger turns stands above its simulated pattern.
+            let drawn = PadPictureLayout.slots([field, small], in: layout)
+            XCTAssertEqual(drawn[0].fit.minY, drawn[1].fit.maxY + 12, accuracy: 1e-6)
+            XCTAssertEqual(drawn[0].fit.width, layout.free.width, accuracy: 1e-6)
+            XCTAssertLessThanOrEqual(drawn[1].fit.height, 0.4 * layout.free.height)
+            // With a scan under both, the pattern stays in the corner or beside the map, at its top.
+            let three = PadPictureLayout.slots([mean, small, overview], in: layout)
+            XCTAssertLessThan(three[1].fit.minY, three[0].fit.midY)
+            XCTAssertLessThanOrEqual(three[1].fit.width, 300)
+        }
     }
 
     func testAStripIsAsWideAsTheAreaAndAtMostAGoodQuarterHigh() {
-        let layout = layout(CGSize(width: 1032, height: 1376)), slots = PadPictureLayout.slots([mean, small, overview], in: layout)
-        XCTAssertEqual(slots[2].fit.width, layout.free.width, accuracy: 1e-6)
-        XCTAssertLessThanOrEqual(slots[2].fit.height, 0.275 * layout.free.height + 1e-6)
-        XCTAssertEqual(slots[2].fit.maxY, layout.free.maxY, accuracy: 1e-6)
+        let tall = layout(CGSize(width: 1032, height: 1376)), slots = PadPictureLayout.slots([mean, small, overview], in: tall)
+        XCTAssertEqual(slots[2].fit.width, tall.free.width, accuracy: 1e-6)
+        XCTAssertLessThanOrEqual(slots[2].fit.height, 0.275 * tall.free.height + 1e-6)
+        XCTAssertEqual(slots[2].fit.maxY, tall.free.maxY, accuracy: 1e-6)
+        // A low area has no height to give: the strip stands at the right.
+        let low = layout(CGSize(width: 1376, height: 700))
+        for step in [[mean, small, overview], [mean, overview]] {
+            let slots = PadPictureLayout.slots(step, in: low), strip = slots[slots.count - 1]
+            XCTAssertGreaterThanOrEqual(strip.fit.minX, slots[0].fit.maxX + 12 - 1e-6)
+            XCTAssertGreaterThan(slots[0].fit.height, 0.85 * low.free.height)
+            XCTAssertGreaterThan(strip.fit.width, 0.35 * low.free.width)
+        }
+        // A square scan is no strip.
+        XCTAssertLessThanOrEqual(PadPictureLayout.slots([field, square], in: layout(CGSize(width: 1376, height: 1032)))[1].fit.maxY, 400)
     }
 
-    func testASpectrumHasAThirdOfTheHeightAndItsZoomButtonsAtTheTop() {
-        for window in PadFrameLayoutTests.windows {
-            let layout = layout(window)
-            for step in [[spectrum, map], [map, spectrum]] {
-                let slots = PadPictureLayout.slots(step, in: layout), curve = slots.first { $0.id == "spectrum" }!.fit
-                let isBeside = layout.free.width > 560 && layout.free.height < max(430, 0.5 * layout.free.width)
-                XCTAssertGreaterThanOrEqual(isBeside ? curve.width / layout.free.width : curve.height / layout.free.height, 0.33, "\(window)")
+    func testASpectrumStandsInTheOrderGivenWithAThirdOfTheHeight() {
+        for window in windows {
+            for trayOpen in [false, true] {
+                let layout = layout(window, trayOpen: trayOpen)
+                for step in [[spectrum, map], [map, spectrum], [flat, spectrum]] {
+                    let slots = PadPictureLayout.slots(step, in: layout), curve = slots.first { $0.id == "spectrum" }!.fit
+                    if abs(slots[0].cell.minY - slots[1].cell.minY) < 1e-6 {
+                        XCTAssertLessThan(slots[0].cell.maxX, slots[1].cell.minX)
+                        XCTAssertGreaterThanOrEqual(curve.width, 0.45 * layout.free.width)
+                        XCTAssertEqual(curve.height, layout.free.height)
+                    } else {
+                        XCTAssertLessThan(slots[0].cell.maxY, slots[1].cell.minY)
+                        XCTAssertGreaterThanOrEqual(curve.height, 0.33 * layout.free.height)
+                    }
+                    // Room for the buttons, which stand at its top when it is the main picture or its map is too small for them.
+                    XCTAssertGreaterThanOrEqual(curve.height, 64, "\(window), tray \(trayOpen)")
+                    let place = PadPictureLayout.zoomButtons(CGSize(width: 146, height: 44), over: slots, in: layout)
+                    if !place.isApart(from: curve) { XCTAssertEqual(place.minY, curve.minY + 10, accuracy: 1e-6) }
+                    if step[0].kind == .spectrum { XCTAssertEqual(place.maxX, curve.maxX - 10, accuracy: 1e-6) }
+                }
             }
-            let slots = PadPictureLayout.slots([spectrum, map], in: layout)
-            let corner = PadPictureLayout.zoomCorner(slots, main: .spectrum, in: layout)
-            XCTAssertEqual(corner, CGPoint(x: slots[0].fit.maxX - 10, y: slots[0].fit.minY + 10))
         }
+        let low = PadPictureLayout.slots([map, spectrum], in: layout(CGSize(width: 1210, height: 834), trayOpen: true))
+        XCTAssertEqual(low[0].cell.minY, low[1].cell.minY)
+    }
+
+    func testAFieldAndASpectrumFillTheirPlaceAtEveryZoom() {
+        let slots = PadPictureLayout.slots([field, small], in: layout(CGSize(width: 1376, height: 1032)))
+        for zoom in [0.25, 1, 8] as [CGFloat] { XCTAssertEqual(slots[0].visible(zoom: zoom, offset: .zero), slots[0].fit) }
+        XCTAssertEqual(slots[1].visible(zoom: 0.5).width, slots[1].fit.width / 2, accuracy: 1e-9)
     }
 
     @MainActor func testSwapGivesTheSmallPictureTheLargePlaceAndLeavesTheStrip() {
@@ -219,12 +303,10 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
             for trayOpen in [false, true] {
                 let layout = layout(window, trayOpen: trayOpen)
                 for pictures in [[image], [map, pattern], [strip, pattern], [scan, mean]] {
-                    let slots = PadPictureLayout.slots(pictures, in: layout), corner = PadPictureLayout.zoomCorner(slots, in: layout)
-                    // Minus, Fit, plus and Swap: 44 + 58 + 44, 8 between, 44.
-                    let buttons = CGRect(x: corner.x - 198, y: corner.y - 44, width: 198, height: 44)
-                    XCTAssertTrue(layout.free.holds(buttons), "\(window) \(pictures[0].id)")
+                    let slots = PadPictureLayout.slots(pictures, in: layout), place = PadPictureLayout.zoomButtons(buttons, over: slots, in: layout)
+                    XCTAssertTrue(layout.free.holds(place), "\(window) \(pictures[0].id)")
                     let isOnMain = pictures.count > 1 && slots[0].fit.height >= 130 && slots[0].fit.width >= 220
-                    if isOnMain { XCTAssertTrue(slots[0].fit.holds(buttons)) } else { XCTAssertEqual(corner.x, layout.free.maxX - 10) }
+                    if isOnMain { XCTAssertTrue(slots[0].fit.holds(place)) } else { XCTAssertEqual(place.maxX, layout.free.maxX - 10) }
                 }
             }
         }

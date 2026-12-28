@@ -76,7 +76,7 @@ struct PadLibraryPanel<Library: View>: View {
                     // The size is the label's: a plain button answers only where its label is.
                     Image(systemName: "xmark")
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.padSecondary)
                         .frame(width: PadMetrics.target, height: PadMetrics.target)
                         .contentShape(Circle())
                 }

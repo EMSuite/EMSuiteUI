@@ -21,7 +21,7 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   Under the region tools stand Zoom In, Fit and Zoom Out for all maps at once; an app's own room gets them by handing in `zoom`.
   An app whose own menu lists the EDS room's files sets `EDXRoomState.showsExportSection` to false (default true), and the inspector
   has no Export section.
-- The iPad frame (`ShellPad`, unreleased; builds for the iPad Simulator): one window for both iPad apps. `PadFrame` takes values and views and puts the
+- The iPad frame (`ShellPad`, unreleased; an iPad build needs the iPad base of #293): one window for both iPad apps. `PadFrame` takes values and views and puts the
   picture edge to edge under the system toolbar (library, name, steps or a steps menu, Undo, Redo, Export, Settings), the tool strip, the
   bottom line with its sentence, verb and tray, the settings (a panel, or the tray's second tab), the library and the zoom buttons; one
   picture, or a main one with an equal, a small one in its corner, a strip under it or a spectrum (`PadPane`, `PadPictureView`, `padPictureCorner`). `PadFrameLayout` holds every place as arithmetic on the window's size;
