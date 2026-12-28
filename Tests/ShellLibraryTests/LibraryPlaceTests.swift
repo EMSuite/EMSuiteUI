@@ -141,7 +141,8 @@ import Testing
 
     /// No hyphen where a name breaks: "nick-el_600C.h5oina" is another file.
     @Test(arguments: [("gold_standard_200kV.dm4", "gold_|standard_|200kV|.dm4"), ("Map 2-a.h5oina", "Map 2-|a|.h5oina"),
-                      ("s.mib is not there.", "s|.mib is not there."), ("superconductor", "superconductor")])
+                      ("s.mib is not there.", "s|.mib is not there."), ("superconductor", "superconductor"), ("needs 2.4 GB at -0.25 nm, 1.5e-3", "needs 2.4 GB at -0.25 nm, 1.5e-3"),
+                      ("nick-el_600C.h5oina", "nick-|el_|600C|.h5oina")])
     func aNameBreaksAtItsSigns(_ name: String, _ places: String) {
         #expect(LibraryWords.breakable(name).replacingOccurrences(of: "\u{200B}", with: "|") == places)
         #expect(LibraryWords.breakable(name).replacingOccurrences(of: "\u{200B}", with: "") == name)
@@ -152,7 +153,14 @@ import Testing
     }
 
     @Test func datesAreEnglishInEveryRegion() {
-        #expect(LibraryWords.dates.language.languageCode == .english)
-        #expect(LibraryWords.day(date("2024-03-01T12:00:00"), now: date("2026-12-28T16:30:00"), calendar: calendar) == "1 Mar 2024")
+        let german = LibraryWords.dates(for: Locale(identifier: "de_DE")), american = LibraryWords.dates(for: Locale(identifier: "en_US"))
+        let now = date("2026-12-28T16:30:00")
+        for locale in [german, american] {
+            #expect(LibraryWords.day(date("2024-03-01T12:00:00"), now: now, calendar: calendar, locale: locale) == "1 Mar 2024")
+            #expect(LibraryWords.day(date("2026-12-23T12:00:00"), now: now, calendar: calendar, locale: locale) == "Wednesday")
+        }
+        #expect(LibraryWords.day(date("2026-12-28T14:02:00"), now: now, calendar: calendar, locale: german) == "Today 14:02")
+        #expect(LibraryWords.day(date("2026-12-28T14:02:00"), now: now, calendar: calendar, locale: american).lowercased().hasSuffix("pm"))
+        #expect(LibraryWords.calendar.identifier == .gregorian)
     }
 }

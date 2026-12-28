@@ -974,6 +974,33 @@ import Testing
         await settle(world)
     }
 
+    /// run3.mib without a run2.mib is no part of run1.mib's save: its row says what it lacks, and no other scan opens in its place.
+    @Test(arguments: [["run.mib"], []]) func aScanAfterAGapDoesNotOpenAnother(_ more: [String]) async {
+        let world = World(), app = App(world)
+        for name in ["run.hdr", "run1.mib", "run3.mib"] + more { world.add(scans + "/" + name) }
+        let folder = LibraryFolder(path: scans, bookmark: Data(scans.utf8))
+        let model = model(world, app, recents: LibraryRecents(contents: .init(folders: [folder]), device: .iPad))
+        await model.open(world.pick(scans + "/run3.mib"))?.value
+        #expect(app.opened.isEmpty && model.problems.count == 1)
+        await settle(world)
+    }
+
+    /// Two files out of the middle of a save, picked with its header on an iPad: the folder is asked for, and then the whole save opens once.
+    @Test func aPartOfASaveAsksForTheFolder() async {
+        let world = World(), app = App(world)
+        for name in ["default.hdr"] + (1...5).map({ "default\($0).mib" }) { world.add(scans + "/" + name) }
+        let model = model(world, app)
+        await model.open(["default.hdr", "default3.mib", "default4.mib"].flatMap { world.pick(scans + "/" + $0) })?.value
+        #expect(app.opened.isEmpty && !model.problems.isEmpty)
+        #expect(model.problems.values.allSatisfy { $0.remedy == .chooseFolder })
+        guard let first = model.newcomers.first else { return }
+        await model.open(first, in: world.pick(scans)[0])?.value
+        #expect(app.opened.map(\.url.lastPathComponent) == ["default1.mib"] && app.opened.first?.partners.count == 5)
+        #expect(model.rows.map(\.name) == ["default1.mib"] && model.problems.isEmpty)
+        app.closeAll()
+        await settle(world)
+    }
+
     // MARK: Several files at once
 
     /// Merlin's 64 files without their header, their folder known: one scan, one row, opened once.

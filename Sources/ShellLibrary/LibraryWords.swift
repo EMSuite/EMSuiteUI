@@ -35,14 +35,21 @@ public nonisolated enum LibraryWords {
 
     /// The app speaks English, so its dates do, wherever it is used: day before month, which nobody can misread. The clock is the person's own, of 12
     /// or 24 hours. Numbers keep the decimal sign of the person's region, as everywhere in the apps.
-    public static var dates: Locale {
+    public static func dates(for person: Locale = .autoupdatingCurrent) -> Locale {
         var english = Locale.Components(languageCode: .english, languageRegion: .unitedKingdom)
-        english.hourCycle = Locale.autoupdatingCurrent.hourCycle
+        english.hourCycle = person.hourCycle
         return Locale(components: english)
     }
 
-    /// A name with the places where it may go on in the next line, after "_" and "-" and before the extension. Without them a long name gets a hyphen
-    /// that is not in it.
+    /// The years of the files' own dates, whatever calendar the person uses.
+    public static var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .autoupdatingCurrent
+        return calendar
+    }
+
+    /// A name with the places where it may go on in the next line, after "_" and "-" and before the extension, but not within a number (2.4, -0.25).
+    /// Without them a long name gets a hyphen that is not in it.
     static func breakable(_ name: String) -> String {
         let gap = "\u{200B}"
         var text = "", part = ""
@@ -53,11 +60,13 @@ public nonisolated enum LibraryWords {
         }
         for index in name.indices {
             let sign = name[index], next = name.index(after: index)
+            let isBeforeDigit = next < name.endIndex && name[next].isNumber
             switch sign {
+            case "-" where isBeforeDigit: part.append(sign)
             case "_", "-":
                 endPart()
                 text += String(sign) + gap
-            case "." where next < name.endIndex && name[next] != " ":
+            case "." where next < name.endIndex && name[next] != " " && !isBeforeDigit:
                 endPart()
                 text += gap + "."
             case " ":
@@ -71,17 +80,17 @@ public nonisolated enum LibraryWords {
     }
 
     /// The line of a file in a folder: "2.4 GB · 3 Dec". `locale`: for both, else the library's own for each.
-    public static func line(for item: LibraryListing.Item, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent,
+    public static func line(for item: LibraryListing.Item, now: Date = Date(), calendar: Calendar = LibraryWords.calendar,
                             locale: Locale? = nil) -> String {
         guard !item.isFolder else { return "Folder" }
         return [item.bytes.map { size($0, locale: locale ?? .autoupdatingCurrent) },
-                item.modified.map { day($0, now: now, calendar: calendar, locale: locale ?? dates) }]
+                item.modified.map { day($0, now: now, calendar: calendar, locale: locale ?? dates()) }]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
     /// "TEM image · Yesterday"; the kind of the name's extension while the app has not said what the file is.
-    public static func line(for file: LibraryFile, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent,
-                            locale: Locale = LibraryWords.dates) -> String {
+    public static func line(for file: LibraryFile, now: Date = Date(), calendar: Calendar = LibraryWords.calendar,
+                            locale: Locale = LibraryWords.dates()) -> String {
         let kind = file.kind.isEmpty ? kind(ofName: file.name) : file.kind
         guard let opened = file.opened else { return kind + " · not opened yet" }
         return kind + " · " + day(opened, now: now, calendar: calendar, locale: locale)
@@ -95,8 +104,8 @@ public nonisolated enum LibraryWords {
     }
 
     /// "Today 14:02", "Yesterday", "Wednesday", "3 Dec", "3 Dec 2025": as exact as a person remembers it.
-    public static func day(_ date: Date, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent,
-                           locale: Locale = LibraryWords.dates) -> String {
+    public static func day(_ date: Date, now: Date = Date(), calendar: Calendar = LibraryWords.calendar,
+                           locale: Locale = LibraryWords.dates()) -> String {
         func text(_ style: Date.FormatStyle) -> String {
             var style = style
             style.locale = locale

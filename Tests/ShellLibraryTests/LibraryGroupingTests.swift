@@ -34,13 +34,22 @@ import Testing
 
     /// Merlin's "save to multiple files": default1.mib … beside one default.hdr.
     @Test func aNumberedSaveIsOneMeasurementInTheOrderOfItsNumbers() {
-        let names = ["default.hdr"] + [10, 2, 1].map { "default\($0).mib" }
-        #expect(picks(names, LibraryFileSet.fourDSTEMStudio) == [["default1.mib", "default2.mib", "default10.mib", "default.hdr"]])
+        let names = ["default.hdr"] + (1...10).reversed().map { "default\($0).mib" }
+        #expect(picks(names, LibraryFileSet.fourDSTEMStudio) == [(1...10).map { "default\($0).mib" } + ["default.hdr"]])
+    }
+
+    /// Merlin counts without a gap, so run4.mib is another scan: opened as run1.mib's, it would show that one.
+    @Test(arguments: [true, false]) func aSaveEndsAtItsFirstGap(_ inFolder: Bool) {
+        #expect(picks(["run.hdr", "run1.mib", "run2.mib", "run4.mib"], LibraryFileSet.fourDSTEMStudio, inFolder: inFolder)
+            == [["run1.mib", "run2.mib", "run.hdr"], ["run4.mib"]])
+        #expect(picks(["run.hdr", "run.mib", "run1.mib", "run3.mib"], LibraryFileSet.fourDSTEMStudio, inFolder: inFolder)
+            == [["run.mib", "run.hdr"], ["run1.mib", "run.hdr"], ["run3.mib"]])
+        #expect(picks(["run.hdr", "run2.mib"], LibraryFileSet.fourDSTEMStudio, inFolder: inFolder) == [["run.hdr"], ["run2.mib"]])
     }
 
     @Test func numberedScansWithTheirOwnHeadersStayApart() {
         #expect(picks(["scan1.mib", "scan1.hdr", "scan2.mib", "scan2.hdr", "scan.hdr", "scan3.mib"], LibraryFileSet.fourDSTEMStudio)
-            == [["scan1.mib", "scan1.hdr"], ["scan2.mib", "scan2.hdr"], ["scan3.mib", "scan.hdr"]])
+            == [["scan1.mib", "scan1.hdr"], ["scan2.mib", "scan2.hdr"], ["scan.hdr"], ["scan3.mib"]])
     }
 
     /// scan_12 is the twelfth scan, not the second file of scan_1.

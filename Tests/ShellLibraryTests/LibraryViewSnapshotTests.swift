@@ -113,6 +113,16 @@ struct LibraryViewSnapshotTests {
         model.stop()
     }
 
+    /// Over a picture, in a window on its side, upright, and narrow beside another app.
+    @Test func thePanelOverAPicture() async {
+        let cache = LibraryPictureCache(), model = await busy(cache)
+        for (name, size) in [("wide", CGSize(width: 1194, height: 834)), ("upright", CGSize(width: 834, height: 1194)), ("narrow", CGSize(width: 375, height: 834))] {
+            let image = Image(decorative: picture(.lattice), scale: 1).resizable().scaledToFill().frame(width: size.width, height: size.height).clipped()
+            check(image.libraryPanel(isPresented: .constant(true), model: model) { LibraryView(model: model, cache: cache) }, "panel-over-" + name, size)
+        }
+        model.stop()
+    }
+
     @Test func theFirstLaunch() {
         let cache = LibraryPictureCache(), model = empty(cache)
         check(LibraryView(model: model, cache: cache), "first-launch", CGSize(width: 1000, height: 560))

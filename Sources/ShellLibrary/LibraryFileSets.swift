@@ -101,8 +101,8 @@ public nonisolated enum LibraryGrouping {
         let index = Dictionary(grouping: files, by: { Key(folder: $0.folder, stem: $0.stem) })
         for set in sets {
             // The header of a numbered set takes its numbered files first. A file with a header of its own name stays with that one. A Merlin header
-            // with a file of its own name is that one's: run.hdr and run.mib are a pair. It also serves run1.mib, run2.mib as a second measurement,
-            // but never a run2.mib without a run1.mib: that is another scan, whose header is not here.
+            // with a file of its own name is that one's: run.hdr and run.mib are a pair. It also serves run1.mib, run2.mib as a second measurement.
+            // Merlin counts from 1 without a gap: a run3.mib without a run2.mib is another scan, or its save is not all here.
             if let numbered = set.numbered {
                 let headers = files.filter { set.isHeader($0.ext) && !taken.contains($0.index) }
                 let isTIA = set.numbering == .underscoreDigit
@@ -117,10 +117,12 @@ public nonisolated enum LibraryGrouping {
                 }
                 for header in headers where !taken.contains(header.index) {
                     let key = Key(folder: header.folder, stem: header.stem)
-                    guard let members = members[key] else { continue }
+                    guard var members = members[key] else { continue }
+                    if !isTIA { members = members.countedFromOne(after: key.stem) }
+                    if members.isEmpty { continue }
                     if isTIA || index[key]?.contains(where: { $0.ext == numbered }) != true {
                         add(set, [header] + members)
-                    } else if members.contains(where: { $0.stem == key.stem + "1" }) {
+                    } else {
                         add(set, members, with: [header])
                     }
                 }
@@ -214,6 +216,16 @@ private nonisolated extension LibraryFileSet {
     func isHeader(_ ext: String) -> Bool { numbered != nil && ext != numbered && (leads + others).contains(ext) }
 
     func rank(_ file: LibraryGrouping.File) -> Int { (leads + others).firstIndex(of: file.ext) ?? Int.max }
+}
+
+private nonisolated extension [LibraryGrouping.File] {
+    /// default1, default2, default3 of "default", up to the first number that is not there.
+    func countedFromOne(after stem: String) -> [LibraryGrouping.File] {
+        let numbers = Dictionary(map { ($0.stem.dropFirst(stem.count), $0) }, uniquingKeysWith: { first, _ in first })
+        var run: [LibraryGrouping.File] = []
+        while let next = numbers["\(run.count + 1)"] { run.append(next) }
+        return run
+    }
 }
 
 private nonisolated extension String {

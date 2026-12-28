@@ -56,6 +56,7 @@ private struct LibraryPanel: ViewModifier {
             .overlay(alignment: .leading) {
                 if isPresented {
                     library()
+                        .environment(\.libraryIsPresented, $isPresented)
                         // As wide as the window in a narrow one.
                         .frame(maxWidth: LibraryView.panelWidth)
                         .modifier(LibraryPanelGround())
@@ -79,7 +80,6 @@ private struct LibraryPanel: ViewModifier {
             .animation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.28), value: isPresented)
             .environment(\.libraryWindow, window)
             .environment(\.libraryIsPicking, $isPicking)
-            .environment(\.libraryIsPresented, $isPresented)
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { safeTop = $0 }
             .background {
                 // Measured from the window's edge, under its buttons.
