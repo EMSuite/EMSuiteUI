@@ -75,16 +75,14 @@ package nonisolated final class EDXDrawnComposition: Sendable {
         return maps
     }
 
-    /// The net counts of all elements that the kernel gathers around each pixel, none from beyond the edge (`EDXMapFilter.apply` mirrors the map there).
+    /// The net counts of all elements in the 3 × 3 pixels around each pixel (in the pixel itself with the filter off), none from beyond the
+    /// edge, where `EDXMapFilter.apply` mirrors the map. The Gaussian takes the same nine: its weighted sum is no number of counts, and its
+    /// tails would draw a bright specimen several pixels too large.
     private func pooledTotal(_ filter: EDXMapFilter) -> [Double] {
         var total = [Double](repeating: 0, count: width * height)
         for map in netCounts { for p in total.indices where map[p].isFinite { total[p] += map[p] } }
-        let mean: [Double]? = switch filter {
-        case .off: total
-        case .mean3x3: try? SeparableFilters.uniformFilter(total, rows: height, columns: width, size: (row: 3, column: 3), mode: .constant)
-        case .gaussian1px: try? SeparableFilters.gaussianFilter(total, rows: height, columns: width, sigma: (row: 1, column: 1), mode: .constant)
-        }
-        return (mean ?? total).map { $0 * filter.pooledPixels }
+        guard filter.isOn, let mean = try? SeparableFilters.uniformFilter(total, rows: height, columns: width, size: (row: 3, column: 3), mode: .constant) else { return total }
+        return mean.map { $0 * 9 }
     }
 }
 
@@ -108,7 +106,7 @@ package nonisolated struct EDXTileDrawing: Sendable {
         }
     }
 
-    /// What a figure says under the picture: how the counts were pooled and how many pixels are still empty.
+    /// What a figure says under the picture: how the counts were pooled and how many pixels still have no composition.
     package func note(_ filter: EDXMapFilter) -> String? {
         guard let values = values(filter) else { return nil }
         let source = switch filter {
@@ -117,6 +115,6 @@ package nonisolated struct EDXTileDrawing: Sendable {
         case .gaussian1px: "picture from counts pooled with a Gaussian of \u{03C3} 1 px"
         }
         let empty = values.count { !$0.isFinite }
-        return source + ", negative ones as 0" + (empty > 0 ? ", \(empty) px with too few" : "")
+        return source + ", negative ones as 0" + (empty > 0 ? ", \(empty) px without a composition" : "")
     }
 }

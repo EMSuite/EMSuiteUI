@@ -171,6 +171,21 @@ nonisolated final class EDXLowCountMapsTests: XCTestCase {
         }
     }
 
+    /// The Gaussian's weights and tails make no counts: a lone pixel with three stays dark, and a bright specimen grows by one pixel, not by four.
+    func testTheGaussianNeitherInventsCountsNorEnlargesASpecimen() throws {
+        let side = 32, none = [Double](repeating: 0, count: side * side)
+        for setup in setups {
+            var lone = none; lone[10 * side + 10] = 3
+            let dark = try XCTUnwrap(EDXDrawnComposition(netCounts: [lone, none], width: side, height: side, setup: setup).maps(.gaussian1px))
+            XCTAssertFalse(dark.weightPercent[0].contains { $0.isFinite })
+            let bright = none.indices.map { p in (12..<20).contains(p % side) && (12..<20).contains(p / side) ? 5000.0 : 0 }
+            for filter in [EDXMapFilter.mean3x3, .gaussian1px] {
+                let maps = try XCTUnwrap(EDXDrawnComposition(netCounts: [bright, none], width: side, height: side, setup: setup).maps(filter))
+                XCTAssertEqual(maps.weightPercent[0].filter(\.isFinite).count, 100, "8 px and one more on every side: \(filter.title)")
+            }
+        }
+    }
+
     /// Beside a specimen the empty part of the scan has no composition, with every method: neither the filter's round-off nor a stray count makes one.
     func testVacuumStaysDark() throws {
         let side = 96
@@ -205,7 +220,7 @@ nonisolated final class EDXLowCountMapsTests: XCTestCase {
     func testTheNoteCountsTheEmptyPixels() {
         let composition = EDXDrawnComposition(netCounts: [[200, 0, 5], [10, 0, 5]], width: 3, height: 1, setup: setups[0])
         let drawing = EDXTileDrawing(composition: composition, element: 0, mode: .weight)
-        XCTAssertEqual(drawing.note(.off), "picture from each pixel's counts, negative ones as 0, 1 px with too few")
+        XCTAssertEqual(drawing.note(.off), "picture from each pixel's counts, negative ones as 0, 1 px without a composition")
         XCTAssertEqual(drawing.note(.mean3x3), "picture from the counts of 3 \u{00D7} 3 px, negative ones as 0")
     }
 
