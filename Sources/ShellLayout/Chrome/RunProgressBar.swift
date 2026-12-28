@@ -33,8 +33,13 @@ public struct RunProgressBar: View {
             .accessibilityElement()
             .accessibilityAddTraits(.updatesFrequently)
         } else {
+            #if os(macOS)
             ProgressView()
                 .progressViewStyle(.linear)
+            #else
+            // iPadOS draws a linear bar without a value as an empty track, which reads as a run at 0 %.
+            ProgressView()
+            #endif
         }
     }
 }
