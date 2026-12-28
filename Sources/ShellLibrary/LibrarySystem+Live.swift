@@ -61,8 +61,12 @@ public nonisolated extension LibrarySystem {
         },
         download: { try await fetch($0) },
         freeSpace: { url in
-            let folder = url.deletingLastPathComponent()
-            return try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+            // The file itself first: an iPad opens a picked file to the app and not its folder. Then this device, where downloads go.
+            for place in [url, URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)] {
+                if let free = try? place.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage,
+                   free > 0 { return free }
+            }
+            return nil
         },
         isConnected: { FileManager.default.fileExists(atPath: "/Volumes/\($0)") })
 

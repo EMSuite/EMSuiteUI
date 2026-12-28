@@ -65,12 +65,31 @@ import Testing
         let studio = LibraryFileSet.fourDSTEMStudio
         #expect(missing("scan.mib", studio) == ["scan.hdr"])
         #expect(missing("SCAN.MIB", studio) == ["SCAN.HDR"])
-        #expect(missing("scan.xml", studio) == ["scan.raw"])
+        #expect(missing("scan.xml", studio) == [], "an EMPAD header names its data itself, and the app reads the name")
         #expect(missing("scan.raw", studio) == [], "an EMPAD file opens without its header")
         #expect(missing("default17.mib", studio) == ["its .hdr file"], "default.hdr or default17.hdr: it can't be told from the name")
         #expect(missing("scan.dm4", studio) == [])
         #expect(missing("map.emi", LibraryFileSet.electronMicroscopyStudio) == ["its .ser files"])
-        #expect(missing("map.ang", LibraryFileSet.electronMicroscopyStudio) == [], "a map opens without its patterns")
+        let electron = LibraryFileSet.electronMicroscopyStudio
+        #expect(missing("map.ang", electron) == ["map.up1 or map.up2"])
+        #expect(missing("map.ctf", electron) == ["map.ebsp"])
+        #expect(missing("map.ebsp", electron) == [], "patterns open without their map")
+        #expect(missing("map.up2", electron) == [])
+    }
+
+    /// Zenodo 23890861: acquisition_1.xml with scan_x256_y256.raw.
+    @Test func anEMPADHeaderTakesTheOnlyDataOfAnotherName() {
+        let studio = LibraryFileSet.fourDSTEMStudio
+        #expect(picks(["scan_x256_y256.raw", "acquisition_1.xml"], studio) == [["acquisition_1.xml", "scan_x256_y256.raw"]])
+        #expect(picks(["a.xml", "a.raw", "acquisition_1.xml", "scan.raw"], studio) == [["a.xml", "a.raw"], ["acquisition_1.xml", "scan.raw"]])
+        #expect(picks(["1.xml", "2.xml", "scan.raw"], studio) == [["1.xml"], ["2.xml"], ["scan.raw"]], "which one it is, only the header says")
+    }
+
+    @Test func aFileReadWithSeveralGoesWithEach() {
+        let electron = LibraryFileSet.electronMicroscopyStudio
+        #expect(picks(["A.dat", "Pattern.dat", "Setting.txt"], electron) == [["A.dat", "Setting.txt"], ["Pattern.dat", "Setting.txt"]])
+        #expect(picks(["m.up1", "m.up2", "m.ang"], electron) == [["m.up1", "m.ang"], ["m.up2", "m.ang"]])
+        #expect(picks(["m.spc", "m.spd", "m.lsd"], electron) == [["m.spd", "m.spc"], ["m.lsd", "m.spc"]])
     }
 
     @Test func aSetWithoutAFileItNeedsSaysSo() {

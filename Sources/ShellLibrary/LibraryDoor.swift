@@ -18,6 +18,8 @@ public nonisolated enum LibraryProblem: Error, Hashable, Sendable {
     case notReadable
     /// Read together with other files the app can't reach: Choose Folder. The sentence says which.
     case needsFolder(String)
+    /// Its folder is open to the app and a file it is read with is not in it.
+    case incomplete(String)
     /// Not enough room for the download, or the download failed.
     case notDownloaded(String)
     /// The app's reader refused it, in its own words.
@@ -29,7 +31,7 @@ public nonisolated enum LibraryProblem: Error, Hashable, Sendable {
         case .inTrash: LibraryWords.inTrash
         case .notConnected(let volume): LibraryWords.notConnected(volume: volume)
         case .notReadable: LibraryWords.notReadable
-        case .needsFolder(let sentence), .notDownloaded(let sentence), .refused(let sentence): sentence
+        case .needsFolder(let sentence), .incomplete(let sentence), .notDownloaded(let sentence), .refused(let sentence): sentence
         }
     }
 
@@ -40,7 +42,7 @@ public nonisolated enum LibraryProblem: Error, Hashable, Sendable {
         switch self {
         case .gone, .inTrash, .notReadable: .find
         case .needsFolder: .chooseFolder
-        case .notConnected, .notDownloaded, .refused: .tryAgain
+        case .notConnected, .incomplete, .notDownloaded, .refused: .tryAgain
         }
     }
 }
@@ -68,7 +70,7 @@ nonisolated struct LibraryDoor: Sendable {
     @concurrent
     func reach(_ pick: LibraryPick, folders: [LibraryFolder], id: UUID = UUID(), opened: Date? = nil) async throws -> Reached {
         let scopes = LibraryScopes(system)
-        let hasFolder = holdFolders(around: pick.url, of: folders, in: scopes)
+        let hasFolder = holdFolders(around: [pick.url], of: folders, in: scopes)
         for url in pick.all { scopes.hold(url) }
         let whole = try complete(pick)
         let stored = LibraryFile(id: id, path: LibraryPath.stored(whole.url.path(percentEncoded: false), home: system.home), bookmark: nil, opened: opened)
@@ -81,7 +83,6 @@ nonisolated struct LibraryDoor: Sendable {
     func reach(_ file: LibraryFile, folders: [LibraryFolder]) async throws -> Reached {
         let scopes = LibraryScopes(system)
         let old = URL(fileURLWithPath: LibraryPath.full(file.path, home: system.home))
-        let hasFolder = holdFolders(around: old, of: folders, in: scopes)
         var isStale = file.bookmark == nil
         let url: URL
         if let resolved = file.bookmark.flatMap({ try? system.resolve($0) }) {
@@ -92,6 +93,9 @@ nonisolated struct LibraryDoor: Sendable {
             url = old
             isStale = true
         }
+        // A folder that was renamed has its files along: they are elsewhere now, and it is not where the list says.
+        let hasMoved = stored(url) != file.path
+        let hasFolder = holdFolders(around: [old, url], of: folders, in: scopes, evenMoved: hasMoved)
         scopes.hold(url)
         let path = url.path(percentEncoded: false)
         guard !LibraryPath.isInTrash(path) else { throw LibraryProblem.inTrash }
@@ -116,14 +120,14 @@ nonisolated struct LibraryDoor: Sendable {
 
     // MARK: The parts of both
 
-    /// Begins the access of every remembered folder around `url`; true when one of them is held.
-    private func holdFolders(around url: URL, of folders: [LibraryFolder], in scopes: LibraryScopes) -> Bool {
-        let path = LibraryPath.stored(url.path(percentEncoded: false), home: system.home)
+    /// Begins the access of every remembered folder around one of `urls`; true when one of them is held. A folder that is not around them by
+    /// its remembered path is asked where it is now only with `evenMoved`: each asking may wait for a disk.
+    private func holdFolders(around urls: [URL], of folders: [LibraryFolder], in scopes: LibraryScopes, evenMoved: Bool = false) -> Bool {
+        let paths = urls.map(stored)
         var isHeld = false
-        for folder in folders where LibraryPath.isInside(path, folder: folder.path) {
+        for folder in folders where evenMoved || paths.contains(where: { LibraryPath.isInside($0, folder: folder.path) }) {
             guard let bookmark = folder.bookmark, let resolved = try? system.resolve(bookmark) else { continue }
-            // A folder that was moved is no longer around this file.
-            guard LibraryPath.stored(resolved.url.path(percentEncoded: false), home: system.home) == folder.path else { continue }
+            guard paths.contains(where: { LibraryPath.isInside($0, folder: stored(resolved.url)) }) else { continue }
             scopes.hold(resolved.url)
             isHeld = true
         }
@@ -135,23 +139,27 @@ nonisolated struct LibraryDoor: Sendable {
     private func complete(_ pick: LibraryPick) throws -> LibraryPick {
         let ext = pick.url.pathExtension.lowercased()
         guard !pick.missing.isEmpty || sets.contains(where: { ($0.leads + $0.others).contains(ext) }) else { return pick }
-        var pick = pick
+        var pick = pick, isListed = false
         let folder = pick.url.deletingLastPathComponent()
         if let beside = try? system.contents(folder) {
             let own = LibraryPath.plain(pick.url.path(percentEncoded: false))
-            let whole = LibraryGrouping.picks(from: beside.filter { !$0.facts.isFolder }.map(\.url), sets: sets).first { group in
-                group.all.contains { LibraryPath.plain($0.path(percentEncoded: false)) == own }
-            }
+            let groups = LibraryGrouping.picks(from: beside.filter { !$0.facts.isFolder }.map(\.url), sets: sets)
+            // The measurement this file leads, before one it is only read with.
+            let whole = groups.first { LibraryPath.plain($0.url.path(percentEncoded: false)) == own }
+                ?? groups.first { $0.partners.contains { LibraryPath.plain($0.path(percentEncoded: false)) == own } }
             if let whole {
                 // The app is handed the URLs the person picked where there are any: those carry the access.
                 let picked = Dictionary(pick.all.map { (LibraryPath.plain($0.path(percentEncoded: false)), $0) }, uniquingKeysWith: { first, _ in first })
                 let urls = whole.all.map { picked[LibraryPath.plain($0.path(percentEncoded: false))] ?? $0 }
-                let isReadable = urls.allSatisfy(canUse)
-                if isReadable { pick = LibraryPick(url: urls[0], partners: Array(urls.dropFirst()), missing: whole.missing) }
+                isListed = urls.allSatisfy(canUse)
+                if isListed { pick = LibraryPick(url: urls[0], partners: Array(urls.dropFirst()), missing: whole.missing) }
             }
         }
         if !pick.missing.isEmpty, system.device == .iPad {
-            throw LibraryProblem.needsFolder(LibraryWords.needsPartners(of: LibraryPath.name(pick.url.path(percentEncoded: false)), missing: pick.missing))
+            let name = LibraryPath.name(pick.url.path(percentEncoded: false))
+            // Asked for once: with the folder open, a file that is not there is not there.
+            throw isListed ? LibraryProblem.incomplete(LibraryWords.lacksPartners(of: name, missing: pick.missing))
+                : LibraryProblem.needsFolder(LibraryWords.needsPartners(of: name, missing: pick.missing))
         }
         return pick
     }

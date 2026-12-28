@@ -92,7 +92,9 @@ extension LibraryModel {
         entry.isOpen = known.isOpen
         entry.isWorking = known.isWorking
         entry.problem = known.problem
-        if known.isWorking || item.isElsewhere == false && !file.kind.isEmpty { entry.line = known.line }
+        // The listing was made before the file was downloaded.
+        if known.isOpen { entry.isElsewhere = false }
+        if known.isWorking || !entry.isElsewhere && !file.kind.isEmpty { entry.line = known.line }
         return entry
     }
 }

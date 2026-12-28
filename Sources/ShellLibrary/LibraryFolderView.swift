@@ -41,7 +41,7 @@ struct LibraryFolderView: View {
             ContentUnavailableView {
                 Label("Can’t Show This Folder", systemImage: "folder.badge.questionmark")
             } description: {
-                Text(problem.sentence)
+                Text(LibraryWords.folder(browsing.name, problem))
             } actions: {
                 Button(LibraryWords.chooseFolder, action: chooseFolder).buttonStyle(.bordered).controlSize(.large)
             }

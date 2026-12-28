@@ -10,39 +10,44 @@ import Foundation
 
 /// One way files belong together, by their extensions (lower case).
 public nonisolated struct LibraryFileSet: Sendable, Hashable {
-    /// The file the app is handed, best first; it gives the row its name.
+    /// The files the app is handed; each gives a row its name.
     public var leads: [String]
-    /// The files read with it, of the same name.
+    /// The files read with it, of the same name. Two leads of one name share them (`m.up1` and `m.up2` with one `m.ang`).
     public var others: [String]
-    /// For a picked extension, the extensions it cannot be read without.
-    public var needs: [String: [String]]
+    /// For a picked extension, the files it cannot be read without, each as the extensions it may have.
+    public var needs: [String: [[String]]]
+    /// The lead names its other file inside itself, so the two may have different names (EMPAD: `acquisition_1.xml`, `scan_x256_y256.raw`).
+    /// They are one measurement where one of each is left over; else the app reads the name and asks for the folder (`LibraryNeedsFolder`).
+    public var namesOthersItself: Bool
     /// The extension whose files may carry a number after the shared name: `default1.mib` to `default64.mib` beside `default.hdr`,
     /// `map_1.ser` beside `map.emi`.
     public var numbered: String?
     /// Files of a fixed name that lie beside the lead (`Setting.txt` of a NORDIF scan).
     public var beside: [String]
 
-    public init(leads: [String], others: [String] = [], needs: [String: [String]] = [:], numbered: String? = nil, beside: [String] = []) {
+    public init(leads: [String], others: [String] = [], needs: [String: [[String]]] = [:], numbered: String? = nil, beside: [String] = [],
+                namesOthersItself: Bool = false) {
         self.leads = leads
         self.others = others
         self.needs = needs
         self.numbered = numbered
         self.beside = beside
+        self.namesOthersItself = namesOthersItself
     }
 
     /// 4DSTEM Studio's: Merlin, and an EMPAD scan with its header.
     public static let fourDSTEMStudio: [LibraryFileSet] = [
-        LibraryFileSet(leads: ["mib"], others: ["hdr"], needs: ["mib": ["hdr"], "hdr": ["mib"]], numbered: "mib"),
-        LibraryFileSet(leads: ["xml"], others: ["raw"], needs: ["xml": ["raw"]]),
+        LibraryFileSet(leads: ["mib"], others: ["hdr"], needs: ["mib": [["hdr"]], "hdr": [["mib"]]], numbered: "mib"),
+        LibraryFileSet(leads: ["xml"], others: ["raw"], namesOthersItself: true),
     ]
 
     /// Electron Microscopy Studio's: EDAX and Oxford EBSD, EDAX EDS maps and lines, TIA, NORDIF.
     public static let electronMicroscopyStudio: [LibraryFileSet] = [
-        LibraryFileSet(leads: ["up1", "up2"], others: ["ang"]),
-        LibraryFileSet(leads: ["ebsp"], others: ["ctf"], needs: ["ebsp": ["ctf"]]),
-        LibraryFileSet(leads: ["spd"], others: ["spc", "ipr"], needs: ["spd": ["spc"]]),
-        LibraryFileSet(leads: ["lsd"], others: ["spc", "csv"], needs: ["lsd": ["spc"]]),
-        LibraryFileSet(leads: ["emi"], others: ["ser"], needs: ["emi": ["ser"]], numbered: "ser"),
+        LibraryFileSet(leads: ["up1", "up2"], others: ["ang"], needs: ["ang": [["up1", "up2"]]]),
+        LibraryFileSet(leads: ["ebsp"], others: ["ctf"], needs: ["ctf": [["ebsp"]]]),
+        LibraryFileSet(leads: ["spd"], others: ["spc", "ipr"], needs: ["spd": [["spc"]]]),
+        LibraryFileSet(leads: ["lsd"], others: ["spc", "csv"], needs: ["lsd": [["spc"]]]),
+        LibraryFileSet(leads: ["emi"], others: ["ser"], needs: ["emi": [["ser"]]], numbered: "ser"),
         LibraryFileSet(leads: ["dat"], beside: ["Setting.txt"]),
     ]
 }
@@ -68,7 +73,10 @@ public nonisolated enum LibraryGrouping {
     public static func picks(from urls: [URL], sets: [LibraryFileSet]) -> [LibraryPick] {
         var seen = Set<String>()
         let files = urls.enumerated().map { File(url: $1, index: $0) }.filter { seen.insert($0.path).inserted }
+        /// In a measurement as its lead or one of its numbered files, and in no other.
         var taken = Set<Int>()
+        /// Read with a lead, perhaps with several; no measurement of its own.
+        var used = Set<Int>()
         var picks: [(index: Int, pick: LibraryPick)] = []
 
         let index = Dictionary(grouping: files, by: { Key(folder: $0.folder, stem: $0.stem) })
@@ -98,28 +106,37 @@ public nonisolated enum LibraryGrouping {
                 set.beside.contains { $0.lowercased() == file.name.lowercased() }
             }, by: \.folder)
             for file in files where set.leads.contains(file.ext) && !taken.contains(file.index) {
-                let same = (index[Key(folder: file.folder, stem: file.stem)] ?? [])
-                    .filter { !taken.contains($0.index) && (set.leads + set.others).contains($0.ext) }
-                let named = (beside[file.folder] ?? []).filter { !taken.contains($0.index) }
+                let same = (index[Key(folder: file.folder, stem: file.stem)] ?? []).filter { !taken.contains($0.index) && set.others.contains($0.ext) }
+                let named = (beside[file.folder] ?? []).filter { $0.index != file.index }
                 // A lead on its own is left for a later set that knows more of it.
-                if same.count + named.count > 1 { add(set, same + named) }
+                if !same.isEmpty || !named.isEmpty { add(set, [file], with: same + named) }
+            }
+            if set.namesOthersItself {
+                let left = Dictionary(grouping: files.filter { !taken.contains($0.index) && !used.contains($0.index) && (set.leads + set.others).contains($0.ext) }, by: \.folder)
+                for pair in left.values where pair.count == 2 {
+                    if let lead = pair.first(where: { set.leads.contains($0.ext) }), let other = pair.first(where: { set.others.contains($0.ext) }) {
+                        add(set, [lead], with: [other])
+                    }
+                }
             }
         }
-        for file in files where !taken.contains(file.index) {
+        for file in files where !taken.contains(file.index) && !used.contains(file.index) {
             picks.append((file.index, LibraryPick(url: file.url, missing: missing(beside: file, in: sets))))
         }
         return picks.sorted { $0.index < $1.index }.map(\.pick)
 
-        func add(_ set: LibraryFileSet, _ members: [File]) {
+        func add(_ set: LibraryFileSet, _ own: [File], with shared: [File] = []) {
+            let members = own + shared
             let sorted = members.sorted { a, b in
                 let (first, second) = (set.rank(a), set.rank(b))
                 return first == second ? a.name.compare(b.name, options: [.numeric, .caseInsensitive]) == .orderedAscending : first < second
             }
             guard let lead = sorted.first else { return }
-            for file in members { taken.insert(file.index) }
+            taken.formUnion(own.map(\.index))
+            used.formUnion(shared.map(\.index))
             let there = Set(members.map(\.ext))
-            let needed = (set.needs[lead.ext] ?? []).filter { !there.contains($0) }
-            picks.append((members.map(\.index).min() ?? lead.index,
+            let needed = (set.needs[lead.ext] ?? []).filter { there.isDisjoint(with: $0) }
+            picks.append((own.map(\.index).min() ?? lead.index,
                           LibraryPick(url: lead.url, partners: sorted.dropFirst().map(\.url), missing: names(of: needed, beside: lead, in: set))))
         }
     }
@@ -135,11 +152,13 @@ public nonisolated enum LibraryGrouping {
 
     /// The missing files by name; by their kind where the name can't be told from here (`default17.mib` belongs to `default.hdr`, or to
     /// `default17.hdr`).
-    private static func names(of extensions: [String], beside file: File, in set: LibraryFileSet) -> [String] {
-        extensions.map { other in
-            if other == set.numbered { return "its .\(other) files" }
-            if file.ext == set.numbered, file.stem.last?.isNumber == true { return "its .\(other) file" }
-            return file.sibling(other)
+    private static func names(of needs: [[String]], beside file: File, in set: LibraryFileSet) -> [String] {
+        needs.map { others in
+            others.map { other in
+                if other == set.numbered { return "its .\(other) files" }
+                if file.ext == set.numbered, file.stem.last?.isNumber == true { return "its .\(other) file" }
+                return file.sibling(other)
+            }.joined(separator: " or ")
         }
     }
 

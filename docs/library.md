@@ -25,6 +25,9 @@ let library = LibraryModel(
 - `LibraryAccess` is the permission to read. Keep it while the file is open and call `release()` at the close; `library.openFile = nil` goes with it.
 - Throw what a person can read. `LibraryNeedsFolder("…")` makes the row offer Choose Folder; `CancellationError` leaves no message.
 - `setPicture(_:for:)` when a result shows the file better than its first frame. Merlin and EMPAD have no first frame here: give a picture.
+- An EMPAD `.xml` names its data itself: where the app can't read that file, throw `LibraryNeedsFolder` with both names.
+- A Mac app with several windows (`opensSeveral`) is asked to open a file it shows already; it brings that window to the front.
+- The free space is asked for before a download: `PrivacyInfo.xcprivacy` needs `NSPrivacyAccessedAPICategoryDiskSpace` with reason `E174.1`.
 - The Mac's Open Recent list is taken over once with `recents.adopt(_:)`.
 - An iPad app needs `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace` in its Info.plist, or files opened from Files are copies.
 
@@ -32,7 +35,8 @@ let library = LibraryModel(
 
 - A bookmark keeps the access after a restart; a file that was moved is followed. An iPad app's own files are kept by their path under its folder, because
   an update moves that folder.
-- An iPad app may read the picked file and nothing beside it. For half a pair the row names the other file and asks for the folder, which is remembered.
+- An iPad app may read the picked file and nothing beside it. For half a pair the row names the other file and asks
+  for the folder, which is remembered; if the file is not in it, the row says so.
 - A file that is not on the device is downloaded before the app sees it, after a look at the free space. Stop is in its row.
 - One file opens at a time. What is still on its way when another is chosen is stopped.
 - A file that is gone keeps its row, with Find and Remove. The library never deletes a file; it removes its own small pictures with their rows.

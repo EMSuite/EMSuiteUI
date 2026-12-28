@@ -108,6 +108,21 @@ public nonisolated enum LibraryWords {
 
     public static func wrongFolder(_ folder: String, name: String) -> String { "\(name) is not in “\(folder)”. Choose the folder it is in." }
 
+    /// "scan.mib is read together with scan.hdr, which is not in its folder."
+    public static func lacksPartners(of name: String, missing: [String]) -> String {
+        "\(name) is read together with \(list(missing)), which \(missing.count > 1 ? "are" : "is") not in its folder. Copy \(missing.count > 1 ? "them" : "it") there and try again."
+    }
+
+    /// Why a folder can't be shown.
+    public static func folder(_ name: String, _ problem: LibraryProblem) -> String {
+        switch problem {
+        case .gone: "“\(name)” was not found. It was moved or deleted, or its disk is not connected."
+        case .inTrash: "“\(name)” is in the Trash."
+        case .notReadable: "The app may no longer read “\(name)”. Choose it again."
+        default: problem.sentence
+        }
+    }
+
     /// The app's own folder, by the name Files gives its place.
     public static func ownFolder(device: LibraryPlace.Device = .current) -> String { device.ownStorage }
 
@@ -115,9 +130,10 @@ public nonisolated enum LibraryWords {
 
     public static func tooManyFiles(shown: Int) -> String { "The first \(shown.formatted()) files are shown." }
 
-    /// "a", "a and b", "a, b and c".
+    /// "a", "a and b", "a, b and c", "a, b, c and 147 more".
     static func list(_ words: [String]) -> String {
         guard let last = words.last else { return "" }
+        if words.count > 4 { return words.prefix(3).joined(separator: ", ") + " and \((words.count - 3).formatted()) more" }
         return words.count == 1 ? last : words.dropLast().joined(separator: ", ") + " and " + last
     }
 

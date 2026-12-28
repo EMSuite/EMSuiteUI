@@ -43,13 +43,17 @@ private struct LibraryPanel: ViewModifier {
                         .padding(12)
                         .accessibilityAddTraits(.isModal)
                         .accessibilityAction(.escape) { isPresented = false }
-                        #if os(macOS)
-                        .onExitCommand { isPresented = false }
-                        #endif
+                        // Escape as a button's key: a panel nobody has clicked in has no focus, and gets no exit command.
+                        .background {
+                            Button("Close Library") { isPresented = false }
+                                .keyboardShortcut(.cancelAction)
+                                .opacity(0)
+                                .accessibilityHidden(true)
+                        }
                         .transition(reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity))
                 }
             }
             .animation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.28), value: isPresented)
-            .onChange(of: model.openFile) { _, open in if open != nil { isPresented = false } }
+            .onChange(of: model.timesShown) { isPresented = false }
     }
 }

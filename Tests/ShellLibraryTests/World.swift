@@ -53,6 +53,17 @@ nonisolated final class World: @unchecked Sendable {   // everything under the l
         lock.withLock { items[new] = items.removeValue(forKey: path); moves[path] = new }
     }
 
+    /// Renames a folder with everything in it.
+    func moveFolder(_ folder: String, to new: String) {
+        lock.withLock {
+            for path in items.keys where LibraryPath.isInside(path, folder: folder) {
+                let there = new + path.dropFirst(folder.count)
+                items[there] = items.removeValue(forKey: path)
+                moves[path] = there
+            }
+        }
+    }
+
     func delete(_ path: String) { lock.withLock { _ = items.removeValue(forKey: path) } }
     func makeStale(_ path: String) { lock.withLock { _ = stale.insert(path) } }
     func connect(_ disk: String) { lock.withLock { _ = disks.insert(disk) } }

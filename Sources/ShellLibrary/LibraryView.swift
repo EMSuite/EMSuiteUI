@@ -87,11 +87,11 @@ private struct LibraryContent: View {
     // MARK: The files
 
     private var files: some View {
-        let rows = model.rows
+        let rows = model.rows, canEdit = !rows.isEmpty || !model.recents.folders.isEmpty
         return ScrollView {
             VStack(alignment: .leading, spacing: isPage ? 28 : 18) {
                 VStack(alignment: .leading, spacing: 12) {
-                    header(canEdit: !rows.isEmpty || !model.recents.folders.isEmpty)
+                    header(canEdit: canEdit)
                     openButtons
                 }
                 if rows.isEmpty {
@@ -108,7 +108,7 @@ private struct LibraryContent: View {
             .frame(maxWidth: 1200, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .onChange(of: rows.isEmpty) { _, isEmpty in if isEmpty, model.recents.folders.isEmpty { isEditing = false } }
+        .onChange(of: canEdit) { _, canEdit in if !canEdit { isEditing = false } }
     }
 
     private func header(canEdit: Bool) -> some View {
@@ -130,26 +130,28 @@ private struct LibraryContent: View {
 
     private var openButtons: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { openFile; openFolder }
-            VStack(spacing: 8) { openFile; openFolder }
+            HStack(spacing: 8) { openFile; openFolder(fills: isPage) }.lineLimit(1)
+            // The largest text needs two lines.
+            VStack(spacing: 8) { openFile; openFolder(fills: true) }
         }
         .frame(maxWidth: isPage ? 420 : .infinity)
     }
 
     private var openFile: some View {
         Button { pick(.files) } label: {
-            Label(LibraryWords.open(), systemImage: "doc").lineLimit(1).fixedSize().frame(maxWidth: .infinity, minHeight: LibraryMetrics.target - 14)
+            Label(LibraryWords.open(), systemImage: "doc").frame(maxWidth: .infinity, minHeight: LibraryMetrics.target - 14)
         }
         .buttonStyle(.borderedProminent)
         .buttonBorderShape(.capsule)
     }
 
-    private var openFolder: some View {
+    private func openFolder(fills: Bool) -> some View {
         Button { pick(.folder) } label: {
-            Label(LibraryWords.openFolder(), systemImage: "folder").lineLimit(1).fixedSize().frame(maxWidth: .infinity, minHeight: LibraryMetrics.target - 14)
+            Label(LibraryWords.openFolder(), systemImage: "folder").frame(maxWidth: fills ? .infinity : nil, minHeight: LibraryMetrics.target - 14)
         }
         .buttonStyle(.bordered)
         .buttonBorderShape(.capsule)
+        .fixedSize(horizontal: !fills, vertical: false)
     }
 
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
