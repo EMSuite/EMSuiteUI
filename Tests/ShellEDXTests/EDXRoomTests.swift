@@ -443,7 +443,6 @@ nonisolated final class EDXRoomTests: XCTestCase {
     /// hid its white name, which had only a shadow).
     func testATilesNameSitsOnADarkPlate() throws {
         let tile = squeezed(try source("Sources/ShellSpectroscopy/MapTileView.swift"))
-        XCTAssertTrue(tile.contains(".lineLimit(1) // On a dark plate"), "the name's plate follows its line limit")
-        XCTAssertTrue(tile.contains(".background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 3))"))
+        XCTAssertTrue(tile.contains(".lineLimit(1) .pictureLabelPlate()"), "the name stands on the plate of the pictures (PictureLookTests holds its contrast)")
     }
 }

@@ -29,11 +29,23 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   Under the region tools stand Zoom In, Fit and Zoom Out for all maps at once; an app's own room gets them by handing in `zoom`.
   An app whose own menu lists the EDS room's files sets `EDXRoomState.showsExportSection` to false (default true), and the inspector
   has no Export section.
+- The iPad frame (`ShellPad`, unreleased, iPad only on screen): one window for both iPad apps. `PadFrame` takes values and views and puts the
+  picture edge to edge under the system toolbar (library, name, steps or a steps menu, Undo, Redo, Export, Settings), the tool strip, the
+  bottom line with its sentence, verb and tray, the settings (a panel, or the tray's second tab) and the zoom buttons; one
+  picture, or a main one with an equal, a small one in its corner, a strip under it or a spectrum (`PadPane`,
+  `PadPictureView`, `padPictureCorner`). The picture moves only when the tray or the settings open or close, the window or the text size changes, another
+  step or file is opened or the app changes the step's parts (`PadStage`), never because words or a table change. `PadFrameLayout` holds every place as arithmetic on the window's size; `PadFrameState` holds what is open; `PadIdentifiers` names the controls for UI tests.
 - One undo for every change (`ShellUndo`): `UndoRecorder` puts what a person changes by hand (marks, the FFT box, a detector, a
   calibration ring) on the window's own `UndoManager`, for the Edit menu, ⌘Z and iPad's three fingers. A drag is one step, and so is a
   held arrow key; a cancelled drag is none. A step runs only where the state is as it left it, on the same file, and
   tells the app when it can't. `UndoName` words the steps ("Move FFT Box", "Remove All Spots"); `UndoButtons` with `UndoAvailability` are the toolbar's pair.
   The rooms do not call it yet.
+- The picture look (`PictureLook` in `ShellControls`, unreleased): what stands on a picture has one dark plate and one family of type, readable on a
+  white map and on a dark pattern, in light and in dark windows (`picturePlate()`, `pictureLabelPlate()`, `PictureZoomBadge`, `PictureKey`; the
+  scale bar and the colour bar use it), and a mark drawn on a picture has a dark edge, its own width at any zoom and one colour in both
+  appearances (`strokeOnPicture`, `strokedOnPicture`, `labelsOnPicture`, `pictureMarks()`). A spot has one of three marks (`SpotMark`): a ring
+  where it was found, a dashed one where nothing explains it, a dot where a phase puts it. `PictureStage` is the quiet ground behind the
+  pictures. `ReadingNumber` writes a number on screen as a paper does ("8.75 × 10⁻⁴", a real minus sign); a file keeps its decimal point.
 - The Metal image view (`ShellMetal`): `MetalEngine`, `MetalImageView` (raw pixels at their own bit depth, a linear or log
   display transfer drawn in the shader; `sampling: .linear` draws a coarse simulated scan smooth, its values blended
   bilinearly in the shader, while recorded data stay `.nearest`, the default; RGBA and figure exports stay nearest), `MetalDisplayTransform`, the shared colormaps and their shader (compiled from source
@@ -46,12 +58,15 @@ at `github.com/EMSuite/...` (the old org address only redirected).
 - The shared EDS room (`ShellEDXModel` and `EDXRoom` in `ShellSpectroscopy`, 0.4.0): the model and session (`EDXSession`, regions,
   pins, maps, exports) that both apps showed as copies; each app passes `EDXRoomHost`, `EDXRoomActions` and its Open panel
   extensions. Results name the kept region, carry the whole value and its sigma, and say no "unvalidated"; the typed-k and
-  factors sheets read either decimal separator and keep their accessibility identifiers. An app can mark a spectrum
+  factors sheets read either decimal separator and keep their accessibility identifiers. The wt%, at% and thickness maps are drawn
+  from the net counts pooled by the display filter, so few counts do not turn a map around, and too few stay dark; the readout and the exported
+  tables keep each pixel's own value (#357). An app can mark a spectrum
   intensities-only (`setIntensitiesOnly`, an SEM spectrum as exSpy treats it): the fit shows net counts and no at%.
   `EDXSession.work` is what a person did on a file (elements, regions, lines, settings; no results) as a Codable value, and
   `open(url:restoring:)` or `restore(_:on:)` starts the room on it; `onBind` tells the app of each image the room begins on, whichever
   button opened it, `onWillReplace` is called before it goes, `startOver()` clears it, `workLeftOut` says what a
-  restore could not use, and work of a newer version comes back unchanged (#325).
+  restore could not use, and work of a newer version comes back unchanged (#325). `complete(from:on:)` adds work read after the
+  person's first click to what they did; `settled()` returns once Auto ID has answered on the image.
 - The crystal view (`ShellCrystal`, `docs/crystal-view.md`): a phase's unit cell in 3D with RealityKit, seen down the beam in
   parallel projection, turned by drag, ⌥ drag, the arrow keys and VoiceOver actions; plain atoms, a cell and an orientation
   in, orientation changes out; its own element colours in one file; a still mode and an offscreen snapshot.
