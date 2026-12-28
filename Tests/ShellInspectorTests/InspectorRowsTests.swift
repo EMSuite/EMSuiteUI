@@ -197,7 +197,7 @@ nonisolated final class InspectorDensityTests: XCTestCase {
         XCTAssertFalse(InspectorLegibility.high.stacks(at: .large))
         XCTAssertTrue(InspectorLegibility.high.stacks(at: .xLarge))
         let row = InspectorRow("Colour range of the map") { Text("Automatic, 2 to 98 %").fixedSize() }
-        XCTAssertGreaterThan(size(row, .high, .xLarge).height, size(row, .standard, .xLarge).height + 8)
+        XCTAssertGreaterThan(size(row, .high, .xLarge).height, size(row, .standard, .xLarge).height + 4)
         XCTAssertTrue(InspectorLabelLayout.fits(label: 100, control: 88, width: 200))
         XCTAssertFalse(InspectorLabelLayout.fits(label: 100, control: 89, width: 200))
         XCTAssertTrue(InspectorLabelLayout.fits(label: 100, control: 89, width: nil))

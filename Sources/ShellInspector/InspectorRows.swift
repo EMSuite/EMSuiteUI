@@ -626,7 +626,8 @@ public struct AdjustmentSlider: View {
     @Environment(\.inspectorDensity) private var density
     @Environment(\.inspectorLegibility) private var legibility
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+    /// Of a hundred points: a scaled number may be rounded to whole pixels.
+    @ScaledMetric(relativeTo: .body) private var percent: CGFloat = 100
 
     public init(
         _ label: String,
@@ -718,7 +719,7 @@ public struct AdjustmentSlider: View {
         }
             .labelsHidden()
             .multilineTextAlignment(.trailing)
-            .frame(width: legibility.fieldWidth(InspectorMetrics.adjustmentValueWidth, scale: scale))
+            .frame(width: legibility.fieldWidth(InspectorMetrics.adjustmentValueWidth, scale: percent / 100))
         if let unit {
             Text(unit)
                 .font(.caption)
@@ -1019,7 +1020,8 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
     var prompt: String
     let onCommit: (Value) -> Void
     @Environment(\.inspectorLegibility) private var legibility
-    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+    /// Of a hundred points: a scaled number may be rounded to whole pixels.
+    @ScaledMetric(relativeTo: .body) private var percent: CGFloat = 100
 
     public init(
         title: String,
@@ -1045,7 +1047,7 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)
                 .multilineTextAlignment(.trailing)
-                .frame(width: legibility.fieldWidth(InspectorMetrics.numericFieldWidth, scale: scale))
+                .frame(width: legibility.fieldWidth(InspectorMetrics.numericFieldWidth, scale: percent / 100))
                 // The unit is spoken with the field (see NumericFieldSpeech).
                 .accessibilityLabel(NumericFieldSpeech.label(title, unit: unit))
             if let unit {
