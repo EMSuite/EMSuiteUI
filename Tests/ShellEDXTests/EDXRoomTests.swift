@@ -189,9 +189,9 @@ nonisolated final class EDXRoomTests: XCTestCase {
             XCTAssertTrue(state.escape())
             XCTAssertEqual(state.tool, .pointer)
         }
-        let room = try source("Sources/ShellSpectroscopy/EDX/EDXRoom.swift")
-        let squeezedRoom = squeezed(room)
-        XCTAssertTrue(squeezedRoom.contains("Button(\"Arrow Tool\") { state.escape() } .keyboardShortcut(.cancelAction) .disabled(state.tool == .pointer)"),
+        XCTAssertTrue(try source("Sources/ShellSpectroscopy/EDX/EDXRoom.swift").contains(".edxRoomLife("))
+        let life = squeezed(try source("Sources/ShellSpectroscopy/EDX/EDXRoomParts.swift"))
+        XCTAssertTrue(life.contains("Button(\"Arrow Tool\") { state.escape() } .keyboardShortcut(.cancelAction) .disabled(state.tool == .pointer)"),
                       "the room routes Esc to it, whatever holds the focus, only while a drawing tool is chosen")
     }
 
