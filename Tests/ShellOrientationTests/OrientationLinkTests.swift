@@ -6,6 +6,8 @@
 import DiffractoCore
 import DiffractoGeometry
 import DiffractoOrientation
+import ShellExport
+import ShellMetal
 @testable import ShellOrientation
 import XCTest
 
@@ -125,14 +127,52 @@ nonisolated final class OrientationLinkTests: XCTestCase {
         }
     }
 
-    /// A finger drags the ring over a map of 512 by 512 points.
-    func testALargeMapIsSearchedWhileAFingerMoves() throws {
-        let few = even(4096, .d6h).quaternions
-        let map = Orientations(quaternions: (0..<512 * 512).map { few[$0 % 4096] }, symmetry: .d6h)
-        let figure = try OrientationFigure.pole(map, family: [1, 0, -1, 1], lattice: titanium, content: .points)
-        let clock = ContinuousClock()
-        let time = clock.measure { XCTAssertGreaterThan(figure.mapPoints(within: 10, of: Vector3.z).count, 0) }
-        print("512 x 512 points searched in \(time)")
+    /// A map of 512 by 512 points, each orientation 64 times.
+    func testALargeMapIsSearchedToItsLastPoint() throws {
+        let few = even(4096, .d6h)
+        let map = Orientations(quaternions: (0..<512 * 512).map { few.quaternions[$0 % 4096] }, symmetry: .d6h)
+        func found(_ map: Orientations) throws -> [Int] {
+            try OrientationFigure.pole(map, family: [1, 0, -1, 1], lattice: titanium, content: .points).mapPoints(within: 10, of: Vector3.z)
+        }
+        let once = try found(few)
+        XCTAssertEqual(try found(map), (0..<64).flatMap { round in once.map { $0 + 4096 * round } })
+    }
+
+    func testARadiusOutsideTheRangeIsItsEnd() throws {
+        let figure = try OrientationFigure.pole(even(500, .d6h), family: [0, 0, 0, 1], lattice: titanium, content: .points)
+        XCTAssertEqual(figure.mapPoints(within: 0, of: Vector3.z), figure.mapPoints(within: 1, of: Vector3.z))
+        XCTAssertEqual(figure.mapPoints(within: 80, of: Vector3.z), figure.mapPoints(within: 45, of: Vector3.z))
+        XCTAssertEqual(OrientationFigure.ringRadius(.nan), 1)
+        XCTAssertEqual(figure.mapPoints(within: 10, of: .zero), [])
+    }
+
+    /// A cube has two {100} axes in the plane of the figure, each with both ends on the rim, and one in its middle.
+    func testAPoleOnTheRimIsMarkedAtBothEnds() throws {
+        let cube = Orientations(quaternions: [SIMD4(1, 0, 0, 0)], symmetry: .oh)
+        let marks = try OrientationFigure.pole(cube, family: [1, 0, 0], lattice: .defaultLattice(system: "cubic")).poles(ofMapPoint: 0)
+        XCTAssertEqual(marks.count, 5)
+        for end in [SIMD3(1.0, 0, 0), SIMD3(-1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, -1, 0), SIMD3(0, 0, 1)] {
+            XCTAssertTrue(marks.contains { Vector3.dot($0, end) > 1 - 1e-12 }, "\(end)")
+        }
+    }
+
+    /// Where the kit's search for the sector ends just outside it, the mark is moved in, so a probe set on it reads.
+    func testEveryMarkLiesInsideItsFigure() throws {
+        for group in ["m-3", "2/m", "-3", "6/mmm"] {
+            let figure = try OrientationFigure.inversePole(even(20_000, PointGroup.named(group)!), direction: Vector3.z, name: "Z", content: .points)
+            for number in 0..<20_000 {
+                guard let mark = figure.poles(ofMapPoint: number).first, let place = figure.place(of: mark), figure.reading(at: place) != nil else {
+                    return XCTFail("\(group), point \(number)")
+                }
+            }
+        }
+    }
+
+    func testTheStrongestDirectionIsTheSamples() throws {
+        let grain = Orientations(quaternions: [Rotation.fromAxisAngle(Vector3.y, 30, degrees: true).inverse.q], symmetry: .d6h)
+        let figure = try OrientationFigure.pole(grain, family: [0, 0, 0, 1], lattice: titanium, axes: SampleAxes(x: .down))
+        XCTAssertLessThan(Vector3.angle(try XCTUnwrap(figure.strongestDirection), SIMD3(0.5, 0, 0.75.squareRoot())) * 180 / .pi, 0.5)
+        XCTAssertEqual(figure.mapPoints(within: 1, of: figure.strongestDirection!), [0])
     }
 
     // MARK: The ring
@@ -143,7 +183,8 @@ nonisolated final class OrientationLinkTests: XCTestCase {
         let iron = CrystalLattice.defaultLattice(system: "cubic")
         let pole = try OrientationFigure.pole(even(1, .oh), family: [1, 1, 1], lattice: iron)
         for (place, radius, count) in [(SIMD2(0.0, 0.0), 10.0, 1), (SIMD2(0.3, -0.2), 20, 1), (SIMD2(0.95, 0.1), 15, 2), (SIMD2(1, 0), 30, 2)] {
-            let parts = pole.ring(round: place, radius: radius)
+            let ring = pole.ring(round: place, radius: radius), parts = ring.own + ring.copies
+            XCTAssertEqual(ring.own.count, 1)
             XCTAssertEqual(parts.count, count, "\(place)")
             let middle = SphereRegion.anyDirection(at: place)
             for spot in parts.joined() {
@@ -153,33 +194,81 @@ nonisolated final class OrientationLinkTests: XCTestCase {
             let length = parts.map { part in zip(part, part.dropFirst()).map { pole.region.angle(from: $0, to: $1) }.reduce(0, +) }.reduce(0, +)
             XCTAssertEqual(length, 360 * sin(radius * .pi / 180), accuracy: 0.5, "\(place)")
         }
-        XCTAssertEqual(pole.ring(round: SIMD2(1.2, 0), radius: 10).count, 0)
+        XCTAssertEqual(pole.ring(round: SIMD2(1.2, 0), radius: 10), OrientationFigure.Ring())
     }
 
-    /// Round the corner of a cubic sector lies an eighth or a sixth of a circle, the same for each copy: drawn once.
-    func testTheRingFoldsBackIntoTheSector() throws {
+    /// Round the corner of a cubic sector lies an eighth or a sixth of a circle, drawn once though several copies pass there.
+    func testTheRingRoundACornerIsItsPartOfTheCircle() throws {
         let inverse = try OrientationFigure.inversePole(even(1, .oh), direction: Vector3.z, name: "Z")
         for (direction, share) in [(SIMD3(0.0, 0, 1), 1.0 / 8), (SIMD3(1, 1, 1), 1.0 / 6), (SIMD3(1, 0, 1), 1.0 / 4)] {
-            let place = try XCTUnwrap(inverse.place(of: direction)), parts = inverse.ring(round: place, radius: 8)
-            let length = parts.map { part in zip(part, part.dropFirst()).map { inverse.region.angle(from: $0, to: $1) }.reduce(0, +) }.reduce(0, +)
+            let place = try XCTUnwrap(inverse.place(of: direction)), ring = inverse.ring(round: place, radius: 8)
+            let length = (ring.own + ring.copies).map { part in zip(part, part.dropFirst()).map { inverse.region.angle(from: $0, to: $1) }.reduce(0, +) }.reduce(0, +)
             XCTAssertEqual(length, 360 * sin(8 * .pi / 180) * share, accuracy: 0.1, "\(direction)")
         }
-        // Near the edge between [001] and [101] the mirror image of the ring comes in beside it.
-        let near = try XCTUnwrap(inverse.place(of: SIMD3(0.2, 0.02, 1)))
-        XCTAssertEqual(inverse.ring(round: near, radius: 4).count, 2)
     }
 
-    func testTheHandleStandsOnTheRing() {
-        let region = SphereRegion.hemisphere()
-        for (place, way) in [(SIMD2(0.0, 0.0), 1.0), (SIMD2(0.8, 0.3), -1), (SIMD2(-0.5, -0.5), 1)] {
-            for radius in [2.0, 20, 45] {
-                let side = region.circleSide(of: place, radius: radius, way: way)
-                XCTAssertEqual(region.angle(from: place, to: side), radius, accuracy: 1e-6)
-                XCTAssertGreaterThan((side.x - place.x) * way, 0)
+    /// The line drawn is the limit of what is found: on it every copy is `radius` away or more and one exactly that, just inside it is found and
+    /// just outside it is not. Where mirrors bound the sector no copy adds a line.
+    func testTheRingIsTheLimitOfWhatIsFound() throws {
+        var directions = Directions(), added: [String: Int] = [:]
+        for name in laueNames {
+            let group = PointGroup.named(name)!
+            let figure = try OrientationFigure.inversePole(even(1, group), direction: Vector3.z, name: "Z")
+            for radius in [4.0, 15, 40] {
+                for _ in 0..<40 {
+                    let place = try XCTUnwrap(figure.place(of: directions.next()!)), middle = try XCTUnwrap(figure.region.direction(at: place))
+                    let copies = group.laue.elements.map { $0 * middle }
+                    func away(_ direction: SIMD3<Double>) -> Double { copies.map { Vector3.angle($0, direction) * 180 / .pi }.min()! }
+                    let ring = figure.ring(round: place, radius: radius)
+                    added[name, default: 0] += ring.copies.count
+                    for part in ring.own + ring.copies {
+                        for spot in part { XCTAssertEqual(away(SphereRegion.anyDirection(at: spot)), radius, accuracy: 1e-3, "\(name) \(radius)") }
+                    }
+                    // Walked along the figure's outline, found and not found change only where a line ends (but for a corner too small to see).
+                    let ends = (ring.own + ring.copies).flatMap { [$0[0], $0[$0.count - 1]] }.map(SphereRegion.anyDirection)
+                    let edge = figure.region.outline.map(SphereRegion.anyDirection)
+                    for (a, b) in zip(edge, edge.dropFirst() + edge.prefix(1)) where min(away(a), away(b)) < radius && max(away(a), away(b)) > radius + 0.05 {
+                        XCTAssertTrue(ends.contains { Vector3.angle($0, a) < Vector3.angle(a, b) + 0.02 }, "\(name) \(radius)")
+                    }
+                }
             }
         }
-        XCTAssertEqual(OrientationFigure.ringRadius(0), 1)
-        XCTAssertEqual(OrientationFigure.ringRadius(80), 45)
-        XCTAssertEqual(OrientationFigure.ringRadius(.nan), 1)
+        for name in ["mmm", "4/mmm", "6/mmm", "m-3m"] { XCTAssertEqual(added[name], 0, name) }
+        for name in ["2/m", "4/m", "-3", "6/m", "m-3"] { XCTAssertGreaterThan(added[name] ?? 0, 0, name) }
+    }
+
+    /// On the ring where it shows, 44 points from the probe at least, inside the view, and joined to the ring by a line where it is not on it.
+    func testTheHandleStandsOnTheRing() throws {
+        var directions = Directions()
+        let iron = CrystalLattice.defaultLattice(system: "cubic"), size = CGSize(width: 260, height: 230)
+        let figures = [try OrientationFigure.pole(even(1, .oh), family: [1, 1, 1], lattice: iron)]
+            + (try laueNames.map { try OrientationFigure.inversePole(even(1, PointGroup.named($0)!), direction: Vector3.z, name: "Z") })
+        for figure in figures {
+            let fit = FigureFit(figure.region, sizes: [], in: size, named: false)
+            for radius in [1.0, 8, 20, 45] {
+                for _ in 0..<40 {
+                    let place = try XCTUnwrap(figure.place(of: directions.next()!)), probe = fit.point(place)
+                    let ring = figure.ring(round: place, radius: radius).own.map { $0.map(fit.point) }, outline = figure.region.outline.map(fit.point)
+                    let handle = RingHandle(probe: probe, ring: ring, outline: outline)
+                    let what = "\(figure.id) \(figure.region.corners.map(\.text)) \(radius) at \(place)"
+                    XCTAssertGreaterThan(hypot(handle.place.x - probe.x, handle.place.y - probe.y), 43.9, what)
+                    XCTAssertTrue(CGRect(origin: .zero, size: size).insetBy(dx: -12, dy: -12).contains(handle.place), "\(what): \(handle.place)")
+                    XCTAssertTrue(ring.isEmpty ? handle.from == probe : ring.joined().contains(handle.from), what)
+                }
+            }
+        }
+    }
+
+    // MARK: Export
+
+    /// The exported figure lies as the one on the screen: X under it, Y to its right.
+    func testTheExportedFigureLiesAsTheMap() throws {
+        let figure = try OrientationFigure.pole(even(200, .oh), family: [1, 0, 0], lattice: .defaultLattice(system: "cubic"), axes: SampleAxes(x: .down))
+        let scene = OrientationScene.figures([figure], title: "Nickel", lut: Colormaps.lutRGBA(.inferno, count: 256))
+        var names: [String: FigurePoint] = [:]
+        for case .text(let text) in scene.layers where text.string == "X" || text.string == "Y" { names[text.string] = text.origin }
+        let x = try XCTUnwrap(names["X"]), y = try XCTUnwrap(names["Y"])
+        XCTAssertGreaterThan(x.y, y.y + 30)
+        XCTAssertGreaterThan(y.x, x.x + 30)
     }
 }

@@ -109,23 +109,21 @@ struct OrientationFigurePanel: View {
 
     var body: some View {
         let reading = (pointer ?? probe).flatMap { figure.reading(at: $0) }
-        let circle = radius.flatMap { radius in probe.map { figure.ring(round: $0, radius: radius.wrappedValue) } } ?? []
-        // The circle is the probe's, so it is not said of the place under the pointer.
-        let within = pointer == nil && probe != nil ? radius.map { "  ·  within \(OrientationFigure.ringRadius($0.wrappedValue).formatted())°" } ?? "" : ""
+        let circle = radius.flatMap { radius in probe.map { figure.ring(round: $0, radius: radius.wrappedValue) } } ?? OrientationFigure.Ring()
+        // Said while the pointer reads another place too: the hand that widens the circle has it over the figure.
+        let size = probe == nil ? "" : radius.map { "  ·  circle \(OrientationFigure.ringRadius($0.wrappedValue).formatted())°" } ?? ""
         VStack(alignment: .leading, spacing: 8) {
             Text(figure.heading).font(.headline)
             SphereFigure(region: figure.region, drawing: drawn == figure.region ? drawing : SphereDrawing(), probe: $probe, pointer: $pointer, radius: radius,
                          circle: circle, marks: marks)
-            Text(reading.map { $0.text + within } ?? figure.summary)
+            Text(reading.map { $0.text + size } ?? figure.summary)
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(reading == nil ? .secondary : .primary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(figure.spokenTitle)
-        .accessibilityValue(probe.flatMap { figure.reading(at: $0) }.map { reading in
-            reading.spoken + (radius.map { ", circle of \(OrientationFigure.ringRadius($0.wrappedValue).formatted()) degrees" } ?? "")
-        } ?? figure.spokenSummary)
+        .accessibilityValue(spoken)
         .accessibilityActions {
             if let peak = figure.density?.peakDirection {
                 Button("Go to the strongest place") { probe = SphereRegion.place(of: peak) }
@@ -138,6 +136,19 @@ struct OrientationFigurePanel: View {
             drawing = SphereDrawing(raster: made.raster, lines: made.lines, points: figure.points)
             drawn = figure.region
         }
+    }
+
+    /// The probe's reading and its circle, or the summary; then the marks.
+    private var spoken: String {
+        let reading = probe.flatMap { figure.reading(at: $0) }.map { reading in
+            reading.spoken + (radius.map { ", circle of \(OrientationFigure.ringRadius($0.wrappedValue).formatted()) degrees" } ?? "")
+        }
+        let marked = switch marks.count {
+        case 0: ""
+        case 1: figure.reading(at: marks[0]).map { ", the map point lies at \($0.spokenPlace)" } ?? ""
+        default: ", \(marks.count) poles of the map point are marked"
+        }
+        return (reading ?? figure.spokenSummary) + marked
     }
 
     @concurrent private nonisolated static func draw(_ figure: OrientationFigure, lut: [UInt8], top: Double, contours: Bool) async

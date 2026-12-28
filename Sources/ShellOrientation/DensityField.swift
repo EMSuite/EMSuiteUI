@@ -21,8 +21,8 @@ import Foundation
 public nonisolated struct DensityField: Sendable {
     /// The largest density in the region, the top of the colour scale.
     public private(set) var peak = 0.0
-    /// Where it is; nil without a density.
-    public private(set) var peakDirection: SIMD3<Double>?
+    /// Where it is in the figure's own frame; nil without a density.
+    private(set) var peakDirection: SIMD3<Double>?
 
     /// The density on a square grid of the stereographic plane, row by row from the lower left, two steps beyond the region each way.
     private let samples: [Double]

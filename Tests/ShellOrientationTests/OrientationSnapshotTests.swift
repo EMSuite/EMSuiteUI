@@ -1,6 +1,6 @@
 // Snapshots of the orientation figures: pole figures with a probe, an inverse pole figure of single orientations, figures linked to a map, five
 // colour keys and the misorientation chart; on the iPad the pole figures at the largest text size too. They compare only on CI's macos-26 leg
-// (SNAPSHOTS=1), as the shared views' do. The data are the synthetic textures of `Reference`.
+// (SNAPSHOTS=1), as the shared views' do; the iPad's are drawn in its Simulator and looked at. The data are the synthetic textures of `Reference`.
 
 import DiffractoOrientation
 import ShellMetal

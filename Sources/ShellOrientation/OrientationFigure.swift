@@ -33,7 +33,7 @@ public nonisolated struct OrientationFigure: Sendable, Identifiable {
     /// The title for VoiceOver: "pole figure 1 0 minus 1 0".
     public let spokenTitle: String
     public let region: SphereRegion
-    /// In the figure's own frame: right, up and towards the reader.
+    /// Its directions are the figure's own: right, up and towards the reader.
     public let density: DensityField?
     /// Single orientations in the stereographic plane, at most `pointLimit` places of them.
     public let points: [SIMD2<Double>]
@@ -65,7 +65,8 @@ public nonisolated struct OrientationFigure: Sendable, Identifiable {
     // MARK: Making one
 
     /// The pole figure of the planes `family`, (hkl) or (hkil), of `orientations`. `crystal` is the frame the orientations turn into, that
-    /// of their own point group where it is nil. `axes` says how the figure lies.
+    /// of their own point group where it is nil. `axes` says how the figure lies. For a figure linked to a map hand in the whole map, a zero quaternion for every point
+    /// without an orientation or of another phase: `mapPoints(within:of:)` counts them all.
     public static func pole(_ orientations: Orientations, family: [Int], lattice: CrystalLattice, crystal: CrystalFrame? = nil,
                             content: Content = .density(), axes: SampleAxes = SampleAxes()) throws -> OrientationFigure {
         let crystal = crystal ?? CrystalFrame(orientations.symmetry)
@@ -93,7 +94,7 @@ public nonisolated struct OrientationFigure: Sendable, Identifiable {
                                  poles: poles.map { crystal.turn * $0 }, sampleDirection: nil)
     }
 
-    /// The inverse pole figure of the sample direction `direction`, called `name` ("Z", "ND").
+    /// The inverse pole figure of the sample direction `direction`, called `name` ("Z", "ND"). The orientations as in `pole`.
     public static func inversePole(_ orientations: Orientations, direction: SIMD3<Double>, name: String, lattice: CrystalLattice? = nil,
                                    crystal: CrystalFrame? = nil, content: Content = .density()) throws -> OrientationFigure {
         let crystal = crystal ?? CrystalFrame(orientations.symmetry), map = orientations.quaternions, laue = crystal.laue

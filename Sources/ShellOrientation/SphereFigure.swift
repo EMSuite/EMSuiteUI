@@ -43,16 +43,16 @@ struct SphereFigure: View {
     var cornerColours: [Color] = []
     /// The radius in degrees of the circle round the probe; nil for a probe that only reads.
     var radius: Binding<Double>?
-    /// That circle and its copies, cut at the edge.
-    var circle: [[SIMD2<Double>]] = []
+    /// That circle, as it shows.
+    var circle = OrientationFigure.Ring()
     /// Places marked from outside: the poles of a map point.
     var marks: [SIMD2<Double>] = []
 
     var body: some View {
         SphereLayout(region: region) {
             SpherePicture(region: region, drawing: drawing)
-                .overlay { SphereMarks(region: region, circle: circle, marks: marks) }
-                .overlay { SphereProbe(region: region, probe: $probe, pointer: $pointer, radius: radius) }
+                .overlay { SphereMarks(region: region, circle: circle.own + circle.copies, marks: marks) }
+                .overlay { SphereProbe(region: region, probe: $probe, pointer: $pointer, radius: radius, circle: circle.own) }
             ForEach(region.corners.indices, id: \.self) { n in
                 CornerName(corner: region.corners[n])
             }
@@ -170,19 +170,6 @@ struct SphereFrame {
         if closed { path.closeSubpath() }
         return path
     }
-
-    /// Two targets closer than this lie on each other.
-    private static let apart: CGFloat = 40
-
-    /// The handle of a circle of `radius` degrees round `probe`: on the circle's side that has more room, but never on the probe's own
-    /// target nor outside the view; `edge` is where the line to it begins.
-    func handle(of probe: SIMD2<Double>, radius: Double) -> (edge: CGPoint, handle: CGPoint) {
-        let way: Double = probe.x > (region.x.lowerBound + region.x.upperBound) / 2 ? -1 : 1
-        let middle = point(probe), edge = point(region.circleSide(of: probe, radius: radius, way: way))
-        if hypot(edge.x - middle.x, edge.y - middle.y) < Self.apart { return (edge, CGPoint(x: middle.x + CGFloat(way) * Self.apart, y: middle.y)) }
-        let inView = CGPoint(x: min(max(edge.x, 8), size.width - 8), y: min(max(edge.y, 8), size.height - 8))
-        return (inView, inView)
-    }
 }
 
 // MARK: - Picture
@@ -244,6 +231,7 @@ private struct SphereMarks: View {
             context.drawSpots(.found, at: marks.map(frame.point), radius: 5)
             for line in circle { context.strokeOnPicture(frame.path(line), with: .yellow, width: PictureLook.selectedMarkWidth) }
         }
+        .pictureMarks()
         .allowsHitTesting(false)
     }
 }
@@ -255,9 +243,10 @@ private struct SphereProbe: View {
     @Binding var probe: SIMD2<Double>?
     @Binding var pointer: SIMD2<Double>?
     let radius: Binding<Double>?
+    let circle: [[SIMD2<Double>]]
 
     /// Where the drag on the handle began, and the radius then.
-    @State private var grip: (start: CGPoint, radius: Double)?
+    @State private var held: (start: CGPoint, radius: Double)?
 
     private static let space = "ShellOrientation.sphere"
     private static let ring: CGFloat = 14
@@ -273,64 +262,92 @@ private struct SphereProbe: View {
                 Color.clear
                     .contentShape(Rectangle())
                     .gesture(SpatialTapGesture().onEnded { tap in probe = inside(tap.location, frame) })
-                    .onContinuousHover { phase in
-                        switch phase {
-                        case .active(let location):
-                            let place = frame.place(location)
-                            pointer = region.direction(at: place) == nil ? nil : place
-                        case .ended: pointer = nil
-                        }
-                    }
+                    .onContinuousHover { phase in hover(phase, frame) }
                 if let probe {
-                    let ring = radius == nil ? Self.ring : Self.dot
-                    Circle()
-                        .strokedOnPicture(.yellow, width: PictureLook.selectedMarkWidth)
-                        .frame(width: ring, height: ring)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                        .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named(Self.space)).onChanged { drag in
-                            self.probe = region.nearestPlace(to: frame.place(drag.location))
-                        })
-                        // The ring lies over the ground, so a tap beside the mark but on the ring counts too.
-                        .simultaneousGesture(SpatialTapGesture(coordinateSpace: .named(Self.space)).onEnded { tap in
-                            self.probe = inside(tap.location, frame)
-                        })
-                        .position(frame.point(probe))
-                        .pictureMarks()
-                    if let radius { handle(of: probe, radius, frame) }
+                    let handle = radius == nil ? nil : handle(of: probe, frame)
+                    middle(frame, isShown: handle?.hidesMiddle != true).position(frame.point(probe))
+                    if let radius, let handle {
+                        leader(handle)
+                        grip(radius, frame).position(handle.place)
+                    }
                 }
             }
             .coordinateSpace(.named(Self.space))
         }
     }
 
-    /// The handle that widens the circle: on it, or at the end of a short line where the circle is too small to be told from its middle.
-    @ViewBuilder private func handle(of probe: SIMD2<Double>, _ radius: Binding<Double>, _ frame: SphereFrame) -> some View {
-        let place = frame.handle(of: probe, radius: radius.wrappedValue)
+    // MARK: The probe
+
+    private func middle(_ frame: SphereFrame, isShown: Bool) -> some View {
+        let size = radius == nil ? Self.ring : Self.dot
+        return Circle()
+            .strokedOnPicture(.yellow, width: PictureLook.selectedMarkWidth)
+            .frame(width: size, height: size)
+            .opacity(isShown ? 1 : 0)
+            .frame(width: 44, height: 44)
+            .contentShape(Circle())
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named(Self.space)).onChanged { drag in move(drag.location, frame) })
+            .simultaneousGesture(tapThrough(frame))
+            .pictureMarks()
+    }
+
+    /// The ring and the handle lie over the ground, so a tap beside the mark but on its target counts too.
+    private func tapThrough(_ frame: SphereFrame) -> some Gesture {
+        SpatialTapGesture(coordinateSpace: .named(Self.space)).onEnded { tap in probe = inside(tap.location, frame) }
+    }
+
+    private func move(_ location: CGPoint, _ frame: SphereFrame) {
+        probe = region.nearestPlace(to: frame.place(location))
+    }
+
+    private func hover(_ phase: HoverPhase, _ frame: SphereFrame) {
+        switch phase {
+        case .active(let location):
+            let place = frame.place(location)
+            pointer = region.direction(at: place) == nil ? nil : place
+        case .ended: pointer = nil
+        }
+    }
+
+    // MARK: Its circle
+
+    private func handle(of probe: SIMD2<Double>, _ frame: SphereFrame) -> RingHandle {
+        RingHandle(probe: frame.point(probe), ring: circle.map { $0.map(frame.point) }, outline: region.outline.map(frame.point))
+    }
+
+    /// The line to a handle that does not stand on the circle: where that is too small to be told from its middle, or does not show.
+    private func leader(_ handle: RingHandle) -> some View {
         Path { path in
-            path.move(to: place.edge)
-            path.addLine(to: place.handle)
+            path.move(to: handle.from)
+            path.addLine(to: handle.place)
         }
         .strokedOnPicture(.yellow)
         .pictureMarks()
         .allowsHitTesting(false)
+    }
+
+    /// The handle that widens the circle.
+    private func grip(_ radius: Binding<Double>, _ frame: SphereFrame) -> some View {
         Circle()
             .fill(.yellow)
             .frame(width: 10, height: 10)
-            .overlay { Circle().stroke(.black.opacity(PictureLook.edgeOpacity), lineWidth: PictureLook.edge) }
+            .overlay { Circle().stroke(Color.black.opacity(PictureLook.edgeOpacity), lineWidth: PictureLook.edge) }
             .frame(width: 44, height: 44)
             .contentShape(Circle())
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named(Self.space))
-                .onChanged { drag in
-                    // A drag the system took away ends without a word, so a new start is a new grip.
-                    let held = grip.flatMap { $0.start == drag.startLocation ? $0 : nil } ?? (start: drag.startLocation, radius: radius.wrappedValue)
-                    grip = held
-                    let wider = region.angle(from: probe, to: frame.place(drag.location)) - region.angle(from: probe, to: frame.place(held.start))
-                    radius.wrappedValue = OrientationFigure.ringRadius((held.radius + wider).rounded())
-                }
-                .onEnded { _ in grip = nil })
-            .position(place.handle)
+                .onChanged { drag in widen(radius, from: drag.startLocation, to: drag.location, frame) }
+                .onEnded { _ in held = nil })
+            .simultaneousGesture(tapThrough(frame))
             .pictureMarks()
+    }
+
+    private func widen(_ radius: Binding<Double>, from start: CGPoint, to location: CGPoint, _ frame: SphereFrame) {
+        guard let probe else { return }
+        // A drag the system took away ends without a word, so a new start is a new grip.
+        let before: Double = if let held, held.start == start { held.radius } else { radius.wrappedValue }
+        held = (start, before)
+        let wider: Double = region.angle(from: probe, to: frame.place(location)) - region.angle(from: probe, to: frame.place(start))
+        radius.wrappedValue = OrientationFigure.ringRadius((before + wider).rounded())
     }
 
     /// The touched place, or the edge's where the finger just missed it; nil further out, which takes the probe away.
