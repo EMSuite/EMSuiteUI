@@ -178,6 +178,7 @@ public final class EDXRoomState {
             return nil
         }
         content.rasters = await Self.figureRasters(of: session, appearance: appearance, filter: mapFilter)
+        content.pictureNotes = Self.pictureNotes(of: session, filter: mapFilter)
         return content
     }
 
@@ -195,6 +196,11 @@ public final class EDXRoomState {
         let keys = jobs.map(\.key), rasters = jobs.map(\.raster)
         let made = await Task.detached(priority: .userInitiated) { rasters.map { $0() } }.value
         return Dictionary(zip(keys, made), uniquingKeysWith: { first, _ in first })
+    }
+
+    /// What the pictures of the composition maps were made from, by symbol. Asked after the rasters, so the maps are there already.
+    @MainActor static func pictureNotes(of session: EDXSession, filter: EDXMapFilter) -> [String: String] {
+        Dictionary(session.shownTiles.compactMap { tile in tile.drawing?.note(filter).map { (tile.symbol, $0) } }, uniquingKeysWith: { first, _ in first })
     }
 
     /// The work `figureRasters` does, one job per picture: the colour mix under `EDXFigureContent.mixKey` when it has members, then each

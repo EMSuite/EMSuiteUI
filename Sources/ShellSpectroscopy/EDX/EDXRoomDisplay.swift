@@ -76,6 +76,7 @@ extension EDXRoomState {
             rasters[job.key] = job.raster()
         }
         content.rasters = rasters
+        content.pictureNotes = Self.pictureNotes(of: session, filter: mapFilter)
         return EDXMapsFigure.png(content)
     }
 }

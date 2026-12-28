@@ -1,12 +1,15 @@
-// What a wt%, at% or thickness map DRAWS (EMSuiteUI#357). The numbers stay the kit's, pixel by pixel: the readout, the results and the exports
-// never read this. A pixel with few counts often has no composition of its own: one element alone was counted, or a net count fell below zero.
-// Drawn as 0 %, such pixels made an aluminium matrix darker than precipitates poorer in aluminium, and averaging finished compositions
-// afterwards kept the fault. So for the picture the counts come first and the composition second, as Velox's pre-filter does:
+// What a wt%, at% or thickness map DRAWS (EMSuiteUI#357). The numbers stay the kit's, pixel by pixel: the readout, the results and the exported
+// tables never read this. A pixel with few counts often has no composition of its own: one element alone was counted, or a net count fell below
+// zero. Drawn as 0 %, such pixels made an aluminium matrix darker than precipitates poorer in aluminium, and averaging finished compositions
+// afterwards kept the fault. So for the picture the counts come first and the composition second, as with Velox's pre-filter:
 //   1. the filter's kernel runs over the net counts;
-//   2. a pooled count at or below zero is "not detected": 0 for that element, the others keep theirs (the kit's rule for EELS, SpectroKit#81);
-//   3. one element seen alone is 100 %, as exSpy has it, but only on more than `loneCounts` counts, so an empty part of the scan stays dark.
+//   2. a pooled count below zero is "not detected": 0 for that element, the others keep theirs (the kit's rule for EELS, SpectroKit#81);
+//   3. an element seen alone is 100 %, as exSpy has it;
+//   4. a pixel whose pooled counts of all elements together are not more than `fewCounts` has no composition: empty parts of the scan stay
+//      dark. The rule looks at the sum, so it favours no element.
 // With the filter off the same rules run on each pixel's own counts.
 import Foundation
+import ImagoFilters
 import SpectroCore
 import SpectroEDX
 import os
@@ -14,50 +17,74 @@ import os
 /// The drawn maps of one composition pass, made when first asked for a filter and kept for the last filter asked. Safe from any thread: the
 /// tiles of a pass share one computation, so a second tile waits for it instead of making it again.
 package nonisolated final class EDXDrawnComposition: Sendable {
-    /// No count at all has a 95 % upper limit of 3 (Poisson). On more counts than that the element seen is the larger part of the pixel.
-    package static let loneCounts = 3.0
-    /// The kit's (and exSpy's) floor for a line in Cliff-Lorimer.
-    private static let lineFloor = 0.1
+    /// Seeing nothing has a 95 % upper limit of 3 counts (Poisson): on no more than that a pixel does not say what it is made of.
+    package static let fewCounts = 3.0
+    /// The filter's running sums leave round-off of about 1e-14 of the counts beside a specimen.
+    private static let roundOff = 1e-6
+
+    /// What the tiles take from the kit's result; its iterations, atoms and refusal texts are not kept.
+    package struct Maps: Sendable {
+        package var weightPercent: [[Double]]
+        package var atomicPercent: [[Double]]
+        package var massThickness: [Double]?
+    }
 
     private let netCounts: [[Double]]
     private let width: Int
     private let height: Int
     private let setup: EDXQuantificationSetup
-    private let kept = OSAllocatedUnfairLock<(filter: EDXMapFilter, maps: EDXQuantificationMaps?)?>(initialState: nil)
+    private let kept = OSAllocatedUnfairLock<(filter: EDXMapFilter, maps: Maps?)?>(initialState: nil)
 
     /// `netCounts`: the maps the pass quantified, one per element of `setup`, row-major.
     package init(netCounts: [[Double]], width: Int, height: Int, setup: EDXQuantificationSetup) {
         self.netCounts = netCounts; self.width = width; self.height = height; self.setup = setup
     }
 
-    /// The composition of the counts pooled by `filter`; NaN where nothing was detected. nil when the kit refuses the whole pass.
-    package func maps(_ filter: EDXMapFilter) -> EDXQuantificationMaps? {
+    /// The composition of the counts pooled by `filter`; NaN where there were too few. nil when the kit refuses the whole pass.
+    /// `cancelled` is asked between chunks of pixels; a cancelled computation is not kept.
+    package func maps(_ filter: EDXMapFilter, cancelled: @Sendable () -> Bool = { false }) -> Maps? {
         kept.withLock { kept in
             if let kept, kept.filter == filter { return kept.maps }
-            let made = make(filter)
+            let made = make(filter, cancelled: cancelled)
+            if made == nil, cancelled() { return nil }
             kept = (filter, made)
             return made
         }
     }
 
-    private func make(_ filter: EDXMapFilter) -> EDXQuantificationMaps? {
+    private func make(_ filter: EDXMapFilter, cancelled: @Sendable () -> Bool) -> Maps? {
         var pooled = netCounts.map { map in filter.apply(map, width: width, height: height).map { $0 < 0 ? 0 : $0 } }
         var setup = setup
         // The dose methods read a pixel's counts against its dose, so they take the mean of the pooled pixels. Cliff-Lorimer reads ratios
-        // only: it takes the sum, whose counts the kit's floor and `loneCounts` are meant for.
+        // only: it takes the sum, which is what the kit's floor of 0.1 counts for a line is meant for.
+        var isRatio = false
         if case .cliffLorimer = setup.method {
+            isRatio = true
             setup.singleLine = .exspyHundredPercent
             let pixels = filter.pooledPixels
             for e in pooled.indices { for p in pooled[e].indices { pooled[e][p] *= pixels } }
-            for p in 0..<(width * height) {
-                var seen = 0, counts = 0.0
-                for e in pooled.indices where pooled[e][p] > Self.lineFloor { seen += 1; counts += pooled[e][p] }
-                // NaN: the kit gives such a pixel no composition, and it stays out of the display range.
-                if seen == 0 || (seen == 1 && counts <= Self.loneCounts) { pooled[0][p] = .nan }
-            }
         }
-        // Not cancelled half-way: another tile of the same pass is waiting for it.
-        return try? EDXQuantification.quantifyMaps(intensityMaps: pooled, rows: height, columns: width, setup: setup, cancelled: { false })
+        guard let result = try? EDXQuantification.quantifyMaps(intensityMaps: pooled, rows: height, columns: width, setup: setup, cancelled: cancelled) else { return nil }
+        var maps = Maps(weightPercent: result.weightPercent, atomicPercent: result.atomicPercent, massThickness: result.massThickness)
+        let counts = pooledTotal(filter)
+        for p in counts.indices where !(counts[p] > Self.fewCounts + Self.roundOff) {
+            for e in maps.weightPercent.indices { maps.weightPercent[e][p] = .nan; maps.atomicPercent[e][p] = .nan }
+            // With a dose the thickness of an almost empty pixel is a small number, and right; Cliff-Lorimer's comes from the composition.
+            if isRatio { maps.massThickness?[p] = .nan }
+        }
+        return maps
+    }
+
+    /// The net counts of all elements that the kernel gathers around each pixel, none from beyond the edge (`EDXMapFilter.apply` mirrors the map there).
+    private func pooledTotal(_ filter: EDXMapFilter) -> [Double] {
+        var total = [Double](repeating: 0, count: width * height)
+        for map in netCounts { for p in total.indices where map[p].isFinite { total[p] += map[p] } }
+        let mean: [Double]? = switch filter {
+        case .off: total
+        case .mean3x3: try? SeparableFilters.uniformFilter(total, rows: height, columns: width, size: (row: 3, column: 3), mode: .constant)
+        case .gaussian1px: try? SeparableFilters.gaussianFilter(total, rows: height, columns: width, sigma: (row: 1, column: 1), mode: .constant)
+        }
+        return (mean ?? total).map { $0 * filter.pooledPixels }
     }
 }
 
@@ -73,6 +100,23 @@ package nonisolated struct EDXTileDrawing: Sendable {
 
     package func values(_ filter: EDXMapFilter) -> [Double]? {
         guard let maps = composition.maps(filter) else { return nil }
-        return mode == .massThickness ? maps.massThickness : EDXQuantMaps.values(maps, element: element, mode: mode)
+        switch mode {
+        case .net: return nil
+        case .weight: return maps.weightPercent[element]
+        case .atomic: return maps.atomicPercent[element]
+        case .massThickness: return maps.massThickness
+        }
+    }
+
+    /// What a figure says under the picture: how the counts were pooled and how many pixels are still empty.
+    package func note(_ filter: EDXMapFilter) -> String? {
+        guard let values = values(filter) else { return nil }
+        let source = switch filter {
+        case .off: "picture from each pixel's counts"
+        case .mean3x3: "picture from the counts of 3 \u{00D7} 3 px"
+        case .gaussian1px: "picture from counts pooled with a Gaussian of \u{03C3} 1 px"
+        }
+        let empty = values.count { !$0.isFinite }
+        return source + ", negative ones as 0" + (empty > 0 ? ", \(empty) px with too few" : "")
     }
 }

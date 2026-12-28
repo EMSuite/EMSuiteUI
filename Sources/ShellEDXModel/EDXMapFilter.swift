@@ -63,8 +63,8 @@ package nonisolated enum EDXMapFilter: String, CaseIterable, Identifiable, Senda
 /// The display-filtered values of each map tile and their percentile window, made once per tile picture (MacEMUI#158).
 /// A tile's picture is made again on every contrast or gamma tick, and the filter and the percentile sort ran again each time (twice a
 /// map for a colour mix) though neither depends on the window. Kept by the session, one entry per map symbol: a newer version or another
-/// filter replaces it, so what is held is at most one filtered copy of each shown map. Safe from any thread (the pictures are made off
-/// the main actor); the work runs outside the lock, so two tiles never wait on each other's filter.
+/// filter replaces it, so what is held is at most one filtered copy of each shown map (a composition tile's shares the storage of its pass,
+/// `EDXDrawnComposition`). Safe from any thread (the pictures are made off the main actor); the work runs outside this lock.
 package nonisolated final class EDXFilteredMaps: Sendable {
     package struct Result: Sendable, Equatable {
         /// The values the tile draws: a composition from the pooled counts, else the values through the filter.
@@ -84,6 +84,10 @@ package nonisolated final class EDXFilteredMaps: Sendable {
 
     private let entries = OSAllocatedUnfairLock(initialState: [String: Entry]())
     private let computed = OSAllocatedUnfairLock(initialState: 0)
+    private let asked = OSAllocatedUnfairLock(initialState: EDXMapFilter.mean3x3)
+
+    /// The filter a composition tile was last drawn with: the next pass makes its pictures ready for it. The room's default until then.
+    package var lastFilter: EDXMapFilter { asked.withLock { $0 } }
 
     package init() {}
 
@@ -100,6 +104,7 @@ package nonisolated final class EDXFilteredMaps: Sendable {
     /// With the filter off nothing is kept here: there is no window to find, and a composition keeps its own maps.
     package func result(symbol: String, version: Int, filter: EDXMapFilter, values: [Double], width: Int, height: Int,
                         drawing: EDXTileDrawing? = nil) -> Result {
+        if drawing != nil { asked.withLock { $0 = filter } }
         guard filter.isOn else { return Self.make(filter: filter, values: values, width: width, height: height, drawing: drawing) }
         if let hit = entries.withLock({ entries -> Result? in
             guard let e = entries[symbol], e.version == version, e.filter == filter, e.count == values.count else { return nil }

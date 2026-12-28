@@ -1284,16 +1284,18 @@ public final class EDXSession {
         }
         mapsState = .running
         let setup = prepared.setup
-        let run = mapsRun, dose = dose, nx = source.nx, ny = source.ny
+        let run = mapsRun, dose = dose, nx = source.nx, ny = source.ny, filter = filteredMaps.lastFilter
         let task = Task.detached(priority: .userInitiated) { [weak self] in
             var result: EDXQuantificationMaps?
             var failure: String?
             do { result = try EDXQuantMaps.run(maps: inputs.maps, nx: nx, ny: ny, setup: setup, region: .wholeMap) }
             catch { failure = (error as? LocalizedError)?.errorDescription ?? "\(error)" }
+            // The pictures are part of the pass: the tiles stay busy until they are made, and nobody waits for them on the main actor.
+            let drawn = EDXDrawnComposition(netCounts: inputs.maps, width: nx, height: ny, setup: setup)
+            if result != nil { _ = drawn.maps(filter, cancelled: { Task.isCancelled }) }
             if Task.isCancelled { return }
             let done = result, why = failure
-            await self?.landMaps(done, failure: why, prepared: prepared, dose: dose, run: run,
-                                 drawn: EDXDrawnComposition(netCounts: inputs.maps, width: nx, height: ny, setup: setup))
+            await self?.landMaps(done, failure: why, prepared: prepared, dose: dose, run: run, drawn: drawn)
         }
         mapsTask = task
         return task

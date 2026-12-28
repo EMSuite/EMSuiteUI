@@ -219,9 +219,12 @@ struct EDXMapTileHost: View {
             let values = tile.values, width = tile.width, height = tile.height, top = tile.maxValue, filter = Self.filter(of: tile, chosen)
             let symbol = tile.symbol, version = tile.version, drawing = tile.drawing
             return Spec(title: tile.symbol, detail: tile.line.replacingOccurrences(of: tile.symbol + " ", with: ""),
-                        valueText: { [symbol = tile.symbol, unit = tile.mode.unit] x, y in
+                        valueText: { [symbol = tile.symbol, mode = tile.mode] x, y in
                             let i = y * width + x
-                            return i < values.count && values[i].isFinite ? "\(symbol) \(Num.sig(values[i], 4)) \(unit)" : nil
+                            guard i < values.count else { return nil }
+                            if values[i].isFinite { return "\(symbol) \(Num.sig(values[i], 4)) \(mode.unit)" }
+                            // The picture may be bright here, made from the counts around the pixel.
+                            return mode == .net ? nil : "\(symbol) no \(mode.unit) in this pixel alone"
                         },
                         raster: { @Sendable in
                             let d = EDXTileDisplay.make(values: values, width: width, height: height, top: top, filter: filter, stored: stored,

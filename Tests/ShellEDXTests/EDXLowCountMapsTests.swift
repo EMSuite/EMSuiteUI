@@ -9,6 +9,7 @@ import XCTest
 import SpectroCore
 import SpectroEDX
 @testable import ShellEDXModel
+@testable import ShellSpectroscopy
 
 nonisolated final class EDXLowCountMapsTests: XCTestCase {
     private static let elements = ["Al", "Cu", "Mg", "Zn", "Si"]
@@ -112,13 +113,16 @@ nonisolated final class EDXLowCountMapsTests: XCTestCase {
         }
     }
 
-    /// With the filter off the map is noisy and its contrast too weak, but it points the right way: a pixel's few counts are all it has.
+    /// With the filter off the map is noisy, but it points the right way, at fewer counts too: the pixels left empty are those with few counts of
+    /// all elements together, not those where aluminium is alone.
     func testWithTheFilterOffTheDirectionIsRight() throws {
-        let a = try alloy(others: 0.57)
-        for mode in [EDXMapMode.weight, .atomic] {
-            let result = drawn(a, mode, .off)
-            XCTAssertLessThan(ratio(result.values, a.isDisc), 0.95, mode.title)
-            XCTAssertNil(result.displayRange)
+        for others in [0.2, 0.57] {
+            let a = try alloy(others: others)
+            for mode in [EDXMapMode.weight, .atomic] {
+                let result = drawn(a, mode, .off)
+                XCTAssertLessThan(ratio(result.values, a.isDisc), 0.95, "\(mode.title), \(others) counts")
+                XCTAssertNil(result.displayRange)
+            }
         }
     }
 
@@ -130,15 +134,59 @@ nonisolated final class EDXLowCountMapsTests: XCTestCase {
         XCTAssertEqual(ratio(result.values, a.isDisc), a.trueWeightRatio, accuracy: 0.05 * a.trueWeightRatio)
     }
 
-    /// One element alone is all of it where there are counts enough to say so; nothing, or a stray count or two, is no composition.
-    func testOneElementAloneNeedsMoreThanThreeCounts() throws {
-        let setup = EDXQuantificationSetup(elements: ["Al", "Cu"], method: .cliffLorimer(kFactors: [1, 1], thicknessNm: nil))
-        let composition = EDXDrawnComposition(netCounts: [[200, 4, 3, 0, 5], [0, -1, 0, 0, 5]], width: 5, height: 1, setup: setup)
-        let maps = try XCTUnwrap(composition.maps(.off))
-        XCTAssertEqual(Array(maps.weightPercent[0][0...1]), [100, 100])
-        XCTAssertEqual(Array(maps.weightPercent[1][0...1]), [0, 0])
-        XCTAssertTrue(maps.weightPercent[0][2].isNaN); XCTAssertTrue(maps.weightPercent[0][3].isNaN)
-        XCTAssertEqual(maps.weightPercent[0][4], 50, accuracy: 1e-12)
+    /// The setups of the three methods, with factors that only have to be positive.
+    private var setups: [EDXQuantificationSetup] {
+        [EDXQuantificationSetup(elements: ["Al", "Cu"], method: .cliffLorimer(kFactors: [1, 1], thicknessNm: nil)),
+         EDXQuantificationSetup(elements: ["Al", "Cu"], method: .zeta(zetaFactors: [500, 700]), beamCurrentNA: 1, liveTimeSeconds: 0.1),
+         EDXQuantificationSetup(elements: ["Al", "Cu"], method: .crossSection(sectionsBarn: [8, 9], probeAreaNm2: 1), beamCurrentNA: 1, liveTimeSeconds: 0.1)]
+    }
+
+    /// An element alone is all of it. A pixel with three counts or fewer, of whatever elements, says nothing and stays dark, with every method.
+    func testAPixelNeedsMoreThanThreeCounts() throws {
+        for setup in setups {
+            let composition = EDXDrawnComposition(netCounts: [[200, 5, 3, 0, 2, 5], [0, -1, 0, 0, 1, 5]], width: 6, height: 1, setup: setup)
+            let maps = try XCTUnwrap(composition.maps(.off))
+            for percent in [maps.weightPercent, maps.atomicPercent] {
+                for p in 0...1 {
+                    XCTAssertEqual(percent[0][p], 100, accuracy: 1e-9)
+                    XCTAssertEqual(percent[1][p], 0, accuracy: 1e-9)
+                }
+                for p in 2...4 { XCTAssertTrue(percent[0][p].isNaN && percent[1][p].isNaN, "pixel \(p)") }
+                XCTAssertTrue(percent[0][5] > 0 && percent[1][5] > 0)
+            }
+        }
+    }
+
+    /// Three counts pooled from three pixels are three, whatever the filter's round-off, and an edge or a corner does not count them twice.
+    func testPooledCountsAreCountedOnce() throws {
+        let side = 12
+        for setup in setups {
+            for (spots, isSeen) in [([(5, 5), (6, 6), (5, 6)], false), ([(5, 5), (6, 6), (5, 6), (6, 5)], true), ([(0, 0), (0, 0), (0, 0)], false), ([(0, 5), (0, 5), (0, 6)], false)] {
+                var al = [Double](repeating: 0, count: side * side)
+                for (y, x) in spots { al[y * side + x] += 1 }
+                let composition = EDXDrawnComposition(netCounts: [al, [Double](repeating: 0, count: side * side)], width: side, height: side, setup: setup)
+                let map = try XCTUnwrap(composition.maps(.mean3x3)).weightPercent[0]
+                XCTAssertEqual(map.contains { $0.isFinite }, isSeen, "\(spots)")
+            }
+        }
+    }
+
+    /// Beside a specimen the empty part of the scan has no composition, with every method: neither the filter's round-off nor a stray count makes one.
+    func testVacuumStaysDark() throws {
+        let side = 96
+        var random = Random(state: 7)
+        let net = [40.0, 10].map { mean in
+            (0..<side * side).map { p -> Double in p % side < side / 2 ? random.poisson(mean / 4) : random.poisson(0.01) - random.poisson(0.01) }
+        }
+        for setup in setups {
+            let composition = EDXDrawnComposition(netCounts: net, width: side, height: side, setup: setup)
+            for filter in EDXMapFilter.allCases {
+                let map = try XCTUnwrap(composition.maps(filter)).weightPercent[0]
+                let vacuum = map.indices.filter { $0 % side > side / 2 + 4 }
+                XCTAssertLessThan(Double(vacuum.filter { map[$0].isFinite }.count) / Double(vacuum.count), 0.005, filter.title)
+                XCTAssertTrue(map.indices.filter { $0 % side < side / 2 - 1 }.allSatisfy { filter == .off || map[$0].isFinite }, "the specimen is drawn")
+            }
+        }
     }
 
     /// The dose methods read counts against a pixel's dose: their pooled counts are a mean, so an even specimen keeps its mass thickness.
@@ -153,7 +201,34 @@ nonisolated final class EDXLowCountMapsTests: XCTestCase {
         }
     }
 
-    /// The session's tiles keep the kit's own pixels as their values and carry what they draw.
+    /// The words under a figure's map say where the picture comes from and how many pixels are still empty.
+    func testTheNoteCountsTheEmptyPixels() {
+        let composition = EDXDrawnComposition(netCounts: [[200, 0, 5], [10, 0, 5]], width: 3, height: 1, setup: setups[0])
+        let drawing = EDXTileDrawing(composition: composition, element: 0, mode: .weight)
+        XCTAssertEqual(drawing.note(.off), "picture from each pixel's counts, negative ones as 0, 1 px with too few")
+        XCTAssertEqual(drawing.note(.mean3x3), "picture from the counts of 3 \u{00D7} 3 px, negative ones as 0")
+    }
+
+    /// What a tile shows: the drawn values, a scale that reaches the largest of them, and the drawn map's window.
+    func testATileDrawsTheCompositionAndNotItsNumbers() throws {
+        let composition = EDXDrawnComposition(netCounts: [[200, 30, 5], [0, 10, 5]], width: 3, height: 1, setup: setups[0])
+        let drawing = EDXTileDrawing(composition: composition, element: 0, mode: .weight)
+        let raw = [Double.nan, 75, 50]
+        let memo = EDXFilteredMaps()
+        for kept in [nil, (maps: memo, symbol: "Al", version: 1)] {
+            let off = EDXTileDisplay.make(values: raw, width: 3, height: 1, top: 75, filter: .off, stored: nil, drawing: drawing, memo: kept)
+            XCTAssertEqual(off.values[0], 100, "seen alone")
+            XCTAssertEqual(off.upper, 100)
+            let on = EDXTileDisplay.make(values: raw, width: 3, height: 1, top: 75, filter: .mean3x3, stored: nil, drawing: drawing, memo: kept)
+            XCTAssertEqual(on.values, try XCTUnwrap(drawing.values(.mean3x3)))
+            let range = try XCTUnwrap(EDXMapFilter.displayRange(of: on.values))
+            XCTAssertEqual(on.fallback.low, range.lowerBound / on.upper, accuracy: 1e-12)
+            XCTAssertEqual(on.fallback.high, range.upperBound / on.upper, accuracy: 1e-12)
+        }
+        XCTAssertEqual(memo.lastFilter, .mean3x3, "the next pass is made ready for it")
+    }
+
+    /// The session's tiles keep the kit's own pixels as their values, to the bit, and the room draws them from the counts.
     @MainActor func testTheNumbersOfATileStayTheKits() async throws {
         let session = EDXSession(host: .test)
         await session.bind(EDXSessionTests.source()).value
@@ -164,11 +239,14 @@ nonisolated final class EDXLowCountMapsTests: XCTestCase {
         session.commitTypedK(draft, date: "2026-12-28")
         session.setMapMode(.weight)
         await session.settled()
-        let maps = try XCTUnwrap(session.quantMaps)
-        XCTAssertEqual(session.shownTiles.map(\.values), maps.weightPercent)
-        for tile in session.shownTiles {
-            let values = try XCTUnwrap(tile.drawing?.values(.off), tile.symbol)
-            XCTAssertEqual(values.count, tile.values.count)
+        let symbols = session.shownTiles.map(\.symbol)
+        let net = try symbols.map { s in try XCTUnwrap(session.tiles.first { $0.symbol == s }).values }
+        let kit = try EDXQuantification.quantifyMaps(intensityMaps: net, rows: 1, columns: 2, setup: EDXQuantificationSetup(
+            elements: symbols, method: .cliffLorimer(kFactors: symbols.map { _ in 1 }, thicknessNm: nil)))
+        for (e, tile) in session.shownTiles.enumerated() {
+            XCTAssertEqual(tile.values.map(\.bitPattern), kit.weightPercent[e].map(\.bitPattern), tile.symbol)
+            let drawing = try XCTUnwrap(tile.drawing, tile.symbol)
+            XCTAssertEqual(drawing.element, e); XCTAssertEqual(drawing.mode, .weight)
         }
     }
 }
