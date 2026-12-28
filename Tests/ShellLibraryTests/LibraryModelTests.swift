@@ -4,6 +4,7 @@
 //  scopes begun and ended must match.
 //
 
+import Dispatch
 import Foundation
 import Testing
 @testable import ShellLibrary
@@ -1090,6 +1091,79 @@ import Testing
         await settle(world)
     }
 
+    /// Remove All while the others are still being looked for on a slow disk.
+    @Test func removedFilesDoNotComeBack() async {
+        let world = World(), app = App(world)
+        let names = (0..<40).map { "f\($0).dm4" }
+        for name in names { world.add(scans + "/" + name) }
+        let model = model(world, app)
+        let opening = model.open(names.flatMap { world.pick(scans + "/" + $0) })
+        for _ in 0..<500 where !model.isWorking { await Task.yield() }
+        model.clear()
+        await opening?.value
+        #expect(model.rows.isEmpty)
+        app.closeAll()
+        await settle(world)
+    }
+
+    /// x.dm4 was renamed, and a new x.dm4 saved: two files, two rows.
+    @Test func aNewFileDoesNotTakeTheRowOfTheOldOne() async {
+        let world = World(), app = App(world)
+        world.add(scans + "/x.dm4")
+        let model = model(world, app)
+        await model.open(world.pick(scans + "/x.dm4"))?.value
+        let old = model.recents.files[0].id
+        app.closeAll()
+        world.move(scans + "/x.dm4", to: scans + "/x_good.dm4")
+        world.add(scans + "/x.dm4")
+        await model.open(world.pick(scans + "/x.dm4"))?.value
+        #expect(model.recents.files.map(\.name) == ["x.dm4", "x_good.dm4"])
+        #expect(model.recents.files.last?.id == old && model.openFile != old)
+        app.closeAll()
+        await settle(world)
+    }
+
+    /// An app that decodes a large frame in `picture` must not hold the window up: here it waits for the main actor, which has to be free.
+    @Test func thePictureIsMadeOffTheMainActor() async {
+        let world = World()
+        world.add(scans + "/a.dm4")
+        let (started, start) = AsyncStream.makeStream(of: Void.self), (ended, end) = AsyncStream.makeStream(of: Bool.self)
+        let free = DispatchSemaphore(value: 0)
+        var access: LibraryAccess?
+        let pictures = LibraryPictures(folder: FileManager.default.temporaryDirectory.appending(path: "library-\(UUID())", directoryHint: .isDirectory))
+        let model = LibraryModel(recents: LibraryRecents(device: .iPad), pictures: pictures, extensions: ["dm4"], sets: [], system: world.system,
+                                 host: LibraryHost(picture: { _ in
+                                     start.yield()
+                                     end.yield(waits(for: free))
+                                     return nil
+                                 }) { access = $0; return LibraryOpened(kind: "TEM image") })
+        await model.open(world.pick(scans + "/a.dm4"))?.value
+        for await _ in started { break }
+        free.signal()
+        for await wasFree in ended { #expect(wasFree); break }
+        access?.release()
+        await settle(world)
+    }
+
+    @Test func stoppingAFailedExampleKeepsItsError() async {
+        let world = World()
+        var fails = true
+        let example = LibraryExample(name: "Gold", kind: "Diffraction pattern", picture: nil) {
+            if fails { throw Damaged() }
+            try await Task.sleep(for: .seconds(5))
+        }
+        let model = LibraryModel(recents: LibraryRecents(device: .iPad), extensions: [], sets: [], system: world.system, examples: [example],
+                                 host: LibraryHost { _ in LibraryOpened(kind: "") })
+        await model.open(example)?.value
+        #expect(model.problems[example.id] != nil)
+        fails = false
+        let again = model.open(example)
+        for _ in 0..<500 where !model.isWorking { try? await Task.sleep(for: .milliseconds(1)) }
+        model.stop()
+        await again?.value
+        #expect(model.problems[example.id] != nil && !model.isWorking)
+    }
+
     // MARK: What a file is read with
 
     /// The header was thrown away and a corrected one saved in its place.
@@ -1282,9 +1356,13 @@ import Testing
         app.picture = nil
         await model.open(world.pick(scans + "/a.dm4"))?.value
         #expect(pictures.png(for: id) == Data([1]), "the same file keeps it")
-        world.add(scans + "/a.dm4", bytes: 999)
+        world.add(scans + "/a.dm4", bytes: 999, modified: Date(timeIntervalSince1970: 1000))
         await model.open(world.pick(scans + "/a.dm4"))?.value
         #expect(model.openFile == id && pictures.png(for: id) == nil, "written over")
+        try pictures.save(Data([1]), for: id)
+        world.add(scans + "/a.dm4", bytes: 999, modified: Date(timeIntervalSince1970: 2000))
+        await model.open(world.pick(scans + "/a.dm4"))?.value
+        #expect(model.openFile == id && pictures.png(for: id) == nil, "written over with the same size")
         // Find, stopped while the app is opening: it finishes all the same.
         try pictures.save(Data([1]), for: id)
         world.add(scans + "/b.dm4", bytes: 999)
@@ -1338,3 +1416,5 @@ import Testing
         await settle(world)
     }
 }
+
+private nonisolated func waits(for free: DispatchSemaphore) -> Bool { free.wait(timeout: .now() + 2) == .success }

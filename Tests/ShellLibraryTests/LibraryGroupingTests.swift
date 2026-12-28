@@ -57,6 +57,12 @@ import Testing
         #expect(picks(["scan_.hdr", "scan_1.mib", "scan_2.mib"], LibraryFileSet.fourDSTEMStudio) == [["scan_1.mib", "scan_2.mib", "scan_.hdr"]])
     }
 
+    /// `MerlinSet` reads run1.mib with run.hdr also where a run.mib is; the two are two measurements with one header.
+    @Test func aPairAndASaveShareTheirHeader() {
+        #expect(picks(["run.mib", "run.hdr", "run1.mib", "run2.mib"], LibraryFileSet.fourDSTEMStudio, inFolder: true)
+            == [["run.mib", "run.hdr"], ["run1.mib", "run2.mib", "run.hdr"]])
+    }
+
     @Test func aTIAHeaderLeadsItsSeries() {
         #expect(picks(["map_2.ser", "map_1.ser", "map.emi", "other.ser"], LibraryFileSet.electronMicroscopyStudio)
             == [["map.emi", "map_1.ser", "map_2.ser"], ["other.ser"]])

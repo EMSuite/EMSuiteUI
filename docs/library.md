@@ -33,7 +33,8 @@ let library = LibraryModel(
   them can't be opened, the panel over the other says so. A view in it says which window a drop came to: `@Environment(\.libraryWindow) var window`,
   `library.open(urls, from: window)`. Without it every window's panel follows.
 - On an iPad the library can't see what lies beside a picked file that also opens alone: the map of an `.up1` or `.ebsp`, the `.emi` of a `.ser`, the header
-  with the scan's shape beside an EMPAD `.raw`, a JEOL file's `.asw`. Where that matters, throw `LibraryNeedsFolder`; never guess the shape.
+  with the scan's shape beside an EMPAD `.raw`, a JEOL file's `.asw`; nor a file of another name: an EDAX map's `.ipr` (`Live Map 2_Img.ipr` beside
+  `map.spd`: without it there is no pixel size) or NORDIF's `Background acquisition pattern.bmp` (without it the mean pattern takes its place). Where that matters, throw `LibraryNeedsFolder`; never guess the shape.
 - An EMPAD `.xml` names its data itself: where the app can't read that file, throw `LibraryNeedsFolder` with both names.
 - A Mac app with several windows (`opensSeveral`) is asked to open a file it shows already; it brings that window to the front.
 - `PrivacyInfo.xcprivacy` needs `NSPrivacyAccessedAPICategoryDiskSpace` with the reasons `E174.1` (the room is checked before a download) and `85F4.1` (and
@@ -50,7 +51,8 @@ let library = LibraryModel(
 - A file that is not on the device is downloaded before the app sees it, after a look at the free space. Stop is in its row.
 - One file opens at a time. What is still on its way when another is chosen is stopped. After Stop the row is what it was before.
 - Files picked together stand in the list before the first one opens. The parts of one save are one row, whichever of them were picked.
-- A Merlin save in several files is recognized as FormatoKit's `MerlinSet` reads it: `default1.mib`, `default2.mib` beside `default.hdr`, without a `default.mib`.
+- A Merlin save in several files is recognized as FormatoKit's `MerlinSet` reads it: `default1.mib`, `default2.mib` beside `default.hdr`. A `default.mib` there
+  is a pair with that header and a row of its own.
 - A file that was written over loses its old picture. An old file in the Trash is never read in place of the one beside it.
 - A file that is gone keeps its row, with Find and Remove. The library never deletes a file; it removes its own small pictures with their rows.
 - 100 files and 12 folders are remembered; of many files picked at once, the first opens and 50 wait in the list; a folder shows 2000 entries.

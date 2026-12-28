@@ -52,7 +52,7 @@ public nonisolated enum SnapshotResult: Equatable, Sendable {
 
 public enum Snapshot {
     /// True where pictures are compared: SNAPSHOTS=1 (CI's macos-26 leg).
-    public static var isEnabled: Bool { ProcessInfo.processInfo.environment["SNAPSHOTS"] == "1" }
+    public nonisolated static var isEnabled: Bool { ProcessInfo.processInfo.environment["SNAPSHOTS"] == "1" }
 
     /// Where new and changed pictures go: SNAPSHOT_ARTIFACTS, else a folder in the temporary directory.
     public static var artifactsFolder: URL {

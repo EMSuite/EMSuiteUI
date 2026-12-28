@@ -29,21 +29,30 @@ public nonisolated struct LibraryFile: Codable, Identifiable, Hashable, Sendable
     /// What the file is, in the app's words ("TEM image", "EBSD scan"); empty until the app has opened it.
     public var kind: String
     public var bytes: Int64?
+    /// When the file was last written, as it was opened: a file written over has another date, and perhaps the same size.
+    public var modified: Date?
     /// When the app last opened it; nil for a file that was picked with others and not opened yet.
     public var opened: Date?
     /// The picture is a curve (a spectrum): shown whole, where a micrograph fills its frame.
     public var pictureIsCurve: Bool
 
     public init(id: UUID = UUID(), path: String, bookmark: Data?, partners: [Partner] = [], kind: String = "", bytes: Int64? = nil,
-                opened: Date? = nil, pictureIsCurve: Bool = false) {
+                modified: Date? = nil, opened: Date? = nil, pictureIsCurve: Bool = false) {
         self.id = id
         self.path = path
         self.bookmark = bookmark
         self.partners = partners
         self.kind = kind
         self.bytes = bytes
+        self.modified = modified
         self.opened = opened
         self.pictureIsCurve = pictureIsCurve
+    }
+
+    /// This file in the row of `old`: with its id, and so its picture, and what is known of it only there.
+    func inRow(of old: LibraryFile) -> LibraryFile {
+        LibraryFile(id: old.id, path: path, bookmark: bookmark ?? old.bookmark, partners: partners, kind: kind.isEmpty ? old.kind : kind, bytes: bytes,
+                    modified: modified, opened: opened ?? old.opened, pictureIsCurve: old.pictureIsCurve)
     }
 
     public var name: String { LibraryPath.name(path) }

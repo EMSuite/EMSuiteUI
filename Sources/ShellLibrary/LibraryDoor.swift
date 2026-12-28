@@ -195,6 +195,7 @@ nonisolated struct LibraryDoor: Sendable {
         var file = file
         let moved = file.path != stored(pick.url) || file.partners.map(\.path) != partners.map { stored($0.url) }
         file.path = stored(pick.url)
+        file.modified = facts.modified
         // try? OK: without a bookmark the row is there after a restart and asks for the file once.
         if renew || moved {
             file.bookmark = (try? system.makeBookmark(pick.url)) ?? file.bookmark
@@ -263,11 +264,17 @@ nonisolated struct LibraryDoor: Sendable {
         return (url, folder)
     }
 
+    /// Where a remembered file went, when it is no longer at its path and not in the Trash either; nil when it is there, or nobody knows.
+    @concurrent
+    func newPath(of file: LibraryFile) async -> String? {
+        guard let url = file.bookmark.flatMap({ try? system.resolve($0) })?.url, !LibraryPath.isInTrash(url.path(percentEncoded: false)) else { return nil }
+        return stored(url) == file.path ? nil : stored(url)
+    }
+
     /// The file's name as it is now: a bookmark follows a file that was renamed.
     @concurrent
     func name(of file: LibraryFile) async -> String {
-        guard let url = file.bookmark.flatMap({ try? system.resolve($0) })?.url, !LibraryPath.isInTrash(url.path(percentEncoded: false)) else { return file.name }
-        return url.lastPathComponent
+        await newPath(of: file).map(LibraryPath.name) ?? file.name
     }
 
     /// Whether `folder` holds a file of this name, in any case.

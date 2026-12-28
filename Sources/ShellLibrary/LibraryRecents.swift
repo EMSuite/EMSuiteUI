@@ -117,10 +117,7 @@ public final class LibraryRecents {
     public func remember(_ file: LibraryFile) -> LibraryFile {
         var kept = file
         let old = files.first { $0.id == file.id } ?? files.first { $0.path == file.path }
-        if let old, old.id != file.id {
-            kept = LibraryFile(id: old.id, path: file.path, bookmark: file.bookmark, partners: file.partners, kind: file.kind.isEmpty ? old.kind : file.kind,
-                               bytes: file.bytes, opened: file.opened ?? old.opened, pictureIsCurve: old.pictureIsCurve)
-        }
+        if let old, old.id != file.id { kept = file.inRow(of: old) }
         let doubles = files.filter { $0.id != kept.id && $0.path == kept.path }.map(\.id)
         files.removeAll { $0.id == kept.id || $0.path == kept.path }
         files.insert(kept, at: 0)
@@ -136,9 +133,7 @@ public final class LibraryRecents {
     public func add(waiting: [LibraryFile], below open: UUID? = nil) {
         var paths = Set(files.filter { $0.id == open }.map(\.path))
         let new = waiting.filter { $0.id != open && paths.insert($0.path).inserted }.prefix(Self.waitingLimit).map { file in
-            guard let old = files.first(where: { $0.path == file.path }) else { return file }
-            return LibraryFile(id: old.id, path: file.path, bookmark: file.bookmark ?? old.bookmark, partners: file.partners, kind: old.kind,
-                               bytes: file.bytes, opened: old.opened, pictureIsCurve: old.pictureIsCurve)
+            files.first { $0.path == file.path }.map(file.inRow) ?? file
         }
         guard !new.isEmpty else { return }
         let ids = Set(new.map(\.id)), before = Set(files.map(\.id))

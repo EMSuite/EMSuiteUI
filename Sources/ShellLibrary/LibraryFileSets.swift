@@ -100,14 +100,13 @@ public nonisolated enum LibraryGrouping {
 
         let index = Dictionary(grouping: files, by: { Key(folder: $0.folder, stem: $0.stem) })
         for set in sets {
-            // The header of a numbered set takes its numbered files first. A file with a header of its own name stays with that one, and a Merlin
-            // header with a file of its own name takes no others: scan_1.hdr and scan_1.mib are a pair, and scan_12.mib is another scan.
+            // The header of a numbered set takes its numbered files first. A file with a header of its own name stays with that one. A Merlin header
+            // with a file of its own name is that one's: run.hdr and run.mib are a pair. It also serves run1.mib, run2.mib as a second measurement,
+            // but never a run2.mib without a run1.mib: that is another scan, whose header is not here.
             if let numbered = set.numbered {
                 let headers = files.filter { set.isHeader($0.ext) && !taken.contains($0.index) }
                 let isTIA = set.numbering == .underscoreDigit
-                let stems = Set(headers.map { Key(folder: $0.folder, stem: $0.stem) }.filter { key in
-                    isTIA || index[key]?.contains { $0.ext == numbered } != true
-                })
+                let stems = Set(headers.map { Key(folder: $0.folder, stem: $0.stem) })
                 var members: [Key: [File]] = [:]
                 for file in files where file.ext == numbered && !taken.contains(file.index) {
                     let own = Key(folder: file.folder, stem: file.stem)
@@ -117,7 +116,13 @@ public nonisolated enum LibraryGrouping {
                     if stems.contains(key) { members[key, default: []].append(file) }
                 }
                 for header in headers where !taken.contains(header.index) {
-                    if let members = members[Key(folder: header.folder, stem: header.stem)] { add(set, [header] + members) }
+                    let key = Key(folder: header.folder, stem: header.stem)
+                    guard let members = members[key] else { continue }
+                    if isTIA || index[key]?.contains(where: { $0.ext == numbered }) != true {
+                        add(set, [header] + members)
+                    } else if members.contains(where: { $0.stem == key.stem + "1" }) {
+                        add(set, members, with: [header])
+                    }
                 }
             }
             let beside = set.beside.isEmpty ? [:] : Dictionary(grouping: files.filter { file in
