@@ -140,7 +140,7 @@ struct PhaseDetails: View {
             .confirmationDialog("Delete \(phase.name)?", isPresented: $confirmDelete) {
                 Button("Delete", role: .destructive) { delete() }
             } message: {
-                Text("It is removed from this Mac's library with its source file. A document that used it keeps its own copy.")
+                Text("It is removed from this \(PhaseWords.device)'s library with its source file. A document that used it keeps its own copy.")
             }
         }
     }
