@@ -1,0 +1,136 @@
+//
+//  WaitProgress.swift
+//  Role: how far a wait has got and how long it still takes, from the counts the work reports. The time left follows the last seconds,
+//        not the whole run: a drive that wakes up, or a file whose second half is compressed, corrects itself. What cannot be known is
+//        absent, never invented.
+//
+
+import Foundation
+
+/// The progress of one wait. The caller keeps the value, calls `advance` as often as the work reports (many times a second is fine) and
+/// asks `reading` once a second.
+public nonisolated struct WaitProgress: Equatable, Sendable {
+    /// What is counted.
+    public enum Measure: Equatable, Sendable {
+        /// Bytes read or written: "1.2 of 4.8 GB".
+        case bytes
+        /// Things done, named in the plural: "312 of 900 patterns".
+        case count(String)
+        /// Only a share is known: "37 %".
+        case share
+    }
+
+    public let measure: Measure
+    /// The whole of it; 1 for a share. Nil while it is not known: the bar then has no end and no time is given.
+    public private(set) var total: Double?
+    public private(set) var done: Double = 0
+    public let startedAt: Date
+
+    private struct Sample: Equatable, Sendable {
+        let time: Date
+        let done: Double
+    }
+
+    /// Counts of the last `window` seconds, oldest first, at most one each `spacing`; the first one may be older than the window.
+    private var samples: [Sample]
+    var sampleCount: Int { samples.count }
+    /// When `done` last grew.
+    private var lastGrowth: Date
+
+    private static let window: TimeInterval = 15
+    private static let spacing: TimeInterval = 0.5
+    /// Before this much time and this share are done an estimate is noise.
+    private static let minimumElapsed: TimeInterval = 2
+    private static let minimumShare = 0.02
+    /// Nothing arrived for this long: the wait says so.
+    static let stallAfter: TimeInterval = 10
+
+    public init(_ measure: Measure = .share, total: Double? = nil, startedAt: Date = .now) {
+        self.measure = measure
+        self.total = Self.usable(total) ?? (measure == .share ? 1 : nil)
+        self.startedAt = startedAt
+        samples = [Sample(time: startedAt, done: 0)]
+        lastGrowth = startedAt
+    }
+
+    private static func usable(_ total: Double?) -> Double? {
+        total.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+    }
+
+    /// The work reports `done`, and its `total` once it knows it. A count that is no number, or one that goes back, is ignored: a bar never
+    /// runs backwards.
+    public mutating func advance(to done: Double, total: Double? = nil, at time: Date = .now) {
+        if let total = Self.usable(total) { self.total = total }
+        guard done.isFinite, done > self.done else { return }
+        self.done = done
+        lastGrowth = max(lastGrowth, time)
+        guard let last = samples.last, time.timeIntervalSince(last.time) >= Self.spacing else { return }
+        samples.append(Sample(time: time, done: done))
+        // The newest sample older than the window stays: it is where the window's rate starts.
+        while samples.count > 2, time.timeIntervalSince(samples[1].time) >= Self.window { samples.removeFirst() }
+    }
+
+    /// 0...1, or nil while the whole is not known or nothing was reported yet.
+    public var fraction: Double? {
+        guard let total, done > 0 else { return nil }
+        return min(done / total, 1)
+    }
+
+    /// Seconds left at the rate of the last seconds, or nil while nobody can know.
+    public func secondsLeft(at now: Date) -> TimeInterval? {
+        guard let total, let fraction, fraction >= Self.minimumShare, fraction < 1,
+              now.timeIntervalSince(startedAt) >= Self.minimumElapsed, !isStalled(at: now), let first = samples.first else { return nil }
+        // Up to now, not up to the last count: while nothing arrives the time left grows instead of standing still.
+        let span = now.timeIntervalSince(first.time)
+        guard span > 0, done > first.done else { return nil }
+        return (total - done) * span / (done - first.done)
+    }
+
+    /// The work counts, and nothing has arrived for a while.
+    public func isStalled(at now: Date) -> Bool {
+        done > 0 && fraction != 1 && now.timeIntervalSince(lastGrowth) >= Self.stallAfter
+    }
+
+    /// The words and the bar at `now`.
+    public func reading(at now: Date, locale: Locale = .autoupdatingCurrent) -> WaitReading {
+        let stalled = isStalled(at: now)
+        return WaitReading(fraction: fraction, amount: amount(locale: locale),
+                           time: stalled ? "nothing new for \(StateWords.span(now.timeIntervalSince(lastGrowth)))"
+                               : secondsLeft(at: now).flatMap(StateWords.timeLeft),
+                           isStalled: stalled)
+    }
+
+    private func amount(locale: Locale) -> String? {
+        guard done > 0 else { return nil }
+        switch measure {
+        case .bytes:
+            guard let total else { return StateWords.size(Self.whole(done), locale: locale) }
+            return StateWords.size(Self.whole(done), of: Self.whole(total), locale: locale)
+        case .count(let things):
+            guard let total else { return "\(Self.whole(done)) \(things)" }
+            return "\(Self.whole(min(done, total))) of \(Self.whole(total)) \(things)"
+        case .share:
+            return fraction.map { "\(Int($0 * 100)) %" }
+        }
+    }
+
+    /// A count as a whole number; one past Int64 is capped, never a trap.
+    private static func whole(_ value: Double) -> Int64 { Int64(min(max(value, 0), 9e18)) }
+}
+
+/// What a wait shows at one moment.
+public nonisolated struct WaitReading: Equatable, Sendable {
+    /// 0...1, or nil: a bar without an end.
+    public var fraction: Double?
+    /// "1.2 of 4.8 GB".
+    public var amount: String?
+    /// "about 20 seconds left", or "nothing new for 40 seconds".
+    public var time: String?
+    public var isStalled: Bool
+
+    /// Both on one line, for a line that has no bar.
+    public var line: String? {
+        let parts = [amount, time].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+}
