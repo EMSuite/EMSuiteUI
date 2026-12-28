@@ -39,7 +39,9 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   calibration ring) on the window's own `UndoManager`, for the Edit menu, ⌘Z and iPad's three fingers. A drag is one step, and so is a
   held arrow key; a cancelled drag is none. A step runs only where the state is as it left it, on the same file, and
   tells the app when it can't. `UndoName` words the steps ("Move FFT Box", "Remove All Spots"); `UndoButtons` with `UndoAvailability` are the toolbar's pair.
-  The rooms do not call it yet.
+  Each step is an undo of its own, whenever the run loop turns; an app makes one of several with the manager's own `beginUndoGrouping()`
+  and `endUndoGrouping()` (two such groups in one event stay one undo). Known on iPad (Simulator, 28 Dec 2026): ⌘Z as the very first key after the app starts does nothing, in a bare
+  SwiftUI app too; any other shortcut before it cures it, and the button always works.
 - The picture look (`PictureLook` in `ShellControls`, unreleased): what stands on a picture has one dark plate and one family of type, readable on a
   white map and on a dark pattern, in light and in dark windows (`picturePlate()`, `pictureLabelPlate()`, `PictureZoomBadge`, `PictureKey`; the
   scale bar and the colour bar use it), and a mark drawn on a picture has a dark edge, its own width at any zoom and one colour in both

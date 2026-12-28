@@ -1,7 +1,7 @@
 //
 //  UndoRecorderTests.swift
-//  A drag is one step (plan 2.25), on a real `UndoManager`. With `makeManager()`, a call outside `act` is one that must register nothing: without a
-//  group that manager would stop the test.
+//  A drag is one step (plan 2.25), on a real `UndoManager`. A recorder makes the group of each step itself; `act` puts one of the
+//  test's own around it, as an app does.
 //
 
 import XCTest
@@ -102,6 +102,7 @@ nonisolated final class UndoRecorderTests: XCTestCase {
         XCTAssertEqual(picture.box, start)
         XCTAssertFalse(box.isDragging)
         box.endDrag()
+        XCTAssertFalse(undo.canUndo, "the end of a drag that was taken back is no step")
 
         box.drag(.move(.fftBox), in: undo) { $0.box?.x = 70 }
         let other = makeManager(), others = boxRecorder(Picture())
@@ -135,15 +136,19 @@ nonisolated final class UndoRecorderTests: XCTestCase {
         XCTAssertEqual(region.taken, 10)
     }
 
-    /// ⌫ with the finger still down: both changes are undone, together because they are registered in one event.
+    /// ⌫ with the finger still down, on a manager as a window has it: the drag up to there is a step, and the key the next one.
     @MainActor func testAKeyDuringADragLosesNothing() {
-        let picture = Picture(), undo = makeManager(), recorder = boxRecorder(picture)
+        let picture = Picture(), undo = UndoManager(), recorder = boxRecorder(picture)
         recorder.drag(.move(.fftBox), in: undo) { $0.box?.x = 70 }
-        act(undo) { recorder.perform(.clear(.fftBox), in: undo) { $0.box = nil } }
+        recorder.perform(.clear(.fftBox), in: undo) { $0.box = nil }
         XCTAssertFalse(recorder.isDragging)
         XCTAssertEqual(undo.undoActionName, "Clear FFT Box")
         undo.undo()
+        XCTAssertEqual(picture.box?.x, 70)
+        undo.undo()
         XCTAssertEqual(picture.box?.x, 10)
+        XCTAssertFalse(undo.canUndo)
+        undo.redo()
         undo.redo()
         XCTAssertNil(picture.box)
     }
@@ -163,9 +168,10 @@ nonisolated final class UndoRecorderTests: XCTestCase {
         recorder.cancelDrag()
         recorder.endDrag()
         XCTAssertNil(picture.box, "nor does a cancel bring the other file's box here")
+        XCTAssertFalse(undo.canUndo)
     }
 
-    // MARK: Arrow keys, with the groups the run loop makes: a press that joins is one with no group of its own
+    // MARK: Arrow keys, on a manager that groups by event as a window's does
 
     @MainActor func testAHeldArrowKeyIsOneStepAndAPauseBeginsTheNext() {
         let picture = Picture(), undo = UndoManager(), recorder = boxRecorder(picture)
@@ -374,8 +380,7 @@ nonisolated final class UndoRecorderTests: XCTestCase {
                               "Undone: Clear FFT Box", "Not redone: Clear FFT Box no longer fits what is there now"])
     }
 
-    /// As in the app: the manager makes a group of each pass of the run loop by itself.
-    @MainActor func testStepsAreApartWhenTheRunLoopMakesTheGroups() {
+    @MainActor func testStepsInEventsOfTheirOwnAreApart() {
         let picture = Picture(), undo = UndoManager(), recorder = boxRecorder(picture)
         for x in 11...20 { event(undo) { recorder.drag(.move(.fftBox), in: undo) { $0.box?.x = Double(x) } } }
         event(undo) { recorder.endDrag() }
@@ -389,6 +394,83 @@ nonisolated final class UndoRecorderTests: XCTestCase {
         undo.redo()
         undo.redo()
         XCTAssertNil(picture.box)
+    }
+
+    /// The run loop does not turn once here: nothing of the manager's own grouping separates these steps.
+    @MainActor func testEachStepIsAnUndoOfItsOwnInOneEvent() {
+        let picture = Picture(), undo = UndoManager(), recorder = boxRecorder(picture)
+        var time = 0.0
+        recorder.now = { time }
+        for x in 11...20 { recorder.drag(.move(.fftBox), in: undo) { $0.box?.x = Double(x) } }
+        recorder.endDrag()
+        XCTAssertEqual(undo.groupingLevel, 0, "the drag's group is closed")
+        for x in 21...30 {
+            time += 0.1
+            recorder.nudge(.move(.fftBox), in: undo) { $0.box?.x = Double(x) }
+            XCTAssertEqual(undo.groupingLevel, 0, "a key leaves no group open, not even an empty one")
+        }
+        recorder.perform(.clear(.fftBox), in: undo) { $0.box = nil }
+        XCTAssertTrue(undo.groupsByEvent, "as the app set it")
+        undo.undo()
+        XCTAssertEqual(picture.box?.x, 30)
+        undo.undo()
+        XCTAssertEqual(picture.box?.x, 20, "one undo for the ten keys")
+        undo.undo()
+        XCTAssertEqual(picture.box?.x, 10)
+        XCTAssertFalse(undo.canUndo)
+        for _ in 1...3 { undo.redo() }
+        XCTAssertNil(picture.box)
+        XCTAssertFalse(undo.canRedo)
+        XCTAssertTrue(undo.canUndo)
+    }
+
+    /// What an app does to make one undo of several steps, on a manager that groups by event as a window's does.
+    @MainActor func testStepsInTheAppsOwnGroupAreOneUndo() {
+        let picture = Picture(), other = Picture(), undo = UndoManager(), recorder = boxRecorder(picture), others = boxRecorder(other)
+        undo.beginUndoGrouping()
+        recorder.perform(.move(.fftBox), in: undo) { $0.box?.x = 20 }
+        others.perform(.move(.detector), in: undo) { $0.box?.x = 30 }
+        undo.endUndoGrouping()
+        undo.undo()
+        XCTAssertEqual(picture.box?.x, 10)
+        XCTAssertEqual(other.box?.x, 10)
+        XCTAssertFalse(undo.canUndo)
+        undo.redo()
+        XCTAssertEqual(picture.box?.x, 20)
+        XCTAssertEqual(other.box?.x, 30)
+    }
+
+    /// The app's group and a registration of the app's own both leave the event's group open; a step after either is still its own undo.
+    @MainActor func testAStepDoesNotJoinWhatElseWasRegisteredInItsEvent() {
+        let picture = Picture(), other = Picture(), undo = UndoManager(), recorder = boxRecorder(picture)
+        undo.registerUndo(withTarget: other) { $0.box?.x = 5 }
+        recorder.perform(.move(.fftBox), in: undo) { $0.box?.x = 20 }
+        undo.beginUndoGrouping()
+        recorder.perform(.move(.fftBox), in: undo) { $0.box?.x = 30 }
+        recorder.perform(.change(.fftBox), in: undo) { $0.box?.side = 32 }
+        undo.endUndoGrouping()
+        recorder.perform(.clear(.fftBox), in: undo) { $0.box = nil }
+        undo.undo()
+        XCTAssertEqual(picture.box?.x, 30)
+        undo.undo()
+        XCTAssertEqual(picture.box?.x, 20, "the app's group is one undo")
+        XCTAssertEqual(picture.box?.side, 64)
+        undo.undo()
+        XCTAssertEqual(picture.box?.x, 10)
+        XCTAssertEqual(other.box?.x, 10, "what was registered before the step stays")
+        undo.undo()
+        XCTAssertEqual(other.box?.x, 5)
+        XCTAssertFalse(undo.canUndo)
+    }
+
+    /// While the app has registration off, a step leaves no empty undo behind.
+    @MainActor func testNoEmptyUndoWhileRegistrationIsOff() {
+        let picture = Picture(), undo = UndoManager(), recorder = boxRecorder(picture)
+        undo.disableUndoRegistration()
+        recorder.perform(.move(.fftBox), in: undo) { $0.box?.x = 20 }
+        undo.enableUndoRegistration()
+        XCTAssertEqual(picture.box?.x, 20)
+        XCTAssertFalse(undo.canUndo)
     }
 
     // MARK: Lifetime
