@@ -56,6 +56,11 @@ public nonisolated enum ProcessAreaStyle: Sendable {
 /// under `LayoutPolicy.processAreaMinimumHeight` (owner card Q6 a). The
 /// process area's height depends on nothing but that fraction and the column,
 /// so switching its panes can never move the bar.
+///
+/// **What moves the picture.** The canvas gets its height from the column and the process area's fraction alone; no text, run or tab enters.
+/// The rest is a rule for the apps: only a person opens or drags the area, so an app that has something new to show calls
+/// `PanelNavigation.offerProcessPane`; words above the panes go in a `SteadyRow`; a fitted picture hangs from the top of its pane
+/// (`LayoutPolicy.pictureAlignment`).
 public struct WorkspaceColumn<Canvas: View, Run: View, Glance: View>: View {
     private let navigation: PanelNavigation
     private let tabs: [ProcessTab]
@@ -81,8 +86,8 @@ public struct WorkspaceColumn<Canvas: View, Run: View, Glance: View>: View {
     ///     dragged fraction is NOT reset for it — reopening restores the same split).
     ///   - statusText: The infobar's status line. Events only: the app clears it when the room or the document changes
     ///    .
-    ///   - isRunning: A run is in flight. It decides the run slot's width priority: the run's numbers keep their
-    ///     width longest, the idle "Last run" line gives way first.
+    ///   - isRunning: A run is in flight. It decides who gives way before the status words in a narrow window: first the glance, then the
+    ///     run's numbers; while idle the "Last run" line and the glance together (`LayoutPolicy.infobarPriorities`).
     ///   - canvas: The science. Always in the hierarchy, even at fraction 1 where its height is 0: an `if` here
     ///     tore down both Metal views every time the infobar reached the top and rebuilt them on the way back
     ///     (mac4DSTEM, 2026-09-22). `MetalImageView` already declines to draw without a drawable, so a 0-pt, clipped
@@ -124,9 +129,11 @@ public struct WorkspaceColumn<Canvas: View, Run: View, Glance: View>: View {
             let effectiveFraction = showsProcessArea ? navigation.processFraction : 0
             let heights = ProcessAreaLayout.heights(fraction: effectiveFraction, available: usable)
 
+            // Each of the three takes the column's width, whatever its content needs: a minimum of 0 stops content that is too wide from
+            // widening the stack, and with it the other two. It is cut instead.
             VStack(spacing: 0) {
                 canvas
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                     .frame(height: heights.canvas)
                     .clipped()
 
@@ -135,6 +142,7 @@ public struct WorkspaceColumn<Canvas: View, Run: View, Glance: View>: View {
 
                 if heights.process > 0 {
                     processArea
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                         .frame(height: heights.process)
                         .clipped()
                 }
@@ -310,6 +318,16 @@ struct Infobar<Run: View, Glance: View>: View {
         )
     }
 
+    /// The title of the tab that waits in the shut area; nil without one, or when the room that offered it has gone.
+    private var waitingTitle: String? {
+        tabs.first { $0.id == navigation.waitingProcessPane }?.title
+    }
+
+    private var areaToggleHelp: String {
+        if navigation.showProcessArea { return "Hide the bottom pane" }
+        return waitingTitle.map { "Show the bottom pane: \($0) is new" } ?? "Show the bottom pane"
+    }
+
     /// One per pane, each toggling its pane and, through
     /// `toggleProcessPane`, the area itself when it is the last pane out or
     /// the first pane in.
@@ -350,7 +368,10 @@ struct Infobar<Run: View, Glance: View>: View {
 
     private var priorities: (status: Double, run: Double, glance: Double) { LayoutPolicy.infobarPriorities(isRunning: isRunning) }
 
-    var body: some View {
+    /// What stands in the strip. Offered the strip's width it takes no more, down to the parts that cannot shrink: the toggles, the glance's
+    /// icon, the gaps, and the run slot at its narrowest (the "Last run" line's floor, an app's buttons, the run's bar and Cancel). Apart from
+    /// `body` so that a test can measure it before the strip cuts it.
+    var row: some View {
         HStack(spacing: LayoutPolicy.infobarItemSpacing) {
             // One line, truncating — the message never dictates the bar's
             // height; `.help` carries the rest of a long line.
@@ -358,6 +379,7 @@ struct Infobar<Run: View, Glance: View>: View {
                 .font(.callout)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .frame(minWidth: LayoutPolicy.compressibleSlotMinimum, alignment: .leading)
                 .help(statusText)
                 // The message is the line that says what is happening, so it keeps its width longest (Paul, 2026-11-14, over the
                 // 2026-10-21 order that put the run's numbers first): under compression the run's numbers give way first, ETA, then
@@ -385,10 +407,13 @@ struct Infobar<Run: View, Glance: View>: View {
                     Toggle(isOn: processAreaToggleBinding) {
                         Image(systemName: "rectangle.bottomthird.inset.filled")
                             .frame(minHeight: LayoutPolicy.stripToggleLabelHeight)
+                            // Over the icon, so the mark takes no width and the strip stays as it is.
+                            .overlay(alignment: .topTrailing) {
+                                if waitingTitle != nil { WaitingMark() }
+                            }
                     }
                     .toggleStyle(.button)
-                    .help(navigation.showProcessArea
-                          ? "Hide the bottom pane" : "Show the bottom pane")
+                    .help(areaToggleHelp)
                     .accessibilityLabel("Toggle bottom pane")
                     .accessibilityIdentifier("status.footer.toggleLog")
                 }
@@ -398,12 +423,19 @@ struct Infobar<Run: View, Glance: View>: View {
         }
         .controlSize(LayoutPolicy.stripControlSize)
         .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding)
+    }
+
+    var body: some View {
+        row
         .frame(height: LayoutPolicy.statusStripHeight)
         #if !os(macOS)
         // One line of a fixed height, like a toolbar: past this text size its buttons would overprint each other.
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         #endif
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // Exactly the column's width, whatever the row needs: without the minimum a row that was too wide widened the whole column, and the
+        // inspector then covered the edge of the science (#330). What does not fit is cut at the leading side; the toggles stay.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
+        .clipped()
         .overlay(alignment: .top) { Divider() }
         .overlay(alignment: .bottom) { Divider() }
         .contentShape(Rectangle())
@@ -433,6 +465,17 @@ struct Infobar<Run: View, Glance: View>: View {
         navigation.processFraction = DividerNudge.processFraction(
             from: navigation.processFraction, taller: taller,
             last: navigation.lastProcessFraction, available: availableHeight)
+    }
+}
+
+/// The dot on the area's toggle while a tab waits in the shut area.
+private struct WaitingMark: View {
+    var body: some View {
+        Circle()
+            .fill(Color.accentColor)
+            .frame(width: 6, height: 6)
+            .offset(x: 3, y: -1)
+            .accessibilityHidden(true)
     }
 }
 
@@ -518,7 +561,7 @@ public struct InfobarRunReadout: View {
     }
 }
 
-/// The idle "Last run" line (`OperationMetricsFormat.lastRun` is its wording): secondary text that gives way first.
+/// The idle "Last run" line (`OperationMetricsFormat.lastRun` is its wording): secondary text that gives way with the glance.
 public struct InfobarLastRun: View {
     private let text: String
 
@@ -533,6 +576,7 @@ public struct InfobarLastRun: View {
             .foregroundStyle(.secondary)
             .lineLimit(1)
             .truncationMode(.tail)
+            .frame(minWidth: LayoutPolicy.infobarLastRunMinimumWidth, alignment: .leading)
             .accessibilityIdentifier("status.footer.lastRun")
     }
 }

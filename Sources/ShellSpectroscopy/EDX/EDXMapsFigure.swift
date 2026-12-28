@@ -70,6 +70,14 @@ public struct EDXFigureContent {
     /// default colours, so the export was not the picture on screen). A map without one is drawn in its default colouring.
     package var rasters: [String: [UInt8]] = [:]
     package static let mixKey = "colourMix"
+    /// What each picture of `rasters` was made from, by symbol (`EDXTileDrawing.note`).
+    package var pictureNotes: [String: String] = [:]
+
+    /// The words under a map: the tile's footer is about the per-pixel numbers, so beside a picture made from pooled counts it says so.
+    package func footer(of tile: EDXMapTile) -> String? {
+        guard rasters[tile.symbol] != nil, let note = pictureNotes[tile.symbol] else { return tile.footer }
+        return tile.footer.map { note + " \u{00B7} the numbers: " + $0 } ?? note
+    }
 
     /// Keeps only these maps, in this order (an agent's "Fe and Ni side by side", Electron-Microscopy-Studio#672).
     package mutating func keepTiles(_ symbols: [String]) {
@@ -148,7 +156,7 @@ public struct EDXMapsFigure: View {
                 .aspectRatio(CGFloat(max(tile.width, 1)) / CGFloat(max(tile.height, 1)), contentMode: .fit)
                 .overlay { if let image { Image(decorative: image, scale: 1).interpolation(.none).resizable() } }
                 .overlay { GeometryReader { geo in overlay(size: geo.size) } }
-            if let footer = tile.footer {
+            if let footer = content.footer(of: tile) {
                 Text(footer).font(.caption2).foregroundStyle(.white.opacity(0.7)).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -242,7 +250,8 @@ extension EDXSession {
         return set
     }
 
-    /// What "Maps as PNG…" draws: the tiles the grid shows, the pins and lines as the colour mix shows them, the file's scale bar.
+    /// The figure's content without pictures: the tiles the grid shows, the pins and lines as the colour mix shows them, the file's scale bar.
+    /// Drawn like this it shows each pixel's own numbers; `EDXRoomState.mapsContentNow` adds the pictures on screen (EMSuiteUI#357).
     /// `linesFocused` says whether the selection (drawn heavier) is a line, as the room's state does.
     public func figureContent(scaleBar: Bool = true, regions: Bool = true, mix: [EDXMapTile] = [], linesFocused: Bool = false) -> EDXFigureContent? {
         guard let source else { return nil }
