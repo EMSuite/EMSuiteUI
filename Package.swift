@@ -95,8 +95,8 @@ let package = Package(
                 dependencies: ["ShellAgentDoor", "ShellEDXModel", "ShellSpectroscopy", "ShellMetal",
                                .product(name: "SpectroCore", package: "SpectroKit"), .product(name: "SpectroEDX", package: "SpectroKit")],
                 swiftSettings: shellSettings),
-        // Snapshot tests: a view drawn in light and dark and compared with the PNG committed beside its test. AppKit hosts the view
-        // (NSHostingView) so AppKit-backed controls draw; no XCTest, so app targets may link it.
+        // Snapshot tests: a view drawn in light and dark and compared with the PNG committed beside its test. AppKit hosts the view on
+        // the Mac and UIKit on iPad, so the system's controls draw; no XCTest, so app targets may link it.
         .target(name: "ShellSnapshotTesting", swiftSettings: shellSettings),
         // The crystal view (docs/crystal-view.md): plain atoms, a cell and an orientation in, drawn with RealityKit. Imports no
         // kit: the app maps its structure and DiffractoKit's bonds into plain data.
@@ -156,6 +156,7 @@ let package = Package(
                     dependencies: ["ShellSnapshotTesting", "ShellControls", "ShellInspector", "ShellLayout", "ShellMetal", "ShellSpectroscopy"],
                     exclude: ["__Snapshots__"],
                     swiftSettings: shellSettings),
+        .testTarget(name: "ShellSnapshotTestingTests", dependencies: ["ShellSnapshotTesting"], swiftSettings: shellSettings),
         .testTarget(name: "ShellCrystalTests", dependencies: ["ShellCrystal"], swiftSettings: shellSettings),
         .testTarget(name: "ShellExportTests",
                     dependencies: ["ShellExport", .product(name: "FormatoCore", package: "FormatoKit")],
