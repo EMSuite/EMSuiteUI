@@ -4,7 +4,7 @@
 //        and the cell, each vertex with how open it lies (CrystalShading). Plain numbers, no RealityKit, so it is made off the main
 //        actor and tested without a GPU. Positions are in Å around the layout's middle, in the crystal's frame.
 //        One mesh per colour instead of one instance per atom: only so can each ball carry its own shading. The triangles per ball
-//        fall as the atoms grow in number, because each is then small on the pane, and a slab of 20 000 stays under three million.
+//        fall as the atoms grow in number, because each is then small on the pane, and a slab of 20 000 atoms with their bonds takes under four million.
 //
 
 import simd
@@ -51,7 +51,7 @@ nonisolated struct CrystalDrawing: Equatable, Sendable {
     static let vacancy = SIMD3<Double>(0.40, 0.41, 0.43)
     /// The faces of a polyhedron, and how many polyhedra are drawn as glass, each its own surface so that the renderer sorts them back
     /// to front. More would hide each other anyway: then they are opaque, in one surface per element.
-    static let faceOpacity = 0.62, mostGlass = 160
+    static let faceOpacity = 0.62, mostGlass = CrystalLayout.mostGlass
 
     /// Draws `layout`. `increasedContrast` thickens the cell and brightens it.
     init(_ layout: CrystalLayout, increasedContrast: Bool = false) {

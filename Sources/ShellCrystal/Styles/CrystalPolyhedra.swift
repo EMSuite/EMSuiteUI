@@ -49,14 +49,14 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
     /// One unit cell as `CrystalScene.unitCell` lays it out, with its polyhedra and the atoms that complete them. Without any
     /// polyhedron (an element, flat squares, or no bonds) `polyhedra` is empty: the app then offers the style disabled. A site
     /// without a position marks a damaged structure, which is not drawn at all rather than with an atom missing unseen.
-    /// A tenth of a second for a cell of 2 500 sites: a large one is made off the main actor.
+    /// Meant to be called off the main actor: a cell of thousands of sites takes a second.
     public static func unitCell(cell: simd_double3x3, sites: [CrystalSite], bonds: [CrystalBondInput],
                                 repeats: SIMD3<Int> = .one) -> CrystalCoordination {
         guard sites.allSatisfy(hasPosition) else { return CrystalCoordination(.empty) }
+        guard isSolid(cell) else { return CrystalCoordination(CrystalScene.unitCell(cell: cell, sites: sites, bonds: bonds, repeats: repeats)) }
         // Sites a hair apart would else part company at the cell's faces, where only the one at 0 is drawn again at 1.
         let sites = Places(cell: cell, sites: sites).aligned(sites)
         let plain = CrystalScene.unitCell(cell: cell, sites: sites, bonds: bonds, repeats: repeats)
-        guard abs(cell.determinant) > 1e-9 else { return CrystalCoordination(plain) }
         let average = averaged(sites, cell: cell)
         let shells = Shells(cell: cell, sites: average, bonds: bonds)
         guard !shells.solids.isEmpty else { return CrystalCoordination(plain) }
@@ -119,11 +119,13 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
     }
 
     /// Whether the structure has any polyhedron to draw, without laying it out: whether the app offers the style. Work for the moment
-    /// a structure arrives, not for a view's `body`.
+    /// a structure arrives, not for a view's `body`, and off the main actor for a cell of thousands of sites.
     public static func hasPolyhedra(cell: simd_double3x3, sites: [CrystalSite], bonds: [CrystalBondInput]) -> Bool {
-        abs(cell.determinant) > 1e-9 && sites.allSatisfy(hasPosition)
+        isSolid(cell) && sites.allSatisfy(hasPosition)
             && !Shells(cell: cell, sites: averaged(sites, cell: cell), bonds: bonds).solids.isEmpty
     }
+
+    private static func isSolid(_ cell: simd_double3x3) -> Bool { cell.determinant.isFinite && abs(cell.determinant) > 1e-9 }
 
     /// Whether the coordinates are numbers that can be counted in whole cells.
     private static func hasPosition(_ site: CrystalSite) -> Bool {
@@ -141,17 +143,24 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
 
         init(cell: simd_double3x3, sites: [CrystalSite]) {
             let wrapped = sites.map { CrystalScene.wrapped($0.fractional) }
+            let near = CrystalLayout.sharedDistance
+            let grid = CrystalNeighbourGrid(wrapped.map { cell * $0 }, edge: 1)
+            // The rows of the inverse are one over the distances between the cell's faces: how far `near` is in each coordinate.
+            let inverse = cell.inverse.transpose
+            let margin = near * SIMD3(simd_length(inverse.columns.0), simd_length(inverse.columns.1), simd_length(inverse.columns.2))
             for s in sites.indices {
-                var found: (place: Int, offset: SIMD3<Int>)?
-                for (place, group) in members.enumerated() {
-                    let d = wrapped[s] - wrapped[group[0]], whole = d.rounded(.toNearestOrAwayFromZero)
-                    if simd_length(cell * (d - whole)) < CrystalLayout.sharedDistance {
-                        found = (place, SIMD3(Int(whole.x), Int(whole.y), Int(whole.z)))
-                        break
+                let w = wrapped[s]
+                // A site beside a face is also looked for beyond the opposite one.
+                func shifts(_ i: Int) -> [Double] { [0] + (w[i] < margin[i] ? [1] : []) + (w[i] > 1 - margin[i] ? [-1] : []) }
+                var found: Int?
+                for x in shifts(0) { for y in shifts(1) { for z in shifts(2) {
+                    grid.forEach(near: cell * (w + SIMD3(x, y, z)), within: near) { j, d in
+                        if j < s, d < near, members[of[j]][0] == j { found = min(found ?? of[j], of[j]) }
                     }
-                }
+                }}}
                 if let found {
-                    of.append(found.place); offset.append(found.offset); members[found.place].append(s)
+                    let whole = (w - wrapped[members[found][0]]).rounded(.toNearestOrAwayFromZero)
+                    of.append(found); offset.append(SIMD3(Int(whole.x), Int(whole.y), Int(whole.z))); members[found].append(s)
                 } else {
                     of.append(members.count); offset.append(.zero); members.append([s])
                 }
@@ -193,7 +202,10 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
             var sum = 0.0
             for place in left where sum + filled[place] <= 1.05 {       // four times 0.26 is one atom too
                 let shift = (wrapped[first] - wrapped[place]).rounded(.toNearestOrAwayFromZero), at = wrapped[place] + shift
-                guard atom.allSatisfy({ simd_length(cell * ($0.at - at)) < splitDistance(elements[$0.place], elements[place]) }) else { continue }
+                guard atom.allSatisfy({
+                    let d = simd_length(cell * ($0.at - at))
+                    return d < 1.4 && d < splitDistance(elements[$0.place], elements[place])
+                }) else { continue }
                 atom.append((place, at, shift)); sum += filled[place]
             }
             left.removeAll { place in place == first || atom.contains { $0.place == place } }

@@ -75,10 +75,11 @@ connected to `CrystalView`, which draws ball and stick in parallel projection as
   table carries it). Against groups 15 to 17 any other element is the cation (Mo in MoTe2), and one of them is a centre only among
   its own kind, as P in a phosphate. A bond between two cations that share an anion (Ca-P in apatite) makes no corner. Partly filled
   positions of one element that lie closer than a bond (1.4 Å; 1.05 Å for B, C and N) are one split atom and one corner at their
-  middle; this style draws them as one ball there. So are positions of two anions, or two cations, within 0.8 Å.
-  Places with more than eight neighbours (Sr in SrTiO3) stay balls without sticks unless the structure has no smaller polyhedron.
-  This style alone draws `CrystalCoordination.completed`, the cell with the corners that lie outside it. Without any polyhedron
-  (`hasPolyhedra`) the control says so and ball and stick is drawn. Up to 160 polyhedra are glass, more are opaque.
+  middle; this style draws them as one ball there. So are positions of two anions, or two cations, within 0.8 Å. Places with more
+  than eight neighbours (Sr in SrTiO3) stay balls without sticks unless the structure has no smaller polyhedron; with eight, as the
+  bond table gives Ca in CaTiO3, they are solids. This style alone draws `CrystalCoordination.completed`, the cell with the corners
+  that lie outside it. Without any polyhedron (`hasPolyhedra`) the control says so and ball and stick is drawn. Up to 160 polyhedra
+  are glass, more are opaque, and the chip then names the atom inside the face.
 - **Shared sites**: atoms on one position are one ball, one corner and one centre. The ball is cut into wedges by occupancy, the vacant
   part in grey; the wedges go round twice, so every element is in sight from every side.
 - **Perspective** starts off: only in parallel projection do atom columns line up the way the pattern is indexed. The lens spans 30°

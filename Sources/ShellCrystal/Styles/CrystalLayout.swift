@@ -40,6 +40,44 @@ nonisolated struct CrystalBall: Equatable, Sendable {
     }
 }
 
+/// A polyhedron as planes, for what it hides.
+nonisolated struct CrystalOpaqueSolid: Equatable, Sendable {
+    /// The scene's atom inside.
+    let centre: Int
+    let middle: SIMD3<Double>
+    let radius: Double
+    /// Each face's outward normal, and its distance from the origin along it.
+    let planes: [SIMD4<Double>]
+
+    init(_ polyhedron: CrystalPolyhedron, atoms: [CrystalAtom]) {
+        centre = polyhedron.centre
+        let corners = polyhedron.corners.map { atoms[$0].position }
+        let middle = corners.reduce(.zero, +) / Double(max(corners.count, 1))
+        self.middle = middle
+        radius = corners.map { simd_length($0 - middle) }.max() ?? 0
+        planes = polyhedron.faces.map { face in
+            let ring = face.map { atoms[$0].position }, inside = ring.reduce(.zero, +) / Double(max(ring.count, 1))
+            var normal = SIMD3<Double>.zero
+            for i in ring.indices { normal += simd_cross(ring[i] - inside, ring[(i + 1) % ring.count] - inside) }
+            normal = simd_normalize(normal)
+            return SIMD4(normal.x, normal.y, normal.z, simd_dot(normal, inside))
+        }
+    }
+
+    /// How far along the ray from `start` in the unit direction `along` it meets the solid, or nil when it passes by.
+    func entry(from start: SIMD3<Double>, along: SIMD3<Double>) -> Double? {
+        let to = middle - start, t = simd_dot(to, along)
+        guard simd_dot(to, to) - t * t <= radius * radius else { return nil }
+        var enter = -Double.infinity, leave = Double.infinity
+        for plane in planes {
+            let normal = SIMD3(plane.x, plane.y, plane.z), towards = simd_dot(normal, along), gap = plane.w - simd_dot(normal, start)
+            if towards < -1e-12 { enter = max(enter, gap / towards) } else if towards > 1e-12 { leave = min(leave, gap / towards) }
+            else if gap < 0 { return nil }
+        }
+        return enter < leave && enter.isFinite ? enter : nil
+    }
+}
+
 /// A scene laid out in one style: balls, the bonds between them and the sphere that holds everything.
 nonisolated struct CrystalLayout: Equatable, Sendable {
     let scene: CrystalScene
@@ -49,6 +87,8 @@ nonisolated struct CrystalLayout: Equatable, Sendable {
     let balls: [CrystalBall]
     /// For each atom of the scene, its ball.
     let ballOfAtom: [Int]
+    /// The polyhedra as solids nobody sees through; empty while they are glass.
+    let opaque: [CrystalOpaqueSolid]
     /// The middle of the picture, and the radius around it that holds every ball and the cell.
     let centre: SIMD3<Double>
     let radius: Double
@@ -94,6 +134,7 @@ nonisolated struct CrystalLayout: Equatable, Sendable {
             for i in balls.indices { balls[i].radius = Self.mean(balls[i], CrystalElements.ballRadius(z:)) * role[i] }
         }
         self.balls = balls
+        opaque = shown.count <= Self.mostGlass ? [] : shown.map { CrystalOpaqueSolid($0, atoms: scene.atoms) }
 
         let centre = scene.centre
         self.centre = centre
@@ -128,6 +169,9 @@ nonisolated struct CrystalLayout: Equatable, Sendable {
 
     /// In a polyhedron the solid is what counts: its atoms step back.
     static let centreScale = 0.7, cornerScale = 0.5, looseScale = 0.8
+
+    /// More polyhedra than this are opaque: so many layers of glass would only be fog.
+    static let mostGlass = 160
 
     /// Atoms closer than this, in Å, share a site: the file gives them the same coordinates.
     static let sharedDistance = 0.05

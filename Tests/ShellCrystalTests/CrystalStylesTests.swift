@@ -862,4 +862,54 @@ nonisolated final class CrystalStylesTests: XCTestCase {
             XCTAssertFalse(CrystalCoordination.hull(prism.map { $0 + SIMD3<Double>.random(in: -0.03...0.03, using: &random) }).isEmpty)
         }
     }
+
+    /// In a block of opaque octahedra no hidden atom is named: walking from a labelled ball towards the viewer meets no solid, and a point
+    /// on a face names the magnesium inside.
+    func testOpaqueSolidsHideWhatIsBehindThem() {
+        let sites = Self.fcc.map { CrystalSite(fractional: $0, atomicNumber: 12) } + Self.fcc.map { CrystalSite(fractional: $0 + [0.5, 0.5, 0.5], atomicNumber: 8) }
+        let cell = Self.cubic(4.212)
+        let block = CrystalCoordination.unitCell(cell: cell, sites: sites, bonds: Self.bonds(sites, cell: cell, (12, 8), cutoff: 2.3), repeats: [3, 3, 3])
+        let turned = CrystalTurn.turned(matrix_identity_double3x3, by: CrystalTurn.rotation(angle: 0.4, axis: [1, 0, 0]) * CrystalTurn.rotation(angle: 0.3, axis: [0, 1, 0]))
+        for perspective in [false, true] {
+            let layout = Self.layout(block, .polyhedra, perspective: perspective)
+            let view = CrystalViewpoint(layout, orientation: turned, size: Self.pane)
+            // An octahedron of the block: |x| + |y| + |z| below the bond length.
+            let centres = layout.polyhedra.map { layout.scene.atoms[$0.centre].position }
+            func isInside(_ p: SIMD3<Double>) -> Bool { centres.contains { let d = p - $0; return abs(d.x) + abs(d.y) + abs(d.z) < 2.106 - 1e-6 } }
+            let back = view.rotation.transpose
+            let labels = view.labelledBalls()
+            XCTAssertGreaterThan(labels.count, 10)
+            for label in labels {
+                let ball = layout.balls[label.index], own = view.rotation * (ball.position - layout.centre)
+                let away = view.distance.map { simd_normalize(SIMD3(0, 0, $0) - own) } ?? SIMD3(0, 0, 1)
+                for step in 0..<200 {
+                    let p = ball.position + back * away * (ball.radius + 0.02 + Double(step) * 0.15)
+                    XCTAssertFalse(isInside(p), "ball \(label.index) is behind a face")
+                }
+            }
+            // The middle of a face that looks at the viewer, on the octahedron nearest to them.
+            let front = centres.max { view.project($0).depth < view.project($1).depth }!
+            let normal = [-1.0, 1.0].flatMap { x in [-1.0, 1.0].flatMap { y in [-1.0, 1.0].map { SIMD3(x, y, $0) } } }
+                .max { view.project(front + $0).depth < view.project(front + $1).depth }!
+            let point = view.project(front + normal * 2.106 / 3).point
+            for found in [view.ball(at: point), view.ball(touchedAt: point)] {
+                XCTAssertEqual(found.map { layout.balls[$0].position }, front)
+            }
+            XCTAssertNil(view.ball(at: CGPoint(x: 1, y: 1)))
+        }
+    }
+
+    /// Finding shared places does not compare every site with every other: 8 000 sites, a third of them on cell faces, in well under a second.
+    func testPlacesOfALargeCell() {
+        let n = 20
+        var sites: [CrystalSite] = []
+        for x in 0..<n { for y in 0..<n { for z in 0..<n { sites.append(CrystalSite(fractional: SIMD3(Double(x), Double(y), Double(z)) / Double(n), atomicNumber: 13)) } } }
+        sites.append(CrystalSite(fractional: [0.9995, 0.0003, 0.5], atomicNumber: 12))
+        let start = ContinuousClock.now
+        let places = CrystalCoordination.Places(cell: Self.cubic(50), sites: sites)
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(2))
+        XCTAssertEqual(places.members.count, 8000)
+        XCTAssertEqual(places.members[places.of[8000]], [10, 8000])
+        XCTAssertEqual(places.offset[8000], [1, 0, 0])
+    }
 }
