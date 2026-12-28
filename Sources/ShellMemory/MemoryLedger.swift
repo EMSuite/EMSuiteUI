@@ -30,7 +30,7 @@ public final class MemoryLedger: Sendable {
     }
 
     /// Promises the tiles for one pass over `scan`. Claim them when the pass starts, not when the scan is opened: an open scan at rest
-    /// holds no tiles.
+    /// holds no tiles. Read them into `ScanMemory`: large arrays of an earlier pass go on counting, and this one may be refused for them.
     public func claimTiles(of scan: ScanDemand, rows: Int) throws(MemoryRefusal) -> MemoryClaim {
         let bytes = scan.tileBytes(rows: rows)
         return try promise(bytes) { $0.refusal(ofTiles: bytes, for: scan) }
@@ -90,12 +90,13 @@ public final class MemoryClaim: Sendable {
         state = Mutex((bytes, bytes))
     }
 
-    /// `bytes` of the claim are now in memory: written, not only allocated, because the system counts a page when it is first written.
+    /// `bytes` of the claim are now in memory: written by the CPU, not only allocated and not only by the GPU, because the system counts a page
+    /// then. `ScanMemory` is filled as soon as it exists.
     public func filled(_ bytes: Int) {
         change { $0.open -= min($0.open, max(0, bytes)) }
     }
 
-    /// `bytes` of the claim are about to be freed and will be taken again.
+    /// `bytes` of the claim are about to be freed and will be taken again. A large array counts twice from here until it is taken again.
     public func freeing(_ bytes: Int) {
         change { $0.open += min($0.size - $0.open, max(0, bytes)) }
     }

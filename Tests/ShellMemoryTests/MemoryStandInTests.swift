@@ -48,13 +48,9 @@ import Metal
     }
 
     #if !os(iOS)   // each in a process of its own, which iPadOS does not allow
-    /// Memory that is really written. Not a Swift array: a release build knows that nobody else sees that memory and leaves the writing out
-    /// (Swift 6.3: 0 MB taken instead of 256).
-    nonisolated static func written(_ bytes: Int) throws -> ScanMemory {
-        let memory = try #require(ScanMemory(count: bytes))
-        memset(memory.bytes.baseAddress!, 1, bytes)
-        return memory
-    }
+    /// Memory that is really taken. Not from Swift's own allocation: a release build knows that nobody else sees that memory and leaves the
+    /// writing out (Swift 6.3: 0 MB taken instead of 256).
+    nonisolated static func taken(_ bytes: Int) throws -> ScanMemory { try #require(ScanMemory(count: bytes)) }
 
     /// For the messages of a failure: "512 MB".
     nonisolated static func megabytes(_ bytes: Int) -> String { "\(bytes / 1_000_000) MB" }
@@ -62,7 +58,7 @@ import Metal
     @Test func theFootprintFollowsMemoryThatIsWritten() async {
         await #expect(processExitsWith: .success) {
             let before = SystemMemory.reading()
-            var memory: ScanMemory? = try Self.written(256 << 20)
+            var memory: ScanMemory? = try Self.taken(256 << 20)
             let after = withExtendedLifetime(memory) { SystemMemory.reading() }
             memory = nil
             let last = SystemMemory.reading()
@@ -85,12 +81,13 @@ import Metal
                 defer { cache.memory = nil }
                 return cache.memory?.bytes.count ?? 0
             }
-            cache.memory = try Self.written(500_000_000)
+            cache.memory = try Self.taken(500_000_000)
             let full = SystemMemory.reading().footprint
             #expect(full > 450_000_000, "\(Self.megabytes(full))")
             let given = relief.giveBack(), after = SystemMemory.reading().footprint
             #expect(given == 500_000_000)
             #expect(after < full - 400_000_000, "\(Self.megabytes(full)) before, \(Self.megabytes(after)) after")
+            withExtendedLifetime(cache) {}   // `relief` holds it weakly
         }
     }
 
@@ -99,10 +96,10 @@ import Metal
         await #expect(processExitsWith: .signal(SIGKILL)) {
             let standIn = MemoryStandIn(memory: SystemMemory.reading().footprint + (128 << 20), addresses: gib)
             await SystemMemory.start(relief: MemoryRelief(), standIn: standIn)
-            let memory = try Self.written(512 << 20)
+            let memory = try Self.taken(512 << 20)
             try await Task.sleep(for: .seconds(20))
             Issue.record("alive after 20 s with \(SystemMemory.reading()) and a limit of \(Self.megabytes(standIn.memory))")
-            _ = memory.bytes[0]
+            withExtendedLifetime(memory) {}
         }
     }
 
@@ -119,10 +116,10 @@ import Metal
             }
             let limit = SystemMemory.reading().footprint + (800 << 20)
             SystemMemory.watch(limit: limit, relief: relief)
-            for _ in 0..<70 { cache.all.append(try Self.written(8 << 20)) }
+            for _ in 0..<70 { cache.all.append(try Self.taken(8 << 20)) }
             var most = 0
             for _ in 0..<60 where !cache.all.isEmpty {
-                cache.all.append(try Self.written(8 << 20))
+                cache.all.append(try Self.taken(8 << 20))
                 most = cache.all.count
                 try await Task.sleep(for: .milliseconds(50))
             }
@@ -131,6 +128,42 @@ import Metal
     }
 
     #if canImport(Metal)
+    /// Pages that only the GPU writes are not in the footprint (macOS 27.2: 500 MB filled, none counted). `ScanMemory` must count all the same.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice().map { $0.maxBufferLength >= 512 << 20 } ?? false))
+    func memoryTheGraphicsChipFillsCounts() async {
+        await #expect(processExitsWith: .success) {
+            let size = 256 << 20, before = SystemMemory.reading().footprint
+            var filled = 0
+            try autoreleasepool {
+                let memory = try Self.taken(size)
+                let device = try #require(MTLCreateSystemDefaultDevice())
+                let made = device.makeBuffer(bytesNoCopy: memory.bytes.baseAddress!, length: memory.mappedCount, options: .storageModeShared,
+                                             deallocator: { _, _ in withExtendedLifetime(memory) {} })
+                let buffer = try #require(made)
+                let commands = try #require(device.makeCommandQueue()?.makeCommandBuffer())
+                let blit = try #require(commands.makeBlitCommandEncoder())
+                blit.fill(buffer: buffer, range: 0..<size, value: 1)
+                blit.endEncoding()
+                commands.commit()
+                commands.waitUntilCompleted()
+                withExtendedLifetime(buffer) {
+                    filled = SystemMemory.reading().footprint
+                    #expect(memory.bytes[0] == 1 && memory.bytes[size - 1] == 1)
+                }
+            }
+            var last = SystemMemory.reading().footprint
+            let start = ContinuousClock.now
+            while last > filled - (240 << 20), start.duration(to: .now) < .seconds(10) {
+                try await Task.sleep(for: .milliseconds(20))
+                last = SystemMemory.reading().footprint
+            }
+            let numbers = "\(Self.megabytes(before)), filled \(Self.megabytes(filled)), let go \(Self.megabytes(last)) after \(start.duration(to: .now))"
+            print("Memory the graphics chip fills: \(numbers)")
+            #expect(filled - before > 240 << 20, "\(numbers)")
+            #expect(filled - last > 240 << 20, "\(numbers)")
+        }
+    }
+
     @Test(.enabled(if: MTLCreateSystemDefaultDevice().map { $0.maxBufferLength >= 512 << 20 } ?? false))
     func aProcessThatTakesTooMuchGraphicsMemoryIsEnded() async {
         await #expect(processExitsWith: .signal(SIGKILL)) {
