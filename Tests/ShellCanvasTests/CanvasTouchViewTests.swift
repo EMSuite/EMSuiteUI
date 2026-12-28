@@ -9,7 +9,7 @@ import UIKit
 import XCTest
 @testable import ShellCanvas
 
-private final class StandInTouch: UITouch {
+final class StandInTouch: UITouch {
     var kind = UITouch.TouchType.direct
     var place = CGPoint.zero
     var push: CGFloat = 0
@@ -123,6 +123,25 @@ nonisolated final class CanvasTouchViewTests: XCTestCase {
         view.touchesBegan([finger], with: nil)
         view.touchesEnded([finger], with: nil)
         XCTAssertTrue(fitted)
+    }
+
+    /// Red under: a selection that blocks the fit. Every new mark is selected, so this is the usual state.
+    @MainActor func testADoubleTapFitsThePictureBesideTheSelectedMarkOnly() {
+        let (model, view) = canvas(nil)
+        let mark = CanvasMark(shape: .line, points: [CGPoint(x: 200, y: 200), CGPoint(x: 1000, y: 200)])
+        model.marks = [mark]
+        var fits = 0
+        view.fit = { fits += 1 }
+        for (place, expected) in [(CGPoint(x: 300, y: 100), 0), (CGPoint(x: 400, y: 500), 1)] {
+            model.selection = mark.id
+            let finger = StandInTouch(.direct, place.x, place.y)
+            for taps in 1...2 {
+                finger.taps = taps
+                view.touchesBegan([finger], with: nil)
+                view.touchesEnded([finger], with: nil)
+            }
+            XCTAssertEqual(fits, expected, "\(place)")
+        }
     }
 }
 #endif

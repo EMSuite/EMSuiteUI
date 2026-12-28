@@ -30,6 +30,8 @@ struct CanvasInput: View {
             .onChange(of: isDragging) { _, dragging in
                 if !dragging, let contact { model.cancelled(contact); self.contact = nil }
             }
+            // Nor has one whose view goes away.
+            .onDisappear { if let contact { model.cancelled(contact) } }
     }
 
     private var drag: some Gesture {
@@ -74,14 +76,16 @@ struct CanvasInput: UIViewRepresentable {
     func makeUIView(context: Context) -> CanvasTouchView { CanvasTouchView(model: model) }
 
     func updateUIView(_ view: CanvasTouchView, context: Context) {
-        view.model = model
         view.fit = fit
     }
+
+    static func dismantleUIView(_ view: CanvasTouchView, coordinator: Void) { view.letGo() }
 }
 
 /// The one place that reads the system's touches: it numbers them and hands them on as plain values.
 final class CanvasTouchView: UIView, UIPencilInteractionDelegate {
-    var model: CanvasModel
+    /// The canvas makes a new view for a new model (`PictureCanvas`).
+    let model: CanvasModel
     var fit: () -> Void = {}
     private var ids: [ObjectIdentifier: Int] = [:]
     private var nextID = 0
@@ -154,6 +158,12 @@ final class CanvasTouchView: UIView, UIPencilInteractionDelegate {
             ids[ObjectIdentifier(touch)] = nil
             model.cancelled(contact)
         }
+    }
+
+    /// The view goes: what is still on the glass is over for its model.
+    func letGo() {
+        for id in ids.values { model.cancelled(CanvasContact(id: id, source: .finger, location: .zero)) }
+        ids = [:]
     }
 
     private func contact(_ touch: UITouch) -> CanvasContact? {

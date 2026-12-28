@@ -124,10 +124,8 @@ public final class CanvasModel {
 
     func began(_ contact: CanvasContact) {
         if contact.source == .finger { fingers.land(contact, whilePencilDraws: touch.contact?.source == .pencil) }
-        let drawing = touch.contact
+        if contact.source == .pencil { fingers.pencilLands() }
         let takes = touch.began(contact, in: geometry)
-        // A Pencil took over from a finger: that finger is a resting hand from now on.
-        if takes, let drawing, drawing.source == .finger { fingers.rest(drawing.id) }
         if !takes, contact.source != .finger { fingers.land(contact, whilePencilDraws: false) }
         moveFingers()
     }
@@ -138,17 +136,17 @@ public final class CanvasModel {
         moveFingers()
     }
 
-    /// Returns whether the touch changed a mark or the selection, so a double tap elsewhere can fit the picture.
+    /// Returns whether the touch changed a mark, found one, or was a hand at rest; a double tap that did none of these fits the picture.
     @discardableResult
     func ended(_ contact: CanvasContact) -> Bool {
         fingers.move(contact)
         moveFingers()
-        let selected = touch.selection
+        let rested = fingers.isResting(contact.id)
         let change = touch.ended(contact, in: geometry)
         fingers.lift(contact.id)
         moveFingers()
         report(change)
-        return change != nil || touch.selection != selected || touch.selection != nil || touch.unfinished != nil
+        return rested || change != nil || touch.selection != nil || touch.unfinished != nil
     }
 
     func cancelled(_ contact: CanvasContact) {
@@ -183,8 +181,12 @@ public final class CanvasModel {
 /// The touches that move the picture: two fingers zoom and pan it together, one drags it.
 nonisolated struct CanvasFingers {
     private var locations: [Int: CGPoint] = [:]
-    /// Fingers of a hand that holds or rests beside the Pencil: alone they do nothing.
+    /// Those of them that are a Pencil or a pointer.
+    private var pens: Set<Int> = []
+    /// Fingers of a hand that holds or rests beside the Pencil: alone they do nothing, two that landed after it zoom.
     private var resting: Set<Int> = []
+    /// Fingers that lay there when the Pencil landed: the hand that holds it. They do nothing until they lift.
+    private var hand: Set<Int> = []
     private var grip: Grip?
 
     private struct Grip: Equatable {
@@ -193,14 +195,23 @@ nonisolated struct CanvasFingers {
         var spread: CGFloat
         /// A single finger moves the picture once it has moved as far as a drag.
         var holds: Bool
+        /// Two fingers have moved, so they are not a hand at rest.
+        var hasMoved = false
     }
 
     mutating func land(_ contact: CanvasContact, whilePencilDraws: Bool) {
         locations[contact.id] = contact.location
-        if whilePencilDraws { resting.insert(contact.id) }
+        if contact.source != .finger { pens.insert(contact.id) } else if whilePencilDraws || !pens.isEmpty { resting.insert(contact.id) }
     }
 
-    mutating func rest(_ id: Int) { resting.insert(id) }
+    /// Every finger already there is a hand at rest, but for two that are zooming: they go on.
+    mutating func pencilLands() {
+        let there = Set(locations.keys).subtracting(pens)
+        resting.formUnion(there)
+        if let grip, grip.ids.count == 2, grip.hasMoved { hand.formUnion(there.subtracting(grip.ids)) } else { hand.formUnion(there) }
+    }
+
+    func isResting(_ id: Int) -> Bool { resting.contains(id) }
 
     mutating func move(_ contact: CanvasContact) {
         if locations[contact.id] != nil { locations[contact.id] = contact.location }
@@ -208,7 +219,9 @@ nonisolated struct CanvasFingers {
 
     mutating func lift(_ id: Int) {
         locations[id] = nil
+        pens.remove(id)
         resting.remove(id)
+        hand.remove(id)
     }
 
     /// Each time a finger lands or lifts, what is shown is kept and the fingers there now take hold anew, so the picture never jumps.
@@ -216,8 +229,9 @@ nonisolated struct CanvasFingers {
     mutating func apply(to model: PaneZoomModel, drawing: Int?, geometry: CanvasGeometry) {
         let box = geometry.box
         // Only the first two count: a third finger must not shift the middle.
-        var ids = Set(locations.keys.filter { $0 != drawing }.sorted().prefix(2))
+        var ids = Set(locations.keys.filter { $0 != drawing && !hand.contains($0) && !pens.contains($0) }.sorted().prefix(2))
         if ids.count == 1, !resting.isDisjoint(with: ids) { ids = [] }
+        if ids.count < 2, let pen = pens.min() { ids = [pen] }
         guard !ids.isEmpty else {
             if grip != nil { model.update { $0.settle(in: box) } }
             grip = nil
@@ -234,6 +248,9 @@ nonisolated struct CanvasFingers {
             guard hypot(middle.x - held.middle.x, middle.y - held.middle.y) >= CanvasTouch.slop else { return }
             grip = Grip(ids: ids, middle: middle, spread: spread, holds: true)
             return
+        }
+        if abs(spread - held.spread) >= CanvasTouch.slop || hypot(middle.x - held.middle.x, middle.y - held.middle.y) >= CanvasTouch.slop {
+            grip?.hasMoved = true
         }
         let anchor = geometry.anchor(for: held.middle)
         let magnification = held.spread > 0 && spread > 0 ? spread / held.spread : 1

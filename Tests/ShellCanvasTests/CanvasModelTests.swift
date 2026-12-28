@@ -130,6 +130,41 @@ nonisolated final class CanvasModelTests: XCTestCase {
         }
     }
 
+    /// Red under: the thinned outline without its way outward; at 10 points it then lost a tenth of its area.
+    @MainActor
+    func testAnOutlineKeepsTheAreaThatWasDrawn() {
+        for radius in [10, 15, 40, 70, 200] as [CGFloat] {
+            for turn in [1, -1] as [CGFloat] {
+                let model = canvas(.outline)
+                let (wide, high) = (radius, radius * 0.8)
+                model.began(pencil(400 + wide, 350))
+                for step in 1...360 {
+                    let angle = turn * CGFloat(step) * .pi / 180
+                    model.moved(pencil(400 + wide * cos(angle), 350 + high * sin(angle)))
+                }
+                model.ended(pencil(400 + wide, 350))
+                let perPixel = model.geometry.pointsPerPixel
+                let area = abs(CanvasMark.signedArea(model.marks.first?.points ?? [])) * perPixel * perPixel
+                XCTAssertEqual(area / (.pi * wide * high), 1, accuracy: 0.005, "radius \(radius), turn \(turn)")
+                XCTAssertLessThan(model.marks.first?.points.count ?? 0, 40, "radius \(radius)")
+            }
+        }
+    }
+
+    /// The same for a shape with corners and a bay, and one drawn round the whole picture: nothing leaves the picture.
+    func testAWidenedOutlineStaysInsideThePicture() {
+        let image = CGSize(width: 100, height: 80)
+        let frame = [CGPoint(x: 0, y: 0), CGPoint(x: 100, y: 0), CGPoint(x: 100, y: 80), CGPoint(x: 0, y: 80)]
+        XCTAssertEqual(CanvasMark.widened(frame, toAreaOf: frame, limit: 2, in: image), frame)
+        let bay = [CGPoint(x: 10, y: 10), CGPoint(x: 90, y: 10), CGPoint(x: 90, y: 70), CGPoint(x: 50, y: 40), CGPoint(x: 10, y: 70)]
+        let drawn = [CGPoint(x: 10, y: 9), CGPoint(x: 50, y: 8), CGPoint(x: 90, y: 9)] + bay.dropFirst(2)
+        for (vertices, path) in [(bay, drawn), (bay.reversed(), drawn.reversed())] {
+            let widened = CanvasMark.widened(vertices, toAreaOf: path, limit: 3, in: image)
+            XCTAssertEqual(CanvasMark.signedArea(widened), CanvasMark.signedArea(path), accuracy: 0.5)
+            XCTAssertTrue(widened.allSatisfy { CGRect(origin: .zero, size: image).insetBy(dx: -1e-9, dy: -1e-9).contains($0) })
+        }
+    }
+
     // MARK: Zooming
 
     @MainActor
@@ -263,6 +298,46 @@ nonisolated final class CanvasModelTests: XCTestCase {
         XCTAssertEqual(model.marks.count, 1)
     }
 
+    /// Red under: `pencilLands()`; the hand then panned the picture under the stroke, and with the Move tool a still hand zoomed it.
+    @MainActor
+    func testAHandThatLandedFirstDoesNothingWhileThePencilWorks() {
+        for tool in [CanvasShape.line, nil] {
+            let model = canvas(tool, zoom: 4), alone = canvas(tool, zoom: 4)
+            for model in [model, alone] { model.fingersDraw = false }
+            let before = model.geometry
+            model.began(finger(1, 500, 600))
+            model.moved(finger(1, 502, 600))
+            for model in [model, alone] {
+                model.began(pencil(300, 300))
+                for step in 1...10 {
+                    let t = CGFloat(step) / 10
+                    if model !== alone { model.moved(finger(1, 502 + 30 * t, 600 + 20 * t)) }
+                    model.moved(pencil(300 + 100 * t, 300))
+                }
+                model.ended(pencil(400, 300))
+            }
+            model.ended(finger(1, 532, 620))
+            XCTAssertEqual(model.geometry, alone.geometry, "tool \(String(describing: tool))")
+            guard tool == .line else { XCTAssertNotEqual(model.geometry, before, "the Pencil moves the picture"); continue }
+            XCTAssertEqual(model.geometry, before)
+            XCTAssertEqual(model.marks.first?.points, alone.marks.first?.points)
+        }
+    }
+
+    /// Two fingers that are zooming when the Pencil lands go on.
+    @MainActor
+    func testAZoomGoesOnWhenThePencilLands() {
+        let model = canvas(.line)
+        model.began(finger(1, 350, 350))
+        model.began(finger(2, 450, 350))
+        model.moved(finger(1, 325, 350))
+        model.moved(finger(2, 475, 350))
+        model.began(pencil(300, 500))
+        model.moved(finger(1, 300, 350))
+        model.moved(finger(2, 500, 350))
+        XCTAssertEqual(model.geometry.zoom, 2, accuracy: 1e-6)
+    }
+
     @MainActor
     func testThePencilTakesOverFromTheHandThatLandedFirst() {
         let model = canvas(.line, zoom: 4)
@@ -322,12 +397,85 @@ nonisolated final class CanvasModelTests: XCTestCase {
     func testAWholeMarkStopsAtThePicturesEdgeUnchanged() {
         let mark = CanvasMark(shape: .rectangle, points: [CGPoint(x: 100, y: 100), CGPoint(x: 600, y: 900)])
         let model = canvas(marks: [mark])
+        model.selection = mark.id
         let edge = model.geometry.point(ofPixel: CGPoint(x: 600, y: 500))
         var changes: [CanvasChange] = []
         model.onChange = { changes.append($0) }
         drag(model, finger(1, edge.x, edge.y), to: CGPoint(x: -300, y: edge.y))
         XCTAssertEqual(model.marks.first?.points, [CGPoint(x: 0, y: 100), CGPoint(x: 500, y: 900)])
         XCTAssertEqual(changes, [.changed(from: mark, to: model.marks[0])])
+    }
+
+    // MARK: Which mark a drag moves
+
+    /// Red under: the outline of any mark taken by a drag. A moved region gives other numbers, and nobody notices.
+    @MainActor
+    func testADragBesideAMarkThatIsNotSelectedMovesThePicture() {
+        let mark = CanvasMark(shape: .rectangle, points: [CGPoint(x: 1500, y: 1200), CGPoint(x: 2000, y: 1600)])
+        for pencilOnly in [false, true] {
+            let model = canvas(pencilOnly ? .line : nil, zoom: 4, marks: [mark])
+            model.fingersDraw = !pencilOnly
+            let before = model.geometry
+            let edge = before.point(ofPixel: CGPoint(x: 1500, y: 1400))
+            drag(model, finger(1, edge.x - 20, edge.y), to: CGPoint(x: edge.x + 60, y: edge.y))
+            XCTAssertEqual(model.marks, [mark], "Pencil only \(pencilOnly)")
+            XCTAssertNotEqual(model.geometry, before, "Pencil only \(pencilOnly)")
+        }
+    }
+
+    @MainActor
+    func testADragBesideTheNeighbourOfTheSelectedMarkLeavesItAlone() {
+        let a = CanvasMark(shape: .line, points: [CGPoint(x: 1000, y: 1000), CGPoint(x: 3000, y: 1000)])
+        let b = CanvasMark(shape: .line, points: [CGPoint(x: 1000, y: 1100), CGPoint(x: 3000, y: 1100)])
+        for tool in [nil, CanvasShape.line] {
+            let model = canvas(tool, marks: [a, b])
+            model.selection = a.id
+            let at = model.geometry.point(ofPixel: CGPoint(x: 2000, y: 1100))
+            drag(model, finger(1, at.x, at.y + 2), to: CGPoint(x: at.x, y: at.y + 90))
+            XCTAssertEqual(model.marks.first { $0.id == b.id }, b, "tool \(String(describing: tool))")
+        }
+    }
+
+    /// Red under: a drawing tool that takes the selected mark by its outline; the second line moved the first and was not drawn.
+    @MainActor
+    func testASecondMarkCloseToTheFirstIsDrawn() {
+        for (contact, apart) in [(finger(1, 250, 300), 15.0), (pencil(250, 300), 8.0)] {
+            let model = canvas(.line)
+            drag(model, contact, to: CGPoint(x: 550, y: 300))
+            let first = model.marks[0]
+            var next = contact
+            next.location = CGPoint(x: 400, y: 300 + apart)
+            drag(model, next, to: CGPoint(x: 700, y: 300 + apart))
+            XCTAssertEqual(model.marks.count, 2, "\(contact.source)")
+            XCTAssertEqual(model.marks.first, first, "\(contact.source)")
+        }
+    }
+
+    /// Red under: a tap on empty picture that keeps the selection; the double tap then never fitted the picture.
+    @MainActor
+    func testATapBesideTheSelectedMarkLetsItGo() {
+        let mark = CanvasMark(shape: .line, points: [CGPoint(x: 1000, y: 1000), CGPoint(x: 3000, y: 1000)])
+        for (tool, contact) in [(nil, finger(1, 400, 500)), (.line, finger(1, 400, 500)), (nil, pencil(400, 500))] as [(CanvasShape?, CanvasContact)] {
+            let model = canvas(tool, marks: [mark])
+            model.selection = mark.id
+            model.began(contact)
+            XCTAssertFalse(model.ended(contact), "a double tap here fits the picture")
+            XCTAssertNil(model.selection)
+            XCTAssertEqual(model.marks, [mark])
+        }
+    }
+
+    /// A drag that moves the picture is no tap, also when it ends where it began.
+    @MainActor
+    func testMovingThePictureKeepsTheSelection() {
+        let mark = CanvasMark(shape: .line, points: [CGPoint(x: 1000, y: 1000), CGPoint(x: 3000, y: 1000)])
+        let model = canvas(zoom: 4, marks: [mark])
+        model.selection = mark.id
+        model.began(finger(1, 400, 600))
+        model.moved(finger(1, 460, 600))
+        model.moved(finger(1, 400, 600))
+        model.ended(finger(1, 400, 600))
+        XCTAssertEqual(model.selection, mark.id)
     }
 
     @MainActor

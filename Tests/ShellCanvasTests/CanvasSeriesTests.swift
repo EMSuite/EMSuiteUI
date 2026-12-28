@@ -28,9 +28,11 @@ nonisolated final class CanvasSeriesTests: XCTestCase {
     func testEachSeriesLeavesExactlyItsMarks() {
         let (start, end) = CanvasSeries.ends(in: Self.pane)
         for series in CanvasSeries.allCases {
-            for zoom in [1, 3] as [CGFloat] {
-                let name = "\(series) at zoom \(zoom)"
+            // With "Only Draw with Apple Pencil" too; a finger's own stroke is then no stroke.
+            for (zoom, fingersDraw) in [(1, true), (3, true), (1, false), (3, false)] as [(CGFloat, Bool)] where fingersDraw || series != .finger {
+                let name = "\(series) at zoom \(zoom), fingers draw: \(fingersDraw)"
                 let model = canvas(zoom: zoom, tool: series.tool)
+                model.fingersDraw = fingersDraw
                 let before = model.geometry
                 var changes = 0, palettes = 0
                 model.onPalette = { _ in palettes += 1 }

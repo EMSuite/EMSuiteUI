@@ -21,6 +21,7 @@ public struct PictureCanvas<Picture: View, Actions: View>: View {
     private let actions: (CanvasMark) -> Actions
     @AppStorage(ScrollWheelMode.key) private var wheel = ScrollWheelMode.default
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var size = CGSize.zero
 
     /// - Parameters:
     ///   - fit: Where the whole picture stands at 1x and what the zoom is about, in this view's points; nil: the middle of the view.
@@ -62,11 +63,14 @@ public struct PictureCanvas<Picture: View, Actions: View>: View {
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         .clipped()
         .contentShape(Rectangle())
-        .overlay { CanvasInput(model: model, fit: fit) }
+        // A touch belongs to the model it began on, and a new model has to learn the Pencil's setting: a view of its own for each.
+        .overlay { CanvasInput(model: model, fit: fit).id(ObjectIdentifier(model)) }
         .onScrollWheel(perform: scroll)
         .overlay(alignment: .topLeading) { loupe(geometry) }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { model.setPane($0, fit: fitArea, clear: clearArea) }
-        .onChange(of: [fitArea, clearArea]) { model.setPane(model.pane, fit: fitArea, clear: clearArea) }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0; model.setPane($0, fit: fitArea, clear: clearArea) }
+        .onChange(of: [fitArea, clearArea]) { model.setPane(size, fit: fitArea, clear: clearArea) }
+        // Another picture has another model; the view's size does not change with it.
+        .onChange(of: ObjectIdentifier(model)) { model.setPane(size, fit: fitArea, clear: clearArea) }
         .onChange(of: model.zoom.state) { model.pictureMoved() }
         .focusable()
         .focusEffectDisabled()

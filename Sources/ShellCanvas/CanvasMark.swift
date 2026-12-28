@@ -120,4 +120,47 @@ public nonisolated struct CanvasMark: Identifiable, Equatable, Sendable, Codable
         }
         return zip(path, keep).filter(\.1).map(\.0)
     }
+
+    /// The area a closed path encloses, in square pixels; negative when it runs the other way round.
+    static func signedArea(_ path: [CGPoint]) -> CGFloat {
+        guard path.count > 2 else { return 0 }
+        var twice: CGFloat = 0
+        for i in path.indices {
+            let (a, b) = (path[i], path[(i + 1) % path.count])
+            twice += a.x * b.y - b.x * a.y
+        }
+        return twice / 2
+    }
+
+    /// The vertices of a thinned path lie on the drawn one, so its sides cut every bulge and it encloses too little. This moves all sides
+    /// outward by the same small way, at most `limit`, until the area is the drawn one again.
+    static func widened(_ vertices: [CGPoint], toAreaOf drawn: [CGPoint], limit: CGFloat, in image: CGSize) -> [CGPoint] {
+        let wanted = signedArea(drawn)
+        let round: CGFloat = wanted < 0 ? -1 : 1
+        let count = vertices.count
+        /// Outward from each vertex, as far as its two sides need to move by one; a sharp corner moves by two at most.
+        let outward: [CGPoint] = vertices.indices.map { i in
+            func normal(_ a: CGPoint, _ b: CGPoint) -> CGPoint {
+                let length = hypot(b.x - a.x, b.y - a.y)
+                return length > 0 ? CGPoint(x: round * (b.y - a.y) / length, y: round * (a.x - b.x) / length) : .zero
+            }
+            let before = normal(vertices[(i + count - 1) % count], vertices[i])
+            let after = normal(vertices[i], vertices[(i + 1) % count])
+            let (x, y) = (before.x + after.x, before.y + after.y)
+            let square = x * x + y * y
+            return square >= 1 ? CGPoint(x: 2 * x / square, y: 2 * y / square) : CGPoint(x: x, y: y)
+        }
+        func moved(by way: CGFloat) -> [CGPoint] {
+            zip(vertices, outward).map { CGPoint(x: min(max($0.x + $1.x * way, 0), image.width), y: min(max($0.y + $1.y * way, 0), image.height)) }
+        }
+        var around: CGFloat = 0
+        for i in 0..<count { around += hypot(vertices[(i + 1) % count].x - vertices[i].x, vertices[(i + 1) % count].y - vertices[i].y) }
+        guard around > 0 else { return vertices }
+        var way: CGFloat = 0
+        for _ in 0..<6 {
+            let missing = (wanted - signedArea(moved(by: way))) * round
+            way = min(max(way + missing / around, -limit), limit)
+        }
+        return moved(by: way)
+    }
 }

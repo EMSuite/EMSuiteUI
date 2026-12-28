@@ -31,20 +31,24 @@ the loupe stay. Both are in the view's points, and nil means the whole view.
 | `spot` | the spot | a tap |
 | `line` | its ends | a drag |
 | `rectangle`, `ellipse` | two opposite corners (of the frame) | a drag |
-| `outline` | its vertices | a freehand way round; closed, and thinned to 1.5 pt |
+| `outline` | its vertices | a freehand way round; closed, and thinned to a few vertices (below) |
 | `angle` | first end, vertex, second end | a drag to the vertex, then a tap or a second drag. Until then the mark has two points |
+
+A freehand outline keeps only the vertices it needs to stay within 1.5 pt of the way drawn, so that they serve as handles. Its sides then
+move outward until it encloses the area that was drawn: for circles and ellipses of 10 to 200 pt radius the area is right to 0.5 %.
 
 ## Touch
 
 | Input | Does |
 |---|---|
-| One finger | Draws with the tool; takes the selected mark by a handle (22 pt reach) or its outline; without a tool it moves the picture. A loupe shows what the finger hides |
+| One finger | Draws with the tool; takes the selected mark by a handle (22 pt reach). Without a tool it moves the picture, or the selected mark when it starts on its outline. A loupe shows what the finger hides |
 | Two fingers | Zoom and move the picture; a mark the first finger had begun is dropped |
-| Pencil | Draws, also while two fingers zoom. A hand that rests on the glass does nothing |
+| Pencil | Draws, also while two fingers zoom. A hand that lies there when the Pencil lands does nothing until it lifts, and neither does one contact that lands during the stroke. Two contacts that land during a stroke and move apart zoom, and a hand that touches after the stroke counts as a finger |
 | Double tap or squeeze of the Pencil | What the person chose in Settings: the tool before, the tool down and up again (there is no eraser), or `model.onPalette` for the app's tools |
-| Only Draw with Apple Pencil (Settings) | One finger moves the picture |
-| Tap | Selects the mark under it |
+| Only Draw with Apple Pencil (Settings) | One finger does what it does without a tool |
+| Tap | Selects the mark under it, or nothing |
 | Double tap beside a mark | Fits the picture |
+| Drag beside a mark that is not selected | Draws, or moves the picture; never the mark |
 | Arrow keys, Delete, Escape | Move the selected mark by a pixel, delete it, give up half an angle |
 
 VoiceOver has one element for each mark, with actions to move and delete it.

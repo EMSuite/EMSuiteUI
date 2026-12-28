@@ -19,6 +19,45 @@ nonisolated final class CanvasPaneTests: XCTestCase {
             XCTAssertEqual(model.pane.height, size.height, accuracy: 0.5)
         }
     }
+
+    /// Another picture has another model, in the same view and at the same size.
+    /// Red under: `onChange(of: ObjectIdentifier(model))` (a pane of zero), and on iPad the input's `id` (the old model keeps its touch).
+    @MainActor func testANewModelInTheSameViewHasItsPane() {
+        let shown = Shown(CanvasModel(image: CGSize(width: 800, height: 700), tool: .line))
+        let old = shown.model
+        let window = Window(Holder(shown: shown))
+        let size = CGSize(width: 800, height: 700)
+        window.resize(to: size)
+        XCTAssertEqual(old.pane, size)
+        #if !os(macOS)
+        let input = window.input
+        XCTAssertNotNil(input)
+        input?.touchesBegan([StandInTouch(.direct, 200, 200)], with: nil)
+        XCTAssertTrue(old.touch.isActive)
+        #endif
+        let new = CanvasModel(image: CGSize(width: 1600, height: 700), tool: .line)
+        shown.model = new
+        window.resize(to: size)
+        XCTAssertEqual(new.pane, size)
+        XCTAssertEqual(new.geometry.box, CGSize(width: 800, height: 350))
+        #if !os(macOS)
+        XCTAssertFalse(old.touch.isActive, "the touch on the old picture is over")
+        XCTAssertTrue(window.input?.model === new)
+        #endif
+    }
+}
+
+@MainActor @Observable private final class Shown {
+    var model: CanvasModel
+    init(_ model: CanvasModel) { self.model = model }
+}
+
+private struct Holder: View {
+    let shown: Shown
+
+    var body: some View {
+        PictureCanvas(shown.model, label: { _ in "" }) { Color.gray.canvasPlacement($0) } actions: { _ in EmptyView() }
+    }
 }
 
 /// A view in a window without a safe area, which can change its size.
@@ -40,6 +79,16 @@ nonisolated final class CanvasPaneTests: XCTestCase {
     }
 
     func resize(to size: CGSize) { window.frame = CGRect(origin: .zero, size: size); settle { window.layoutIfNeeded() } }
+
+    /// Where the canvas on screen takes its touches.
+    var input: CanvasTouchView? {
+        var open: [UIView] = [window]
+        while let view = open.popLast() {
+            if let input = view as? CanvasTouchView { return input }
+            open += view.subviews
+        }
+        return nil
+    }
     #endif
 
     private func settle(_ layOut: () -> Void) {
