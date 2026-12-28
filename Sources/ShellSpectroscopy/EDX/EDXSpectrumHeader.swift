@@ -73,7 +73,7 @@ struct EDXSpectrumHeader: View {
     }
 
     private var energy: (energy: String, counts: String)? {
-        let name = state.probePixel == nil ? nil : session.regionName
+        let name = state.probePixel == nil ? nil : session.plotName
         return state.energyCursor.flatMap { SpectrumCursor.reading(at: $0, in: plot, of: name) }
     }
     private var hasEnergy: Bool { energy != nil }

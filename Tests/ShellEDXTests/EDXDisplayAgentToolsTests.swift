@@ -156,9 +156,20 @@ nonisolated final class EDXDisplayAgentToolsTests: XCTestCase {
         session.stop()
         XCTAssertFalse(session.isRefreshing, "precondition: stopped before the region was summed")
         XCTAssertTrue(try call(door, "read_eds_point", ["energy_kev": 1.487]).refused, "and it stays the last region's")
-        XCTAssertFalse(try call(door, "set_eds", ["region": "whole"]).refused)
+        XCTAssertFalse(try call(door, "set_eds", ["region": "rectangle", "x0": 0, "y0": 0, "x1": 1, "y1": 1]).refused)
         await session.settled()
-        XCTAssertFalse(try call(door, "read_eds_point").refused)
+        XCTAssertFalse(try call(door, "read_eds_point").refused, "the same region again sums it")
+        await session.previewRegion(.wholeMap)?.value
+        XCTAssertTrue(try call(door, "read_eds_point").refused, "a shape under the finger is not the region")
+        await session.previewRegion(nil)?.value
+
+        // Another image opened while the room is not on screen: nothing of the last one is read on it.
+        await session.bind(EDXSessionTests.source()).value
+        await session.settled()
+        let other = try call(door, "read_eds_point")
+        XCTAssertFalse(other.refused, other.text)
+        XCTAssertNil(other.json["pixel"])
+        XCTAssertFalse(try call(door, "read_eds_point", ["x": 0, "y": 0, "energy_kev": 1.487]).refused)
 
         let cleared = try call(door, "read_eds_point", ["clear": true])
         XCTAssertFalse(cleared.refused, cleared.text)

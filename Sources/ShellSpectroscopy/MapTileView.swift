@@ -214,13 +214,13 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
         return Text("\(Text(title).fontWeight(.semibold))\(rest)")
     }
 
-    /// What the keyboard and the click do on a Mac, as buttons: the mix, the polygon in hand, the selected region.
     /// How many of `cornerButtons` stand side by side.
     private var cornerButtonCount: Int {
         guard onToggleMix == nil, let regions else { return 1 }
         return regions.tool == .polygon && !sketch.isEmpty ? 3 : regions.set.selected == nil ? 1 : 2
     }
 
+    /// What the keyboard and the click do on a Mac, as buttons: the mix, the polygon in hand, the selected region.
     @ViewBuilder private var cornerButtons: some View {
         if let onToggleMix {
             PictureButton(inMix == true ? "checkmark.circle.fill" : "circle", label: "Show in the colour mix", action: onToggleMix)

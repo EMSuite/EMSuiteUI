@@ -220,7 +220,7 @@ private struct EDXHoverSpectrum: View {
         VStack(spacing: 0) {
             if isRoomy { EDXSpectrumHeader(session: session, plot: session.plot, markers: session.markers, state: state) }
             EDXSpectrumView(plot: session.plot, markers: session.markers, hasFit: session.fit != nil, layers: layers, bands: isRoomy ? bands : [], state: state,
-                            spectrumName: state.probePixel == nil ? nil : session.regionName)
+                            spectrumName: state.probePixel == nil ? nil : session.plotName)
                 .overlay(alignment: .topLeading) {
                     SpectrumLayerLegend(layers: layers.filter { !$0.isTemporary }).padding(.leading, 56).padding(.top, 2)
                         .allowsHitTesting(false)

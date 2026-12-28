@@ -76,6 +76,8 @@ public enum EDXDisplayAgentTools {
             guard found.session.hasImage else {
                 return .failure(Refusal(status: 404, message: "No spectrum image is open in the EDS room; open one first."))
             }
+            // The image may have come while the room was not on screen.
+            found.state.follow(found.session.source)
             return .success(found)
         }
         return [
@@ -160,7 +162,7 @@ public enum EDXDisplayAgentTools {
                 }
                 // An energy marked before is read again too.
                 guard s.isPlotOfRegion || (energy == nil && (state.energyCursor == nil || a["clear"] == "true")) else {
-                    return .refusal(status: 409, message: "The plotted spectrum is not the one of \(s.regionName): a shape is being drawn, or the sum was stopped. Select a region again.")
+                    return .refusal(status: 409, message: "The plotted spectrum is not the one of \(s.regionName): a shape is being drawn, or the sum was stopped. Select the region again.")
                 }
                 if let energy, !EDXRoomState.isInSpectrum(energy, of: s) {
                     return .refusal(status: 400, message: "\(energy) keV is outside the spectrum.")

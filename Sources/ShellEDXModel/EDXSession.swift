@@ -155,6 +155,10 @@ public final class EDXSession {
     @ObservationIgnored private var summedRegion: EDXRegion?
     /// Whether the plot is the selected region's: not while another shape is dragged, nor after a Stop before the region was summed.
     package var isPlotOfRegion: Bool { !isPreviewing && summedRegion == region }
+    /// The plot's region by name, for words beside its counts: the selected region's name changes before its spectrum is summed.
+    package var plotName: String { isPlotOfRegion ? regionName : "another region" }
+    /// A Stop left the selected region without its sum: selecting it again starts it.
+    private var needsSum: Bool { hasImage && !isRefreshing && summedRegion != region }
     public private(set) var totalCounts: UInt64 = 0
     public private(set) var regionPixels = 0
     public private(set) var tiles: [EDXMapTile] = []
@@ -764,7 +768,7 @@ public final class EDXSession {
     // MARK: Region
 
     public func selectWholeMap() {
-        guard region != .wholeMap else { return }
+        guard region != .wholeMap || needsSum else { return }
         region = .wholeMap
         regionChanged()
     }
@@ -875,7 +879,7 @@ public final class EDXSession {
     }
 
     private func select(_ new: EDXRegion) {
-        guard region != new else { return }
+        guard region != new || needsSum else { return }
         region = new
         regionChanged()
     }

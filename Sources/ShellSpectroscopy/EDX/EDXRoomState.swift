@@ -103,6 +103,7 @@ public final class EDXRoomState {
     /// The zoom and position every map shares (pinch, scroll, drag; a double click resets).
     public var mapView = MapViewTransform()
     /// How the maps are coloured and the colour mix (the inspector's Maps section); window-wide, reset with a new file.
+    /// An app that brings a file's look back sets it after the room has seen the new image: another image starts it over (`follow`).
     public var appearance = MapAppearance()
     /// The display filter of the wt%, at% and Thickness tiles (never of the net maps or the HAADF, never of a number).
     package var mapFilter: EDXMapFilter = .mean3x3
@@ -155,7 +156,7 @@ public final class EDXRoomState {
 
     /// Starts over when `source` is another image than the last one the room showed, whatever its name, or the image is closed. The first one
     /// finds the state as the app made it. An app that brings back a room's colours does so after this has seen the new image.
-    func follow(_ source: AnyObject?) {
+    package func follow(_ source: AnyObject?) {
         if hadSource, source == nil || source !== lastSource { resetForNewFile() }
         lastSource = source
         if source != nil { hadSource = true }
