@@ -6,6 +6,8 @@
 import SwiftUI
 #if os(iOS)
 import UIKit
+// The subclass methods come only with this submodule.
+// swiftlint:disable:next duplicate_imports
 import UIKit.UIGestureRecognizerSubclass
 #endif
 
