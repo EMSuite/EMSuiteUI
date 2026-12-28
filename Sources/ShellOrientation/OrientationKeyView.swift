@@ -35,20 +35,24 @@ public struct OrientationKeyView: View {
         let ring = touched ?? selected.flatMap(key.place(of:)), place = pointer ?? ring
         VStack(alignment: .leading, spacing: 8) {
             if let title { Text(title).font(.headline) }
-            SphereFigure(region: key.region, drawing: drawing, probe: Binding { ring } set: { touched = $0 }, pointer: $pointer)
+            SphereFigure(region: key.region, drawing: drawing, probe: Binding { ring } set: { touched = $0 }, pointer: $pointer, cornerColours: cornerColours)
             KeyReading(key: key, direction: place.flatMap(key.direction(at:)))
         }
-        .modifier(SphereKeys(region: key.region, probe: Binding { ring } set: { touched = $0 }))
         // A new point on the map takes the ring back from the finger.
         .onChange(of: selected) { touched = nil }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel((title.map { $0 + ", " } ?? "") + "colour key, crystal symmetry \(key.laueSymbol)")
         .accessibilityValue(spokenReading(ring) ?? key.spokenColours)
+        .modifier(SphereSteps(region: key.region, probe: Binding { ring } set: { touched = $0 }, canClear: touched != nil))
         .task(id: key.id) {
             let raster = await OrientationKeyView.raster(key)
             guard !Task.isCancelled else { return }
             drawing = SphereDrawing(raster: raster)
         }
+    }
+
+    private var cornerColours: [Color] {
+        key.region.corners.map { corner in key.direction(at: corner.place).map { Color(key.colour(of: $0)) } ?? .clear }
     }
 
     private func spokenReading(_ place: SIMD2<Double>?) -> String? {
@@ -68,11 +72,7 @@ private struct KeyReading: View {
     var body: some View {
         HStack(spacing: 6) {
             if let direction {
-                let rgb = key.colour(of: direction)
-                RoundedRectangle(cornerRadius: 3)
-                    .fill(Color(.sRGB, red: rgb.x, green: rgb.y, blue: rgb.z))
-                    .strokeBorder(.primary.opacity(0.35), lineWidth: 0.5)
-                    .frame(width: 14, height: 14)
+                KeySwatch(colour: Color(key.colour(of: direction)))
                 Text(key.indices(near: direction).map { MillerText.text($0) } ?? key.laueSymbol)
             } else {
                 Text("Symmetry \(key.laueSymbol)").foregroundStyle(.secondary)
@@ -81,4 +81,9 @@ private struct KeyReading: View {
         .font(.callout.monospacedDigit())
         .lineLimit(1)
     }
+}
+
+private extension Color {
+    /// A colour of the key, sRGB.
+    init(_ rgb: SIMD3<Double>) { self.init(.sRGB, red: rgb.x, green: rgb.y, blue: rgb.z) }
 }

@@ -5,10 +5,10 @@
 //        picture is smooth where the numbers are, and equals the kit's number at every bin centre.
 //
 //  AN INVERSE POLE FIGURE'S BORDER. orix folds the directions into the sector, counts and smooths them there, and folds what the
-//  smoothing carried across the border back in, bin by bin. A bin the border cuts holds less of the sector, and along a curved border
-//  the bins folded back do not fall one to one: for a sample with NO texture m-3m's figure reads 0.5 to 1.25 along the [101]-[111]
-//  side instead of 1. Each bin is therefore divided by what a sample without texture gives in the same steps. That is 1 inside the
-//  sector, where the figure stays orix's to the last digit. Pole figures are not folded and are drawn as they are.
+//  smoothing carried across the border back in, bin by bin. In m-3m and m-3 the bins folded back over the curved border do not fall
+//  one to one: a sample with NO texture reads 0.5 to 1.25 along it instead of 1. Each bin is therefore divided by what a sample
+//  without texture gives in the same steps: 1 inside the sector, where the figure stays orix's, and within 4 % of it along the
+//  straight borders of the other nine groups. Pole figures are not folded and are drawn as they are.
 //
 
 import DiffractoGeometry
@@ -18,8 +18,14 @@ import Foundation
 public nonisolated struct DensityField: Sendable {
     /// The largest density of a bin, the top of the colour scale.
     public let peak: Double
-    /// The middle of that bin; nil without a density.
+    /// The middle of that bin, or the middle of the figure for a bin of the innermost ring; nil without a density.
     public let peakDirection: SIMD3<Double>?
+    /// How far that bin reaches from there, in radians.
+    let peakReach: Double
+    /// Whether much of the density lies within 15° of the middle. The kit smooths in steps of azimuth, as orix does, and there a step is
+    /// much less than a degree on the sphere: a pole of 5° spread reads 4.7 in the middle and 26 at the rim, 22 at both if smoothed on
+    /// the sphere.
+    let isThinnedInTheMiddle: Bool
     private let grid: EqualAreaGrid
     /// Azimuth-major, as the kit's: the density, and what a sample without texture gives the bin (1 everywhere in a pole figure).
     private let density: [Double]
@@ -46,11 +52,21 @@ public nonisolated struct DensityField: Sendable {
             strongest = k
         }
         self.peak = peak
-        let bins = grid
-        peakDirection = strongest.map { k in
-            let i = k / bins.polarBins, j = k % bins.polarBins
-            return Vector3.fromPolar(azimuth: (bins.azimuthEdges[i] + bins.azimuthEdges[i + 1]) / 2, polar: (bins.polarEdges[j] + bins.polarEdges[j + 1]) / 2)
+        if let strongest {
+            let i = strongest / grid.polarBins, j = strongest % grid.polarBins
+            let azimuth = (grid.azimuthEdges[i] + grid.azimuthEdges[i + 1]) / 2, polar = (grid.polarEdges[j] + grid.polarEdges[j + 1]) / 2
+            let direction = j == 0 ? Vector3.z : Vector3.fromPolar(azimuth: azimuth, polar: polar)
+            peakDirection = direction
+            peakReach = Vector3.angle(direction, Vector3.fromPolar(azimuth: grid.azimuthEdges[i], polar: grid.polarEdges[j + 1]))
+        } else {
+            peakDirection = nil
+            peakReach = 0
         }
+        var thinned = false
+        for k in density.indices where !map.mask[k] && flat[k] > Self.sliver && density[k] / flat[k] > 2 {
+            if grid.polarEdges[k % grid.polarBins] < 15 * .pi / 180 { thinned = true }
+        }
+        isThinnedInTheMiddle = thinned
         var middle = (density: 0.0, flat: 0.0)
         for i in 0..<grid.azimuthBins {
             middle.density += density[i * grid.polarBins]
@@ -92,6 +108,7 @@ public nonisolated struct DensityField: Sendable {
     /// The density at a direction of the figure, in multiples of a random distribution; 0 where nothing was counted.
     public func value(at direction: SIMD3<Double>) -> Double {
         let (azimuth, polar) = EqualAreaGrid.angles(direction)
+        guard azimuth.isFinite, polar.isFinite else { return 0 }
         let columns = grid.polarBins, rows = grid.azimuthBins
         // The place among the bin centres: across in azimuth, outwards in the cosine of the tilt.
         let across = azimuth / (2 * .pi) * Double(rows) - 0.5

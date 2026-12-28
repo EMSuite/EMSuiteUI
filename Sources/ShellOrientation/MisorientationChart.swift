@@ -1,7 +1,7 @@
 //
 //  MisorientationChart.swift
 //  Role: the misorientation histogram as a chart: low-angle boundaries light, high-angle ones full, the curve of randomly turned grains
-//        over them. A tap, or a drag along the angles, reads a bin.
+//        over them. A tap reads a bin and a second one lets it go; a pointer reads without a tap.
 //
 
 import Charts
@@ -10,7 +10,9 @@ import SwiftUI
 
 public struct MisorientationChart: View {
     private let histogram: MisorientationHistogram
-    @State private var angle: Double?
+    /// The bin read by a tap or a step, by its number, and the one under the pointer.
+    @State private var chosen: Int?
+    @State private var pointed: Int?
 
     public init(_ histogram: MisorientationHistogram) {
         self.histogram = histogram
@@ -21,9 +23,9 @@ public struct MisorientationChart: View {
             ContentUnavailableView("No boundaries", systemImage: "chart.bar",
                                    description: Text("Neighbouring points of the map do not differ by more than the smallest angle counted."))
         } else {
-            let read = angle.flatMap(histogram.bin(at:))
+            let read = (pointed ?? chosen).flatMap { histogram.bins.indices.contains($0) ? histogram.bins[$0] : nil }
             VStack(alignment: .leading, spacing: 10) {
-                Text(read.map(reading) ?? "\(histogram.total.formatted()) boundaries")
+                Text(read.map(reading) ?? histogram.countText)
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(read == nil ? .secondary : .primary)
                 chart(read)
@@ -59,13 +61,38 @@ public struct MisorientationChart: View {
         .chartYAxis { AxisMarks(position: .leading) { _ in AxisGridLine(); AxisValueLabel() } }
         .chartXAxisLabel("Misorientation angle (°)", position: .bottom, alignment: .center)
         .chartYAxisLabel("Boundaries (%)", position: .topLeading)
-        .chartXSelection(value: $angle)
+        .chartOverlay { proxy in
+            GeometryReader { geometry in
+                Color.clear
+                    .contentShape(Rectangle())
+                    .gesture(SpatialTapGesture().onEnded { tap in
+                        let bin = bin(at: tap.location, proxy, geometry)
+                        chosen = bin == chosen ? nil : bin
+                    })
+                    .onContinuousHover { phase in
+                        if case .active(let location) = phase { pointed = bin(at: location, proxy, geometry) } else { pointed = nil }
+                    }
+            }
+        }
         .chartLegend(.hidden)
         .frame(minHeight: 200, idealHeight: 260)
         // One element with a summary: on macOS a Chart drops a label or value set on it (EMSuite/EMSuiteUI#68).
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Misorientation angles")
-        .accessibilityValue(histogram.spokenSummary)
+        .accessibilityValue(chosen.flatMap { histogram.bins.indices.contains($0) ? reading(histogram.bins[$0]) : nil } ?? histogram.spokenSummary)
+        .accessibilityAdjustableAction { direction in
+            let last = histogram.bins.count - 1
+            chosen = switch direction {
+            case .increment: min((chosen ?? -1) + 1, last)
+            case .decrement: max((chosen ?? last + 1) - 1, 0)
+            @unknown default: chosen
+            }
+        }
+    }
+
+    private func bin(at location: CGPoint, _ proxy: ChartProxy, _ geometry: GeometryProxy) -> Int? {
+        guard let plot = proxy.plotFrame, let angle = proxy.value(atX: location.x - geometry[plot].minX, as: Double.self) else { return nil }
+        return histogram.bins.firstIndex { $0.range.contains(angle) }
     }
 
     @ViewBuilder private var legend: some View {

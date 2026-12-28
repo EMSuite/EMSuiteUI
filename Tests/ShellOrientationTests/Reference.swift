@@ -53,6 +53,8 @@ nonisolated struct Reference: Decodable {
 
 nonisolated func vector(_ row: [Double]) -> SIMD3<Double> { SIMD3(row[0], row[1], row[2]) }
 
+nonisolated func vector(_ row: [Int]) -> SIMD3<Double> { vector(row.map(Double.init)) }
+
 nonisolated func distance(_ a: SIMD2<Double>, _ b: SIMD2<Double>) -> Double { ((a - b) * (a - b)).sum().squareRoot() }
 
 /// The eleven Laue groups.

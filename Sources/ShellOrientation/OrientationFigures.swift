@@ -35,7 +35,14 @@ public struct OrientationFigures: View {
                     OrientationFigurePanel(figure: figure, top: top, colormap: colormap, showsContours: showsContours, probe: probe(of: figure))
                 }
             }
-            if top > 0 { DensityBar(top: top, colormap: colormap) }
+            if top > 0 {
+                VStack(alignment: .leading, spacing: 6) {
+                    DensityBar(top: top, colormap: colormap)
+                    ForEach([OrientationFigure.caption(figures, contours: showsContours), OrientationFigure.centreNote(figures)].compactMap(\.self), id: \.self) { line in
+                        Text(line).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
         }
     }
 
@@ -92,14 +99,13 @@ struct OrientationFigurePanel: View {
                 .foregroundStyle(reading == nil ? .secondary : .primary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .modifier(SphereKeys(region: figure.region, probe: $probe))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(figure.spokenTitle)
         .accessibilityValue(probe.flatMap { figure.reading(at: $0)?.spoken } ?? figure.spokenSummary)
         .accessibilityAction(named: "Go to the strongest place") {
             if let peak = figure.density?.peakDirection { probe = SphereRegion.place(of: peak) }
         }
-        .accessibilityAction(named: "Clear the probe") { probe = nil }
+        .modifier(SphereSteps(region: figure.region, probe: $probe, canClear: probe != nil))
         .task(id: Request(revision: figure.revision, top: top, colormap: colormap, showsContours: showsContours)) {
             let made = await OrientationFigurePanel.draw(figure, lut: Colormaps.lutRGBA(colormap, count: 256), top: top, contours: showsContours)
             guard !Task.isCancelled else { return }

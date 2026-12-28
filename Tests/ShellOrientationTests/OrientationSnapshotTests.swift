@@ -54,6 +54,10 @@ nonisolated final class OrientationSnapshotTests: XCTestCase {
             }
         }
         check(view, "keys", CGSize(width: 1000, height: 320))
+        // On a small plate with large text the names stand in a list under the key.
+        let small = OrientationKey(PointGroup.named("m-3")!)
+        check(OrientationKeyView(small, title: nil, selected: nil, drawing: SphereDrawing(raster: small.raster(side: 640))).dynamicTypeSize(.accessibility3),
+              "key-small", CGSize(width: 140, height: 340))
     }
 
     @MainActor func testMisorientations() throws {

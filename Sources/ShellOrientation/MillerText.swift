@@ -53,6 +53,14 @@ public nonisolated enum MillerText {
         return whole(miller.rounded(maxIndex: maxIndex).coordinates[0])
     }
 
+    /// The unit direction of [uvw] or [UVTW]; nil for [000].
+    static func direction(of indices: [Int], lattice: CrystalLattice) -> SIMD3<Double>? {
+        let n = indices.map(Double.init)
+        guard n.contains(where: { $0 != 0 }) else { return nil }
+        if n.count == 4 { return (try? Miller(UVTW: [SIMD4(n[0], n[1], n[2], n[3])], lattice: lattice)).map { Vector3.unit($0.xyz[0]) } }
+        return n.count == 3 ? Vector3.unit(Miller(uvw: [SIMD3(n[0], n[1], n[2])], lattice: lattice).xyz[0]) : nil
+    }
+
     private static func whole(_ row: [Double]) -> [Int] {
         row.map { $0.isFinite && abs($0) < 1e6 ? Int($0.rounded()) : 0 }
     }

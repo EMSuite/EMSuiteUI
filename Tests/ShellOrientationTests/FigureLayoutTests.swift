@@ -69,7 +69,7 @@ nonisolated final class FigureLayoutTests: XCTestCase {
                     let whole = CGRect(origin: .zero, size: room).insetBy(dx: -0.01, dy: -0.01)
                     XCTAssertTrue(whole.contains(fit.picture), place)
                     XCTAssertGreaterThan(max(fit.picture.width / room.width, fit.picture.height / room.height), 0.4, place)
-                    // Only a legend-sized room with the largest text does without the names.
+                    // Only a legend-sized room does without the names at the corners; the view lists them under the figure there.
                     XCTAssertTrue(fit.showsNames || (room.width < 200 && type > 11), place)
                     let outline = region.outline.map(fit.point)
                     for (n, frame) in fit.labels.enumerated() {
@@ -119,6 +119,10 @@ nonisolated final class FigureLayoutTests: XCTestCase {
         // An angle on the last edge is counted, in a bin of its own.
         XCTAssertEqual(MisorientationHistogram(angles: [0, 60], binWidth: 2).total, 2)
         XCTAssertEqual(MisorientationHistogram(angles: [180], binWidth: 2).total, 1)
+        let beyond = MisorientationHistogram(angles: [200, 20])
+        XCTAssertEqual(beyond.total, 1)
+        XCTAssertEqual(beyond.highAnglePercent, 100)
+        XCTAssertTrue(beyond.spokenSummary.hasPrefix("1 boundary,"))
         XCTAssertEqual(MisorientationHistogram(angles: [5], binWidth: .nan).binWidth, 2.5)
     }
 

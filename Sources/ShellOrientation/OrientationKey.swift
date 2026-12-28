@@ -4,9 +4,7 @@
 //        colours are orix's TSL key (`DirectionColorKeyTSL`, as in MTEX and EDAX OIM), the ones the maps of both apps are painted with;
 //        this file gives them a picture, named corners, the place of a direction and the direction at a place.
 //
-//  THE CRYSTAL FRAME. Electron Microscopy Studio's EBSD maps carry orix's point groups (x along a, z along c*). 4DSTEM Studio's maps
-//  carry a Laue class in DiffractoKit's standard setting, which differs for 2/m (b, not c, is the unique axis) and for one of the two
-//  settings of -3m. Each has its initialiser; directions go in and come out in the frame of the map they belong to.
+//  Directions go in and come out in the frame of the map they belong to (`CrystalFrame`).
 //
 
 import DiffractoCore
@@ -18,51 +16,41 @@ public nonisolated struct OrientationKey: Sendable, Identifiable {
     /// The Laue group's symbol: "m-3m".
     public let laueSymbol: String
     public let region: SphereRegion
-    private let laue: PointGroup
     private let sector: FundamentalSector
     private let colouring: DirectionColorKeyTSL
-    /// From orix's crystal frame into the map's own.
-    private let frame: Rotation
-    private let fourIndices: Bool
+    private let crystal: CrystalFrame
     /// The lattice that gives a direction its indices; nil where it is not known and the angles alone do not fix them.
     private let lattice: CrystalLattice?
 
     public var id: String { laueSymbol + region.corners.map(\.text).joined() }
 
-    /// The key of a map whose phase has `group` as orix names it. `lattice` gives a touched direction its indices; without one only a
-    /// cubic phase has them, since every other cell's depend on its axes.
+    /// The key of a map in the crystal frame `crystal`. `lattice` gives a touched direction its indices; without one only a cubic phase has
+    /// them, since every other cell's depend on its axes.
+    public init(_ crystal: CrystalFrame, lattice: CrystalLattice? = nil) {
+        self.crystal = crystal
+        let laue = crystal.laue
+        laueSymbol = laue.name ?? "-1"
+        region = SphereRegion.sector(crystal)
+        sector = laue.fundamentalSector
+        colouring = DirectionColorKeyTSL(laue)
+        self.lattice = lattice ?? (laue.system == "cubic" ? CrystalLattice.defaultLattice(system: "cubic") : nil)
+    }
+
+    /// The key of a map whose phase has `group` as orix names it.
     public init(_ group: PointGroup, lattice: CrystalLattice? = nil) {
-        self.init(laue: group.laue, frame: .identity, uniqueB: false, lattice: lattice)
+        self.init(CrystalFrame(group), lattice: lattice)
     }
 
     /// The key of a map in DiffractoKit's standard setting of `laueClass`.
     public init(laueClass: LaueClass, setting: ThreeBarMSetting = .threeBarOneM, lattice: CrystalLattice? = nil) {
-        let frame: Rotation = switch laueClass {
-        // orix's unique axis z is the kit's y, its x the kit's z: a third of a turn about [111].
-        case .twoOverM: Rotation.fromAxisAngle(SIMD3(1, 1, 1), -120, degrees: true)
-        case .threeBarM where setting == .threeBarOneM: Rotation.fromAxisAngle(Vector3.z, -30, degrees: true)
-        default: .identity
-        }
-        let laue = PointGroup.named(laueClass.symbol) ?? .ci
-        self.init(laue: laue, frame: frame, uniqueB: laueClass == .twoOverM, lattice: lattice)
-    }
-
-    private init(laue: PointGroup, frame: Rotation, uniqueB: Bool, lattice: CrystalLattice?) {
-        self.laue = laue
-        self.frame = frame
-        laueSymbol = laue.name ?? "-1"
-        region = SphereRegion.sector(laue, frame: frame, uniqueB: uniqueB)
-        sector = laue.fundamentalSector
-        colouring = DirectionColorKeyTSL(laue)
-        fourIndices = laue.system == "trigonal" || laue.system == "hexagonal"
-        self.lattice = lattice ?? (laue.system == "cubic" ? CrystalLattice.defaultLattice(system: "cubic") : nil)
+        self.init(CrystalFrame(laueClass: laueClass, setting: setting), lattice: lattice)
     }
 
     // MARK: Colours
 
     /// The colour of a crystal direction, each component in 0...1, equal to the map's own.
     public func colour(of direction: SIMD3<Double>) -> SIMD3<Double> {
-        colouring.color(of: [frame.inverse * direction])[0]
+        colouring.color(of: [crystal.turn.inverse * direction])[0]
     }
 
     /// The key's picture, `side` pixels along its longer edge.
@@ -76,18 +64,18 @@ public nonisolated struct OrientationKey: Sendable, Identifiable {
     public func place(of direction: SIMD3<Double>) -> SIMD2<Double>? {
         let length = Vector3.dot(direction, direction)
         guard length.isFinite, length > 0 else { return nil }
-        let folded = laue.projectToFundamentalSector([frame.inverse * Vector3.unit(direction)], sector: sector)[0]
+        let folded = crystal.laue.projectToFundamentalSector([crystal.turn.inverse * Vector3.unit(direction)], sector: sector)[0]
         return SphereRegion.place(of: folded)
     }
 
     /// The crystal direction at a place of the key, in the map's frame; nil outside the sector.
     public func direction(at place: SIMD2<Double>) -> SIMD3<Double>? {
-        region.direction(at: place).map { frame * $0 }
+        region.direction(at: place).map { crystal.turn * $0 }
     }
 
     /// The indices of the simplest crystal direction close to `direction`, "[213]"; nil where the lattice is not known.
     public func indices(near direction: SIMD3<Double>) -> [Int]? {
-        lattice.map { MillerText.indices(of: direction, lattice: $0, fourIndices: fourIndices) }
+        lattice.map { MillerText.indices(of: direction, lattice: $0, fourIndices: crystal.takesFourIndices) }
     }
 
     // MARK: Words

@@ -38,6 +38,8 @@ struct SphereFigure: View {
     @Binding var probe: SIMD2<Double>?
     /// The place under the pointer, nil without one.
     @Binding var pointer: SIMD2<Double>?
+    /// The colour at each corner, for a key; empty where colours do not name directions.
+    var cornerColours: [Color] = []
 
     var body: some View {
         SphereLayout(region: region) {
@@ -46,6 +48,7 @@ struct SphereFigure: View {
             ForEach(region.corners.indices, id: \.self) { n in
                 CornerName(corner: region.corners[n])
             }
+            CornerList(corners: region.corners, colours: cornerColours)
         }
         // Names that find no room are laid out outside; the clip is wider than the figure so a ring on its edge stays whole.
         .padding(SphereLayout.clipMargin)
@@ -65,9 +68,39 @@ private struct CornerName: View {
     }
 }
 
+/// The names under the figure, each with its colour, where there is no room for them at the corners.
+private struct CornerList: View {
+    let corners: [SphereRegion.Corner]
+    let colours: [Color]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(corners.indices, id: \.self) { n in
+                HStack(spacing: 6) {
+                    if n < colours.count { KeySwatch(colour: colours[n]) }
+                    Text(corners[n].text).font(.callout).lineLimit(1)
+                }
+            }
+        }
+        .fixedSize()
+    }
+}
+
+struct KeySwatch: View {
+    let colour: Color
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 3)
+            .fill(colour)
+            .strokeBorder(.primary.opacity(0.35), lineWidth: 0.5)
+            .frame(width: 14, height: 14)
+    }
+}
+
 // MARK: - Layout
 
-/// The picture first, then a name for each corner of the region.
+/// The picture first, then a name for each corner of the region, last the list of names that stands under the picture instead of them in a
+/// room too small for both.
 struct SphereLayout: Layout {
     let region: SphereRegion
 
@@ -77,29 +110,52 @@ struct SphereLayout: Layout {
     private static let usualWidth: CGFloat = 260
     private static let widest: CGFloat = 4000
 
-    private func fit(in room: CGSize, _ subviews: Subviews) -> FigureFit {
-        let sizes = subviews.dropFirst().map { $0.sizeThatFits(.unspecified) }
-        return FigureFit(region, sizes: sizes, in: CGSize(width: max(room.width - 2 * Self.margin, 0), height: max(room.height - 2 * Self.margin, 0)))
+    private struct Placement {
+        var fit: FigureFit
+        /// The list's size where it is shown.
+        var list: CGSize?
+        var height: CGFloat
     }
+
+    private func placement(in room: CGSize, _ subviews: Subviews) -> Placement {
+        let sizes = subviews.dropFirst().dropLast().map { $0.sizeThatFits(.unspecified) }
+        func fit(_ height: CGFloat) -> FigureFit {
+            FigureFit(region, sizes: sizes, in: CGSize(width: max(room.width - 2 * Self.margin, 0), height: max(height - 2 * Self.margin, 0)))
+        }
+        let named = fit(room.height)
+        guard !named.showsNames, let list = subviews.last?.sizeThatFits(.unspecified) else {
+            return Placement(fit: named, list: nil, height: named.used.height + 2 * Self.margin)
+        }
+        // Less height does not bring the names back: they are given up for want of width or height, and both only shrink.
+        let bare = fit(max(room.height - list.height - Self.listGap, room.height / 2))
+        return Placement(fit: bare, list: list, height: bare.used.height + 2 * Self.margin + Self.listGap + list.height)
+    }
+
+    private static let listGap: CGFloat = 8
 
     /// As wide as offered and as high as the figure then is.
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = min(proposal.width ?? Self.usualWidth, Self.widest)
+        // A figure is about as high as wide; the list, where it shows, comes on top of that.
         let height = min(proposal.height ?? width, Self.widest)
-        return CGSize(width: width, height: fit(in: CGSize(width: width, height: height), subviews).used.height + 2 * Self.margin)
+        return CGSize(width: width, height: placement(in: CGSize(width: width, height: height), subviews).height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard let picture = subviews.first else { return }
-        let fit = fit(in: bounds.size, subviews)
+        guard let picture = subviews.first, let list = subviews.last else { return }
+        // Worked out for the room `sizeThatFits` was asked about, so both agree; the figure then starts at the top.
+        let room = CGSize(width: bounds.width, height: min(proposal.height ?? bounds.width, Self.widest))
+        let placed = placement(in: room, subviews), fit = placed.fit, up = fit.used.minY
         // `fit` starts at the inside of the margin; the picture's own frame includes it.
-        picture.place(at: CGPoint(x: bounds.minX + fit.picture.minX, y: bounds.minY + fit.picture.minY),
+        picture.place(at: CGPoint(x: bounds.minX + fit.picture.minX, y: bounds.minY + fit.picture.minY - up),
                       proposal: ProposedViewSize(width: fit.picture.width + 2 * Self.margin, height: fit.picture.height + 2 * Self.margin))
-        for (n, name) in subviews.dropFirst().enumerated() {
-            let frame = fit.showsNames ? fit.labels[n].offsetBy(dx: bounds.minX + Self.margin, dy: bounds.minY + Self.margin)
-                : CGRect(x: bounds.maxX + 10_000, y: bounds.minY, width: 0, height: 0)
+        let away = CGPoint(x: bounds.maxX + 10_000, y: bounds.minY)
+        for (n, name) in subviews.dropFirst().dropLast().enumerated() {
+            let frame = fit.showsNames ? fit.labels[n].offsetBy(dx: bounds.minX + Self.margin, dy: bounds.minY + Self.margin - up) : CGRect(origin: away, size: .zero)
             name.place(at: frame.origin, proposal: .unspecified)
         }
+        list.place(at: placed.list == nil ? away : CGPoint(x: bounds.minX + Self.margin, y: bounds.minY + fit.used.height + 2 * Self.margin + Self.listGap),
+                   proposal: .unspecified)
     }
 }
 
@@ -212,6 +268,10 @@ private struct SphereProbe: View {
                         .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named(Self.space)).onChanged { drag in
                             self.probe = region.nearestPlace(to: frame.place(drag.location))
                         })
+                        // The ring lies over the ground, so a tap beside the mark but on the ring counts too.
+                        .simultaneousGesture(SpatialTapGesture(coordinateSpace: .named(Self.space)).onEnded { tap in
+                            self.probe = inside(tap.location, frame)
+                        })
                         .position(frame.point(probe))
                         .pictureMarks()
                 }
@@ -229,30 +289,45 @@ private struct SphereProbe: View {
     }
 }
 
-/// Arrow keys step the probe, Escape takes it away.
-struct SphereKeys: ViewModifier {
+/// The ways to the probe without a finger on the figure: arrow keys step it, Escape takes it away, and VoiceOver has an action for each
+/// step. Applied to the one accessibility element of a figure.
+struct SphereSteps: ViewModifier {
     let region: SphereRegion
     @Binding var probe: SIMD2<Double>?
+    /// Whether there is a probe of the person's own to take away; Escape goes on to a sheet around the figure otherwise.
+    let canClear: Bool
 
     func body(content: Content) -> some View {
         content
             .focusable()
             .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
-                let step = max(region.width, region.height) / (press.modifiers.contains(.shift) ? 20 : 100)
-                let from = probe ?? SphereRegion.place(of: region.middle)
-                let way: SIMD2<Double> = switch press.key {
-                case .leftArrow: SIMD2(-step, 0)
-                case .rightArrow: SIMD2(step, 0)
-                case .upArrow: SIMD2(0, step)
-                default: SIMD2(0, -step)
+                let far = press.modifiers.contains(.shift)
+                switch press.key {
+                case .leftArrow: step(SIMD2(-1, 0), far: far)
+                case .rightArrow: step(SIMD2(1, 0), far: far)
+                case .upArrow: step(SIMD2(0, 1), far: far)
+                default: step(SIMD2(0, -1), far: far)
                 }
-                probe = probe == nil ? from : region.nearestPlace(to: from + way)
                 return .handled
             }
             .onKeyPress(.escape) {
-                guard probe != nil else { return .ignored }
+                guard canClear else { return .ignored }
                 probe = nil
                 return .handled
             }
+            .accessibilityAction(named: "Move the probe right") { step(SIMD2(1, 0), far: true) }
+            .accessibilityAction(named: "Move the probe left") { step(SIMD2(-1, 0), far: true) }
+            .accessibilityAction(named: "Move the probe up") { step(SIMD2(0, 1), far: true) }
+            .accessibilityAction(named: "Move the probe down") { step(SIMD2(0, -1), far: true) }
+            .accessibilityAction(named: "Clear the probe") { probe = nil }
+    }
+
+    /// The first step only shows the probe, in the middle.
+    private func step(_ way: SIMD2<Double>, far: Bool) {
+        guard let probe else {
+            probe = SphereRegion.place(of: region.middle)
+            return
+        }
+        self.probe = region.nearestPlace(to: probe + way * max(region.width, region.height) / (far ? 20 : 100))
     }
 }

@@ -66,28 +66,26 @@ public nonisolated struct SphereRegion: Sendable {
     }
 
     /// The fundamental sector of `group`'s Laue group, its corners named in orix's crystal frame (x along a, z along c*).
-    public static func sector(_ group: PointGroup) -> SphereRegion {
-        let laue = group.laue
-        return sector(laue, frame: .identity, uniqueB: false)
-    }
+    public static func sector(_ group: PointGroup) -> SphereRegion { sector(CrystalFrame(group)) }
 
-    /// The sector with its corners named in a crystal frame turned by `frame` from orix's. `uniqueB` is the monoclinic setting with b
-    /// along y, whose corners are plane normals (c* is not a lattice direction there).
-    static func sector(_ laue: PointGroup, frame: Rotation, uniqueB: Bool) -> SphereRegion {
+    /// The sector with its corners named in the crystal frame `crystal`. The corners of 2/m with b unique are plane normals: c* is not a
+    /// lattice direction there.
+    public static func sector(_ crystal: CrystalFrame) -> SphereRegion {
+        let laue = crystal.laue
         let sector = laue.fundamentalSector
         let outline = thinned(projection.vectorToXY(sector.edges), keeping: projection.vectorToXY(sector.vertices))
         let lattice = CrystalLattice.defaultLattice(system: laue.system)
-        let four = laue.system == "trigonal" || laue.system == "hexagonal"
+        let four = crystal.takesFourIndices
 
         // Named by the small whole indices of orix's own corner labels (`_get_ipf_axes_labels`: rounded up to index 2).
         func corner(_ v: SIMD3<Double>, plane: Bool, placement: Corner.Placement = .outside) -> Corner {
-            let own = frame * v
+            let own = crystal.turn * v
             let indices = plane ? MillerText.planeIndices(of: own, lattice: lattice, fourIndices: four, maxIndex: 2)
                 : MillerText.indices(of: own, lattice: lattice, fourIndices: four, maxIndex: 2)
             return Corner(text: MillerText.text(indices, plane ? .plane : .direction), spoken: MillerText.spoken(indices),
                           place: StereographicProjection.project(v, pole: -1), placement: placement)
         }
-        var corners = sector.vertices.map { corner($0, plane: uniqueB) }
+        var corners = sector.vertices.map { corner($0, plane: crystal.isUniqueB) }
         // orix leaves a sector with fewer than three corners half named (2/m) or without a name (-1): the pole in the middle is added.
         if sector.vertices.count == 2 { corners.append(corner(Vector3.z, plane: false)) }
         if sector.vertices.isEmpty {
