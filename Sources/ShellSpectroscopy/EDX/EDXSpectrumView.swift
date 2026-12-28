@@ -212,9 +212,7 @@ struct EDXSpectrumView: View {
                 .onKeyPress(.leftArrow) { step(.panToLower, from: w); return .handled }
                 .onKeyPress(.rightArrow) { step(.panToHigher, from: w); return .handled }
                 .accessibilityElement()
-                .accessibilityLabel("Spectrum, \(String(format: "%.2f", w.lowerBound)) to \(String(format: "%.2f", w.upperBound)) keV"
-                    + (hasFit && !plot.model.isEmpty ? ", with the fitted continuum and fit" : "")
-                    + (markers.isEmpty ? "" : ", lines: " + EDXRoomFormat.lines(markers)))
+                .accessibilityLabel(spoken(w))
                 .modifier(EnergyByVoiceOver(plot: plot, window: w, state: state))
                 .accessibilityIdentifier("edx.spectrum")
                 .accessibilityAction(named: EDXSpectrumWindow.Step.zoomIn.name) { step(.zoomIn, from: w) }
@@ -223,6 +221,14 @@ struct EDXSpectrumView: View {
                 .accessibilityAction(named: EDXSpectrumWindow.Step.panToHigher.name) { step(.panToHigher, from: w) }
                 .accessibilityAction(named: "Show Whole Spectrum") { showAll() }
         }
+    }
+
+    /// The spectrum in words, in steps: as one sum of strings Xcode 26 gave up on its type.
+    private func spoken(_ w: ClosedRange<Double>) -> String {
+        let range = "Spectrum, \(String(format: "%.2f", w.lowerBound)) to \(String(format: "%.2f", w.upperBound)) keV"
+        let fit = hasFit && !plot.model.isEmpty ? ", with the fitted continuum and fit" : ""
+        let lines = markers.isEmpty ? "" : ", lines: " + EDXRoomFormat.lines(markers)
+        return range + fit + lines
     }
 
     private func showAll() { state.window = nil; state.yZoom = 1 }
