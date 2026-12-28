@@ -58,6 +58,23 @@ nonisolated final class EDXFigureAsShownTests: XCTestCase {
         XCTAssertEqual(content.footer(of: tile), "picture from each pixel's counts, negative ones as 0 \u{00B7} the numbers: 1 failed px")
     }
 
+    /// An app that lays the maps into a figure of its own gets the room's pictures with them (EMSuiteUI#357). Red under: a content without
+    /// rasters, which the figure draws from each pixel's own numbers.
+    @MainActor func testAContentMadeNowCarriesTheRoomsPictures() async throws {
+        let session = EDXSession(host: .test)
+        await session.bind(EDXSessionTests.source()).value
+        await session.settled()
+        let state = EDXRoomState()
+        let tile = try XCTUnwrap(session.shownTiles.first, "precondition: a map to draw")
+        let content = try XCTUnwrap(state.mapsContentNow(of: session, mix: false))
+        XCTAssertEqual(content.tiles.map(\.symbol), session.shownTiles.map(\.symbol))
+        XCTAssertTrue(content.mix.isEmpty, "no colour mix where the app draws none")
+        let room = EDXMapTileHost.spec(for: EDXGridItem(id: tile.symbol, kind: .map(tile)), appearance: state.appearance, filter: state.mapFilter,
+                                       width: tile.width, memo: session.filteredMaps).raster()
+        XCTAssertEqual(content.rasters[tile.symbol], room, "the figure's map is the room's tile")
+        XCTAssertNil(state.mapsContentNow(of: session, maps: [], mix: false), "no map asked for, no figure")
+    }
+
     /// The app's finishing step gets the bytes made, the kind and the session, and what it returns is what is written. Red before:
     /// the bytes were written as made, so the app had no place to put its methods record (Electron-Microscopy-Studio#817).
     @MainActor func testTheAppsFinishingStepShapesTheBytesWritten() async throws {
