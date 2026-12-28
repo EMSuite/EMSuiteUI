@@ -64,9 +64,11 @@ nonisolated enum EDXLineNames {
     private static func givesWay(_ named: [Int], of lines: [Line], widths: [CGFloat]) -> Int {
         func room(_ i: Int) -> CGFloat {
             // The first and the last have one neighbour: as far again on the open side.
-            let x = lines[named[i]].x
-            let left = i > 0 ? x - lines[named[i - 1]].x : nil, right = i + 1 < named.count ? lines[named[i + 1]].x - x : nil
-            return (left ?? right ?? 0) + (right ?? left ?? 0)
+            let x: CGFloat = lines[named[i]].x
+            let left: CGFloat? = i > 0 ? x - lines[named[i - 1]].x : nil
+            let right: CGFloat? = i + 1 < named.count ? lines[named[i + 1]].x - x : nil
+            guard let near = left ?? right, let far = right ?? left else { return 0 }
+            return near + far
         }
         let fitOnly = named.indices.filter { !lines[named[$0]].quantified }
         return (fitOnly.isEmpty ? Array(named.indices) : fitOnly).min { (room($0), -widths[named[$0]]) < (room($1), -widths[named[$1]]) } ?? 0

@@ -21,6 +21,13 @@ nonisolated final class PlotLookSnapshotTests: XCTestCase {
         }
     }
 
+    /// A bell curve of height 1. The data below are worked out step by step, each step with its type: long formulas with numbers in them cost the
+    /// type checker seconds.
+    private static func bell(_ x: Double, at middle: Double, over width: Double) -> Double {
+        let off = x - middle
+        return exp(-off * off / width)
+    }
+
     // MARK: Profiles
 
     private static let elements: [(name: String, color: RegionColor, share: Double)] = [
@@ -33,8 +40,9 @@ nonisolated final class PlotLookSnapshotTests: XCTestCase {
     private static func profile(_ element: (name: String, color: RegionColor, share: Double)) -> ProfileSeries {
         let values = (0..<120).map { i -> Double in
             let x = Double(i) * 8.4286
-            let edge = 1480 / (1 + exp((x - 430) / 22))
-            return element.share * edge + 40 * sin(x / 9 + 7 * element.share)
+            let step: Double = 1 + exp((x - 430) / 22)
+            let scatter: Double = 40 * sin(x / 9 + 7 * element.share)
+            return element.share * 1480 / step + scatter
         }
         return ProfileSeries(id: element.name, name: element.name, color: element.color, values: values, spacing: 8.4286)
     }
@@ -60,8 +68,10 @@ nonisolated final class PlotLookSnapshotTests: XCTestCase {
     @MainActor func testAHistogram() throws {
         let counts = (0..<256).map { i -> Int in
             let x = Double(i)
-            let matrix = 5200 * exp(-pow(x - 74, 2) / 500), grains = 1500 * exp(-pow(x - 168, 2) / 1400)
-            return Int(matrix + grains + 60 * (1 + sin(x * 1.7)))
+            let matrix: Double = 5200 * Self.bell(x, at: 74, over: 500)
+            let grains: Double = 1500 * Self.bell(x, at: 168, over: 1400)
+            let ground: Double = 60 * (1 + sin(x * 1.7))
+            return Int(matrix + grains + ground)
         }
         try check("histogram", size: CGSize(width: 290, height: 220),
                   HistogramChart(counts: counts, statistics: HistogramStatistics(minimum: 0, maximum: 4095, mean: 1402),
@@ -75,18 +85,39 @@ nonisolated final class PlotLookSnapshotTests: XCTestCase {
         var id: Double { x }
     }
 
+    @MainActor @ChartContentBuilder private static func ground(_ samples: [Sample], base: Double) -> some ChartContent {
+        ForEach(samples) { s in
+            AreaMark(x: .value("Angle", s.x), yStart: .value("Base", base), yEnd: .value("Intensity", s.y)).plotFill()
+        }
+    }
+
+    @MainActor @ChartContentBuilder private static func curve(_ samples: [Sample], _ name: String, _ ink: PlotInk) -> some ChartContent {
+        ForEach(samples) { s in
+            LineMark(x: .value("Angle", s.x), y: .value("Intensity", s.y), series: .value("Curve", name)).plotInk(ink)
+        }
+    }
+
     /// The four inks on one chart: counts on their fill, a fit over them, the background it stands on, and a marked place.
     @MainActor func testAChartWithEveryInk() throws {
-        let background = stride(from: 0.0, through: 60, by: 0.5).map { Sample(x: $0, y: 900 * exp(-$0 / 28)) }
-        let model = background.map { Sample(x: $0.x, y: $0.y + 2400 * exp(-pow($0.x - 24, 2) / 18)) }
-        let measured = model.map { Sample(x: $0.x, y: $0.y + 1.6 * sqrt($0.y) * sin($0.x * 9.1)) }
+        let background = (0...120).map { i -> Sample in
+            let x = Double(i) / 2
+            return Sample(x: x, y: 900 * exp(-x / 28))
+        }
+        let model = background.map { s -> Sample in
+            let peak: Double = 2400 * Self.bell(s.x, at: 24, over: 18)
+            return Sample(x: s.x, y: s.y + peak)
+        }
+        let measured = model.map { s -> Sample in
+            let scatter: Double = 1.6 * s.y.squareRoot() * sin(s.x * 9.1)
+            return Sample(x: s.x, y: s.y + scatter)
+        }
         let y = PlotAxis.fitting("Intensity", (measured + model).map(\.y))
         let chart = Chart {
-            ForEach(measured) { AreaMark(x: .value("Angle", $0.x), yStart: .value("Base", y.base), yEnd: .value("Intensity", $0.y)).plotFill() }
-            ForEach(background) { LineMark(x: .value("Angle", $0.x), y: .value("Intensity", $0.y), series: .value("Curve", "background")).plotInk(.background) }
-            ForEach(measured) { LineMark(x: .value("Angle", $0.x), y: .value("Intensity", $0.y), series: .value("Curve", "measured")).plotInk(.measured) }
-            ForEach(model) { LineMark(x: .value("Angle", $0.x), y: .value("Intensity", $0.y), series: .value("Curve", "fit")).plotInk(.model) }
-            RuleMark(x: .value("Angle", 24)).plotInk(.selected)
+            Self.ground(measured, base: y.base)
+            Self.curve(background, "background", .background)
+            Self.curve(measured, "measured", .measured)
+            Self.curve(model, "fit", .model)
+            RuleMark(x: .value("Angle", 24.0)).plotInk(.selected)
         }
         .plotAxes(x: .spanning("Scattering angle (mrad)", measured.map(\.x)), y: y,
                   key: [PlotKeyEntry("measured", ink: .measured), PlotKeyEntry("fit", ink: .model), PlotKeyEntry("background", ink: .background)])
@@ -97,8 +128,9 @@ nonisolated final class PlotLookSnapshotTests: XCTestCase {
     @MainActor func testALogChart() throws {
         let samples = (0..<400).map { i -> Sample in
             let q = 0.05 + Double(i) * 0.02
-            let spot = 6e8 * exp(-pow(q - 4.9, 2) / 0.004)
-            return Sample(x: q, y: 4e10 * exp(-1.7 * q) + 3e6 + spot)
+            let decay: Double = 4e10 * exp(-1.7 * q)
+            let spot: Double = 6e8 * Self.bell(q, at: 4.9, over: 0.004)
+            return Sample(x: q, y: decay + spot + 3e6)
         }
         let chart = Chart(samples) { LineMark(x: .value("q", $0.x), y: .value("Mean", $0.y)).plotInk(.measured) }
             .plotAxes(x: .spanning("Spatial frequency (1/nm)", samples.map(\.x)), y: .log("Mean |F|²", samples.map(\.y), about: 4))
@@ -115,16 +147,22 @@ nonisolated final class PlotLookSnapshotTests: XCTestCase {
             return Double(seed >> 11) / Double(1 << 52) - 1
         }
         let energies = (0..<4096).map { Double($0) * 0.005 }
-        let background = energies.map { $0 < 0.05 ? 0 : continuum * (1 - exp(-$0 * 2.2)) * (exp(-$0 / 2.6) + 0.04) }
+        let background = energies.map { energy -> Double in
+            guard energy >= 0.05 else { return 0 }
+            let rise: Double = 1 - exp(-energy * 2.2)
+            let fall: Double = exp(-energy / 2.6) + 0.04
+            return continuum * rise * fall
+        }
         let model = zip(energies, background).map { energy, base -> Double in
             lines.reduce(base) { sum, line in
-                let variance = 0.18 * (0.0036 * line.energy + 0.0035)
-                return sum + line.height * exp(-pow(energy - line.energy, 2) / (2 * variance))
+                let variance: Double = 0.18 * (0.0036 * line.energy + 0.0035)
+                return sum + line.height * Self.bell(energy, at: line.energy, over: 2 * variance)
             }
         }
         let data = zip(energies, model).map { energy, counts -> Double in
-            let scattered = max(counts + 1.7 * noise() * sqrt(counts), 0)
-            return scattered + strobe * exp(-pow(energy / 0.03, 2))
+            let scatter: Double = 1.7 * noise() * counts.squareRoot()
+            let peak: Double = strobe * Self.bell(energy, at: 0, over: 0.0009)
+            return max(counts + scatter, 0) + peak
         }
         return EDXPlot(energyStart: 0, energyStep: 0.005, data: data, background: background, model: model, fitChannels: 60..<4000)
     }

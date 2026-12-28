@@ -94,33 +94,8 @@ public struct ProfileChart: View {
             let y = PlotAxis.fitting(valueTitle, series.flatMap(\.values), about: 4)
             let increased = contrast == .increased
             Chart {
-                if let only = series.first, series.count == 1 {
-                    ForEach(Array(only.runs().enumerated()), id: \.offset) { run, points in
-                        ForEach(points, id: \.index) { p in
-                            AreaMark(x: .value("Distance", only.distance(of: p.index)), yStart: .value("Base", y.base), yEnd: .value(valueTitle, p.value),
-                                     series: .value("Run", run))
-                                .foregroundStyle(PlotLook.fill(ink(of: only)))
-                                .alignsMarkStylesWithPlotArea()
-                        }
-                    }
-                }
-                ForEach(series) { s in
-                    // A long line is thinned to its per-run extremes: one mark per sample made every redraw cost the line's length.
-                    ForEach(Array(s.runs().enumerated()), id: \.offset) { run, points in
-                        ForEach(points, id: \.index) { p in
-                            LineMark(x: .value("Distance", s.distance(of: p.index)), y: .value(valueTitle, p.value), series: .value("Series", "\(s.id) \(run)"))
-                                .foregroundStyle(ink(of: s))
-                                .lineStyle(PlotInk.measured.stroke(increasedContrast: increased))
-                                .interpolationMethod(.linear)
-                        }
-                        // Between two gaps a sample can stand alone (a map with few counts has many): a line of one point is none.
-                        if points.count == 1, let alone = points.first {
-                            PointMark(x: .value("Distance", s.distance(of: alone.index)), y: .value(valueTitle, alone.value))
-                                .foregroundStyle(ink(of: s))
-                                .symbolSize(12)
-                        }
-                    }
-                }
+                if let only = series.first, series.count == 1 { ground(under: only, base: y.base) }
+                ForEach(series) { curve(of: $0, increasedContrast: increased) }
                 if let pointerDistance {
                     RuleMark(x: .value("Pointer", pointerDistance)).plotInk(.selected, increasedContrast: increased)
                 }
@@ -134,6 +109,63 @@ public struct ProfileChart: View {
             .accessibilityIdentifier("profile.chart")
             .accessibilityLabel("Profile along the line")
             .accessibilityValue(Self.summary(series, unit: unit, valueTitle: valueTitle))
+        }
+    }
+
+    // The marks stand in builders of their own and get their values worked out: written as one expression they were too much for Xcode 26.6's type
+    // checker.
+
+    /// The soft fill under a single series, up from the lower end of the axis.
+    @ChartContentBuilder private func ground(under series: ProfileSeries, base: Double) -> some ChartContent {
+        let fill = PlotLook.fill(ink(of: series))
+        ForEach(Stretch.all(of: series)) { stretch in
+            ForEach(stretch.points) { point in
+                AreaMark(x: .value("Distance", point.distance), yStart: .value("Base", base), yEnd: .value(valueTitle, point.value),
+                         series: .value("Run", stretch.id))
+                    .foregroundStyle(fill)
+                    .alignsMarkStylesWithPlotArea()
+            }
+        }
+    }
+
+    /// One series' line, stretch by stretch.
+    @ChartContentBuilder private func curve(of series: ProfileSeries, increasedContrast: Bool) -> some ChartContent {
+        let color = ink(of: series)
+        let stroke = PlotInk.measured.stroke(increasedContrast: increasedContrast)
+        ForEach(Stretch.all(of: series)) { stretch in
+            ForEach(stretch.points) { point in
+                LineMark(x: .value("Distance", point.distance), y: .value(valueTitle, point.value), series: .value("Series", stretch.name))
+                    .foregroundStyle(color)
+                    .lineStyle(stroke)
+                    .interpolationMethod(.linear)
+            }
+            // Between two gaps a sample can stand alone (a map with few counts has many): a line of one point is none.
+            if stretch.points.count == 1, let alone = stretch.points.first {
+                PointMark(x: .value("Distance", alone.distance), y: .value(valueTitle, alone.value))
+                    .foregroundStyle(color)
+                    .symbolSize(12)
+            }
+        }
+    }
+
+    /// An unbroken stretch of a series, ready to draw. A long line is thinned to the extremes of its runs: one mark per sample made every redraw cost
+    /// the line's length.
+    private nonisolated struct Stretch: Identifiable {
+        struct Sample: Identifiable {
+            var id: Int
+            var distance: Double
+            var value: Double
+        }
+
+        var id: Int
+        var name: String
+        var points: [Sample]
+
+        static func all(of series: ProfileSeries) -> [Stretch] {
+            series.runs().enumerated().map { run, points in
+                Stretch(id: run, name: "\(series.id) \(run)",
+                        points: points.map { Sample(id: $0.index, distance: series.distance(of: $0.index), value: $0.value) })
+            }
         }
     }
 
