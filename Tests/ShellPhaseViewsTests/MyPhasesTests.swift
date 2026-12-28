@@ -89,4 +89,12 @@ nonisolated final class MyPhasesTests: XCTestCase {
         let library = try library(edited: true)
         try check("my-phases", MyPhasesView(library: library, selection: "mp-134"), size: CGSize(width: 720, height: 640))
     }
+
+    #if !os(macOS)
+    @MainActor func testSnapshotMyPhasesNarrow() throws {
+        let library = try library(edited: true)
+        try check("my-phases-narrow-list", MyPhasesView(library: library), size: CGSize(width: 375, height: 640))
+        try check("my-phases-narrow-phase", MyPhasesView(library: library, selection: "mp-134"), size: CGSize(width: 375, height: 640))
+    }
+    #endif
 }

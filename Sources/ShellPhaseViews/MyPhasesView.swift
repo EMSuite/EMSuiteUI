@@ -1,7 +1,7 @@
 //
 //  MyPhasesView.swift
 //  Role: My Phases, the library's own page in the Add Phase sheet (EMSuiteUI#191, plan sections 3 and 9): the phases on
-//        this Mac on the left, the chosen one's details on the right: its name and notes to edit, where it came from with
+//        this Mac or iPad and the chosen one's details, side by side or in a narrow iPad window one at a time: its name and notes to edit, where it came from with
 //        its credit, its lattice (edited in the room's inspector, not here), Reset to Source and Delete. Records the library
 //        could not read are listed with their reason, never dropped in silence.
 //
@@ -20,7 +20,8 @@ public struct MyPhasesView: View {
     }
 
     public var body: some View {
-        HStack(spacing: 0) {
+        ListAndDetail(listColumn: .init(least: 240, ideal: 280), detailColumn: .init(least: 280, ideal: 340),
+                      hasChoice: chosen != nil, listName: "My Phases", clearChoice: { selection = nil }) {
             VStack(spacing: 0) {
                 if library.phases.isEmpty {
                     ContentUnavailableView("No Phases Yet", systemImage: "cube.transparent",
@@ -39,20 +40,19 @@ public struct MyPhasesView: View {
                         .accessibilityIdentifier("myPhases.unreadable")
                 }
             }
-            .frame(minWidth: 240, idealWidth: 280, maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-            Group {
-                if let id = selection, library.phases.contains(where: { $0.id == id }) {
-                    PhaseDetails(library: library, phaseID: id) { selection = nil }
-                        .id(id)
-                } else {
-                    ContentUnavailableView("No Phase Chosen", systemImage: "list.bullet.rectangle",
-                                           description: Text("Choose a phase to rename it, add notes or reset it to its source."))
-                }
+        } detail: {
+            if let chosen {
+                PhaseDetails(library: library, phaseID: chosen) { selection = nil }
+                    .id(chosen)
+            } else {
+                ContentUnavailableView("No Phase Chosen", systemImage: "list.bullet.rectangle",
+                                       description: Text("Choose a phase to rename it, add notes or reset it to its source."))
             }
-            .frame(minWidth: 280, idealWidth: 340, maxWidth: .infinity, maxHeight: .infinity)
         }
     }
+
+    /// The selection while the library still has it.
+    private var chosen: String? { selection.flatMap { id in library.phases.contains { $0.id == id } ? id : nil } }
 }
 
 /// One phase: name, source and whether its lattice was edited.
@@ -81,6 +81,23 @@ struct MyPhasesRow: View {
     }
 }
 
+/// A text field in a Form with its name beside it. The Mac's Form writes the field's title there by itself; iPad's shows it only as the
+/// prompt of an empty field.
+private struct LabelledField<Field: View>: View {
+    let title: String
+    @ViewBuilder let field: Field
+
+    init(_ title: String, @ViewBuilder field: () -> Field) { self.title = title; self.field = field() }
+
+    var body: some View {
+        #if os(macOS)
+        field
+        #else
+        LabeledContent(title) { field.foregroundStyle(.primary) }   // a value there is grey by itself
+        #endif
+    }
+}
+
 /// The chosen phase: name and notes, source and credit, lattice, Reset to Source and Delete.
 struct PhaseDetails: View {
     let library: PhaseLibrary
@@ -98,13 +115,17 @@ struct PhaseDetails: View {
             let cell = phase.snapshot.cell
             Form {
                 Section {
-                    TextField("Name", text: $name)
-                        .onSubmit { commitName() }
-                        .accessibilityIdentifier("myPhases.name")
-                    TextField("Notes", text: $notes, axis: .vertical)
-                        .lineLimit(3...6)
-                        .onSubmit { commitNotes() }
-                        .accessibilityIdentifier("myPhases.notes")
+                    LabelledField("Name") {
+                        TextField("Name", text: $name)
+                            .onSubmit { commitName() }
+                            .accessibilityIdentifier("myPhases.name")
+                    }
+                    LabelledField("Notes") {
+                        TextField("Notes", text: $notes, axis: .vertical)
+                            .lineLimit(3...6)
+                            .onSubmit { commitNotes() }
+                            .accessibilityIdentifier("myPhases.notes")
+                    }
                 }
                 Section("Source") {
                     LabeledContent("From", value: Self.from(phase.source))

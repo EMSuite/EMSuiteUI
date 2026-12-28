@@ -41,6 +41,23 @@ nonisolated final class CrystalProjectionTests: XCTestCase {
         XCTAssertNil(p.atom(at: CGPoint(x: 5, y: 5), in: scene))
     }
 
+    /// A finger beside a small atom means it, the nearest one and not the front one; far from every atom it means none.
+    func testAFingerReachesTheNearestAtom() {
+        let scene = CrystalScene(atoms: [CrystalAtom(position: [0, 0, 0], atomicNumber: 14),
+                                         CrystalAtom(position: [0, 0, 4], atomicNumber: 8),
+                                         CrystalAtom(position: [40, 0, 9], atomicNumber: 26)])
+        let p = CrystalProjection(scene: scene, orientation: CrystalTurn.lookingDown([0, 0, 1], up: [0, 1, 0]), size: Self.size)
+        let column = p.project([0, 0, 0]).point
+        let ball = CrystalElements.ballRadius(z: 14) * p.scale
+        XCTAssertLessThan(ball, 10, "the atoms are small in this scene")
+        let beside = CGPoint(x: column.x - 15, y: column.y)
+        XCTAssertNil(p.atom(at: beside, in: scene), "a pointer there is on no atom")
+        XCTAssertEqual(p.atom(touchedAt: beside, in: scene), 1, "the front atom of the column")
+        XCTAssertEqual(p.atom(touchedAt: column, in: scene), 1)
+        XCTAssertNil(p.atom(touchedAt: CGPoint(x: column.x - 30, y: column.y), in: scene))
+        XCTAssertNil(p.atom(touchedAt: column, in: .empty))
+    }
+
     /// Symbols go only on atoms not hidden behind a nearer one: down [001] a column of three shows one label.
     func testSymbolsSkipHiddenAtoms() {
         let scene = CrystalScene(atoms: [CrystalAtom(position: [0, 0, 0], atomicNumber: 14),

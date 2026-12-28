@@ -5,6 +5,7 @@
 //        sheet before the app shows its file dialog. Resizable. Everything it says comes from `AddPhaseModel`.
 //        The preview opens with a still picture of the entry's unit cell (EMSuiteUI#195, `AddPhaseCellPicture`). Its second
 //        page is My Phases (EMSuiteUI#191): the library's phases, their names, notes, Reset to Source and Delete.
+//        On iPad the sheet has the page size, and in a narrow window it shows the list or the chosen entry (`ListAndDetail`).
 //
 
 import DiffractoCore
@@ -19,6 +20,7 @@ public struct AddPhaseSheet: View {
     @FocusState private var searchFocused: Bool
     @State private var addError: String?
     @State private var page: Page
+    @Environment(\.dynamicTypeSize) private var textSize
 
     /// The sheet's two pages.
     public enum Page: String, CaseIterable, Sendable {
@@ -36,17 +38,34 @@ public struct AddPhaseSheet: View {
     }
 
     public var body: some View {
+        sized
+            .onAppear { searchFocused = page == .search }
+            .onChange(of: page) { searchFocused = page == .search }
+            .task(id: model.searchKey) { await model.search() }
+            .task(id: model.selection) { await model.loadPreview() }
+    }
+
+    @ViewBuilder private var sized: some View {
+        #if os(macOS)
+        content(isNarrow: false)
+            .frame(minWidth: ListWidth.twoColumns, idealWidth: 720, maxWidth: .infinity, minHeight: 400, idealHeight: 500, maxHeight: .infinity)
+        #else
+        GeometryReader { proxy in content(isNarrow: ListWidth.isNarrow(proxy.size.width, textSize: textSize)) }
+            .presentationSizing(.page)   // the form size an iPad picks by itself is narrower than the two columns
+        #endif
+    }
+
+    private func content(isNarrow: Bool) -> some View {
         VStack(spacing: 0) {
-            searchBar
+            searchBar(isNarrow: isNarrow)
             Divider()
             switch page {
             case .search:
-                HStack(spacing: 0) {
+                ListAndDetail(listColumn: .init(least: 260, ideal: 300), detailColumn: .init(least: 260, ideal: 320),
+                              hasChoice: model.selection != nil, listName: "Matches", clearChoice: { model.selection = nil }) {
                     results
-                        .frame(minWidth: 260, idealWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
-                    Divider()
+                } detail: {
                     AddPhasePreview(state: model.preview, inLibrary: model.isInLibrary)
-                        .frame(minWidth: 260, idealWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
                 }
             case .mine:
                 MyPhasesView(library: model.library)
@@ -54,20 +73,14 @@ public struct AddPhaseSheet: View {
             Divider()
             footer
         }
-        #if os(macOS)
-        .frame(minWidth: 600, idealWidth: 720, maxWidth: .infinity, minHeight: 400, idealHeight: 500, maxHeight: .infinity)
-        #else
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .presentationSizing(.page)   // the form size an iPad picks by itself is narrower than the two columns
-        #endif
-        .onAppear { searchFocused = page == .search }
-        .onChange(of: page) { searchFocused = page == .search }
-        .task(id: model.searchKey) { await model.search() }
-        .task(id: model.selection) { await model.loadPreview() }
+        // A narrow window shows the chosen entry in the matches' place: a new search shows the matches again.
+        .onChange(of: model.searchKey) { if isNarrow { model.selection = nil } }
     }
 
-    private var searchBar: some View {
-        HStack(spacing: 12) {
+    private func searchBar(isNarrow: Bool) -> some View {
+        // One layout that changes its axis, so the search field keeps its focus and its text when the window is resized.
+        let layout = isNarrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
             Picker("Page", selection: $page) {
                 ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
@@ -76,8 +89,12 @@ public struct AddPhaseSheet: View {
             .fixedSize()
             .accessibilityLabel("Show")
             .accessibilityIdentifier("addPhase.page")
-            if page == .search { searchFields } else { Spacer() }
+            if page == .search { searchFields }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        #if !os(macOS)
+        .controlSize(.large)   // 44 points or more to press
+        #endif
         .padding(12)
     }
 
@@ -128,6 +145,10 @@ public struct AddPhaseSheet: View {
                 } actions: {
                     if canRetry {
                         Button("Try Again") { model.retry() }
+                            #if !os(macOS)
+                            .buttonStyle(.bordered)
+                            .controlSize(.large)
+                            #endif
                             .accessibilityIdentifier("addPhase.retry")
                     }
                 }
@@ -154,32 +175,68 @@ public struct AddPhaseSheet: View {
     }
 
     private var footer: some View {
+        #if os(macOS)
         HStack {
-            Button("Open CIF…") { Self.openCIF(dismiss: { dismiss() }, open: onOpenCIF) }
-                .help("Close this sheet and choose a CIF file on your \(PhaseWords.device)")
-                .accessibilityIdentifier("addPhase.openCIF")
+            openCIFButton
             if let addError {
                 SheetWarning(addError).lineLimit(2)
             }
             Spacer()
-            if page == .search {
-                Button("Cancel", role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier("addPhase.cancel")
-                Button(model.isInLibrary ? "In Library" : "Add Phase") { add() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!model.canAdd)
-                    .accessibilityLabel(model.isInLibrary ? "Already in your library" : "Add to your library")
-                    .accessibilityIdentifier("addPhase.add")
-            } else {
-                // Edits here save as they are made, so the way out confirms nothing: Close, on the cancel key, so Escape closes
-                // this page too and Return stays with the field being edited.
-                Button("Close") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier("addPhase.close")
-            }
+            closingButtons
         }
         .padding(12)
+        #else
+        VStack(alignment: .leading, spacing: 12) {
+            if let addError { SheetWarning(addError) }
+            // In a row; where that does not fit, Open CIF… above the others; at the largest text sizes one below the other.
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    openCIFButton
+                    Spacer()
+                    closingButtons
+                }
+                VStack(alignment: .leading) {
+                    openCIFButton
+                    HStack { closingButtons }
+                }
+                VStack(alignment: .leading) {
+                    openCIFButton
+                    closingButtons
+                }
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)   // 44 points or more to press
+        .padding(12)
+        #endif
+    }
+
+    private var openCIFButton: some View {
+        Button("Open CIF…") { Self.openCIF(dismiss: { dismiss() }, open: onOpenCIF) }
+            .help("Close this sheet and choose a CIF file on your \(PhaseWords.device)")
+            .accessibilityIdentifier("addPhase.openCIF")
+    }
+
+    @ViewBuilder private var closingButtons: some View {
+        if page == .search {
+            Button("Cancel", role: .cancel) { dismiss() }
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("addPhase.cancel")
+            Button(model.isInLibrary ? "In Library" : "Add Phase") { add() }
+                .keyboardShortcut(.defaultAction)
+                .disabled(!model.canAdd)
+                #if !os(macOS)
+                .buttonStyle(.borderedProminent)   // the Mac shows the default button by itself
+                #endif
+                .accessibilityLabel(model.isInLibrary ? "Already in your library" : "Add to your library")
+                .accessibilityIdentifier("addPhase.add")
+        } else {
+            // Edits here save as they are made, so the way out confirms nothing: Close, on the cancel key, so Escape closes
+            // this page too and Return stays with the field being edited.
+            Button("Close") { dismiss() }
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("addPhase.close")
+        }
     }
 
     private func add() {

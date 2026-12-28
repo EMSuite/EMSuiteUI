@@ -141,11 +141,11 @@ nonisolated final class AddPhaseSheetTests: XCTestCase {
         return AddPhaseModel(library: PhaseLibrary(store: PhaseLibraryStore(folder: folder)), client: client, keyStore: NoKey())
     }
 
-    @MainActor private func check(_ name: String, _ model: AddPhaseModel, file: StaticString = #filePath, line: UInt = #line) throws {
+    @MainActor private func check(_ name: String, _ model: AddPhaseModel, page: AddPhaseSheet.Page = .search, width: CGFloat = 720, file: StaticString = #filePath, line: UInt = #line) throws {
         try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set (CI's macos-26 leg)")
-        let view = AddPhaseSheet(model: model, onOpenCIF: {})
+        let view = AddPhaseSheet(model: model, page: page, onOpenCIF: {})
         for appearance in SnapshotAppearance.allCases {
-            let result = Snapshot.verify(view, named: name, size: CGSize(width: 720, height: 500), appearance: appearance,
+            let result = Snapshot.verify(view, named: name, size: CGSize(width: width, height: 500), appearance: appearance,
                                          testFile: file)
             if let failure = result.failure { XCTFail(failure, file: file, line: line) }
         }
@@ -165,4 +165,31 @@ nonisolated final class AddPhaseSheetTests: XCTestCase {
         await model.loadPreview()
         try check("add-phase-results", model)
     }
+
+    #if !os(macOS)
+    /// A narrow iPad window: the matches alone, then the chosen entry in their place with the way back.
+    @MainActor func testSnapshotNarrow() async throws {
+        let model = try makeModel()
+        model.text = "Al"
+        await model.search()
+        try check("add-phase-narrow-matches", model, width: 375)
+        model.selection = "mp-134"
+        await model.loadPreview()
+        try check("add-phase-narrow-preview", model, width: 375)
+    }
+    #endif
+
+    /// One column in a narrow window, and at the accessibility text sizes at any width.
+    func testWhenTheColumnsShowOneAtATime() {
+        XCTAssertTrue(ListWidth.isNarrow(375, textSize: .large))
+        XCTAssertFalse(ListWidth.isNarrow(ListWidth.twoColumns, textSize: .xxxLarge))
+        XCTAssertTrue(ListWidth.isNarrow(1000, textSize: .accessibility1))
+    }
+
+    #if !os(macOS)
+    /// The sheet's second page: the picker stays at the top, at its own height.
+    @MainActor func testSnapshotMyPhasesPage() throws {
+        try check("add-phase-my-phases", try makeModel(), page: .mine)
+    }
+    #endif
 }

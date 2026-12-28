@@ -40,7 +40,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   button opened it, `onWillReplace` is called before it goes, `startOver()` clears it, `workLeftOut` says what a
   restore could not use, and work of a newer version comes back unchanged (#325).
 - The crystal view (`ShellCrystal`, `docs/crystal-view.md`): a phase's unit cell in 3D with RealityKit, seen down the beam in
-  parallel projection, turned by drag, ⌥ drag, the arrow keys and VoiceOver actions; plain atoms, a cell and an orientation
+  parallel projection, turned by drag, ⌥ drag, two fingers, the arrow keys and VoiceOver actions (on iPad also a tap for an
+  atom's name and a menu in the corner); plain atoms, a cell and an orientation
   in, orientation changes out; its own element colours in one file; a still mode and an offscreen snapshot.
 - Figures (`ShellExport`, since 0.14.0): a figure as one value, `FigureScene` (a picture at its own pixels, paths,
   markers in six shapes, one-line labels, a ruled table, a legend; 90, 140 or 190 mm wide, 7 pt Helvetica), drawn by
@@ -94,7 +95,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   My Phases (the sheet's second page, `MyPhasesView`): each phase's name and notes, its source and credit, Reset to Source and
   Delete. `PhaseLatticeFields`, for a room's inspector: a field for each lattice parameter the phase's symmetry leaves free
   (DiffractoKit's `editingLattice`; the tied ones follow, a change of Laue class is refused), an edit marking the phase
-  edited, and Reset to Source reading its source again.
+  edited, and Reset to Source reading its source again. On iPad both pages of the sheet show the list and the chosen entry one at a
+  time where the window is narrower than 600 points or the text is at an accessibility size.
 
 Since 0.3.2: 0.4.0 (2026-10-29) brought the shared EDS room; 0.5.0 (2026-11-01) `ImageViewport`, the keyboard and zoom routes,
 the narrowed EDS room API and the deletion of the superseded map tile API; 0.5.1 (2026-11-05) the EDS sheet and header fixes.
