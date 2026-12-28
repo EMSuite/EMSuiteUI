@@ -20,6 +20,51 @@ nonisolated final class HistogramWindowRulesTests: XCTestCase {
         XCTAssertEqual(HistogramWindowRules.commit(typed: 100, scale: 4120, other: 0.5, isLow: false), 0.51, accuracy: 1e-6)
     }
 
+    /// A scan of 35 to 60000 with a few hot pixels, shown from 146 to 352: 0.3 % of its range. Red before: the edges stayed 1 % of the range
+    /// apart, so the low one could not be typed at all and the high one went to 746.
+    func testAWindowNarrowerThanAHundredthOfTheRangeCanBeRefined() {
+        let range: (Float, Float) = (35, 60000)
+        func fraction(_ value: Float) -> Float { (value - range.0) / (range.1 - range.0) }
+        func value(_ fraction: Float) -> Float { HistogramWindowRules.edge(fraction: fraction, dataMin: range.0, dataMax: range.1) }
+        let (low, high) = (fraction(146), fraction(352)), gap = HistogramWindowRules.leastGap(low: low, high: high)
+        func typed(_ number: Float, isLow: Bool) -> Float {
+            value(HistogramWindowRules.commit(typed: number, scale: 1, other: isLow ? high : low, isLow: isLow, dataMin: range.0, dataMax: range.1, gap: gap))
+        }
+        XCTAssertEqual(typed(160, isLow: true), 160, accuracy: 0.1)
+        XCTAssertEqual(typed(300, isLow: false), 300, accuracy: 0.1)
+        XCTAssertEqual(typed(400, isLow: true), 350, accuracy: 1, "past the other edge: a hundredth of the window under it")
+        // A press at the very left of the bars took the low edge to −248; one point beside it is 300, and the high edge goes there.
+        XCTAssertEqual(value(HistogramWindowRules.moved(to: 0, other: high, isLow: true, gap: gap)), 35, accuracy: 0.1)
+        XCTAssertEqual(value(HistogramWindowRules.moved(to: 1.0 / 226, other: low, isLow: false, gap: gap)), 300.3, accuracy: 0.5)
+    }
+
+    func testTheLeastGapIsAHundredthOfTheWindowAndNeverZero() {
+        XCTAssertEqual(HistogramWindowRules.leastGap(low: 0, high: 1), 0.01)
+        XCTAssertEqual(HistogramWindowRules.leastGap(low: 0.2, high: 0.4), 0.002, accuracy: 1e-7)
+        for (low, high) in [(Float(0.5), Float(0.5)), (0.6, 0.4), (.nan, 1)] {
+            let gap = HistogramWindowRules.leastGap(low: low, high: high)
+            XCTAssertTrue((1e-6...0.01).contains(gap), "\(low) to \(high): \(gap)")
+        }
+        XCTAssertGreaterThan(HistogramWindowRules.moved(to: 0, other: 0.999, isLow: false, gap: 1e-6), 0.999, "the last digits of a Float still tell them apart")
+    }
+
+    /// Wherever the edges stand and whatever is asked for, an edge stays inside the range and on its own side, and VoiceOver's sliders have
+    /// a way to go: an empty range stops the process.
+    func testAnEdgeStaysInsideTheRangeAndASliderIsNeverEmpty() {
+        let places: [Float] = [-1, 0, 1e-7, 0.0019, 0.0053, 0.5, 0.995, 0.9999999, 1, 2]
+        for other in places {
+            for gap in [Float(1e-6), 0.0001, 0.01] {
+                for isLow in [true, false] {
+                    let range = HistogramWindowRules.sliderRange(isLow: isLow, other: other, gap: gap)
+                    XCTAssertLessThan(range.lowerBound, range.upperBound, "\(isLow) \(other) \(gap)")
+                    for fraction in places + [.infinity, -.infinity] {
+                        XCTAssertTrue((0...1).contains(HistogramWindowRules.moved(to: fraction, other: other, isLow: isLow, gap: gap)))
+                    }
+                }
+            }
+        }
+    }
+
     func testCommitMapsThroughTheDataRange() {
         // Data spans 0.2...0.8; the value 0.5 is the middle of the window range.
         XCTAssertEqual(HistogramWindowRules.commit(typed: 0.5, scale: 1, other: 1, isLow: true, dataMin: 0.2, dataMax: 0.8), 0.5, accuracy: 1e-6)

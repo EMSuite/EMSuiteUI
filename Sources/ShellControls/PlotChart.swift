@@ -43,20 +43,20 @@ private struct PlotAxes: ViewModifier {
             // The marks' values carry the axes' names, and the chart's own label says what the curves are.
             .accessibilityHidden(true)
             content
-                .chartXScale(domain: x.domain, type: x.scale)
+                .chartXScale(domain: x.domain, range: .plotDimension(startPadding: 0, endPadding: roomAfterTheAxis), type: x.scale)
                 .chartYScale(domain: y.domain, type: y.scale)
                 .chartXAxis { horizontal }
                 .chartYAxis { vertical }
                 .chartXAxisLabel(position: .bottom, alignment: .center, spacing: 2) {
                     Text(x.name).font(PlotLook.nameFont).foregroundStyle(.secondary)
                 }
-                .padding(.trailing, roomAfterTheAxis)
         }
         .dynamicTypeSize(...PlotLook.largestText)
     }
 
-    /// The last number is centred under its tick: at the very end of the axis half of it stands beyond the plot. A plot narrower than
-    /// 150 pt has no room for these numbers in any case.
+    /// The last number is centred under its tick, so at the very end of the axis half of it stands beyond the data. The plot keeps that room
+    /// inside the chart's own frame, where nothing cuts the number off, and the quiet lines run on across it. A plot narrower than 150 pt has
+    /// no room for these numbers in any case.
     private var roomAfterTheAxis: CGFloat {
         guard let last = x.ticks.last else { return 4 }
         return max(CGFloat(last.label.count) * PlotLook.digitWidth / 2 - CGFloat(1 - x.share(of: last.value)) * 150, 4)

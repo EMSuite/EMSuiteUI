@@ -152,6 +152,37 @@ nonisolated final class PlotAxisTests: XCTestCase {
         }
     }
 
+    /// Ranges of every size and width, down to the last bits of a sum. Red before: 10¹² to 10¹² + 2 was numbered 1.000000000000,
+    /// 1.000000000001, 1.000000000001.
+    func testNoTwoNumbersOnAnAxisReadAlike() {
+        var state: UInt64 = 3
+        func random(_ from: Double, _ to: Double) -> Double {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return from + Double(state >> 11) / Double(1 << 53) * (to - from)
+        }
+        for _ in 0..<20_000 {
+            let size = pow(10, random(-12, 15)) * (random(0, 1) < 0.5 ? -1 : 1), high = size + abs(size) * pow(10, random(-16, 1))
+            let count = 3 + Int(random(0, 6))
+            for axis in [PlotAxis.spanning("x", size...high, about: count, locale: en),
+                         .fitting("y", [size, high], includesZero: false, about: count, locale: en)] {
+                let numbers = axis.ticks.map { Double($0.label.replacingOccurrences(of: "\u{2212}", with: "-")) ?? .nan }
+                XCTAssertTrue(zip(numbers, numbers.dropFirst()).allSatisfy(<), "\(size) to \(high): \(labels(axis))")
+            }
+        }
+    }
+
+    /// A picture holds single-precision numbers: two that are next to each other are still two values, and the axis shows both. The last bits
+    /// of a sum are one value, a flat line in the middle.
+    func testNeighbouringSinglePrecisionNumbersStayTwoValues() {
+        for value in [Float(1), 1.9999, 30000, 1e7, 0.0013, 3e-9] {
+            let range = Double(value)...Double(value.nextUp)
+            XCTAssertEqual(PlotAxis.spanning("x", range, locale: en).domain, range, "\(value)")
+        }
+        let sum = PlotAxis.spanning("x", 0.3...(0.1 + 0.2), locale: en)
+        XCTAssertEqual(sum.domain.lowerBound, 0.27, accuracy: 1e-9)
+        XCTAssertEqual(sum.domain.upperBound, 0.33, accuracy: 1e-9)
+    }
+
     func testWhereAValueStandsAlongTheAxis() {
         XCTAssertEqual(PlotAxis.spanning("x", 0...200).share(of: 50), 0.25)
         XCTAssertEqual(PlotAxis.log("I", [1e-4, 1]).share(of: 1e-3), 0.25, accuracy: 1e-12)
@@ -229,6 +260,13 @@ nonisolated final class PlotAxisTests: XCTestCase {
         XCTAssertEqual(labels(axis), ["10⁻⁶", "10⁻⁴", "10⁻²", "10⁰"], "every second one of eight")
         XCTAssertEqual(axis.base, axis.domain.lowerBound, "a log axis has no zero")
         XCTAssertEqual(labels(.log("I", [2e3, 3e4, 4e5])), ["10³", "10⁴", "10⁵", "10⁶"])
+    }
+
+    /// An empty bin of a radial profile is a zero: it is no point on a logarithmic plot.
+    func testOnlyASizeHasAPlaceOnALogAxis() {
+        let samples = [0, -2, .nan, .infinity, 1e-320, 3, 400]
+        XCTAssertEqual(samples.map(PlotAxis.log("I", samples).canDraw), [false, false, false, false, false, true, true])
+        XCTAssertEqual(samples.map(PlotAxis.fitting("I", samples).canDraw), [true, true, false, false, true, true, true])
     }
 
     func testALogAxisWithinOneDecadeOrWithoutAValueHasTwoNumbers() {

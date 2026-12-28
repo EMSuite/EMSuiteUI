@@ -53,14 +53,31 @@ nonisolated final class EDXLineNamesTests: XCTestCase {
         XCTAssertEqual(names.compactMap { $0?.middle }, names.compactMap { $0?.middle }.sorted(), "in the order of energy, so no two leaders cross")
     }
 
-    /// On a very narrow plot the elements that are quantified keep their names, and then nobody.
+    /// On a very narrow plot the elements that are quantified keep their names longest, and as many of the others as there is room for.
     func testWithoutRoomTheQuantifiedElementsAreNamedFirst() {
         let marked = lines([("O", "Kα", 0.525), ("Al", "Kα", 1.49), ("Cu", "Kα", 1.6), ("Zr", "Lα", 2.0)], fitOnly: ["Cu", "O"])
         let names = EDXLineNames.names(of: marked, within: 0...50, width: width)
-        XCTAssertEqual(names.map { $0?.text }, [nil, "Al", nil, "Zr"])
+        XCTAssertEqual(names.map { $0?.text }, ["O", "Al", nil, "Zr"], "48.5 of 50 points: only the copper of the grid gives way")
         assertApart(names, within: 0...50)
-        XCTAssertEqual(EDXLineNames.names(of: marked, within: 0...20, width: width), [nil, nil, nil, nil])
+        XCTAssertEqual(EDXLineNames.names(of: marked, within: 0...40, width: width).map { $0?.text }, [nil, "Al", nil, "Zr"])
+        XCTAssertEqual(EDXLineNames.names(of: marked, within: 0...20, width: width).compactMap { $0?.text }.count, 1, "room for one")
+        XCTAssertEqual(EDXLineNames.names(of: marked, within: 0...5, width: width), [nil, nil, nil, nil], "room for no word at all")
         XCTAssertEqual(EDXLineNames.names(of: [], within: 0...470, width: width), [])
+    }
+
+    /// A steel with twelve elements in a pane 280 points wide, and a glass with 25 in one of 500. Red before: one name too many for the row, and
+    /// not one element was named.
+    func testARowThatIsOneNameTooShortStillNamesAllTheOthers() {
+        for (count, room) in [(12, CGFloat(226)), (25, 446), (40, 446)] {
+            let marked = (0..<count).map { i in
+                EDXLineNames.Line(x: room * CGFloat(i * i + 1) / CGFloat(count * count), label: "Xx Kα", symbol: "Xx", quantified: true)
+            }
+            let names = EDXLineNames.names(of: marked, within: 0...room, width: width)
+            // A two-letter symbol takes 13 points and the gap after it 8.
+            XCTAssertEqual(names.compactMap { $0 }.count, min(count, Int((room + 8) / 21)), "\(count) lines in \(room) points")
+            assertApart(names, within: 0...room)
+            XCTAssertNotNil(names[count - 1], "the lines crowd at low energies: the last one stands free and keeps its name")
+        }
     }
 
     /// The row is the nearest one there is: no name or run of touching names can move either way without the row getting worse.

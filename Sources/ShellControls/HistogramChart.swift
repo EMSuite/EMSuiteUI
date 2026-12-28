@@ -30,6 +30,7 @@ public struct HistogramChart: View {
     let scale: Float
     let valueText: (Float) -> String
     let reset: (() -> Void)?
+    let resetHelp: String
 
     private static let barHeight: CGFloat = 100
 
@@ -40,6 +41,9 @@ public struct HistogramChart: View {
     @State private var editingLow: Bool?
     /// Which handle the current drag is moving (nil between drags).
     @State private var draggingHiHandle: Bool?
+    /// The least room between the edges for the current drag: taken once, where it began. Taken afresh from every step, an edge held on
+    /// the other one would close the window a hundredfold each time.
+    @State private var dragGap: Float = 0.01
 
     /// - `counts`: the bins, low to high; empty draws no bars.
     /// - `statistics`: nil when there is no finite value (no readouts).
@@ -48,8 +52,10 @@ public struct HistogramChart: View {
     ///   the window edges are typed in the same units. 1 keeps the pixels' own units.
     /// - `valueText`: the readouts' text for a RAW value (apply `scale` yourself); nil takes `defaultValueText`.
     /// - `reset`: what "Reset Range" does; nil sets the window to the full range.
+    /// - `resetHelp`: what the button's tooltip says it does, where that is something else (back to the automatic window, say).
     public init(counts: [Int], statistics: HistogramStatistics?, rangeLo: Binding<Float>, rangeHi: Binding<Float>,
-                scale: Float = 1, valueText: ((Float) -> String)? = nil, reset: (() -> Void)? = nil) {
+                scale: Float = 1, valueText: ((Float) -> String)? = nil, reset: (() -> Void)? = nil,
+                resetHelp: String = "Show the full range of values again") {
         self.counts = counts
         self.statistics = statistics
         self.rangeLo = rangeLo
@@ -57,6 +63,7 @@ public struct HistogramChart: View {
         self.scale = scale
         self.valueText = valueText ?? { HistogramChart.defaultValueText($0, scale: scale) }
         self.reset = reset
+        self.resetHelp = resetHelp
     }
 
     /// The footer's default text: `value * scale` in the reader's locale, no grouping; whole numbers from 1000 up (a 16-bit count
@@ -77,6 +84,7 @@ public struct HistogramChart: View {
     private var readoutFont: Font { isRoomy ? .callout.monospacedDigit() : PlotLook.numberFont }
 
     private var isWindowed: Bool { rangeLo.wrappedValue > 0 || rangeHi.wrappedValue < 1 }
+    private var leastGap: Float { HistogramWindowRules.leastGap(low: rangeLo.wrappedValue, high: rangeHi.wrappedValue) }
 
     public var body: some View {
         // Read here, so that a drag of an edge redraws the bars.
@@ -92,12 +100,12 @@ public struct HistogramChart: View {
             .accessibilityValue(histogramAccessibilityValue)
             .accessibilityRepresentation {
                 VStack {
-                    Slider(value: rangeLo, in: 0...max(0, rangeHi.wrappedValue - 0.01))
+                    Slider(value: rangeLo, in: HistogramWindowRules.sliderRange(isLow: true, other: rangeHi.wrappedValue, gap: leastGap))
                         .accessibilityLabel("Lower contrast limit")
-                        .accessibilityValue("\(Int(rangeLo.wrappedValue * 100)) percent")
-                    Slider(value: rangeHi, in: min(1, rangeLo.wrappedValue + 0.01)...1)
+                        .accessibilityValue(spokenEdge(rangeLo.wrappedValue))
+                    Slider(value: rangeHi, in: HistogramWindowRules.sliderRange(isLow: false, other: rangeLo.wrappedValue, gap: leastGap))
                         .accessibilityLabel("Upper contrast limit")
-                        .accessibilityValue("\(Int(rangeHi.wrappedValue * 100)) percent")
+                        .accessibilityValue(spokenEdge(rangeHi.wrappedValue))
                 }
             }
 
@@ -147,11 +155,17 @@ public struct HistogramChart: View {
                     }
                     .font(isRoomy ? .callout : PlotLook.numberFont)
                     .linkButtonStyle()
-                    .help("Show the full range of values again")
+                    .help(resetHelp)
                 }
             }
         }
         .padding(.vertical, 2)
+    }
+
+    /// An edge as it stands under the bars. In percent of the range both edges of a narrow window were "0 percent".
+    private func spokenEdge(_ fraction: Float) -> String {
+        guard let statistics else { return "\(Int(fraction * 100)) percent" }
+        return valueText(HistogramWindowRules.edge(fraction: fraction, dataMin: statistics.minimum, dataMax: statistics.maximum))
     }
 
     private var histogramAccessibilityValue: String {
@@ -180,11 +194,12 @@ public struct HistogramChart: View {
                         if draggingHiHandle == nil {
                             draggingHiHandle =
                                 abs(f - rangeHi.wrappedValue) < abs(f - rangeLo.wrappedValue)
+                            dragGap = leastGap
                         }
                         if draggingHiHandle == true {
-                            rangeHi.wrappedValue = max(f, rangeLo.wrappedValue + 0.01)
+                            rangeHi.wrappedValue = HistogramWindowRules.moved(to: f, other: rangeLo.wrappedValue, isLow: false, gap: dragGap)
                         } else {
-                            rangeLo.wrappedValue = min(f, rangeHi.wrappedValue - 0.01)
+                            rangeLo.wrappedValue = HistogramWindowRules.moved(to: f, other: rangeHi.wrappedValue, isLow: true, gap: dragGap)
                         }
                     }
                     .onEnded { _ in draggingHiHandle = nil }
@@ -260,7 +275,7 @@ public struct HistogramChart: View {
             if let typed {
                 own.wrappedValue = HistogramWindowRules.commit(
                     typed: typed, scale: scale, other: other.wrappedValue, isLow: isLow,
-                    dataMin: statistics.minimum, dataMax: statistics.maximum)
+                    dataMin: statistics.minimum, dataMax: statistics.maximum, gap: leastGap)
             }
         }
         .labelsHidden()   // the title stays for accessibility; drawn beside the field it wrapped ("Win-dow high")
@@ -332,15 +347,34 @@ public nonisolated enum HistogramWindowRules {
         dataMin + fraction * (dataMax - dataMin)
     }
 
+    /// The least room between the two edges of a window from `low` to `high`, as a fraction of the data's range: a hundredth of the window,
+    /// so that a narrow one can be refined by hand, and at most a hundredth of the range. One hot pixel stretches the range until the
+    /// automatic window is a three-hundredth of it, and a hundredth of the range was three times that window. Never zero: from 10⁻⁶ on
+    /// a `Float` near 1 still tells the edges apart.
+    public static func leastGap(low: Float, high: Float) -> Float {
+        let window = high - low
+        return window.isFinite ? min(max(window / 100, 1e-6), 0.01) : 0.01
+    }
+
+    /// Where an edge comes to stand that is moved to `fraction`: inside the range, and `gap` clear of the other edge.
+    public static func moved(to fraction: Float, other: Float, isLow: Bool, gap: Float) -> Float {
+        guard !fraction.isNaN else { return isLow ? 0 : 1 }
+        let inside = min(max(fraction, 0), 1)
+        return isLow ? min(inside, max(other - gap, 0)) : max(inside, min(other + gap, 1))
+    }
+
+    /// What VoiceOver's slider for an edge runs over: from the range's end to the other edge, less `gap`. Never empty, whatever the window.
+    static func sliderRange(isLow: Bool, other: Float, gap: Float) -> ClosedRange<Float> {
+        isLow ? 0...max(min(other, 1) - gap, 1e-6) : min(max(other, 0) + gap, 1 - 1e-6)...1
+    }
+
     /// The window fraction a typed value (in `scale` units) stands for, clamped
-    /// to 0...1 and kept 0.01 clear of the other edge. `dataMin`/`dataMax`
+    /// to 0...1 and kept `gap` clear of the other edge (`leastGap` of the window shown). `dataMin`/`dataMax`
     /// default to 0...1 (pixels already normalised to the scale).
     public static func commit(typed: Float, scale: Float, other: Float, isLow: Bool,
-                              dataMin: Float = 0, dataMax: Float = 1) -> Float {
+                              dataMin: Float = 0, dataMax: Float = 1, gap: Float = 0.01) -> Float {
         let span = dataMax - dataMin
         guard span > 0 else { return isLow ? 0 : 1 }
-        let fraction = min(max((typed / safeScale(scale) - dataMin) / span, 0), 1)
-        return isLow ? min(fraction, max(other - 0.01, 0))
-                     : max(fraction, min(other + 0.01, 1))
+        return moved(to: (typed / safeScale(scale) - dataMin) / span, other: other, isLow: isLow, gap: gap)
     }
 }

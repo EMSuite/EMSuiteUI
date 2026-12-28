@@ -13,6 +13,23 @@ import ShellEDXModel
 
 /// The energy window's arithmetic, pure: it always stays inside the spectrum's range and never gets narrower than two channels.
 public nonisolated enum EDXSpectrumWindow {
+    /// The narrowest window a zoom reaches: two channels, and never under 0.01 keV. Closer in at zero every energy would be smaller than 0.001
+    /// and lose the power of ten it is written with: "−4 … 4" for −0.0004 to 0.0004 keV.
+    public static func leastSpan(energyStep: Double) -> Double { max(2 * energyStep, 0.01) }
+
+    /// Where the numbers under the energy axis stand, their middles, for `ticks` and numbers `widths` wide: each under its tick, the last one no
+    /// further than `end`, where the canvas ends. Nil for a number that would come nearer than `gap` to the one before it; its tick
+    /// stays, and the next number has the room.
+    static func numberPlaces(ticks: [CGFloat], widths: [CGFloat], end: CGFloat, gap: CGFloat = 4) -> [CGFloat?] {
+        var taken = -CGFloat.infinity
+        return zip(ticks, widths).map { x, width in
+            let middle = min(x, end - width / 2)
+            guard middle - width / 2 >= taken + gap else { return nil }
+            taken = middle + width / 2
+            return middle
+        }
+    }
+
     public static func clamp(_ w: ClosedRange<Double>, domain: ClosedRange<Double>, minimumSpan: Double) -> ClosedRange<Double> {
         let full = domain.upperBound - domain.lowerBound
         let span = min(max(w.upperBound - w.lowerBound, minimumSpan), full)
@@ -138,7 +155,7 @@ struct EDXSpectrumView: View {
         let end = plot.energyStart + plot.energyStep * Double(plot.data.count)
         return plot.energyStart...max(end, plot.energyStart + plot.energyStep)
     }
-    private var minimumSpan: Double { 2 * plot.energyStep }
+    private var minimumSpan: Double { EDXSpectrumWindow.leastSpan(energyStep: plot.energyStep) }
     private var window: ClosedRange<Double> {
         EDXSpectrumWindow.clamp(state.window ?? EDXRoomFormat.autoWindow(plot: plot, markers: markers), domain: domain, minimumSpan: minimumSpan)
     }
@@ -291,13 +308,14 @@ struct EDXSpectrumView: View {
         let energies = EDXSpectrumWindow.ticks(in: scale.window)
         let energyStep = energies.count > 1 ? energies[1] - energies[0] : scale.window.upperBound - scale.window.lowerBound
         let numbersY = area.maxY + PlotLook.tickLength + PlotLook.rowHeight / 2 + 1
-        for (energy, words) in zip(energies, PlotAxis.words(energies, step: energyStep).labels) {
+        let numbers = PlotAxis.words(energies, step: energyStep).labels.map { context.resolve(number($0)) }
+        // The last number stays on the canvas: "12.25" is wider than twice the margin.
+        let places = EDXSpectrumWindow.numberPlaces(ticks: energies.map(scale.x), widths: numbers.map { $0.measure(in: Self.wordSpace).width }, end: size.width)
+        for (energy, (label, place)) in zip(energies, zip(numbers, places)) {
             let x = scale.x(energy)
             var p = Path(); p.move(to: CGPoint(x: x, y: area.maxY)); p.addLine(to: CGPoint(x: x, y: area.maxY + PlotLook.tickLength))
             context.stroke(p, with: .color(PlotRule.base.color(increasedContrast: increasedContrast)), lineWidth: PlotLook.gridWidth)
-            let label = context.resolve(number(words))
-            // The last number stays on the canvas: "12.25" is wider than twice the margin.
-            context.draw(label, at: CGPoint(x: min(x, size.width - label.measure(in: Self.wordSpace).width / 2), y: numbersY))
+            if let place { context.draw(label, at: CGPoint(x: place, y: numbersY)) }
         }
 
         // With a fit its curves are named at the start of the row and the axis's name makes room for them: it moves aside, then it shortens to

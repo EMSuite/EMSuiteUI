@@ -65,7 +65,7 @@ public nonisolated struct PlotAxis: Equatable, Sendable {
     }
 
     /// A logarithmic axis over whole decades around `values`, its numbers powers of ten: every decade, or every second, third … one where
-    /// they would crowd. Zero and negative values have no place on it and are left out, as is one too small to tell from zero.
+    /// they would crowd. Zero and negative values have no place on it and are left out, as is one too small to tell from zero (`canDraw`).
     public static func log(_ name: String, _ values: [Double], about count: Int = 5) -> PlotAxis {
         let powers = values.filter(sizes.contains).map { log10($0) }
         let low = Int(((powers.min() ?? 0) + 1e-9).rounded(.down))
@@ -76,6 +76,12 @@ public nonisolated struct PlotAxis: Equatable, Sendable {
         let ticks = decades.filter { $0.isMultiple(of: stride) }.map { Tick(pow(10, Double($0)), label: ReadingNumber.powerOfTen($0)) }
         return PlotAxis(name: name, domain: pow(10, Double(low))...pow(10, Double(high)), ticks: ticks, isLog: true)
     }
+
+    /// Whether a sample of `value` has a place on the axis. A chart is given only those that do, or its curve breaks there: a zero, a negative
+    /// value or no number at all has none on a logarithmic scale, and what Charts makes of one is not written down.
+    ///
+    ///     ForEach(samples.filter { axis.canDraw($0.counts) }) { … }
+    public func canDraw(_ value: Double) -> Bool { isLog ? Self.sizes.contains(value) : value.isFinite }
 
     /// How far along the axis `value` stands: 0 at its lower end, 1 at its upper.
     func share(of value: Double) -> Double {
@@ -115,11 +121,18 @@ public nonisolated struct PlotAxis: Equatable, Sendable {
 
     /// The decimals that tell a number from the next one: none for a step of 200, one for 2.5, two for 0.05.
     private static func places(of step: Double) -> Int {
-        (0..<12).first { places in
+        (0..<mostPlaces).first { places in
             let whole = step * pow(10, Double(places))
             return whole > 0.5 && abs(whole - whole.rounded()) < 1e-6 * whole
-        } ?? 12
+        } ?? mostPlaces
     }
+
+    /// Enough for the finest axis there is, `finest` of 0.001 in twenty steps. With fewer, neighbours that differ read alike.
+    private static let mostPlaces = 14
+
+    /// The narrowest range that counts as one, as a share of its size. Two neighbouring single-precision numbers are 6 × 10⁻⁸ apart, so any
+    /// two values a picture can hold stay two; what is nearer is the last bits of a sum, and an axis over those had its numbers twice.
+    private static let finest = 1e-8
 
     /// The sizes a step can be worked out for: a power of ten under 10⁻³⁰⁷ or over 10³⁰⁸ has no `Double` of its own. Data are far inside.
     private static let sizes = 1e-300...1e300
@@ -129,7 +142,7 @@ public nonisolated struct PlotAxis: Equatable, Sendable {
     private static func opened(_ low: Double, _ high: Double) -> (Double, Double) {
         let size = max(abs(low), abs(high))
         guard sizes.contains(size) else { return (0, 1) }
-        guard high - low > max(size * 1e-12, sizes.lowerBound) else { return (low - size / 10, high + size / 10) }
+        guard high - low > max(size * finest, sizes.lowerBound) else { return (low - size / 10, high + size / 10) }
         return (low, high)
     }
 }
