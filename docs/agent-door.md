@@ -172,8 +172,8 @@ The app sets `door.runsAllowed` from its own preference and passes `runs:` and `
 
 ## The door of the iPad app, for tests
 
-A recipe replayed on the Mac and on the iPad has to give the same numbers, so the iPad app has the door too, in debug builds only. Settings
-has no Agents pane there to turn it on (`AgentDoorSettingsSection` is in Mac builds only, so an app with an iPad target puts `#if os(macOS)`
+A recipe replayed on the Mac and on the iPad has to give the same numbers, so an iPad app can have the door too, in debug builds only. This is
+the package's part: no iPad app opens the door yet. Settings has no Agents pane there to turn it on (`AgentDoorSettingsSection` is in Mac builds only, so an app with an iPad target puts `#if os(macOS)`
 around it), and a release build has no listener at all.
 
 A test on the Mac launches the app in the Simulator, which shares the Mac's loopback address, with a key it made for this run:
@@ -183,7 +183,7 @@ key=$(openssl rand -hex 32)
 SIMCTL_CHILD_EMSUITE_DOOR_KEY=$key SIMCTL_CHILD_EMSUITE_DOOR_RUNS=1 xcrun simctl launch <device> <bundle id>
 ```
 
-The app calls this once at launch, after it has registered its tools and before its first window appears:
+For this an app calls the door once at launch, after it has registered its tools and before its first window appears:
 
 ```swift
 #if DEBUG && os(iOS)
@@ -191,7 +191,7 @@ door.openForTest()
 #endif
 ```
 
-- The iPad apps have ports of their own, beside the Mac apps' 47811 and 47812: 47821 for 4DSTEM Studio and 47822 for Electron Microscopy
+- Ports are set aside for the iPad apps, beside the Mac apps' 47811 and 47812: 47821 for 4DSTEM Studio and 47822 for Electron Microscopy
   Studio (`preferredPort`). `EMSUITE_DOOR_PORT` gives another, for two simulators at once.
 - `EMSUITE_DOOR_RUNS=1` lets tools that act run; without it they are refused. The app's own preferences have no say in either.
 - The key is not kept, and the door never moves to another port: when its port is taken it stays shut. The app's log says why.
