@@ -82,4 +82,38 @@ nonisolated final class TouchZoomPanTests: XCTestCase {
         XCTAssertFalse(session.takesDrag(from: start), "the finger that stays down does not make the picture jump")
         XCTAssertTrue(session.takesDrag(from: CGPoint(x: 60, y: 50)), "the next drag is taken")
     }
+
+    /// Fingers that lift for a moment end one recogniser, which begins again from nothing while the other counts on.
+    @MainActor func testARecogniserThatBeginsAgainDoesNotMakeThePictureJump() {
+        for again in [TouchZoomSession.Part.pinch, .pan] {
+            let model = zoomed(), session = TouchZoomSession(), middle = CGPoint(x: 160, y: 60)
+            session.begin(.pinch, at: CGPoint(x: 120, y: 90), model: model, box: box)
+            session.begin(.pan, at: CGPoint(x: 120, y: 90), model: model, box: box)
+            session.change(magnification: 2, translation: CGSize(width: 40, height: -30), model: model, box: box)
+            let shown = model.state, held = imagePoint(at: middle, shown)
+
+            session.end(again, model: model, box: box)
+            session.begin(again, at: middle, model: model, box: box)
+            if again == .pinch {
+                session.change(magnification: 1, model: model, box: box)
+            } else {
+                session.change(translation: .zero, model: model, box: box)
+            }
+            XCTAssertEqual(model.state.effectiveZoom, shown.effectiveZoom, accuracy: 1e-9)
+            XCTAssertEqual(model.state.effectiveOffset.width, shown.effectiveOffset.width, accuracy: 1e-9)
+            XCTAssertEqual(model.state.effectiveOffset.height, shown.effectiveOffset.height, accuracy: 1e-9)
+
+            // Both go on: the zoom by half again, the fingers 10 pt to the right. The other part still counts from its own beginning.
+            session.change(magnification: again == .pinch ? 1.5 : 3,
+                           translation: again == .pan ? CGSize(width: 10, height: 0) : CGSize(width: 50, height: -30), model: model, box: box)
+            XCTAssertEqual(model.state.effectiveZoom, shown.effectiveZoom * 1.5, accuracy: 1e-9)
+            assertSame(imagePoint(at: CGPoint(x: 170, y: 60), model.state), held)
+        }
+    }
+
+    func testOnlyASidewaysMoveTakesAHandle() {
+        XCTAssertTrue(SidewaysMove.isSideways(CGSize(width: -9, height: 4)))
+        XCTAssertFalse(SidewaysMove.isSideways(CGSize(width: 4, height: -9)))
+        XCTAssertFalse(SidewaysMove.isSideways(.zero))
+    }
 }
