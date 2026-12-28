@@ -57,7 +57,7 @@ nonisolated final class MetalEngineDisplayTests: XCTestCase {
                 var display = SIMD4<Float>(0, 1, 1, 0)
                 encoder.setFragmentBytes(&display, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
                 Self.bind(DisplayImage(buffer: data, width: 2, height: 1, encoding: .normalizedFloat, low: 0, span: 1), encoder,
-                          transfer: SIMD4<Float>(0, 0, 1, kind.noDataGray))
+                          transfer: MetalImageView.Coordinator.transferParameters(.linear, scale: .normalized, colormap: kind))
                 encoder.setFragmentTexture(lut, index: 1)
             }
             let none = kind.noDataRGB * 255
@@ -207,8 +207,8 @@ nonisolated final class MetalEngineDisplayTests: XCTestCase {
             return try draw(DisplayImage(buffer: float, width: values.count, height: 1, encoding: .normalizedFloat, low: 0, span: 1),
                             transfer: SIMD4<Float>(0, 0, 1, 0))
         }
-        let log = MetalImageView.Coordinator.transferParameters(.log, scale: .raw(range: 0...99))
-        XCTAssertEqual(log, SIMD4<Float>(1, 0, 99, 0))
+        let log = MetalImageView.Coordinator.transferParameters(.log, scale: .raw(range: 0...99), colormap: .gray)
+        XCTAssertEqual(log, SIMD4<Float>(1, 0, 99, 0.32))
         let bytes = try XCTUnwrap(engine.device.makeDisplayImage(raw: [0, 9, 99], width: 3, height: 1, range: 0...99))
         XCTAssertEqual(bytes.encoding, .uint8)
         let want = try reference([0, 0.5, 1])
@@ -229,10 +229,21 @@ nonisolated final class MetalEngineDisplayTests: XCTestCase {
     /// The log transfer needs a finite raw range; normalised pixels and a range of none draw linear.
     func testTheLogTransferAppliesToRawPixelsWithARangeOnly() {
         typealias C = MetalImageView.Coordinator
-        XCTAssertEqual(C.transferParameters(.linear, scale: .raw(range: 0...99)), SIMD4<Float>(0, 0, 1, 0))
-        XCTAssertEqual(C.transferParameters(.log, scale: .normalized), SIMD4<Float>(0, 0, 1, 0))
-        XCTAssertEqual(C.transferParameters(.log, scale: .raw(range: nil)), SIMD4<Float>(0, 0, 1, 0))
-        XCTAssertEqual(C.transferParameters(.log, scale: .raw(range: -2...6)), SIMD4<Float>(1, -2, 8, 0))
+        XCTAssertEqual(C.transferParameters(.linear, scale: .raw(range: 0...99), colormap: .gray), SIMD4<Float>(0, 0, 1, 0.32))
+        XCTAssertEqual(C.transferParameters(.log, scale: .normalized, colormap: .gray), SIMD4<Float>(0, 0, 1, 0.32))
+        XCTAssertEqual(C.transferParameters(.log, scale: .raw(range: nil), colormap: .gray), SIMD4<Float>(0, 0, 1, 0.32))
+        XCTAssertEqual(C.transferParameters(.log, scale: .raw(range: -2...6), colormap: .gray), SIMD4<Float>(1, -2, 8, 0.32))
+    }
+
+    /// The last number is the map's gray for a point without data, linear or logarithmic: left at 0 the shader draws every map's dark one, and on
+    /// Cividis the picture would differ from the colour bar's key.
+    func testThePictureTakesItsMapsNoDataGray() {
+        for kind in ColormapKind.allCases {
+            for transfer in [MetalImageView.DisplayTransfer.linear, .log] {
+                let parameters = MetalImageView.Coordinator.transferParameters(transfer, scale: .raw(range: 0...99), colormap: kind)
+                XCTAssertEqual(parameters.w, kind == .cividis ? 0.78 : 0.32, "\(kind)")
+            }
+        }
     }
 
     func testTheRGBAPipelineDrawsItsTextureUnchanged() throws {
