@@ -11,17 +11,21 @@ nonisolated final class PadFrameStateTests: XCTestCase {
     private let map = PadPicture(id: "map", name: "Map", size: CGSize(width: 75, height: 55))
     private let pattern = PadPicture(id: "pattern", name: "Pattern", size: CGSize(width: 60, height: 60))
 
+    private func step(_ window: CGSize, results: Bool = true) -> PadSituation { PadSituation(window: window, hasResults: results) }
+
     // MARK: Settings
 
     @MainActor func testTheSettingsButtonAlwaysChangesWhatIsOnScreen() {
         for window in [high, low, upright] {
             for tray in [false, true] {
-                let state = PadFrameState()
-                state.setTray(open: tray)
-                for _ in 0..<4 {
-                    let before = state.showsSettings(in: window)
-                    state.pressSettings(in: window)
-                    XCTAssertEqual(state.showsSettings(in: window), !before, "\(window), tray \(tray)")
+                for results in [false, true] {
+                    let state = PadFrameState(), here = step(window, results: results)
+                    state.setTray(open: tray, in: here)
+                    for _ in 0..<4 {
+                        let before = state.showsSettings(in: here)
+                        state.pressSettings(in: here)
+                        XCTAssertEqual(state.showsSettings(in: here), !before, "\(here), tray \(tray)")
+                    }
                 }
             }
         }
@@ -29,52 +33,73 @@ nonisolated final class PadFrameStateTests: XCTestCase {
 
     @MainActor func testInALowWindowSettingsCloseTheTrayAndTheTrayHidesSettings() {
         let state = PadFrameState()
-        state.toggleTray()
-        XCTAssertFalse(state.showsSettings(in: low))
-        state.pressSettings(in: low)
-        XCTAssertFalse(state.isTrayOpen)
-        XCTAssertTrue(state.showsSettings(in: low))
-        // In a high window both have room.
-        state.toggleTray()
-        XCTAssertTrue(state.showsSettings(in: high))
+        state.toggleTray(in: step(low))
+        XCTAssertFalse(state.showsSettings(in: step(low)))
+        state.pressSettings(in: step(low))
+        XCTAssertFalse(state.showsTray(in: step(low)))
+        XCTAssertTrue(state.showsSettings(in: step(low)))
+        // In a high window both have room, and the button closes only the panel.
+        state.toggleTray(in: step(high))
+        XCTAssertTrue(state.showsSettings(in: step(high)))
+        state.pressSettings(in: step(high))
+        XCTAssertTrue(state.showsTray(in: step(high)))
     }
 
     @MainActor func testSettingsHeldUprightAreTheTraysSecondTab() {
-        let state = PadFrameState()
-        XCTAssertFalse(state.showsSettings(in: upright))
-        state.pressSettings(in: upright)
-        XCTAssertTrue(state.isTrayOpen)
-        XCTAssertEqual(state.trayTab, .settings)
-        state.showTray(.results)
-        state.pressSettings(in: upright)
-        XCTAssertEqual(state.trayTab, .settings, "from the results the button goes to the settings, it does not close the tray")
-        state.toggleTray()
-        state.toggleTray()
-        XCTAssertEqual(state.trayTab, .results, "the line opens the results it speaks of")
+        let state = PadFrameState(), here = step(upright)
+        XCTAssertFalse(state.showsSettings(in: here))
+        state.pressSettings(in: here)
+        XCTAssertTrue(state.showsTray(in: here))
+        XCTAssertEqual(state.tab(in: here), .settings)
+        state.show(.results)
+        state.pressSettings(in: here)
+        XCTAssertEqual(state.tab(in: here), .settings, "from the results the button goes to the settings, it does not close the tray")
+        state.toggleTray(in: here)
+        state.toggleTray(in: here)
+        XCTAssertEqual(state.tab(in: here), .results, "the line opens the results it speaks of")
     }
 
     @MainActor func testTurningTheIPadKeepsTheSettingsInView() {
         let state = PadFrameState()
-        state.pressSettings(in: high)
-        XCTAssertFalse(state.showsSettings(in: high))
+        state.pressSettings(in: step(high))
+        XCTAssertFalse(state.showsSettings(in: step(high)))
         state.windowChanged(from: high, to: upright)
-        state.pressSettings(in: upright)
+        state.pressSettings(in: step(upright))
         state.windowChanged(from: upright, to: low)
-        XCTAssertTrue(state.showsSettings(in: low))
-        XCTAssertFalse(state.isTrayOpen)
+        XCTAssertTrue(state.showsSettings(in: step(low)))
+        XCTAssertFalse(state.showsTray(in: step(low)))
         // The other way the picture is not covered unasked.
         state.windowChanged(from: low, to: upright)
-        XCTAssertFalse(state.isTrayOpen)
+        XCTAssertFalse(state.showsTray(in: step(upright)))
     }
 
     @MainActor func testOpenResultsStayOpenWhenTheIPadTurns() {
         let state = PadFrameState()
-        state.toggleTray()
+        state.toggleTray(in: step(upright))
         state.windowChanged(from: upright, to: high)
-        XCTAssertTrue(state.isTrayOpen)
+        XCTAssertTrue(state.showsTray(in: step(high)))
         state.windowChanged(from: high, to: upright)
-        XCTAssertTrue(state.isTrayOpen)
-        XCTAssertEqual(state.trayTab, .results)
+        XCTAssertTrue(state.showsTray(in: step(upright)))
+        XCTAssertEqual(state.tab(in: step(upright)), .results)
+    }
+
+    // MARK: A step without results
+
+    @MainActor func testAStepWithoutResultsHasNoTrayBesideAPanelAndOnlySettingsWithoutOne() {
+        let state = PadFrameState()
+        state.toggleTray(in: step(high, results: false))
+        XCTAssertFalse(state.showsTray(in: step(high, results: false)))
+        XCTAssertFalse(state.showsTray(in: step(high)), "a press that did nothing leaves nothing behind")
+        state.toggleTray(in: step(upright, results: false))
+        XCTAssertEqual(state.tab(in: step(upright, results: false)), .settings)
+        XCTAssertTrue(state.showsSettings(in: step(upright, results: false)))
+    }
+
+    @MainActor func testTheTrayComesBackWithTheNextStepsResults() {
+        let state = PadFrameState()
+        state.toggleTray(in: step(high))
+        XCTAssertFalse(state.showsTray(in: step(high, results: false)))
+        XCTAssertTrue(state.showsTray(in: step(high)))
     }
 
     // MARK: Pictures

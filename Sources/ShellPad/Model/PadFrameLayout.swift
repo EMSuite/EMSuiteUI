@@ -86,7 +86,7 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         public var isTrayOpen = false
         /// Whether the tray shows the settings (only where they have no panel).
         public var trayShowsSettings = false
-        /// Whether the person wants the settings panel, where there is one.
+        /// Whether the settings are shown in their panel, where the window has one (`PadFrameState.showsSettings(in:)`).
         public var isSettingsPanelOpen = true
         /// The bottom line as it is drawn; it grows with the text size.
         public var lineHeight = PadMetrics.lineHeight

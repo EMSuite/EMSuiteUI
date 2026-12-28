@@ -15,14 +15,29 @@ public nonisolated enum PadTrayTab: String, CaseIterable, Identifiable, Sendable
     public var title: String { self == .results ? "Results" : "Settings" }
 }
 
+/// What a press on the line or on Settings depends on: the window, and whether the step has results to show in the tray.
+public nonisolated struct PadSituation: Equatable, Sendable {
+    public var window: CGSize
+    public var hasResults: Bool
+
+    public init(window: CGSize, hasResults: Bool) {
+        self.window = window
+        self.hasResults = hasResults
+    }
+
+    var placement: PadSettingsPlacement { PadSettingsPlacement(window: window) }
+    /// Without results the tray has only the settings to show, and nothing where those have a panel.
+    public var canOpenTray: Bool { hasResults || placement == .tray }
+}
+
 /// One window's frame. The window owns it as `@State`.
 @MainActor
 @Observable
 public final class PadFrameState {
-    public private(set) var isTrayOpen = false
-    public private(set) var trayTab = PadTrayTab.results
-    /// Whether the person wants the settings panel, where the window has one.
-    public private(set) var isSettingsPanelOpen = true
+    /// What the person wants; what is on screen depends on the step and the window too (`showsTray(in:)`, `showsSettings(in:)`).
+    private var isTrayOpen = false
+    private var trayTab = PadTrayTab.results
+    private var isSettingsPanelOpen = true
     public var isLibraryOpen = false
     /// The picture last touched, which the zoom buttons act on.
     private var touchedPicture: String?
@@ -33,49 +48,69 @@ public final class PadFrameState {
 
     // MARK: The tray
 
-    /// A press on the bottom line or its chevron.
-    public func toggleTray() { setTray(open: !isTrayOpen) }
+    /// Whether the tray is open on screen. A step without results shows only its line, and the next step has its tray again.
+    public func showsTray(in situation: PadSituation) -> Bool { isTrayOpen && situation.canOpenTray }
 
-    /// Closing it goes back to the results: the line then opens what it speaks of.
-    public func setTray(open: Bool) {
-        if isTrayOpen != open { isTrayOpen = open }
-        if !open, trayTab != .results { trayTab = .results }
+    /// The side of the tray on screen.
+    public func tab(in situation: PadSituation) -> PadTrayTab {
+        guard situation.placement == .tray else { return .results }
+        return situation.hasResults ? trayTab : .settings
     }
 
-    public func showTray(_ tab: PadTrayTab) {
-        trayTab = tab
-        isTrayOpen = true
+    /// A press on the bottom line, or a drag on it that ended here.
+    public func setTray(open: Bool, in situation: PadSituation) {
+        if open {
+            guard situation.canOpenTray else { return }
+            show(situation.hasResults ? .results : .settings)
+        } else {
+            closeTray()
+        }
+    }
+
+    public func toggleTray(in situation: PadSituation) { setTray(open: !showsTray(in: situation), in: situation) }
+
+    /// Opens the tray on one of its sides.
+    public func show(_ tab: PadTrayTab) {
+        if trayTab != tab { trayTab = tab }
+        if !isTrayOpen { isTrayOpen = true }
+    }
+
+    /// Closing goes back to the results: the line then opens what it speaks of.
+    private func closeTray() {
+        if isTrayOpen { isTrayOpen = false }
+        if trayTab != .results { trayTab = .results }
     }
 
     // MARK: The settings
 
     /// Whether the step's settings are on screen: the button in the top row is lit then.
-    public func showsSettings(in window: CGSize) -> Bool {
-        switch PadSettingsPlacement(window: window) {
-        case .panel: PadFrameLayout.isSettingsPanelShown(window: window, isWanted: isSettingsPanelOpen, isTrayOpen: isTrayOpen)
-        case .tray: isTrayOpen && trayTab == .settings
+    public func showsSettings(in situation: PadSituation) -> Bool {
+        let isTrayShown = showsTray(in: situation)
+        return switch situation.placement {
+        case .panel: PadFrameLayout.isSettingsPanelShown(window: situation.window, isWanted: isSettingsPanelOpen, isTrayOpen: isTrayShown)
+        case .tray: isTrayShown && tab(in: situation) == .settings
         }
     }
 
     /// A press on the Settings button: it always changes what is on screen. A panel that made room for the tray comes back, and the
     /// tray closes.
-    public func pressSettings(in window: CGSize) {
-        let isShown = showsSettings(in: window)
-        switch PadSettingsPlacement(window: window) {
+    public func pressSettings(in situation: PadSituation) {
+        let isShown = showsSettings(in: situation)
+        switch situation.placement {
         case .panel:
             isSettingsPanelOpen = !isShown
-            if !isShown, isTrayOpen, window.height < PadMetrics.panelBesideTrayLeastHeight { setTray(open: false) }
+            if !isShown, !showsSettings(in: situation) { closeTray() }
         case .tray:
-            if isShown { setTray(open: false) } else { showTray(.settings) }
+            if isShown { closeTray() } else { show(.settings) }
         }
     }
 
     /// The window turned or was resized. Settings open in the tray move to the panel; a panel does not open the tray by itself, which
     /// would cover the picture unasked.
     public func windowChanged(from old: CGSize, to new: CGSize) {
-        guard PadSettingsPlacement(window: old) == .tray, PadSettingsPlacement(window: new) == .panel, trayTab == .settings else { return }
-        if isTrayOpen { isSettingsPanelOpen = true }
-        setTray(open: false)
+        guard PadSettingsPlacement(window: old) == .tray, PadSettingsPlacement(window: new) == .panel, isTrayOpen, trayTab == .settings else { return }
+        isSettingsPanelOpen = true
+        closeTray()
     }
 
     // MARK: The pictures
