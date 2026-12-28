@@ -20,8 +20,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   under the pane's top centre, when its pane changes size, within the limits of zoom and pan.
 - File names (`ShellControls`, unreleased): `FileNameText` breaks a name at its own signs ("_", "-", "/", before the extension), not in its
   extension. A part without a sign breaks inside only when it is longer than 32 characters.
-- Words for units and code names (`ShellControls`, unreleased; no room uses them yet): `UnitWords` gives a stored unit its label, its name and what
-  VoiceOver says ("detector_px" is "detector px", "nm^-1" is "nm⁻¹"); `CodeNames` turns a stored key into a row title; `CodeNameCheck` finds code
+- Words for units and code names (`ShellControls`, unreleased; the shared rooms do not use them yet): `UnitWords` gives a stored unit its label, its name and what
+  VoiceOver says ("detector_px" is "detector px", "nm^-1" is "nm⁻¹"); `UnitReading` writes a number with its unit, a length in the unit that suits its size ("2.57 nm" for 0.00257 µm); `CodeNames` turns a stored key into a row title; `CodeNameCheck` finds code
   names, workshop terms, program numbers and foreign decimal marks in a text, for tests and UI journeys. Stored names and files do not change.
 - Picture tools (`ShellControls`, opt-in per pane; 4DSTEM Studio uses none): `pictureTools(_:selection:)` puts the app's tools beside the
   picture as a strip of icons with words, targets of at least 44 pt, one in hand; `pictureZoomControl(_:)` puts Zoom Out, Fit and Zoom In
