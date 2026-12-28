@@ -97,6 +97,7 @@ public nonisolated enum LibraryGrouping {
         /// Read with a lead, perhaps with several; no measurement of its own.
         var used = Set<Int>()
         var picks: [(index: Int, pick: LibraryPick)] = []
+        var gaps: [Key: Int] = [:]
 
         let index = Dictionary(grouping: files, by: { Key(folder: $0.folder, stem: $0.stem) })
         for set in sets {
@@ -152,17 +153,31 @@ public nonisolated enum LibraryGrouping {
         }
         return picks.sorted { $0.index < $1.index }.map(\.pick)
 
-        /// run2.mib, for a run3.mib whose run.hdr is here: the first number its save lacks.
+        /// run2.mib, for a run3.mib whose run.hdr is in the folder with it: the first number its save lacks. Nil where that would not help.
         func before(_ file: File) -> String? {
-            guard let set = sets.first(where: { $0.numbered == file.ext && $0.numbering != .underscoreDigit }), let stem = file.stem.withoutNumber,
-                  index[Key(folder: file.folder, stem: file.stem)]?.contains(where: { set.isHeader($0.ext) }) != true,
-                  index[Key(folder: file.folder, stem: stem)]?.contains(where: { set.isHeader($0.ext) }) == true else { return nil }
+            guard inFolder, let set = sets.first(where: { $0.numbered == file.ext && $0.numbering != .underscoreDigit }), let stem = file.stem.withoutNumber
+            else { return nil }
+            let key = Key(folder: file.folder, stem: stem)
+            let gap = gaps[key] ?? firstGap(key, set)
+            gaps[key] = gap
+            guard gap > 0, gap < Int(file.stem.dropFirst(stem.count)) ?? 0, !has(set, header: file.stem, in: file.folder) else { return nil }
+            return "\(file.name.prefix(stem.count))\(gap)\(file.name.suffix(file.ext.count + 1))"
+        }
+
+        /// The first number that is not there; 0 where the save has no header, or that is run.mib's alone, or a number before is a scan of its own.
+        func firstGap(_ key: Key, _ set: LibraryFileSet) -> Int {
+            guard has(set, header: key.stem, in: key.folder) else { return 0 }
+            func isThere(_ stem: String) -> Bool { index[Key(folder: key.folder, stem: stem)]?.contains { $0.ext == set.numbered } == true }
             var number = 1
-            while index[Key(folder: file.folder, stem: "\(stem)\(number)")]?.contains(where: { $0.ext == file.ext }) == true { number += 1 }
-            // The header may be run.mib's alone; or all numbers are there, one with a header of its own: then it is not known what is missing.
-            let isPair = index[Key(folder: file.folder, stem: stem)]?.contains(where: { $0.ext == file.ext }) == true
-            guard number < Int(file.stem.dropFirst(stem.count)) ?? 0, number > 1 || !isPair else { return nil }
-            return "\(file.name.prefix(stem.count))\(number)\(file.name.suffix(file.ext.count + 1))"
+            while isThere("\(key.stem)\(number)") {
+                if has(set, header: "\(key.stem)\(number)", in: key.folder) { return 0 }
+                number += 1
+            }
+            return number == 1 && isThere(key.stem) ? 0 : number
+        }
+
+        func has(_ set: LibraryFileSet, header stem: String, in folder: String) -> Bool {
+            index[Key(folder: folder, stem: stem)]?.contains { set.isHeader($0.ext) } == true
         }
 
         func add(_ set: LibraryFileSet, _ own: [File], with shared: [File] = []) {

@@ -95,6 +95,14 @@ import Testing
         #expect(lacks(["RUN.HDR", "RUN12.MIB"]) == ["RUN1.MIB"])
         #expect(lacks(["run.hdr", "run1.mib", "run1.hdr", "run2.mib"]) == ["its .hdr file"])
         #expect(lacks(["run1.mib", "run3.mib"]) == ["its .hdr file"])
+        #expect(lacks(["run.hdr", "run1.mib", "run1.hdr", "run3.mib"]) == ["its .hdr file"], "run2.mib would not help: run1.mib is a scan of its own")
+        #expect(lacks(["run.hdr", "run.mib", "run2.mib"]) == ["its .hdr file"], "the header may be run.mib's alone")
+    }
+
+    /// Picked with its header on an iPad, whose folder is not seen: which numbers are there is not known.
+    @Test func noNumberIsNamedWithoutTheFolder() {
+        let urls = ["run.hdr", "run3.mib"].map { URL(fileURLWithPath: "/lab/" + $0) }
+        #expect(LibraryGrouping.picks(from: urls, sets: LibraryFileSet.fourDSTEMStudio).last?.missing == ["its .hdr file"])
     }
 
     @Test func aFileOfAFixedNameBelongsToTheScanBesideIt() {
