@@ -44,6 +44,10 @@ nonisolated final class UnitWordsTests: XCTestCase {
         XCTAssertEqual(UnitWords("1/nm²").spoken, "inverse square nanometres")
         XCTAssertEqual(UnitWords("px²").spoken, "square pixels")
         XCTAssertEqual(UnitReading(1, unit: "nm", locale: en).spoken, "1 nanometre")
+        XCTAssertEqual(UnitReading(0.9996, unit: "nm/px", digits: 3, locale: en).spoken, "1 nanometre per pixel")
+        XCTAssertEqual(UnitReading(1, unit: "1/Å/px", locale: en).spoken, "1 inverse ångström per pixel")
+        XCTAssertEqual(UnitReading(1, unit: "detector_px_scan_px", locale: en).spoken, "1 detector pixel times scan pixel")
+        XCTAssertEqual(UnitReading(1, unit: "counts", locale: en).spoken, "1 counts", "a file's own word stays")
         XCTAssertEqual(UnitReading(2.5, unit: "px", locale: de).spoken, "2,5 pixels")
         XCTAssertEqual(UnitReading(0.88, unit: "dimensionless", locale: en).spoken, "0.88")
     }
@@ -70,7 +74,7 @@ nonisolated final class UnitWordsTests: XCTestCase {
     /// The walk of 28 December: particles of a few nm stood as 0.00257 µm.
     func testALengthStandsInTheUnitThatSuitsIt() {
         for (value, unit, text) in [(0.00257, "µm", "2.57 nm"), (1500, "nm", "1.5 µm"), (999.96, "nm", "1 µm"), (999.4, "nm", "999 nm"), (0.135, "nm", "0.135 nm"),
-                                    (2.5e-9, "m", "2.5 nm"), (3.2e6, "um", "3200 mm"), (-0.004, "um", "\u{2212}4 nm"),
+                                    (2.5e-9, "m", "2.5 nm"), (3.2e6, "um", "3200 mm"), (-0.004, "um", "\u{2212}4 nm"), (-1500, "nm", "\u{2212}1.5 µm"),
                                     (5.653, "Å", "5.65 Å"), (0.25, "1/nm", "0.25 nm⁻¹"), (1200, "px", "1200 px"), (0, "µm", "0 µm")] {
             XCTAssertEqual(UnitReading(length: value, unit: unit, locale: en).text, text, "\(value) \(unit)")
         }

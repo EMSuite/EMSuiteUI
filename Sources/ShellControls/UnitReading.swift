@@ -22,8 +22,13 @@ public nonisolated struct UnitReading: Equatable, Sendable {
     private init(number: String, words: UnitWords) {
         self.number = number
         unit = words.label
-        let one = number == "1" && words.spoken != words.label && words.spoken.hasSuffix("s")
-        spoken = number == "—" ? "no value" : words.label.isEmpty ? number : number + " " + (one ? String(words.spoken.dropLast()) : words.spoken)
+        let said = number == "1" && words.spoken != words.label ? Self.singular(words.spoken) : words.spoken
+        spoken = number == "—" ? "no value" : words.label.isEmpty ? number : number + " " + said
+    }
+
+    /// "inverse ångström per pixel" of "inverse ångströms per pixel", "detector pixel times scan pixel" of "detector pixels times scan pixels".
+    private static func singular(_ spoken: String) -> String {
+        spoken.split(separator: " ").map { $0.hasSuffix("s") && $0 != "times" ? $0.dropLast() : $0 }.joined(separator: " ")
     }
 
     /// A value in the unit it is stored in; a value that is no number is "—" without a unit.
@@ -43,15 +48,16 @@ public nonisolated enum LengthSteps: Sendable {
     /// A size or a distance: nm, µm or mm with a number from 1 to below 1000, as the scale bar. Below 1 nm it stays in nm; Å and pm stay.
     case size
     /// A length per pixel: pm, nm, µm or mm with a number from 0.1 to below 100, also from Å (Electron Microscopy Studio issue 1314).
+    /// It takes the length alone ("nm"); a room writes the "/px" itself, because "nm/px" is no length and keeps its unit.
     case pixelSize
 
-    /// The unit `value` reads best in, and what to multiply the stored numbers with. The number is rounded first, so 999.96 nm is 1 µm. A table asks
-    /// once, with its largest value, and shows every row in that unit. nil for a zero, no number, or a unit that takes no part.
+    /// The unit `value` reads best in, and what to multiply the stored numbers with. The number is rounded first, so 999.96 nm is 1 µm;
+    /// an exact half in the last digit may round down in the new unit (999,500 nm is 0.999 mm). A table asks once, with its largest
+    /// value, and shows every row in that unit. nil for a zero, no number, or a unit that takes no part.
     public func step(for value: Double, unit: String?, digits: Int = 3) -> (unit: String, factor: Double)? {
         guard value.isFinite, value != 0, let unit, let stored = UnitWords.length(unit)?.label, takes(stored),
               let nanometres = LengthUnit.nanometres(per: unit) else { return nil }
         let below = self == .size ? 1000.0 : 100
-        // Dividing by a power of ten rounds once; multiplying with 1e-3 would not.
         let steps: [(unit: String, perNanometre: Double, nanometres: Double)] =
             (self == .size ? [] : [("pm", 1e3, 1)]) + [("nm", 1, 1), ("µm", 1, 1e3), ("mm", 1, 1e6)]
         let fitting = steps.first { step in
