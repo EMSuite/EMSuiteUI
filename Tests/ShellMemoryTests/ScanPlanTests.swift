@@ -64,11 +64,15 @@ func scan(_ positions: Int, _ detector: Int) -> ScanDemand {
         }
         for _ in 0..<2 {
             let tiles = try ledger.claimTiles(of: scan, rows: rows)
-            await Task.yield()
-            iPad.take(scan.tileBytes(rows: rows))
+            let tile = scan.tileBytes(rows: rows) / scan.tilesAtOnce
+            for _ in 0..<scan.tilesAtOnce { iPad.take(tile) }
+            for _ in 0..<4 {   // one tile goes, the next comes
+                iPad.giveBack(tile)
+                await Task.yield()
+                iPad.take(tile)
+            }
+            iPad.giveBack(tile * scan.tilesAtOnce)
             tiles.end()
-            await Task.yield()
-            iPad.giveBack(scan.tileBytes(rows: rows))
         }
     }
 
@@ -130,6 +134,7 @@ func scan(_ positions: Int, _ detector: Int) -> ScanDemand {
         #expect(mac.plan(large, keeping: .asked, gpuLimit: 48 * gib) == .kept(tileRows: 21, tight: false))
         #expect(MemoryBudget.mac(memory: UInt64(48 * gib)).plan(large, keeping: .asked) == .kept(tileRows: 16, tight: true))
         #expect(mac.plan(large, keeping: .never) == .streamed(tileRows: 21, why: nil))
+        #expect(mac.plan(large, keeping: .asked, gpuTileLimit: gib) == .kept(tileRows: 8, tight: false))
         guard case .streamed(_, .some) = mac.plan(large, keeping: .asked, gpuLimit: 30 * gib) else { Issue.record("above the GPU's limit"); return }
         guard case .streamed(1, _) = MemoryBudget.mac(memory: UInt64(8 * gib)).plan(scan(512, 2048)) else { Issue.record("a Mac refuses no scan"); return }
     }
@@ -146,9 +151,13 @@ func scan(_ positions: Int, _ detector: Int) -> ScanDemand {
         for keeping in [ScanKeeping.byDefault, .asked] {
             #expect(why(iPad.plan(scan(256, 256), keeping: keeping)) == "Read from the file as needed: 8 GB is more than the 3 GB this iPad can keep.")
         }
-        #expect(why(iPad.plan(scan(128, 256), keeping: .asked, beside: 5 * gib / 2)) == "Read from the file as needed: 2 GB is more than the 512 MB this iPad can keep.")
+        #expect(why(iPad.plan(scan(128, 256), keeping: .asked, beside: 5 * gib / 2)) == "Read from the file as needed: it takes 2 GB. "
+            + "This iPad keeps up to 3 GB of scans in memory, and other scans take 2.5 GB. Close one to keep this one.")
+        let busy = MemoryBudget.iPad(capacity: 6 * gib, free: 3 * gib, largestMapping: 8 * gib)
+        #expect(why(busy.plan(scan(256, 256), keeping: .asked)) == "Read from the file as needed: 8 GB is more than the 3 GB this iPad can keep.",
+                "closing files would not help, so not now")
         #expect(why(MemoryBudget.mac(memory: UInt64(64 * gib)).plan(scan(256, 256), beside: 16 * gib)) == "Read from the file as needed: it takes 8 GB. "
-            + "By default this Mac keeps 16 GB of scans in memory, and other scans take 16 GB of it. Turn on Keep in memory to hold it anyway.")
+            + "By default this Mac keeps 16 GB of scans in memory, and other scans take 16 GB. Turn on Keep in memory to hold it anyway.")
     }
 
     @Test func aFullIPadAsksToCloseFiles() {
@@ -157,6 +166,33 @@ func scan(_ positions: Int, _ detector: Int) -> ScanDemand {
         guard case .refused(let refusal) = full.plan(large) else { Issue.record("three rows of 1 GB do not fit into 1.25 GB"); return }
         #expect(refusal.message(in: english) == "scan.dm4 needs about 3 GB of memory, and this iPad has 1.2 GB for it. "
             + "If other files are open, close them. Otherwise open a copy with a binned or cropped detector.")
+    }
+
+    /// Two passes of three tiles each are down to one tile for a moment: that space stays theirs.
+    @Test func aPassKeepsThePlaceOfATileItFrees() throws {
+        let iPad = PretendIPad(capacity: 6 * gib, app: 200 << 20)
+        let ledger = iPad.ledger
+        let one = scan(256, 256)
+        let passes = try (0..<2).map { _ in try ledger.claimTiles(of: one, rows: 4) }
+        iPad.take(2 * one.tileBytes(rows: 1))
+        var others: [MemoryClaim] = []
+        for use in [MemoryUse.kept, .working] {
+            let bytes = ledger.budget.limit(for: use)
+            others.append(try ledger.claim(bytes, for: use, name: "a", instead: "Bin"))
+            iPad.take(bytes)
+            others.last?.end()
+        }
+        iPad.take(2 * one.tileBytes(rows: 4) - 2 * one.tileBytes(rows: 1))
+        #expect(iPad.peak <= iPad.capacity - iPad.capacity / 8)
+        withExtendedLifetime(passes) {}
+    }
+
+    @Test func aScanTooLargeForAnyIPadDoesNotAskToCloseFiles() {
+        guard case .refused(let refusal) = MemoryBudget.iPad(capacity: gib, free: gib / 2, largestMapping: gib).plan(scan(256, 1024)) else {
+            Issue.record("three rows of 1 GB do not fit into 1 GB")
+            return
+        }
+        #expect(refusal.message(in: english).hasSuffix("Open a copy with a binned or cropped detector, or use a Mac with 8 GB."))
     }
 
     @Test func scansReadFromTheFileTakeNothingWhileTheyRest() throws {

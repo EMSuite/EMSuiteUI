@@ -30,17 +30,20 @@ public final class MemoryLedger: Sendable {
         try promise(bytes) { $0.refusal(of: name, taking: bytes, for: use, beside: held, instead: instead) }
     }
 
-    /// Promises the tiles for one pass over `scan`. Claim them when the pass starts, not when the scan is opened, and call `end` once
-    /// they are written.
+    /// Promises the tiles for one pass over `scan`. Claim them when the pass starts, not when the scan is opened, and hold the claim until
+    /// the pass is over, without calling `filled`: a pass frees one tile before it takes the next, and nobody else may take that space.
+    /// While it runs its tiles count twice, as promised and as taken, which can only refuse more.
     public func claimTiles(of scan: ScanDemand, rows: Int) throws(MemoryRefusal) -> MemoryClaim {
         let bytes = scan.tileBytes(rows: rows)
         return try promise(bytes) { $0.refusal(ofTiles: bytes, for: scan) }
     }
 
     /// Plans `scan` and, if it is to be kept, promises its memory in the same step: call `filled` on the claim as the scan is read. The
-    /// claim of a streamed scan is empty; each pass claims its tiles (`claimTiles`). A refused plan is thrown.
+    /// claim of a streamed scan is empty; each pass claims its tiles (`claimTiles`), and so does whoever fills a kept scan in large
+    /// pieces. A refused plan is thrown.
     public func open(_ scan: ScanDemand, keeping: ScanKeeping = .byDefault, beside held: Int = 0, gpuLimit: Int = .max,
                      gpuTileLimit: Int = .max) throws(MemoryRefusal) -> (plan: ScanPlan, claim: MemoryClaim) {
+        // Read inside the lock, here and in `promise`: memory filled in between would be missing from both the reading and the promises.
         let (plan, bytes) = promised.withLock { promised -> (ScanPlan, Int) in
             let budget = read().promising(promised)
             let plan = budget.plan(scan, keeping: keeping, beside: held, gpuLimit: gpuLimit, gpuTileLimit: gpuTileLimit)

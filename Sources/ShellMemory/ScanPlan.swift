@@ -52,22 +52,40 @@ public enum ScanPlan: Equatable, Sendable {
 }
 
 /// Why a scan is read from the file.
-public enum NotKept: Equatable, Sendable {
-    /// More than the `share` that is kept by default, of which other scans take `held`. It would fit with Keep in memory on.
-    case aboveDefault(bytes: Int, share: Int, held: Int, device: MemoryBudget.Device)
-    /// More than this device can keep. `now`: because little memory is free at the moment.
-    case aboveLimit(bytes: Int, limit: Int, now: Bool, device: MemoryBudget.Device)
+public struct NotKept: Equatable, Sendable {
+    public enum Reason: Equatable, Sendable {
+        /// More than is kept by default, `share` for all scans together. It would fit with Keep in memory on.
+        case byDefault(share: Int)
+        /// More than this device ever keeps, or its GPU holds.
+        case tooLarge(most: Int)
+        /// It would fit into `share` if the other scans were closed.
+        case besideOthers(share: Int)
+        /// Too little memory is free at the moment.
+        case noneFree(now: Int)
+    }
+
+    public let reason: Reason
+    /// What the scan would take.
+    public let bytes: Int
+    /// What the other scans take.
+    public let held: Int
+    public let device: MemoryBudget.Device
 
     public func message(in locale: Locale = .autoupdatingCurrent) -> String {
-        switch self {
-        case .aboveDefault(let bytes, let share, let held, let device):
-            let others = held > 0 ? ", and other scans take \(MemorySize.text(held, rounding: .up, in: locale)) of it" : ""
-            return "Read from the file as needed: it takes \(MemorySize.text(bytes, rounding: .up, in: locale)). By default this \(device.rawValue) keeps "
-                + "\(MemorySize.text(share, rounding: .down, in: locale)) of scans in memory\(others). Turn on Keep in memory to hold it anyway."
-        case .aboveLimit(let bytes, let limit, let now, let device):
-            return "Read from the file as needed: \(MemorySize.text(bytes, rounding: .up, in: locale)) is more than the "
-                + "\(MemorySize.text(limit, rounding: .down, in: locale)) this \(device.rawValue) can keep\(now ? " now" : "")."
+        func up(_ bytes: Int) -> String { MemorySize.text(bytes, rounding: .up, in: locale) }
+        func down(_ bytes: Int) -> String { MemorySize.text(bytes, rounding: .down, in: locale) }
+        let others = held > 0 ? ", and other scans take \(up(held))" : ""
+        let why = switch reason {
+        case .byDefault(let share):
+            "it takes \(up(bytes)). By default this \(device.rawValue) keeps \(down(share)) of scans in memory\(others). Turn on Keep in memory to hold it anyway."
+        case .tooLarge(let most):
+            "\(up(bytes)) is more than the \(down(most)) this \(device.rawValue) can keep."
+        case .besideOthers(let share):
+            "it takes \(up(bytes)). This \(device.rawValue) keeps up to \(down(share)) of scans in memory\(others). Close one to keep this one."
+        case .noneFree(let now):
+            "\(up(bytes)) is more than the \(down(now)) this \(device.rawValue) can keep now."
         }
+        return "Read from the file as needed: " + why
     }
 }
 
@@ -75,7 +93,7 @@ extension MemoryBudget {
     /// Rows of the scan read at a time. The same on every run on this device, also with little memory free, because the sums over a scan
     /// differ in their last digits with it. `gpuLimit`: the most the GPU takes for one tile (4DSTEM Studio: an eighth of its working set).
     public func tileRows(rows: Int, bytesPerRow: Int, gpuLimit: Int = .max) -> Int {
-        max(1, min(rows, max(1, min(limit(for: .tile), gpuLimit) / max(1, bytesPerRow))))
+        max(1, min(rows, max(1, min(tileLimit, gpuLimit) / max(1, bytesPerRow))))
     }
 
     /// How `scan` is read. `held`: the scans already kept, in other windows too. `gpuLimit`: the most the GPU holds for one kept scan, the
@@ -87,16 +105,22 @@ extension MemoryBudget {
         if let refusal = refusal(ofTiles: tiles, for: scan) { return .refused(refusal) }
         guard keeping != .never, scan.keptBytes > 0 else { return .streamed(tileRows: tileRows, why: nil) }
 
-        // On a Mac the person may keep whatever the GPU holds. On an iPad half is the most for them too, and the tiles the analyses work in
-        // must fit beside the scan.
-        let fixed = min(gpuLimit, device == .mac ? .max : max(0, capacity / 2 - max(0, min(held, capacity))))
-        let most = min(fixed, spendable.map { max(0, $0 - tiles) } ?? .max)
-        guard scan.keptBytes <= most else {
-            return .streamed(tileRows: tileRows, why: .aboveLimit(bytes: scan.keptBytes, limit: most, now: most < fixed, device: device))
+        // On a Mac the person may keep whatever the GPU holds. On an iPad all scans together get half, and the tiles the analyses work in
+        // must fit beside them.
+        let held = max(0, min(held, capacity))
+        let share = device == .mac ? Int.max : capacity / 2
+        let reason: NotKept.Reason? = if scan.keptBytes > min(gpuLimit, share) {
+            .tooLarge(most: min(gpuLimit, share))
+        } else if device == .iPad, scan.keptBytes > share - held {
+            .besideOthers(share: share)
+        } else if let spendable, scan.keptBytes > spendable - tiles {
+            .noneFree(now: spendable - tiles)
+        } else if keeping == .byDefault, scan.keptBytes > limit(for: .keptByDefault, beside: held) {
+            .byDefault(share: capacity / 4)
+        } else {
+            nil
         }
-        if keeping == .byDefault, scan.keptBytes > limit(for: .keptByDefault, beside: held) {
-            return .streamed(tileRows: tileRows, why: .aboveDefault(bytes: scan.keptBytes, share: capacity / 4, held: max(0, held), device: device))
-        }
+        if let reason { return .streamed(tileRows: tileRows, why: NotKept(reason: reason, bytes: scan.keptBytes, held: held, device: device)) }
         return .kept(tileRows: tileRows, tight: scan.keptBytes > capacity / 2)
     }
 

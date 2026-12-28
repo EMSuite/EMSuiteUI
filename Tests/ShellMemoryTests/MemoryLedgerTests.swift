@@ -76,6 +76,36 @@ import UIKit
         #expect(relief.giveBack() == 0)
     }
 
+    @Test func aCacheAddedWhileOthersAreAskedIsKept() {
+        let iPad = PretendIPad(capacity: gib, app: 0)
+        let relief = MemoryRelief()
+        let first = Cache(1, on: iPad), second = Cache(1, on: iPad)
+        relief.add(first) { cache in
+            if cache.bytes > 0 { relief.add(second) { $0.empty() } }
+            return cache.empty()
+        }
+        #expect(relief.giveBack() == 1)
+        #expect(relief.giveBack() == 1)
+        #expect(second.bytes == 0)
+    }
+
+    /// Nothing is given back for a file that would not fit anyway.
+    @Test func cachesStayWhereGivingThemBackCannotHelp() throws {
+        let iPad = PretendIPad(capacity: 6 * gib, app: 0)
+        let relief = MemoryRelief()
+        let cache = Cache(3 * gib, on: iPad)
+        relief.add(cache) { $0.empty() }
+        _ = try relief.open(scan(256, 256), in: iPad.ledger, keeping: .asked)
+        #expect(throws: MemoryRefusal.self) {
+            try relief.retrying { () throws(MemoryRefusal) in try iPad.ledger.claim(9 * gib, for: .kept, name: "a", instead: "Bin") }
+        }
+        let mac = MemoryLedger { .mac(memory: UInt64(16 * gib)) }
+        #expect(throws: MemoryRefusal.self) {
+            try relief.retrying { () throws(MemoryRefusal) in try mac.claim(8 * gib, for: .kept, name: "a", beside: gib, instead: "Bin") }
+        }
+        #expect(cache.bytes == 3 * gib)
+    }
+
     /// Keep in memory is on, and only a cache is in the way.
     @Test func aCacheMakesRoomForAScanToKeep() throws {
         let iPad = PretendIPad(capacity: 6 * gib, app: 0)

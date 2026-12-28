@@ -17,7 +17,7 @@ let english = Locale(identifier: "en_US")
         #expect(mac.limit(for: .keptByDefault) == gigabytes * gib / 4)
         #expect(mac.limit(for: .kept) == gigabytes * gib / 2)
         #expect(mac.limit(for: .working) == gigabytes * gib / 2)
-        #expect(mac.limit(for: .tile) == gigabytes * gib / 24)
+        #expect(mac.tileLimit == gigabytes * gib / 24)
         #expect(mac.limit(for: .opening) == (gigabytes - 4) * gib)
         #expect(mac.spendable == nil)
         #expect(mac.mayMap(.max), "a Mac maps any file")
@@ -41,16 +41,16 @@ let english = Locale(identifier: "en_US")
         let capacity = gigabytes * gib
         for eighths in 0...8 {
             let iPad = MemoryBudget.iPad(capacity: capacity, free: capacity / 8 * eighths, largestMapping: 8 * gib)
-            for use in MemoryUse.allCases where use != .tile {
+            for use in MemoryUse.allCases {
                 #expect(iPad.limit(for: use) <= max(0, capacity / 8 * (eighths - 1)), "\(use) with \(eighths) eighths free")
             }
-            #expect(iPad.limit(for: .tile) == capacity / 24, "a tile's size does not follow the moment")
+            #expect(iPad.tileLimit == capacity / 24, "a tile's size does not follow the moment")
         }
     }
 
     @Test func theSharesOfAnIPadFillIt() {
         let iPad = MemoryBudget.iPad(capacity: 6 * gib, free: 6 * gib, largestMapping: 8 * gib)
-        let all = iPad.limit(for: .keptByDefault) + iPad.limit(for: .working) + 3 * iPad.limit(for: .tile) + iPad.reserve
+        let all = iPad.limit(for: .keptByDefault) + iPad.limit(for: .working) + 3 * iPad.tileLimit + iPad.reserve
         #expect(all == 6 * gib)
     }
 

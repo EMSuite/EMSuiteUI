@@ -1,5 +1,6 @@
 // What the system says about this app's memory: the one file here that asks it.
 import Darwin
+import Dispatch
 import Foundation
 import os
 #if os(iOS)
@@ -24,7 +25,9 @@ public enum SystemMemory {
     }
 
     /// Gives caches back when the system warns, and starts the stand-in if the launch arguments ask for one. Once, at launch.
-    @MainActor public static func start(relief: MemoryRelief = .app) {
+    @MainActor public static func start(relief: MemoryRelief = .app) { start(relief: relief, standIn: standIn) }
+
+    @MainActor static func start(relief: MemoryRelief, standIn: MemoryStandIn?) {
         guard !started else { return }
         started = true
         _ = budget()   // fixes `capacity` at launch, always at the same moment

@@ -23,22 +23,25 @@ public final class MemoryRelief {
     @discardableResult
     public func giveBack() -> Int {
         var total = 0
-        var remaining: [@MainActor () -> Int?] = []
-        for owner in owners {
+        let asked = owners
+        owners = []   // an owner may add another while it is asked
+        var living: [@MainActor () -> Int?] = []
+        for owner in asked {
             guard let bytes = owner() else { continue }
             total += bytes
-            remaining.append(owner)
+            living.append(owner)
         }
-        owners = remaining
+        owners = living + owners
         return total
     }
 
-    /// Runs `attempt`; if memory refuses it, takes the caches back and tries once more. For what the person asked for.
+    /// Runs `attempt`; if an iPad refuses it for want of free memory, takes the caches back and tries once more. For what the person asked for.
+    /// Nothing is given back where it cannot help: a Mac's limits do not follow its free memory, and some files fit on no iPad.
     public func retrying<Value>(_ attempt: () throws(MemoryRefusal) -> Value) throws(MemoryRefusal) -> Value {
         do {
             return try attempt()
         } catch {
-            guard giveBack() > 0 else { throw error }
+            guard error.device == .iPad, error.fitsAlone, giveBack() > 0 else { throw error }
             return try attempt()
         }
     }
@@ -51,7 +54,7 @@ public final class MemoryRelief {
             try ledger.open(scan, keeping: keeping, beside: held, gpuLimit: gpuLimit, gpuTileLimit: gpuTileLimit)
         }
         let first = try retrying(attempt)
-        guard keeping == .asked, case .streamed(_, .aboveLimit(_, _, now: true, _)?) = first.plan, giveBack() > 0 else { return first }
+        guard keeping == .asked, case .streamed(_, let why?) = first.plan, case .noneFree = why.reason, giveBack() > 0 else { return first }
         return try attempt()
     }
 }

@@ -66,10 +66,11 @@ import Metal
         }
     }
 
+    /// Started as an app starts it. That the launch argument reaches `start` in a debug build is seen in a run on the Simulator.
     @Test func aProcessThatTakesTooMuchIsEnded() async {
         await #expect(processExitsWith: .signal(SIGKILL)) {
-            let relief = await MemoryRelief()
-            SystemMemory.watch(limit: SystemMemory.reading().footprint + (128 << 20), relief: relief)
+            let standIn = MemoryStandIn(memory: SystemMemory.reading().footprint + (128 << 20), addresses: gib)
+            await SystemMemory.start(relief: MemoryRelief(), standIn: standIn)
             let memory = Self.written(512 << 20)
             try await Task.sleep(for: .seconds(20))
             print(memory.load(fromByteOffset: 1 << 20, as: UInt8.self))
@@ -102,7 +103,7 @@ import Metal
     }
 
     #if canImport(Metal)
-    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice().map { $0.maxBufferLength >= 512 << 20 } ?? false))
     func aProcessThatTakesTooMuchGraphicsMemoryIsEnded() async {
         await #expect(processExitsWith: .signal(SIGKILL)) {
             let relief = await MemoryRelief()

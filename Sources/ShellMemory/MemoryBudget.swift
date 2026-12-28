@@ -22,8 +22,6 @@ public enum MemoryUse: CaseIterable, Sendable {
     /// What one calculation needs beside its input: parallax, ptychography. A half; on a Mac never below 1 GiB
     /// (4DSTEM Studio's `PhaseContrastMemoryBudget`).
     case working
-    /// One tile of a scan read piece by piece, of which three are in memory at once. A 24th (4DSTEM Studio's `FourDArray.scanTileRows`).
-    case tile
     /// The highest point while a file is read whole. On a Mac everything but 4 GiB (Electron Microscopy Studio's `RoomSizeRule`).
     case opening
 }
@@ -74,13 +72,16 @@ public struct MemoryBudget: Equatable, Sendable {
     /// What may be taken now, whatever it is for: what is free less the reserve. Nil on a Mac.
     public var spendable: Int? { free.map { max(0, $0 - reserve) } }
 
+    /// The size of one tile of a scan read piece by piece, of which three are in memory at once: a 24th (4DSTEM Studio's
+    /// `FourDArray.scanTileRows`). It does not follow the free memory.
+    public var tileLimit: Int { max(1, capacity / 24) }
+
     /// The bytes `use` may take, with `held` bytes of the same share already taken (the scans other windows keep, what an
     /// earlier stage of a calculation still holds). This is the number to give a kit.
     public func limit(for use: MemoryUse, beside held: Int = 0) -> Int {
         let held = min(max(0, held), capacity)
         let share: Int
         switch use {
-        case .tile: return max(1, capacity / 24)
         case .keptByDefault: share = capacity / 4 - held
         case .kept: share = capacity / 2 - held
         case .working: share = max(device == .mac ? 1 << 30 : 0, capacity / 2 - held)

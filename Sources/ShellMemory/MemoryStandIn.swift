@@ -3,7 +3,8 @@
 //
 //   --memory-limit-gb 3         the app gets 3 GB: the budget is that iPad's, a warning comes when the app enters the reserve, and the app
 //                               is ended when it passes the limit, as iPadOS does
-//   --address-limit-gb 8        no file larger than 8 GB is mapped whole (8 when only the first is given)
+//   --address-limit-gb 8        no file larger than 8 GB is mapped whole (8 when only the first is given). For each file, not in all:
+//                               a real iPad has less left after each mapping
 //
 // A Mac build started with them plays the iPad too. We test with 1, 3 and 6 GB, a cautious choice of our own: Apple publishes no limits.
 import Foundation
