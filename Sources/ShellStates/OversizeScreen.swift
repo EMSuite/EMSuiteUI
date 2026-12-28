@@ -58,6 +58,10 @@ private struct OversizeRow: View {
     let answersKeys: Bool
     let perform: () -> Void
     @Environment(\.locale) private var locale
+    @Environment(\.appearsActive) private var appearsActive
+
+    /// As the system's own button on the Mac: no blue in a window that is not in front.
+    private var isBlue: Bool { isNextStep && appearsActive }
 
     var body: some View {
         Button(action: perform) {
@@ -74,7 +78,7 @@ private struct OversizeRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .buttonStyle(OversizeRowStyle(isNextStep: isNextStep))
+        .buttonStyle(OversizeRowStyle(isBlue: isBlue))
         .keyboardShortcut(answersKeys && isNextStep ? .defaultAction : nil)
         .accessibilityIdentifier("state.oversize.\(way.id)")
     }
@@ -85,7 +89,7 @@ private struct OversizeRow: View {
             if let note = way.note {
                 Text(note)
                     .font(.callout)
-                    .foregroundStyle(isNextStep ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(isBlue ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
             }
         }
         .multilineTextAlignment(.leading)
@@ -100,15 +104,15 @@ private struct OversizeRow: View {
 
 /// A row that is one button. The system's bordered styles are made for one line of words.
 private struct OversizeRowStyle: ButtonStyle {
-    let isNextStep: Bool
+    let isBlue: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(isNextStep ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .foregroundStyle(isBlue ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
             .padding(.horizontal, 16)
             .padding(.vertical, StateMetrics.rowPadding)
             .frame(maxWidth: .infinity, minHeight: StateMetrics.target)
-            .background(isNextStep ? AnyShapeStyle(StateLook.blue) : AnyShapeStyle(.quaternary), in: shape)
+            .background(isBlue ? AnyShapeStyle(StateLook.blue) : AnyShapeStyle(.quaternary), in: shape)
             .contentShape(shape)
             .opacity(configuration.isPressed ? 0.7 : 1)
             #if !os(macOS)

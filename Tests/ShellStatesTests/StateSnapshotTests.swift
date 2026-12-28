@@ -16,8 +16,10 @@ nonisolated final class StateSnapshotTests: XCTestCase {
     @MainActor private func check<V: View>(_ view: V, _ name: String, size: CGSize = pane,
                                            appearances: [SnapshotAppearance] = SnapshotAppearance.allCases, line: UInt = #line) throws {
         try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set")
+        // The test's window is never in front, and the Mac draws the next step blue only there.
+        let shown = view.environment(\.locale, Locale(identifier: "en_US")).environment(\.appearsActive, true)
         for appearance in appearances {
-            let result = Snapshot.verify(view.environment(\.locale, Locale(identifier: "en_US")), named: name, size: size, appearance: appearance)
+            let result = Snapshot.verify(shown, named: name, size: size, appearance: appearance)
             if let failure = result.failure { XCTFail("\(name): \(failure)", line: line) }
         }
     }
