@@ -69,9 +69,9 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   memory) and opens it as an email or a GitHub issue draft in their own apps; `DiagnosticReportCollector` keeps the system's
   crash and hang reports in the app's own folder, which the window shows. The app sends nothing.
 - The states of a pane (`ShellStates`, unreleased): `LoadingScreen` (how far, how long still, Stop; the file's preview or a drawing that
-  fills as it arrives), `EmptyScreen`, `ProblemScreen` and `problemPanel` (an error in words with a way out, in the pane or over data
+  fills as the file arrives, the spectrum's excepted), `EmptyScreen`, `ProblemScreen` and `problemPanel` (an error in words with a way out, in the pane or over data
   that is still good) and `OversizeScreen` (a file larger than the memory, with the ways that fit). `WaitProgress` works out the time
-  left, `Problem` words an error, `StateLine` gives each state as one line for the iPad frame. No room of either app uses them yet.
+  left, `Problem` words an error, `StateLine` gives a wait, an error or a file too large as one line for the iPad frame. No room of either app uses them yet.
 - Quick Look (`ShellQuickLook`, unreleased): 4DSTEM Studio's thumbnail pixels and preview card moved here for both apps'
   extensions, the card now with a scale bar from the file's pixel size (the detector step for a pattern) times the frame's
   decimation, through ImagoKit's `ScaleBarMath`. 4DSTEM Studio still builds its own copy until it switches.

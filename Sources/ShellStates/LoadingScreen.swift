@@ -13,7 +13,9 @@ public struct LoadingScreen: View {
     private let preview: Image?
     private let drawing: StateDrawing
     private let wordsInFrame: Bool
+    private let answersKeys: Bool
     private let stop: (() -> Void)?
+    @Environment(\.locale) private var locale
     /// Set by tests: the moment to show, at once.
     private let moment: Date?
 
@@ -25,20 +27,24 @@ public struct LoadingScreen: View {
     ///   - drawing: stands there when the file has no preview.
     ///   - wordsInFrame: the words, the bar and Stop are in the iPad frame's bottom line (`StateLine(waiting:stage:reading:)`); the pane shows
     ///     the picture alone.
+    ///   - answersKeys: Esc stops. On only where the state fills the window: the keys reach it from anywhere in the window,
+    ///     and beside a picture they are the tools' keys.
     ///   - stop: ends the work. Leave it out only for work that cannot be stopped.
     public init(_ title: String, stage: String? = nil, progress: WaitProgress? = nil, preview: Image? = nil, drawing: StateDrawing = .image,
-                wordsInFrame: Bool = false, stop: (() -> Void)?) {
-        self.init(title, stage: stage, progress: progress, preview: preview, drawing: drawing, wordsInFrame: wordsInFrame, stop: stop, moment: nil)
+                wordsInFrame: Bool = false, answersKeys: Bool = false, stop: (() -> Void)?) {
+        self.init(title, stage: stage, progress: progress, preview: preview, drawing: drawing, wordsInFrame: wordsInFrame,
+                  answersKeys: answersKeys, stop: stop, moment: nil)
     }
 
     init(_ title: String, stage: String?, progress: WaitProgress?, preview: Image?, drawing: StateDrawing, wordsInFrame: Bool,
-         stop: (() -> Void)?, moment: Date?) {
+         answersKeys: Bool, stop: (() -> Void)?, moment: Date?) {
         self.title = title
         self.stage = stage
         self.progress = progress
         self.preview = preview
         self.drawing = drawing
         self.wordsInFrame = wordsInFrame
+        self.answersKeys = answersKeys
         self.stop = stop
         self.moment = moment
         _isShown = State(initialValue: moment != nil)
@@ -52,7 +58,7 @@ public struct LoadingScreen: View {
         // Once a second even if the work reports nothing: the time left and "nothing new for 20 seconds" are about the clock.
         TimelineView(.periodic(from: progress?.startedAt ?? appearedAt, by: 1)) { tick in
             // Between two ticks the body runs again with each report, and the tick's date is then in the past.
-            let reading = progress?.reading(at: moment ?? max(tick.date, .now))
+            let reading = progress?.reading(at: moment ?? max(tick.date, .now), locale: locale)
             if wordsInFrame {
                 art(fraction: reading?.fraction)
             } else {
@@ -107,7 +113,7 @@ public struct LoadingScreen: View {
             measure(reading)
             if let stop {
                 StateButton(title: "Stop", perform: stop)
-                    .keyboardShortcut(.cancelAction)
+                    .keyboardShortcut(answersKeys ? .cancelAction : nil)
                     .accessibilityIdentifier("state.loading.stop")
             }
         }
@@ -131,15 +137,17 @@ public struct LoadingScreen: View {
         .accessibilityAddTraits(.updatesFrequently)
     }
 
-    /// The amount at the left and the time at the right end of the bar; under one another in large type.
+    /// The amount at the left and the time at the right end of the bar; centred under one another in large type and where there is no bar.
     private func numbers(_ reading: WaitReading) -> some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                Text(reading.amount ?? "")
-                Spacer(minLength: 0)
-                Text(reading.time ?? "")
+            if reading.fraction != nil {
+                HStack(spacing: 12) {
+                    Text(reading.amount ?? "")
+                    Spacer(minLength: 0)
+                    Text(reading.time ?? "")
+                }
+                .lineLimit(1)
             }
-            .lineLimit(1)
             VStack(spacing: 2) {
                 if let amount = reading.amount { Text(amount) }
                 if let time = reading.time { Text(time) }

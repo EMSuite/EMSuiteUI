@@ -49,4 +49,12 @@ nonisolated final class OversizeAndLineTests: XCTestCase {
         let problem = try XCTUnwrap(Problem(.open("scan.h5"), error: CocoaError(.fileReadCorruptFile)))
         XCTAssertEqual(StateLine(problem), StateLine(mark: .attention, headline: "Can't open scan.h5", detail: "The file is damaged or not complete."))
     }
+
+    func testAWayThatFitsNeverReadsLargerThanWhatIsFree() {
+        let free = 538 * Self.gigabyte / 100
+        let scan = Oversize(name: "a", needed: 9 * Self.gigabyte, available: free, ways: [.init(id: "w", title: "Half", bytes: 535 * Self.gigabyte / 100)])
+        XCTAssertEqual(scan.ways.first?.size(locale: us), "5.3\u{00A0}GB")
+        XCTAssertTrue(scan.reason(locale: us).contains("about 5.3\u{00A0}GB free"))
+        XCTAssertEqual(StateWords.memory((1 << 40) - 1, rounding: .up, locale: us), "1.0\u{00A0}TB")
+    }
 }

@@ -8,16 +8,22 @@ import SwiftUI
 
 public struct ProblemScreen: View {
     private let problem: Problem
+    private let answersKeys: Bool
     private let actions: [WayOut: () -> Void]
     @State private var showsDetails: Bool
 
-    /// - Parameter actions: what the app can do. A way out without an action here is not shown.
-    public init(_ problem: Problem, actions: [WayOut: () -> Void]) {
-        self.init(problem, actions: actions, showsDetails: false)
+    /// - Parameters:
+    ///   - problem: the error in words.
+    ///   - answersKeys: Return takes the next step, Esc closes. On only where the state fills the window: the keys reach it from anywhere in the window,
+    ///     and beside a picture they are the tools' keys.
+    ///   - actions: what the app can do. A way out without an action here is not shown.
+    public init(_ problem: Problem, answersKeys: Bool = false, actions: [WayOut: () -> Void]) {
+        self.init(problem, answersKeys: answersKeys, actions: actions, showsDetails: false)
     }
 
-    init(_ problem: Problem, actions: [WayOut: () -> Void], showsDetails: Bool) {
+    init(_ problem: Problem, answersKeys: Bool, actions: [WayOut: () -> Void], showsDetails: Bool) {
         self.problem = problem
+        self.answersKeys = answersKeys
         self.actions = actions
         _showsDetails = State(initialValue: showsDetails)
     }
@@ -30,7 +36,7 @@ public struct ProblemScreen: View {
                 StateHeading(title: problem.title, text: problem.reason)
                 if !problem.files.isEmpty { ProblemFiles(files: problem.files) }
                 StateButtons {
-                    ProblemWays(problem: problem, actions: actions, answersKeys: true)
+                    ProblemWays(problem: problem, actions: actions, answersKeys: answersKeys)
                 }
                 if problem.details != nil { details }
             }
@@ -92,16 +98,19 @@ private struct ProblemPanelModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .bottom) {
-                if let shown = problem {
-                    ProblemPanel(problem: shown, actions: answers)
-                        .padding(.horizontal, 12)
-                        .padding(.top, 12)
-                        .padding(.bottom, bottomInset + 12)
-                        .id(shown.id)
-                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                // The animation is the panel's alone: what changes in the picture at the same moment does not slide.
+                ZStack(alignment: .bottom) {
+                    if let shown = problem {
+                        ProblemPanel(problem: shown, actions: answers)
+                            .padding(.horizontal, 12)
+                            .padding(.top, 12)
+                            .padding(.bottom, bottomInset + 12)
+                            .id(shown.id)
+                            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    }
                 }
+                .animation(.easeOut(duration: 0.25), value: problem?.id)
             }
-            .animation(.easeOut(duration: 0.25), value: problem?.id)
     }
 
     private var answers: [WayOut: () -> Void] {
@@ -152,8 +161,7 @@ struct ProblemPanel: View {
                 .accessibilityElement(children: .combine)
                 if !problem.files.isEmpty { ProblemFiles(files: problem.files) }
                 StateButtons(alignment: .leading) {
-                    ProblemWays(problem: problem, actions: actions, answersKeys: false)
-                    if problem.details != nil { CopyDetailsButton(problem: problem) }
+                    ProblemWays(problem: problem, actions: actions, answersKeys: false, copies: true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -164,11 +172,14 @@ struct ProblemPanel: View {
 
 // MARK: - Parts
 
-/// The triangle: orange, and the words beside it say the same without the colour.
+/// The triangle: orange, and the words beside it say the same without the colour. Darker on a light ground, where the system's orange
+/// has less than the 3 to 1 a sign needs.
 private struct ProblemMark: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         Image(systemName: "exclamationmark.triangle")
-            .foregroundStyle(.orange)
+            .foregroundStyle(colorScheme == .dark ? Color.orange : Color.orange.mix(with: .black, by: 0.25, in: .device))
             .accessibilityHidden(true)
     }
 }
@@ -176,14 +187,16 @@ private struct ProblemMark: View {
 private struct ProblemWays: View {
     let problem: Problem
     let actions: [WayOut: () -> Void]
-    /// Return takes the next step and Esc closes. Not over a picture, whose tools use both keys.
     let answersKeys: Bool
+    /// "Copy Details" among them, before Close: the panel has no fold for the technical words.
+    var copies = false
 
     var body: some View {
         let ways = problem.waysOut.filter { actions[$0] != nil }
         ForEach(ways, id: \.self) { way in
             // Closing is a way back, not a next step: never blue.
             let isNextStep = way == ways.first && way != .close
+            if copies, way == .close { CopyDetailsButton(problem: problem) }
             StateButton(title: way.title, isNextStep: isNextStep) { actions[way]?() }
                 .keyboardShortcut(shortcut(way, isNextStep: isNextStep))
                 .accessibilityIdentifier("state.problem.\(way.name)")

@@ -8,12 +8,23 @@ import SwiftUI
 public struct OversizeScreen: View {
     private let oversize: Oversize
     private let drawing: StateDrawing
+    private let answersKeys: Bool
+    @Environment(\.locale) private var locale
     private let choose: (Oversize.Way) -> Void
     private let close: () -> Void
 
-    public init(_ oversize: Oversize, drawing: StateDrawing = .scan, choose: @escaping (Oversize.Way) -> Void, close: @escaping () -> Void) {
+    /// - Parameters:
+    ///   - oversize: the file and the ways that fit.
+    ///   - drawing: what the file holds.
+    ///   - answersKeys: Return takes the first way, Esc closes. On only where the state fills the window: the keys reach it from anywhere in the window,
+    ///     and beside a picture they are the tools' keys.
+    ///   - choose: opens the file the way picked.
+    ///   - close: leaves it.
+    public init(_ oversize: Oversize, drawing: StateDrawing = .scan, answersKeys: Bool = false,
+                choose: @escaping (Oversize.Way) -> Void, close: @escaping () -> Void) {
         self.oversize = oversize
         self.drawing = drawing
+        self.answersKeys = answersKeys
         self.choose = choose
         self.close = close
     }
@@ -23,16 +34,16 @@ public struct OversizeScreen: View {
             StateDrawingView(drawing).frame(width: min(width, 220))
         } words: {
             VStack(spacing: 20) {
-                StateHeading(title: oversize.title, text: oversize.reason())
+                StateHeading(title: oversize.title, text: oversize.reason(locale: locale))
                 if !oversize.ways.isEmpty {
                     VStack(spacing: 8) {
                         ForEach(oversize.ways) { way in
-                            OversizeRow(way: way, isNextStep: way.id == oversize.ways.first?.id) { choose(way) }
+                            OversizeRow(way: way, isNextStep: way.id == oversize.ways.first?.id, answersKeys: answersKeys) { choose(way) }
                         }
                     }
                 }
                 StateButton(title: WayOut.close.title, perform: close)
-                    .keyboardShortcut(.cancelAction)
+                    .keyboardShortcut(answersKeys ? .cancelAction : nil)
                     .accessibilityIdentifier("state.oversize.close")
             }
         }
@@ -44,7 +55,9 @@ public struct OversizeScreen: View {
 private struct OversizeRow: View {
     let way: Oversize.Way
     let isNextStep: Bool
+    let answersKeys: Bool
     let perform: () -> Void
+    @Environment(\.locale) private var locale
 
     var body: some View {
         Button(action: perform) {
@@ -62,7 +75,7 @@ private struct OversizeRow: View {
             }
         }
         .buttonStyle(OversizeRowStyle(isNextStep: isNextStep))
-        .keyboardShortcut(isNextStep ? .defaultAction : nil)
+        .keyboardShortcut(answersKeys && isNextStep ? .defaultAction : nil)
         .accessibilityIdentifier("state.oversize.\(way.id)")
     }
 
@@ -79,7 +92,7 @@ private struct OversizeRow: View {
     }
 
     @ViewBuilder private var size: some View {
-        if let text = way.size() {
+        if let text = way.size(locale: locale) {
             Text(text).fontWeight(.medium).monospacedDigit()
         }
     }

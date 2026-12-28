@@ -36,6 +36,8 @@ public nonisolated struct WaitProgress: Equatable, Sendable {
     var sampleCount: Int { samples.count }
     /// When `done` last grew.
     private var lastGrowth: Date
+    /// The usual time between two reports, the last ones counting most; nil until there were two.
+    private var usualGap: TimeInterval?
 
     private static let window: TimeInterval = 15
     private static let spacing: TimeInterval = 0.5
@@ -43,7 +45,9 @@ public nonisolated struct WaitProgress: Equatable, Sendable {
     private static let minimumElapsed: TimeInterval = 2
     private static let minimumShare = 0.02
     /// Nothing arrived for this long: the wait says so.
-    static let stallAfter: TimeInterval = 10
+    private static let stallAfter: TimeInterval = 10
+    /// Work that reports seldom (one report for each iteration) is not standing still between two reports.
+    private var stallLimit: TimeInterval { max(Self.stallAfter, 3 * (usualGap ?? 0)) }
 
     public init(_ measure: Measure = .share, total: Double? = nil, startedAt: Date = .now) {
         self.measure = measure
@@ -57,13 +61,21 @@ public nonisolated struct WaitProgress: Equatable, Sendable {
         total.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
     }
 
-    /// The work reports `done`, and its `total` once it knows it. A count that is no number, or one that goes back, is ignored: a bar never
-    /// runs backwards.
+    /// The work reports `done`, and its `total` once it knows it. A count that is no number, or one that goes back, is ignored. A bar goes
+    /// back only when the total itself grows.
     public mutating func advance(to done: Double, total: Double? = nil, at time: Date = .now) {
         if let total = Self.usable(total) { self.total = total }
         guard done.isFinite, done > self.done else { return }
+        let isFirst = self.done == 0, gap = time.timeIntervalSince(lastGrowth)
+        let stoodStill = gap >= stallLimit
         self.done = done
         lastGrowth = max(lastGrowth, time)
+        if !isFirst { usualGap = usualGap.map { 0.7 * $0 + 0.3 * gap } ?? gap }
+        // The time before the first report (a drive that wakes up, a long header) and a pause are not the work's rate: it is measured anew.
+        if isFirst || stoodStill {
+            samples = [Sample(time: time, done: done)]
+            return
+        }
         guard let last = samples.last, time.timeIntervalSince(last.time) >= Self.spacing else { return }
         samples.append(Sample(time: time, done: done))
         // The newest sample older than the window stays: it is where the window's rate starts.
@@ -79,16 +91,16 @@ public nonisolated struct WaitProgress: Equatable, Sendable {
     /// Seconds left at the rate of the last seconds, or nil while nobody can know.
     public func secondsLeft(at now: Date) -> TimeInterval? {
         guard let total, let fraction, fraction >= Self.minimumShare, fraction < 1,
-              now.timeIntervalSince(startedAt) >= Self.minimumElapsed, !isStalled(at: now), let first = samples.first else { return nil }
+              !isStalled(at: now), let first = samples.first else { return nil }
         // Up to now, not up to the last count: while nothing arrives the time left grows instead of standing still.
         let span = now.timeIntervalSince(first.time)
-        guard span > 0, done > first.done else { return nil }
+        guard span >= Self.minimumElapsed, done > first.done else { return nil }
         return (total - done) * span / (done - first.done)
     }
 
     /// The work counts, and nothing has arrived for a while.
     public func isStalled(at now: Date) -> Bool {
-        done > 0 && fraction != 1 && now.timeIntervalSince(lastGrowth) >= Self.stallAfter
+        done > 0 && fraction != 1 && now.timeIntervalSince(lastGrowth) >= stallLimit
     }
 
     /// The words and the bar at `now`.
@@ -107,10 +119,11 @@ public nonisolated struct WaitProgress: Equatable, Sendable {
             guard let total else { return StateWords.size(Self.whole(done), locale: locale) }
             return StateWords.size(Self.whole(done), of: Self.whole(total), locale: locale)
         case .count(let things):
-            guard let total else { return "\(Self.whole(done)) \(things)" }
-            return "\(Self.whole(min(done, total))) of \(Self.whole(total)) \(things)"
+            let words = { (count: Double) in Self.whole(count).formatted(.number.locale(locale)) }
+            guard let total else { return "\(words(done)) \(things)" }
+            return "\(words(min(done, total))) of \(words(total)) \(things)"
         case .share:
-            return fraction.map { "\(Int($0 * 100))\(StateWords.gap)%" }
+            return fraction.map { "\(StateWords.percent($0))\(StateWords.gap)%" }
         }
     }
 

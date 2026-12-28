@@ -71,6 +71,15 @@ public nonisolated struct Problem: Equatable, Sendable, Identifiable {
             case .run(let name): "\(name) did not finish"
             }
         }
+
+        /// For an error that has no words of its own.
+        var failure: String {
+            switch self {
+            case .open: "The file could not be read."
+            case .save: "The file could not be written."
+            case .run: "Something went wrong in the calculation."
+            }
+        }
     }
 
     /// One file of several that did not open.
@@ -101,11 +110,13 @@ public nonisolated struct Problem: Equatable, Sendable, Identifiable {
     }
 
     /// `error` met during `attempt`. Nil when the person stopped it: that is no problem, and nothing is shown.
-    public init?(_ attempt: Attempt, error: any Error) {
-        guard !Self.isCancellation(error) else { return nil }
-        let cause = Cause(error)
-        self.init(title: attempt.title, reason: cause?.sentence(for: attempt) ?? Self.sentence(error), waysOut: Self.waysOut(attempt, cause),
-                  details: Self.technical(error))
+    ///
+    /// - Parameter wasStopped: the app knows best, `Task.isCancelled` of the work: a kit's own error for it is known here by its name only.
+    public init?(_ attempt: Attempt, error: any Error, wasStopped: Bool = false) {
+        guard !wasStopped, !Self.isCancellation(error) else { return nil }
+        let cause = Cause(error), own = Self.sentence(error)
+        self.init(title: attempt.title, reason: cause?.sentence(for: attempt) ?? own ?? attempt.failure, waysOut: Self.waysOut(attempt, cause),
+                  details: Self.technical(error, own))
     }
 
     /// The files one Open refused, `opened` others being open now. One file reads as that file's own problem.
@@ -134,16 +145,20 @@ public nonisolated struct Problem: Equatable, Sendable, Identifiable {
 
     // MARK: Words
 
-    /// The error's own sentence.
-    static func sentence(_ error: any Error) -> String {
-        (error as? any LocalizedError)?.errorDescription ?? error.localizedDescription
+    /// The error's own sentence: the system's, or a kit's, which gives it as `LocalizedError` or as its description. Nil where it has none;
+    /// `localizedDescription` would then say "The operation couldn't be completed. (Module.Type error 0.)".
+    static func sentence(_ error: any Error) -> String? {
+        if isSystem(error) { return error.localizedDescription }
+        let words = (error as? any LocalizedError)?.errorDescription ?? ((error as Any) as? any CustomStringConvertible)?.description
+        // Apple's runtime may answer the second cast with the error as an NSError, whose description is no sentence.
+        return words.flatMap { $0.isEmpty || $0.hasPrefix("Error Domain=") ? nil : $0 }
     }
 
-    /// The sentence with the domains and codes under it, for a system error; nil for an app's own error, whose sentence says it all.
-    static func technical(_ error: any Error) -> String? {
-        guard isSystem(error) else { return nil }
+    /// For a system error its sentence with the domains and codes; for one without words its name; nil where the sentence says it all.
+    static func technical(_ error: any Error, _ sentence: String?) -> String? {
+        guard isSystem(error) else { return sentence == nil ? String(reflecting: error) : nil }
         let codes = chain(error).map { "\($0.domain) \($0.code)" }.joined(separator: ", from ")
-        return "\(sentence(error)) (\(codes))"
+        return "\(error.localizedDescription) (\(codes))"
     }
 
     private static func waysOut(_ attempt: Attempt, _ cause: Cause?) -> [WayOut] {
@@ -153,6 +168,7 @@ public nonisolated struct Problem: Equatable, Sendable, Identifiable {
         case (.open, _): [.chooseFile, .showInFiles, .close]
         case (.save, .unreachable), (.save, .inCloud): [.tryAgain, .choosePlace, .close]
         case (.save, _): [.choosePlace, .close]
+        case (.run, .missing), (.run, .notAllowed): [.chooseFile, .tryAgain, .close]
         case (.run, _): [.tryAgain, .close]
         }
     }
@@ -173,6 +189,11 @@ public nonisolated struct Problem: Equatable, Sendable, Identifiable {
 
     static func isCancellation(_ error: any Error) -> Bool {
         if error is CancellationError { return true }
+        if !isSystem(error) {
+            // The kits' own: `FormatoCancelled`, `ElementProposer.ProposerError.cancelled`. By name, so this target needs no kit.
+            let names = [String(describing: type(of: error)), String(describing: error)].map { $0.lowercased() }
+            return names[0].hasSuffix("cancelled") || names[1] == "cancelled"
+        }
         return chain(error).contains { e in
             switch e.domain {
             case NSCocoaErrorDomain: e.code == CocoaError.Code.userCancelled.rawValue
@@ -229,16 +250,23 @@ public nonisolated struct Problem: Equatable, Sendable, Identifiable {
             }
         }
 
+        /// The title of an open names the file; a calculation's names the calculation.
+        private func subject(_ attempt: Attempt) -> String {
+            if case .run = attempt { "The file" } else { "It" }
+        }
+
         func sentence(for attempt: Attempt) -> String {
             switch self {
             case .missing:
                 if case .save = attempt { return "The folder is no longer there." }
-                return "It is no longer where it was. It may have been moved, renamed or deleted."
+                return "\(subject(attempt)) is no longer where it was. It may have been moved, renamed or deleted."
             case .notAllowed:
                 if case .save = attempt { return "The app may not write to this folder." }
-                return "The app may not read it yet. Choosing the file once gives it access."
+                return "The app may not read \(subject(attempt).lowercased()) yet. Choosing the file once gives it access."
             case .unreachable: return "The drive or server stopped answering. Check that it is connected."
-            case .inCloud: return "It is in iCloud and could not be downloaded. Check the internet connection."
+            case .inCloud:
+                if case .save = attempt { return "The folder is in iCloud and could not be reached. Check the internet connection." }
+                return "\(subject(attempt)) is in iCloud and could not be downloaded. Check the internet connection."
             case .full: return "There is no space left on the drive."
             case .readOnly: return "The drive can only be read, not written to."
             case .noMemory: return "There is not enough free memory for it on \(StateWords.device)."

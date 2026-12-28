@@ -49,8 +49,9 @@ public nonisolated enum StateWords {
         let megabyte = 1_048_576.0, value = Double(max(bytes, 0))
         let megabytes = (value / megabyte).rounded(rounding)
         guard megabytes >= 1024 else { return number(megabytes, places: 0, locale: locale) + gap + "MB" }
-        let (name, size) = value < 1024 * 1024 * megabyte ? ("GB", 1024 * megabyte) : ("TB", 1024 * 1024 * megabyte)
-        return number((value / size * 10).rounded(rounding) / 10, places: 1, locale: locale) + gap + name
+        let gigabytes = (value / megabyte / 1024 * 10).rounded(rounding) / 10
+        if gigabytes < 1024 { return number(gigabytes, places: 1, locale: locale) + gap + "GB" }
+        return number((value / megabyte / 1024 / 1024 * 10).rounded(rounding) / 10, places: 1, locale: locale) + gap + "TB"
     }
 
     private static func number(_ value: Double, places: Int, locale: Locale) -> String {
@@ -85,6 +86,9 @@ public nonisolated enum StateWords {
         return whole < 120 ? "a minute" : "\(whole / 60) minutes"
     }
 
+    /// Whole percent, rounded down so 100 means done. The small step up is for shares such as 0.57, which times 100 is 56.99999999999999.
+    static func percent(_ fraction: Double) -> Int { Int(min(max(fraction, 0), 1) * 100 + 1e-9) }
+
     /// "37 percent", for VoiceOver.
-    static func spokenPercent(_ fraction: Double) -> String { "\(Int(min(max(fraction, 0), 1) * 100)) percent" }
+    static func spokenPercent(_ fraction: Double) -> String { "\(percent(fraction)) percent" }
 }

@@ -13,6 +13,19 @@ private nonisolated enum ReaderError: LocalizedError {
     var errorDescription: String? { "scan.dm4 ends before its data does." }
 }
 
+/// Named as FormatoKit's own.
+private nonisolated struct FormatoCancelled: Error {}
+
+private nonisolated enum PlainError: Error {
+    case cancelled
+    case truncated(Int)
+}
+
+private nonisolated enum DescribedError: Error, CustomStringConvertible {
+    case stopped
+    var description: String { "The template library is empty." }
+}
+
 nonisolated final class ProblemTests: XCTestCase {
     private func cocoa(_ code: Int, from underlying: NSError? = nil) -> NSError {
         NSError(domain: NSCocoaErrorDomain, code: code, userInfo: underlying.map { [NSUnderlyingErrorKey: $0] } ?? [:])
@@ -101,5 +114,30 @@ nonisolated final class ProblemTests: XCTestCase {
     func testEveryWayOutEndsTheMessageButALookAtTheFile() {
         let ways: [WayOut] = [.tryAgain, .chooseFile, .choosePlace, .showInFiles, .openIn("4DSTEM Studio"), .other("Read Without Calibration"), .close]
         XCTAssertEqual(ways.filter { !$0.endsProblem }, [.showInFiles])
+    }
+
+    func testAKitsOwnWordForStoppedIsNoProblem() {
+        XCTAssertNil(Problem(.open("a.mib"), error: FormatoCancelled()))
+        XCTAssertNil(Problem(.run("Auto ID"), error: PlainError.cancelled))
+        XCTAssertNil(Problem(.run("Index"), error: DescribedError.stopped, wasStopped: true))
+    }
+
+    func testAnErrorWithoutWordsGetsAPlainSentenceAndKeepsItsName() throws {
+        let problem = try XCTUnwrap(Problem(.open("a.mib"), error: PlainError.truncated(3)))
+        XCTAssertEqual(problem.reason, "The file could not be read.")
+        XCTAssertTrue(try XCTUnwrap(problem.details).contains("truncated(3)"))
+        let described = try XCTUnwrap(Problem(.run("Index"), error: DescribedError.stopped))
+        XCTAssertEqual(described.reason, "The template library is empty.")
+        XCTAssertNil(described.details)
+    }
+
+    func testACalculationNamesTheFileItReadFrom() throws {
+        let gone = try XCTUnwrap(Problem(.run("Index"), error: cocoa(260)))
+        XCTAssertTrue(gone.reason.hasPrefix("The file is no longer where it was."))
+        XCTAssertEqual(gone.waysOut, [.chooseFile, .tryAgain, .close])
+        let closed = try XCTUnwrap(Problem(.run("Index"), error: cocoa(257)))
+        XCTAssertEqual(closed.reason, "The app may not read the file yet. Choosing the file once gives it access.")
+        XCTAssertEqual(closed.waysOut.first, .chooseFile)
+        XCTAssertTrue(try XCTUnwrap(Problem(.save("a.png"), error: cocoa(4353))).reason.hasPrefix("The folder is in iCloud"))
     }
 }

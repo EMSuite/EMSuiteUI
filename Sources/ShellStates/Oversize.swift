@@ -25,16 +25,16 @@ public nonisolated struct Oversize: Equatable, Sendable {
             self.bytes = bytes
         }
 
-        /// "4.6 GB", or nil for a way that holds nothing.
+        /// "4.6 GB", or nil for a way that holds nothing. Rounded down as the free memory is: a way that fits never reads larger than it.
         public func size(locale: Locale = .autoupdatingCurrent) -> String? {
-            bytes.map { StateWords.memory($0, rounding: .up, locale: locale) }
+            bytes.map { StateWords.memory($0, rounding: .down, locale: locale) }
         }
     }
 
-    public var name: String
-    public var needed: Int64
+    public let name: String
+    public let needed: Int64
     /// What the app can take now.
-    public var available: Int64
+    public let available: Int64
     /// The ways that fit, in the caller's order: the first is the one to recommend.
     public let ways: [Way]
 

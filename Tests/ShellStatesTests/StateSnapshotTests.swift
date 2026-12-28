@@ -28,7 +28,7 @@ nonisolated final class StateSnapshotTests: XCTestCase {
         var progress = WaitProgress(.count("patterns"), total: 900, startedAt: start)
         for second in 1...12 { progress.advance(to: Double(second) * 405 / 12, at: start.addingTimeInterval(Double(second))) }
         return LoadingScreen("Opening Si/SiGe layers", stage: "Reading the patterns", progress: progress, preview: nil, drawing: .scan,
-                             wordsInFrame: inFrame, stop: {}, moment: start.addingTimeInterval(12))
+                             wordsInFrame: inFrame, answersKeys: false, stop: {}, moment: start.addingTimeInterval(12))
     }
 
     @MainActor private func problem() throws -> Problem {
@@ -44,6 +44,13 @@ nonisolated final class StateSnapshotTests: XCTestCase {
 
     @MainActor func testLoadingWithItsWordsInTheFrame() throws { try check(loading(inFrame: true), "loading-in-frame", appearances: [.dark]) }
 
+    @MainActor func testAWaitWithoutAKnownWholeIsSpokenByItsCount() {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        var progress = WaitProgress(.count("patterns"), startedAt: start)
+        progress.advance(to: 65_536, at: start.addingTimeInterval(1))
+        XCTAssertEqual(LoadingScreen.spoken(progress.reading(at: start.addingTimeInterval(1), locale: Locale(identifier: "en_US"))), "65,536 patterns")
+    }
+
     @MainActor func testEmpty() throws {
         try check(EmptyScreen("No spectrum here yet", text: "This file holds images only. Open a file with an EDS or EELS spectrum image.",
                               drawing: .spectrum, action: StateAction("Open…") {}, secondAction: StateAction("Try an Example") {}), "empty")
@@ -55,7 +62,7 @@ nonisolated final class StateSnapshotTests: XCTestCase {
     }
 
     @MainActor func testProblem() throws {
-        try check(ProblemScreen(problem(), actions: everyWay, showsDetails: true), "problem")
+        try check(ProblemScreen(problem(), answersKeys: false, actions: everyWay, showsDetails: true), "problem")
     }
 
     @MainActor func testProblemInAShortPaneGivesUpItsMarkNotItsButtons() throws {

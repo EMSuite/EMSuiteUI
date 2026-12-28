@@ -91,4 +91,41 @@ nonisolated final class WaitProgressTests: XCTestCase {
         XCTAssertEqual(wait.secondsLeft(at: at(100)) ?? 0, 100, accuracy: 0.5)
         XCTAssertLessThanOrEqual(wait.sampleCount, 35)
     }
+
+    /// 100 a second from `begin` on, ten reports a second.
+    private func work(_ wait: inout WaitProgress, from begin: TimeInterval, for seconds: TimeInterval) {
+        let done = wait.done
+        for tick in 1...Int(seconds * 10) { wait.advance(to: done + Double(tick) * 10, at: at(begin + Double(tick) / 10)) }
+    }
+
+    func testTheSilenceBeforeTheFirstReportIsNotTheRate() {
+        // A drive that takes a minute to wake up, then 100 a second.
+        var wait = WaitProgress(.count("patterns"), total: 10_000, startedAt: start)
+        work(&wait, from: 60, for: 5)
+        XCTAssertEqual(wait.secondsLeft(at: at(65)) ?? 0, 95, accuracy: 1)
+    }
+
+    func testAPauseIsNotTheRate() {
+        var wait = WaitProgress(.count("patterns"), total: 10_000, startedAt: start)
+        work(&wait, from: 0, for: 30)
+        work(&wait, from: 90, for: 5)
+        XCTAssertEqual(wait.secondsLeft(at: at(95)) ?? 0, 65, accuracy: 1)
+    }
+
+    func testWorkThatReportsSeldomIsNotStandingStill() {
+        // One report every 12 seconds, as an iteration gives.
+        var wait = WaitProgress(.count("iterations"), total: 20, startedAt: start)
+        for turn in 1...5 { wait.advance(to: Double(turn), at: at(Double(turn) * 12)) }
+        XCTAssertFalse(wait.isStalled(at: at(71)))
+        XCTAssertEqual(wait.secondsLeft(at: at(60)) ?? 0, 180, accuracy: 1)
+        XCTAssertTrue(wait.isStalled(at: at(60 + 40)), "three times the usual gap")
+    }
+
+    func testCountsAreGroupedAndPercentsKeepTheirLastOne() {
+        var wait = WaitProgress(.count("patterns"), total: 262_144, startedAt: start)
+        wait.advance(to: 65_536, at: at(1))
+        XCTAssertEqual(wait.reading(at: at(1), locale: us).amount, "65,536 of 262,144 patterns")
+        for whole in 0...100 { XCTAssertEqual(StateWords.percent(Double(whole) / 100), whole) }
+        XCTAssertEqual(StateWords.percent(0.9999), 99, "100 means done")
+    }
 }
