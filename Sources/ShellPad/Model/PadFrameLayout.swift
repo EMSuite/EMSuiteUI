@@ -152,6 +152,8 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
     public let tray: CGRect
     /// The bottom line's height in the tray as it is now. An open tray keeps the resting height for it.
     let lineHeight: CGFloat
+    /// The line's height in the open tray.
+    let openLineHeight: CGFloat
     /// The closed tray's height, which is the bottom line's, and the open one's: the two ends of a drag on the line.
     public let closedTrayHeight: CGFloat
     public let openTrayHeight: CGFloat
@@ -227,6 +229,7 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         self.settings = settings
         self.tray = tray
         self.lineHeight = input.isTrayOpen ? keptLine : line
+        self.openLineHeight = keptLine
         self.closedTrayHeight = line
         self.openTrayHeight = open
         self.free = free
@@ -253,6 +256,9 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
                 ? CGRect(x: right - buttons.width, y: strip.midY - buttons.height / 2, width: buttons.width, height: buttons.height) : nil
         }
     }
+
+    /// The bottom line's height in a tray that a finger has dragged to `height`: a line that keeps more room in the open tray gets it on the way.
+    func lineHeight(inTray height: CGFloat) -> CGFloat { min(openLineHeight, max(closedTrayHeight, height)) }
 
     /// The same window with the pictures' area ending at `bottom`.
     func withFree(to bottom: CGFloat) -> PadFrameLayout {

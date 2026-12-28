@@ -192,6 +192,8 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
             XCTAssertEqual(after.tray.height, tray ? before.tray.height : 92)
             XCTAssertEqual(after.lineHeight, tray ? 140 : 92)
             XCTAssertEqual(after.closedTrayHeight, 92)
+            // Under a finger it grows on the way, so nothing jumps when that lifts.
+            XCTAssertEqual([92, 100, 140, 300].map { after.lineHeight(inTray: $0) }, [92, 100, 140, 140])
         }
     }
 

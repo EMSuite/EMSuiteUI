@@ -391,13 +391,10 @@ public struct InspectorRow<Content: View>: View {
     public var body: some View {
         Group {
             if legibility.stacks(at: typeSize) {
-                ViewThatFits(in: .horizontal) {
-                    line
-                    VStack(alignment: .leading, spacing: 4) {
-                        labelView(isOneLine: false)
-                        control.frame(maxWidth: .infinity, alignment: .trailing)
-                    }
-                    .padding(.vertical, density.notePadding)
+                // One layout, not `ViewThatFits`: that draws the control anew when it goes under its label, and what is typed in it is lost.
+                InspectorLabelLayout(padding: density.notePadding) {
+                    labelView(isOneLine: false)
+                    HStack(alignment: .firstTextBaseline, spacing: 12) { control }
                 }
             } else {
                 line
@@ -431,6 +428,58 @@ public struct InspectorRow<Content: View>: View {
     }
 
     private var control: some View { content.accessibilityLabeledPair(role: .content, id: "row", in: pair) }
+}
+
+/// A label and its control: beside each other while both fit at their own widths, else the control under the label at the trailing edge.
+struct InspectorLabelLayout: Layout {
+    static let gap: CGFloat = 12
+    static let lineSpacing: CGFloat = 4
+    /// Above and below the two when they stand one above the other.
+    var padding: CGFloat
+
+    /// Pure, so a test holds it.
+    static func fits(label: CGFloat, control: CGFloat, width: CGFloat?) -> Bool {
+        guard let width, width.isFinite else { return true }
+        return label + gap + control <= width
+    }
+
+    private struct Line { var height, labelTop, controlTop: CGFloat }
+
+    /// The two on one line, on one baseline.
+    private func line(_ label: LayoutSubview, _ control: LayoutSubview, controlWidth: CGFloat?) -> Line {
+        let first = label.dimensions(in: .unspecified), second = control.dimensions(in: ProposedViewSize(width: controlWidth, height: nil))
+        let baseline = max(first[VerticalAlignment.firstTextBaseline], second[VerticalAlignment.firstTextBaseline])
+        let labelTop = baseline - first[VerticalAlignment.firstTextBaseline], controlTop = baseline - second[VerticalAlignment.firstTextBaseline]
+        return Line(height: max(labelTop + first.height, controlTop + second.height), labelTop: labelTop, controlTop: controlTop)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 2 else { return .zero }
+        let label = subviews[0], control = subviews[1]
+        let labelWidth = label.sizeThatFits(.unspecified).width, controlWidth = control.sizeThatFits(.unspecified).width
+        let own = labelWidth + Self.gap + controlWidth
+        if Self.fits(label: labelWidth, control: controlWidth, width: proposal.width) {
+            let width = proposal.width.map { $0.isFinite ? $0 : own } ?? own
+            return CGSize(width: width, height: line(label, control, controlWidth: width - labelWidth - Self.gap).height)
+        }
+        let width = proposal.width ?? own, inner = ProposedViewSize(width: width, height: nil)
+        return CGSize(width: width, height: label.sizeThatFits(inner).height + Self.lineSpacing + control.sizeThatFits(inner).height + 2 * padding)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let label = subviews[0], control = subviews[1], labelWidth = label.sizeThatFits(.unspecified).width
+        if Self.fits(label: labelWidth, control: control.sizeThatFits(.unspecified).width, width: bounds.width) {
+            let width = bounds.width - labelWidth - Self.gap, line = line(label, control, controlWidth: width)
+            let top = bounds.midY - line.height / 2
+            label.place(at: CGPoint(x: bounds.minX, y: top + line.labelTop), proposal: .unspecified)
+            control.place(at: CGPoint(x: bounds.maxX, y: top + line.controlTop), anchor: .topTrailing, proposal: ProposedViewSize(width: width, height: nil))
+        } else {
+            let inner = ProposedViewSize(width: bounds.width, height: nil), top = bounds.minY + padding
+            label.place(at: CGPoint(x: bounds.minX, y: top), proposal: inner)
+            control.place(at: CGPoint(x: bounds.maxX, y: top + label.sizeThatFits(inner).height + Self.lineSpacing), anchor: .topTrailing, proposal: inner)
+        }
+    }
 }
 
 /// An on/off in a row (control-placement §3: "An on/off is a switch in a row; a checkbox only inside a list"): the row's
@@ -539,8 +588,9 @@ public struct InspectorValueRow: View {
         return Text(shown)
             .hoverText(mono ? value : nil)
             // Identifiers and provenance values stay on one line (middle
-            // truncation keeps both ends); the full text is on hover.
-            .lineLimit(mono ? 1 : nil)
+            // truncation keeps both ends); the full text is on hover, which
+            // a finger does not have, so a legible row shows all of it.
+            .lineLimit(mono && legibility == .standard ? 1 : nil)
             .truncationMode(.middle)
             .monospacedDigit()
             .fontDesign(mono ? .monospaced : .default)

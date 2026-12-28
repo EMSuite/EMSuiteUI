@@ -29,14 +29,14 @@ struct PadTray<Results: View, Settings: View>: View {
             ?? layout.tray.height
         VStack(spacing: 0) {
             PadBottomLine(content: sentence, verb: verb, identifiers: identifiers, isOpen: isOpen, canOpen: situation.canOpenTray,
-                          isNarrow: situation.window.width < PadMetrics.verbBesideSentenceLeastWidth, height: layout.lineHeight,
+                          isNarrow: situation.window.width < PadMetrics.verbBesideSentenceLeastWidth, height: drag == nil ? layout.lineHeight : layout.lineHeight(inTray: height),
                           moment: moment, measured: { heights.measure(line: $0.height, hasVerb: $0.hasVerb, at: $0.moment) }) {
                 withAnimation(motion) { state.toggleTray(in: situation) }
             }
             .highPriorityGesture(pull(isOpen: isOpen), isEnabled: situation.canOpenTray)
             if isBodyShown {
                 content
-                    .frame(height: max(0, layout.openTrayHeight - layout.lineHeight), alignment: .top)
+                    .frame(height: max(0, layout.openTrayHeight - layout.openLineHeight), alignment: .top)
                     .transition(.opacity)
             }
         }

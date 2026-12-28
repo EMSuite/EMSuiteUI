@@ -198,6 +198,12 @@ nonisolated final class InspectorDensityTests: XCTestCase {
         XCTAssertTrue(InspectorLegibility.high.stacks(at: .xLarge))
         let row = InspectorRow("Colour range of the map") { Text("Automatic, 2 to 98 %").fixedSize() }
         XCTAssertGreaterThan(size(row, .high, .xLarge).height, size(row, .standard, .xLarge).height + 8)
+        XCTAssertTrue(InspectorLabelLayout.fits(label: 100, control: 88, width: 200))
+        XCTAssertFalse(InspectorLabelLayout.fits(label: 100, control: 89, width: 200))
+        XCTAssertTrue(InspectorLabelLayout.fits(label: 100, control: 89, width: nil))
+        // A path is whole on glass, where no pointer can read the rest of it.
+        let path = InspectorValueRow("File", String(repeating: "folder/", count: 12), mono: true)
+        XCTAssertGreaterThan(size(path, .high, .large).height, size(path, .standard, .large).height + 8)
         XCTAssertEqual(InspectorLegibility.standard.fieldWidth(64, scale: 3), 64)
         XCTAssertEqual(InspectorLegibility.high.fieldWidth(64, scale: 0.8), 64)
         XCTAssertEqual(InspectorLegibility.high.fieldWidth(64, scale: 1.5), 96)
