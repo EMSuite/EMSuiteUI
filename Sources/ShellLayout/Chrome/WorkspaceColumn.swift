@@ -81,8 +81,8 @@ public struct WorkspaceColumn<Canvas: View, Run: View, Glance: View>: View {
     ///     dragged fraction is NOT reset for it — reopening restores the same split).
     ///   - statusText: The infobar's status line. Events only: the app clears it when the room or the document changes
     ///    .
-    ///   - isRunning: A run is in flight. It decides the run slot's width priority: the run's numbers keep their
-    ///     width longest, the idle "Last run" line gives way first.
+    ///   - isRunning: A run is in flight. It decides who gives way before the status words in a narrow window: first the glance, then the
+    ///     run's numbers; while idle the "Last run" line and the glance together (`LayoutPolicy.infobarPriorities`).
     ///   - canvas: The science. Always in the hierarchy, even at fraction 1 where its height is 0: an `if` here
     ///     tore down both Metal views every time the infobar reached the top and rebuilt them on the way back
     ///     (mac4DSTEM, 2026-09-22). `MetalImageView` already declines to draw without a drawable, so a 0-pt, clipped
@@ -348,8 +348,9 @@ struct Infobar<Run: View, Glance: View>: View {
 
     private var priorities: (status: Double, run: Double, glance: Double) { LayoutPolicy.infobarPriorities(isRunning: isRunning) }
 
-    /// What stands in the strip. Asked for the strip's width it never needs more, down to its fixed parts (the toggles, the glance's icon and
-    /// the gaps): each text answers with the width it is offered. Apart from `body` so that a test can measure it before the strip cuts it.
+    /// What stands in the strip. Offered the strip's width it takes no more, down to the parts that cannot shrink: the toggles, the glance's
+    /// icon, the gaps, and the "Last run" line's floor or the run's bar and Cancel. Apart from `body` so that a test can measure it before the
+    /// strip cuts it.
     var row: some View {
         HStack(spacing: LayoutPolicy.infobarItemSpacing) {
             // One line, truncating — the message never dictates the bar's
@@ -373,6 +374,7 @@ struct Infobar<Run: View, Glance: View>: View {
             // done / total, elapsed · ETA and Stop while a run is in
             // flight; the last run while idle.
             run
+                .frame(minWidth: isRunning ? nil : LayoutPolicy.infobarIdleRunMinimumWidth, alignment: .leading)
                 .layoutPriority(priorities.run)
 
             glance
@@ -409,7 +411,7 @@ struct Infobar<Run: View, Glance: View>: View {
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         #endif
         // Exactly the column's width, whatever the row needs: without the minimum a row that was too wide widened the whole column, and the
-        // inspector then covered the edge of the science (#330). What does not fit is cut at the left; the toggles stay.
+        // inspector then covered the edge of the science (#330). What does not fit is cut at the leading side; the toggles stay.
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
         .clipped()
         .overlay(alignment: .top) { Divider() }
@@ -524,7 +526,7 @@ public struct InfobarRunReadout: View {
     }
 }
 
-/// The idle "Last run" line (`OperationMetricsFormat.lastRun` is its wording): secondary text that gives way before the status words.
+/// The idle "Last run" line (`OperationMetricsFormat.lastRun` is its wording): secondary text that gives way with the glance.
 public struct InfobarLastRun: View {
     private let text: String
 
