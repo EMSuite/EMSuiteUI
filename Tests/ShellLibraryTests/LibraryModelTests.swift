@@ -1322,8 +1322,12 @@ import Testing
         world.add(scans + "/a.dm4")
         world.add(scans + "/b.dm4")
         let pictures = LibraryPictures(folder: FileManager.default.temporaryDirectory.appending(path: "pictures-\(UUID().uuidString)"))
+        // Each file has a first frame of its own: 2 for a.dm4, 1 for b.dm4.
         let model = LibraryModel(recents: LibraryRecents(device: .iPad), pictures: pictures, extensions: ["dm4"], sets: [], system: world.system,
-                                 host: LibraryHost(picture: { _ in try? await Task.sleep(for: .milliseconds(30)); return LibraryPicture(png: Data([1])) }) { access in
+                                 host: LibraryHost(picture: { url in
+                                     try? await Task.sleep(for: .milliseconds(30))
+                                     return LibraryPicture(png: Data([url.lastPathComponent == "a.dm4" ? 2 : 1]))
+                                 }) { access in
             app.opened.append(access)
             return LibraryOpened(kind: "TEM image")
         })
@@ -1339,7 +1343,7 @@ import Testing
         // Another file found for the row brings its own.
         model.openFile = nil
         await model.find(model.recents.files[0], at: world.pick(scans + "/b.dm4")[0])?.value
-        try? await Task.sleep(for: .milliseconds(80))
+        for _ in 0..<5000 where pictures.png(for: id) == nil { try? await Task.sleep(for: .milliseconds(1)) }   // a busy Mac took longer than 80 ms
         #expect(pictures.png(for: id) == Data([1]))
         app.closeAll()
         await settle(world)
