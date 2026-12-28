@@ -139,6 +139,9 @@ final class CrystalStageModel {
             placeCamera()   // in the same frame, or the new crystal would be seen once at the old one's scale
         } catch {
             guard !Task.isCancelled else { return }
+            entities?.root.removeFromParent()      // the crystal before this one is not what was asked for
+            entities = nil
+            layout = nil
             failed = true
         }
     }

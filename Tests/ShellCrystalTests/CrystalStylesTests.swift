@@ -828,4 +828,38 @@ nonisolated final class CrystalStylesTests: XCTestCase {
         XCTAssertTrue(moved(6, 6, apart: 0.6), "one carbon")
         XCTAssertTrue(moved(35, 53, apart: 0.2), "a mixed halide")
     }
+
+    /// Pyrite, FeS2 (Pa-3, a = 5.418 Å, x = 0.385): the S-S pairs run between the octahedra, and each has its stick, also where an end is
+    /// a corner outside the cell.
+    func testPyriteKeepsItsSulphurPairs() {
+        let x = 0.385, a = 5.418
+        let iron: [SIMD3<Double>] = [.zero, [0.5, 0.5, 0], [0.5, 0, 0.5], [0, 0.5, 0.5]]
+        let half: [SIMD3<Double>] = [[x, x, x], [0.5 - x, -x, 0.5 + x], [-x, 0.5 + x, 0.5 - x], [0.5 + x, 0.5 - x, -x]]
+        let sulphur = half + half.map { SIMD3<Double>.zero - $0 }
+        let sites = iron.map { CrystalSite(fractional: $0, atomicNumber: 26) } + sulphur.map { CrystalSite(fractional: $0, atomicNumber: 16) }
+        let bonds = [(26, 16), (16, 16)].flatMap { Self.bonds(sites, cell: Self.cubic(a), $0, cutoff: 2.5) }
+        let c = CrystalCoordination.unitCell(cell: Self.cubic(a), sites: sites, bonds: bonds)
+        XCTAssertEqual(Set(c.polyhedra.map(\.corners.count)), [6])
+        let atoms = c.completed.atoms, lines = Set(c.completed.bonds)
+        var pairs = 0
+        for i in atoms.indices where atoms[i].atomicNumber == 16 {
+            for j in atoms.indices where j > i && atoms[j].atomicNumber == 16 && simd_length(atoms[i].position - atoms[j].position) < 2.5 {
+                pairs += 1
+                XCTAssertTrue(lines.contains(CrystalBond(i, j)))
+            }
+        }
+        XCTAssertGreaterThan(pairs, 4)
+    }
+
+    /// An uneven hexagonal prism is still a closed solid.
+    func testAnUnevenPrismIsASolid() {
+        let prism: [SIMD3<Double>] = (0..<6).flatMap { k -> [SIMD3<Double>] in
+            let angle = Double(k) * .pi / 3
+            return [[cos(angle), sin(angle), -0.6], [cos(angle), sin(angle), 0.6]]
+        }
+        var random = SystemRandomNumberGenerator()
+        for _ in 0..<500 {
+            XCTAssertFalse(CrystalCoordination.hull(prism.map { $0 + SIMD3<Double>.random(in: -0.03...0.03, using: &random) }).isEmpty)
+        }
+    }
 }

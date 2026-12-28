@@ -49,6 +49,7 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
     /// One unit cell as `CrystalScene.unitCell` lays it out, with its polyhedra and the atoms that complete them. Without any
     /// polyhedron (an element, flat squares, or no bonds) `polyhedra` is empty: the app then offers the style disabled. A site
     /// without a position marks a damaged structure, which is not drawn at all rather than with an atom missing unseen.
+    /// A tenth of a second for a cell of 2 500 sites: a large one is made off the main actor.
     public static func unitCell(cell: simd_double3x3, sites: [CrystalSite], bonds: [CrystalBondInput],
                                 repeats: SIMD3<Int> = .one) -> CrystalCoordination {
         guard sites.allSatisfy(hasPosition) else { return CrystalCoordination(.empty) }
@@ -93,7 +94,7 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
             let place = places.of[scene.atoms[atom].site]
             return shells.large.contains(place) || shells.solids[place] != nil
         }
-        var lines = Set(scene.bonds.filter { !standsAlone($0.a) && !standsAlone($0.b) })
+        var lines = Set<CrystalBond>()
         for centre in shifts.indices {
             let place = places.of[scene.atoms[centre].site]
             // One solid per place, however many sites share it.
@@ -101,6 +102,17 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
             let corners = shells.neighbours[place].map { atoms(at: $0.place, shift: shifts[centre] &+ $0.shift)[0] }
             polyhedra.append(CrystalPolyhedron(centre: centre, corners: corners, faces: faces.map { $0.map { corners[$0] } }))
             for corner in corners { lines.insert(CrystalBond(centre, corner)) }
+        }
+        // The other bonds, now that every corner is there: S-S in pyrite runs between corners, often outside the cell.
+        let wraps = average.map { CrystalScene.wrapShift($0.fractional) }
+        let images = Dictionary(grouping: drawn.keys, by: \.site)
+        for bond in bonds where sites.indices.contains(bond.from) && sites.indices.contains(bond.to) {
+            let step = bond.image &- wraps[bond.from] &+ wraps[bond.to]
+            for image in images[bond.from] ?? [] {
+                guard let a = drawn[image], let b = drawn[Image(site: bond.to, shift: image.shift &+ step)], a != b,
+                      !standsAlone(a), !standsAlone(b) else { continue }
+                lines.insert(CrystalBond(a, b))
+            }
         }
         scene.bonds = lines.sorted { ($0.a, $0.b) < ($1.a, $1.b) }
         return CrystalCoordination(scene: plain, completed: scene, polyhedra: polyhedra)
@@ -287,12 +299,19 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
     /// The convex hull of a few points (at most `mostCorners`): its faces as rings of indices, counter-clockwise
     /// seen from outside. Points in one plane share a face, so a cube has six, not twelve. Empty when the points span no solid, or none that closes (points on top of each other in a damaged file).
     static func hull(_ points: [SIMD3<Double>]) -> [[Int]] {
+        // A measured structure's square is never quite flat: 2 % of the shell's radius counts as one plane. Where two such planes share part
+        // of an uneven hexagon the solid does not close, and a stricter plane cuts it into smaller faces.
+        for flatness in [0.02, 0.004, 0.0005] { if let faces = closedHull(points, flatness: flatness) { return faces } }
+        return []
+    }
+
+    /// The hull with faces as flat as `flatness` times the shell's radius; empty for no solid, nil when the faces do not close.
+    private static func closedHull(_ points: [SIMD3<Double>], flatness: Double) -> [[Int]]? {
         guard points.count >= fewestCorners else { return [] }
         let middle = points.reduce(.zero, +) / Double(points.count)
         let reach = points.map { simd_length($0 - middle) }.max() ?? 0
         guard reach > 1e-6 else { return [] }
-        // A measured structure's square is never quite flat: 2 % of the shell's radius counts as one plane.
-        let flat = 0.02 * reach
+        let flat = flatness * reach
         var faces: [[Int]] = []
         var found = Set<[Int]>()
         for i in points.indices { for j in points.indices where j > i { for k in points.indices where k > j {
@@ -327,7 +346,7 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
         // In a closed solid every edge is walked once in each direction.
         var walked: [SIMD2<Int>: Int] = [:]
         for face in whole { for i in face.indices { walked[SIMD2(face[i], face[(i + 1) % face.count]), default: 0] += 1 } }
-        return walked.allSatisfy { $0.value == 1 && walked[SIMD2($0.key.y, $0.key.x)] == 1 } ? whole : []
+        return walked.allSatisfy { $0.value == 1 && walked[SIMD2($0.key.y, $0.key.x)] == 1 } ? whole : nil
     }
 
     /// Pauling electronegativity of element `z`; nil where the scale has no value (He, Ne, Ar and from Rf on).

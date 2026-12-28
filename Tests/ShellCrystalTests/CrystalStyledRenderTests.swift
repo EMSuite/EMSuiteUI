@@ -89,7 +89,7 @@ nonisolated final class CrystalStyledRenderTests: XCTestCase {
         }
     }
 
-    /// The light comes from the upper left, as the studio is set up: a picture of the surroundings laid out the wrong way round would show here.
+    /// The light comes from the upper left and leaves no side black. Which way round the surroundings lie, the lamp hides here: that is read off the picture.
     @MainActor func testTheLightComesFromTheUpperLeft() async throws {
         let one = CrystalCoordination(CrystalScene(atoms: [CrystalAtom(position: .zero, atomicNumber: 14)]))
         let image = try await picture(one, CrystalAppearance(style: .spaceFilling), orientation: matrix_identity_double3x3, named: "one-ball")
