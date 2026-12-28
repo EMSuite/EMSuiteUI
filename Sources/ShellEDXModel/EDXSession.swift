@@ -241,8 +241,15 @@ public final class EDXSession {
     @ObservationIgnored package var quickLimit: Duration = .seconds(10)
     private var isFitQuick = false
     private var isMapsPassQuick = false
-    @ObservationIgnored private var fitStart = ContinuousClock.now
     @ObservationIgnored private var mapsStart = ContinuousClock.now
+    /// Auto ID was asked for, by the open or the person, and has not answered.
+    private var isAutoIDDue = false
+    /// The work a restore could not read, for a newer version: `work` gives it back as it came until something is done here.
+    private var unreadWork: EDXWork?
+    /// The method a restore could not read, with whether Quantify had run with it: kept until the person changes the room's or quantifies.
+    private var unreadMethod: (json: String, isQuantified: Bool)?
+    /// What a restore left out of the work it was given, in words for the person; nil where everything came back. The opened line ends with it.
+    public private(set) var workLeftOut: String?
     private var settings: Settings { Settings(method: method, mapMode: mapMode, mapMethod: mapMethod, dose: dose) }
     @ObservationIgnored private var pinDataTask: Task<Void, Never>?
     @ObservationIgnored private var pinDataRun = 0
@@ -294,9 +301,10 @@ public final class EDXSession {
     // MARK: Opening
 
     /// Reads a spectrum image off the main actor and starts the room over on it. A newer open replaces one in flight. The
-    /// returned task ends when the room has its first spectrum and Auto ID has run (a test awaits it). `work`: as in `bind`.
+    /// returned task ends when the room has its first spectrum and Auto ID has run (a test awaits it). `work`: as in `bind`, looked up
+    /// once the file is read.
     @discardableResult
-    public func open(url: URL, restoring work: EDXWork? = nil) -> Task<Void, Never> {
+    public func open(url: URL, restoring work: @autoclosure @escaping @MainActor () -> EDXWork? = nil) -> Task<Void, Never> {
         openTask?.cancel()
         openRun += 1
         isOpening = true
@@ -314,7 +322,7 @@ public final class EDXSession {
                 }
                 guard let self, !Task.isCancelled else { return }
                 self.isOpening = false
-                await self.bind(loaded, restoring: work).value
+                await self.bind(loaded, restoring: work()).value
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 self.isOpening = false
@@ -336,22 +344,24 @@ public final class EDXSession {
     /// Starts the room over on `source`: no elements, the whole map, the method kept (it is the person's choice, not a
     /// property of the file). Auto ID runs on open and its picks are applied (mac4DSTEM ADR 057 item 4); nothing is
     /// quantified until the Quantify verb. With `work` (this file's, from `EDXSession.work`) the room starts on that instead: its elements,
-    /// regions and settings, those that do not fit the image left out; Auto ID does not run, and Quantify and the composition maps run again
-    /// where they had run and were quick (`quickLimit`).
+    /// regions and settings, those that do not fit the image left out (`workLeftOut`); Auto ID runs only where it had not answered, and
+    /// Quantify and the composition maps run again where they had run and were quick (`quickLimit`). `work` is looked up after
+    /// `onWillReplace`, so a file opened over itself starts on what the app has just kept: write the look-up in the call.
     @discardableResult
-    public func bind(_ source: any SpectrumImageSource, restoring work: EDXWork? = nil) -> Task<Void, Never> {
+    public func bind(_ source: any SpectrumImageSource, restoring work: @autoclosure () -> EDXWork? = nil) -> Task<Void, Never> {
         if self.source != nil { onWillReplace?() }
-        return start(on: source, restoring: work)
+        return start(on: source, restoring: work())
     }
 
     /// Starts the room over on the image it has, with `work` (`bind(_:restoring:)`); returns when the spectrum and, where it had run, the
     /// fit are there. For an app that learns of the work only once the file is open: `open(url:restoring:)` spares the first Auto ID.
+    /// What the app said of the file (`setIntensitiesOnly`) stands.
     public func restore(_ work: EDXWork) async {
         guard let source else { return }
-        await start(on: source, restoring: work).value
+        await start(on: source, restoring: work, intensitiesOnly: intensitiesOnly).value
     }
 
-    private func start(on source: any SpectrumImageSource, restoring work: EDXWork?) -> Task<Void, Never> {
+    private func start(on source: any SpectrumImageSource, restoring work: EDXWork?, intensitiesOnly reason: String? = nil) -> Task<Void, Never> {
         cancelWork()
         self.source = source
         scanRange = source.scanImage.flatMap { values in
@@ -361,21 +371,25 @@ public final class EDXSession {
         }
         cache = EDXComputeCache()
         picks = []; dismissed = []; region = .wholeMap; pins = []; lines = []; selectedLineID = nil; pinSpectra = [:]; pinRows = []; colorsIssued = 0; linesIssued = 0; pinDataTask?.cancel()
-        quantifyActive = false; fit = nil; fitFailure = nil; isFitting = false; isChecking = false; intensitiesOnly = nil
-        tiles = []; windowRows = []; markers = []; autoID = .idle
+        quantifyActive = false; fit = nil; fitFailure = nil; isFitting = false; isChecking = false; intensitiesOnly = reason
+        tiles = []; windowRows = []; markers = []; autoID = .idle; isAutoIDDue = true
+        unreadWork = nil; unreadMethod = nil; workLeftOut = nil
         clearQuantMaps(); lastWindows = nil
         method.beamEnergyKeV = nil
         method.elements = []
         boundSettings = settings
         isFitQuick = false; isMapsPassQuick = false
-        let isRestored = work.map { apply($0, on: source) } ?? false
+        if let work { apply(work, on: source) }
         let meta = source.metadata
-        onEvent?(Self.openedLine(fileName: meta.fileName, width: meta.scanWidth, height: meta.scanHeight, channels: meta.channelCount))
-        let first = refresh()
+        let opened = Self.openedLine(fileName: meta.fileName, width: meta.scanWidth, height: meta.scanHeight, channels: meta.channelCount)
+        onEvent?(workLeftOut.map { "\(opened). \($0)" } ?? opened)
+        let first = refresh(), restored = region
         let chain = Task { [weak self] in
             await first?.value
-            guard let self, !Task.isCancelled, self.source === source, !isRestored else { return }
-            await self.runAutoID()?.value
+            guard let self, !Task.isCancelled, self.source === source, self.isAutoIDDue else { return }
+            // The whole map, as on any open, also when the restored work has a region selected; a region drawn since then is searched itself.
+            let auto = self.region == restored ? self.startAutoID(on: .wholeMap, named: EDXRegion.wholeMap.name) : self.runAutoID()
+            await auto?.value
         }
         bindTask = chain
         return chain
@@ -386,12 +400,15 @@ public final class EDXSession {
     /// What the person did on this image, for the app to keep with the file and give back to `open(url:restoring:)`; nil with no image,
     /// and while nothing was done (Auto ID's own picks, the whole map, the settings it was opened with). It holds choices, not results,
     /// and leaves out a pool of a 4D scan. It reads observed state only, so observation tracking follows it. A fit or a composition map that
-    /// was slow, was stopped or has not finished once is not asked for again; one that is run again keeps its word until it is done.
+    /// was slow, failed, was stopped or has not finished once is not asked for again; one that is run again keeps its word until it is done.
+    /// Work of a newer version comes back as it was given until something is done here; its fields that this version does not know are not
+    /// in the value, so an app leaves its file alone while `work` equals what it gave.
     public var work: EDXWork? {
         guard source != nil else { return nil }
-        let isTouched = picks.contains(where: \.manual) || !dismissed.isEmpty || region != .wholeMap || !pins.isEmpty || !lines.isEmpty
+        let whole = EDXWork.Shape(kind: EDXRegion.wholeMap.shapeName, numbers: []), selected = EDXWork.Shape(region) ?? whole
+        let isTouched = picks.contains(where: \.manual) || !dismissed.isEmpty || selected != whole || !pins.isEmpty || !lines.isEmpty
             || quantifyActive || settings != boundSettings
-        guard isTouched else { return nil }
+        guard isTouched else { return unreadWork }
         return EDXWork(
             picks: picks.map { EDXWork.Pick($0) }, dismissed: dismissed.sorted(),
             regions: pins.compactMap { pin in
@@ -403,36 +420,51 @@ public final class EDXSession {
                 EDXWork.Line(name: $0.name, number: $0.number, color: $0.color, isVisible: $0.isVisible,
                              ends: [$0.from.x, $0.from.y, $0.to.x, $0.to.y])
             },
-            selectedRegion: EDXWork.Shape(region) ?? EDXWork.Shape(kind: EDXRegion.wholeMap.shapeName, numbers: []),
+            selectedRegion: selected,
             selectedLine: selectedLineID.flatMap { id in lines.firstIndex { $0.id == id } },
-            method: method.canonicalJSON, mapMode: (isMapsPassQuick ? mapMode : .net).rawValue, mapMethod: mapMethod.rawValue, dose: dose,
-            isQuantified: quantifyActive && isFitQuick, colorsIssued: colorsIssued, linesIssued: linesIssued)
+            method: unreadMethod?.json ?? method.canonicalJSON, mapMode: (isMapsPassQuick ? mapMode : .net).rawValue,
+            mapMethod: mapMethod.rawValue, dose: dose, isQuantified: unreadMethod?.isQuantified ?? (quantifyActive && isFitQuick),
+            isAutoIDDue: isAutoIDDue, intensitiesOnly: intensitiesOnly, colorsIssued: colorsIssued, linesIssued: linesIssued)
     }
 
-    /// Puts `work` in place of the empty start `start` has just made. false, and nothing changed, for a version this build does not know.
-    private func apply(_ work: EDXWork, on source: any SpectrumImageSource) -> Bool {
-        guard work.version == EDXWork.currentVersion else { return false }
+    /// Puts `work` in place of the empty start `start` has just made, and says in `workLeftOut` what it could not use: all of it, for a
+    /// version this build does not know.
+    private func apply(_ work: EDXWork, on source: any SpectrumImageSource) {
+        guard work.version == EDXWork.currentVersion else {
+            unreadWork = work
+            workLeftOut = "The work kept with this file is from a newer version of \(host.appName) and is not shown. It is replaced once you change "
+                + "something here."
+            return
+        }
+        isAutoIDDue = work.isAutoIDDue
+        if let reason = work.intensitiesOnly { intensitiesOnly = reason }
         for pick in work.picks.compactMap(\.pick) where !picks.contains(where: { $0.symbol == pick.symbol }) { picks.append(pick) }
         picks.sort { (EDXElements.z(of: $0.symbol) ?? 0) < (EDXElements.z(of: $1.symbol) ?? 0) }
         dismissed = Set(work.dismissed).subtracting(picks.map(\.symbol))
+        var regionsLeftOut = 0
         for kept in work.regions {
-            guard let shape = kept.shape.region(nx: source.nx, ny: source.ny), !pins.contains(where: { $0.region == shape }) else { continue }
-            pins.append(EDXPin(name: kept.name, region: shape, number: kept.number, color: kept.color, isVisible: kept.isVisible))
+            guard let shape = kept.shape.region(nx: source.nx, ny: source.ny) else { regionsLeftOut += 1; continue }
+            guard !pins.contains(where: { $0.region == shape }) else { continue }
+            pins.append(EDXPin(name: kept.name, region: shape, number: Self.sound(kept.number), color: kept.color, isVisible: kept.isVisible))
         }
         for (i, kept) in work.lines.enumerated() {
             guard kept.ends.count == 4 else { continue }
             let a = PixelPoint(x: kept.ends[0], y: kept.ends[1]), b = PixelPoint(x: kept.ends[2], y: kept.ends[3])
-            let line = EDXLine(name: kept.name, number: kept.number, from: a, to: b, color: kept.color, isVisible: kept.isVisible)
+            let line = EDXLine(name: kept.name, number: Self.sound(kept.number), from: a, to: b, color: kept.color, isVisible: kept.isVisible)
             let isOnGrid = [a, b].allSatisfy { 0 <= $0.x && $0.x <= Double(source.nx) && 0 <= $0.y && $0.y <= Double(source.ny) }
             guard isOnGrid, line.length >= 1 else { continue }
             lines.append(line)
             if i == work.selectedLine { selectedLineID = line.id }
         }
-        region = work.selectedRegion.region(nx: source.nx, ny: source.ny) ?? .wholeMap
+        if let selected = work.selectedRegion.region(nx: source.nx, ny: source.ny) {
+            region = selected
+        } else if !work.regions.contains(where: { $0.shape == work.selectedRegion }) {
+            regionsLeftOut += 1
+        }
         colorsIssued = min(max(work.colorsIssued, 0), 1 << 30)
         linesIssued = min(max(work.linesIssued, 0), 1 << 30)
         mapMode = EDXMapMode(rawValue: work.mapMode) ?? .net
-        isMapsPassQuick = true
+        isMapsPassQuick = mapMode != .net
         mapMethod = EDXMapMethod(rawValue: work.mapMethod) ?? .cliffLorimer
         dose = work.dose
         // A method this build cannot read is not replaced by another one's numbers: the room keeps its own and waits for the verb.
@@ -441,9 +473,31 @@ public final class EDXSession {
             method.elements = []
             quantifyActive = work.isQuantified
             isFitQuick = work.isQuantified
+        } else {
+            unreadMethod = (work.method, work.isQuantified)
         }
         boundSettings = nil
-        return true
+        let areMapsRead = EDXMapMode(rawValue: work.mapMode) != nil && EDXMapMethod(rawValue: work.mapMethod) != nil
+        workLeftOut = Self.leftOut(elements: work.picks.count(where: { $0.pick == nil }), regions: regionsLeftOut, lines: work.lines.count - lines.count,
+                                   isMethodRead: unreadMethod == nil, areMapsRead: areMapsRead)
+    }
+
+    /// A stored number a damaged file cannot make a trap of: regions and lines count from 1, and the next one is this plus 1.
+    private static func sound(_ number: Int) -> Int { min(max(number, 1), 1 << 30) }
+
+    /// What a restore could not use, in one or two sentences; nil for nothing.
+    package nonisolated static func leftOut(elements: Int, regions: Int, lines: Int, isMethodRead: Bool, areMapsRead: Bool) -> String? {
+        func counted(_ n: Int, _ one: String) -> String? { n == 0 ? nil : n == 1 ? "1 \(one)" : "\(n) \(one)s" }
+        let shapes = [counted(elements, "element"), counted(regions, "region"), counted(lines, "line")].compactMap(\.self)
+        let settings = [isMethodRead ? nil : "quantification settings", areMapsRead ? nil : "map settings"].compactMap(\.self)
+        var said: [String] = []
+        if !shapes.isEmpty {
+            said.append("Left out of the work kept with this file, because it does not fit: \(shapes.joined(separator: ", ")).")
+        }
+        if !settings.isEmpty {
+            said.append("The kept \(settings.joined(separator: " and ")) cannot be read by this version and are not used.")
+        }
+        return said.isEmpty ? nil : said.joined(separator: " ")
     }
 
     /// The status line of an open, naming the file as the other rooms' lines do ("Opened <name> — …", Electron-Microscopy-Studio#1026):
@@ -462,7 +516,8 @@ public final class EDXSession {
         scanRange = nil
         picks = []; dismissed = []; region = .wholeMap; pins = []; lines = []; selectedLineID = nil; pinSpectra = [:]; pinRows = []; colorsIssued = 0; linesIssued = 0; pinDataTask?.cancel()
         quantifyActive = false; fit = nil; fitFailure = nil; isFitting = false; isChecking = false; intensitiesOnly = nil
-        tiles = []; windowRows = []; markers = []; autoID = .idle
+        tiles = []; windowRows = []; markers = []; autoID = .idle; isAutoIDDue = false
+        unreadWork = nil; unreadMethod = nil; workLeftOut = nil
         clearQuantMaps(); lastWindows = nil
         plot = EDXPlot(energyStart: 0, energyStep: 0.01, data: [])
         totalCounts = 0; regionPixels = 0; spectrumCounts = []
@@ -493,7 +548,9 @@ public final class EDXSession {
         cancelWork()
         isFitting = false; isChecking = false
         if autoID == .running { autoID = .idle }
-        if mapsState == .running { mapsState = .idle; isMapsPassQuick = false }
+        isAutoIDDue = false
+        if mapsState == .running { mapsState = .idle }
+        if mapMode != .net, mapsState != .done { isMapsPassQuick = false }   // also a pass that waited for the fit
         if fitWasRunning { fit = nil; fitFailure = "Stopped."; isFitQuick = false }
         onEvent?(wasOpening ? "Stopped opening." : "Stopped.")
     }
@@ -864,6 +921,7 @@ public final class EDXSession {
         guard m != before else { return }
         let beamBefore = beamEnergy
         method = m
+        unreadMethod = nil
         if case .failed(EDXCompute.autoIDNeedsBeamNote) = autoID, beamEnergy != nil { autoID = .idle }
         // The beam energy says which lines are excited: the windows, maps and region rows follow it at once, not only after the verb.
         if quantifyActive || beamEnergy != beamBefore { refresh() } else if mapMode != .net { startMaps() }
@@ -888,18 +946,21 @@ public final class EDXSession {
     @discardableResult
     /// `explicit`: the Auto ID button. An explicit run is a request for the whole proposal, so it forgets the elements the person took out
     /// (a deselect-all then Auto ID must find everything again; drive 6, 2026-10-22); the automatic runs (open, a region change) keep them.
-    public func runAutoID(explicit: Bool = false) -> Task<Void, Never>? {
+    public func runAutoID(explicit: Bool = false) -> Task<Void, Never>? { startAutoID(explicit: explicit, on: region, named: keptName) }
+
+    private func startAutoID(explicit: Bool = false, on region: EDXRegion, named regionName: String) -> Task<Void, Never>? {
         guard let source else { return nil }
         if case .running = autoID { return nil }
         if explicit { dismissed = [] }
         guard let beam = beamEnergy, beam > 0 else {
             autoID = .failed(EDXCompute.autoIDNeedsBeamNote)
-            if explicit { onEvent?(Self.autoIDStatusLine(added: [], region: keptName, failure: EDXCompute.autoIDNeedsBeamNote)) }
+            isAutoIDDue = false
+            if explicit { onEvent?(Self.autoIDStatusLine(added: [], region: regionName, failure: EDXCompute.autoIDNeedsBeamNote)) }
             return nil
         }
         autoID = .running
-        let region = region, cache = cache, listed = picks.map(\.symbol), computedK = method.kFactorSource == .computed, fitToKeV = method.fitToKeV
-        let regionName = keptName
+        isAutoIDDue = true
+        let cache = cache, listed = picks.map(\.symbol), computedK = method.kFactorSource == .computed, fitToKeV = method.fitToKeV
         let phasePools = EDXCompute.autoIDPools(pools, region: region)
         autoIDRun += 1
         let run = autoIDRun
@@ -954,6 +1015,7 @@ public final class EDXSession {
 
     private func landAutoID(_ outcome: EDXCompute.AutoIDOutcome?, failure: String?, run: Int) {
         guard run == autoIDRun, case .running = autoID else { return }
+        isAutoIDDue = false
         let announce = run == announcedAutoIDRun
         guard let outcome else {
             autoID = .failed(failure ?? "Auto ID failed.")
@@ -983,6 +1045,7 @@ public final class EDXSession {
     public func quantify() -> Task<Void, Never>? {
         guard canQuantify else { return nil }
         quantifyActive = true
+        unreadMethod = nil
         return refresh()
     }
 
@@ -1004,7 +1067,6 @@ public final class EDXSession {
             m.elements = picks.map { QuantificationMethod.ElementState(symbol: $0.symbol, role: $0.role == .quantify ? .quantify : .fitOnly, isManual: $0.manual) }
                 + dismissed.sorted().map { QuantificationMethod.ElementState(symbol: $0, role: .off, isManual: true) }
             request = m
-            fitStart = .now
             isFitting = true
             isChecking = false
         } else if quantifyActive {
@@ -1079,7 +1141,7 @@ public final class EDXSession {
                 startCheck(q, region: usedRegion, generation: gen)
             } else {
                 fit = nil
-                isFitQuick = .now - fitStart <= quickLimit
+                isFitQuick = false
             }
         }
         // The composition maps read the windows and, for a computed k, the fit: asked once both have landed.
@@ -1092,27 +1154,27 @@ public final class EDXSession {
         let cache = cache
         checkTask?.cancel()
         checkTask = Task.detached(priority: .utility) { [weak self] in
-            let shown: PooledQuantification
+            let start = ContinuousClock.now
+            let shown: (fit: PooledQuantification, coldTime: Duration)
             do { shown = try EDXCompute.checked(q, region: used, cache: cache) }
             catch ProposerError.cancelled { return }   // superseded by a newer fit: a silent discard
             catch is SpectroCancelled { return }
             catch {
                 let why = (error as? LocalizedError)?.errorDescription ?? "\(error)"
                 let failed = UnlistedLineChecker.withholding(q.fit, .failed(why))
-                await self?.landCheck(failed, generation: gen)
+                await self?.landCheck(failed, coldTime: q.coldTime + (.now - start), generation: gen)
                 return
             }
             if Task.isCancelled { return }
-            await self?.landCheck(shown, generation: gen)
+            await self?.landCheck(shown.fit, coldTime: shown.coldTime, generation: gen)
         }
     }
 
     /// A finished check lands only on the fit it was run for: any newer refresh has bumped `generation`.
-    private func landCheck(_ shown: PooledQuantification?, generation gen: Int) {
+    private func landCheck(_ shown: PooledQuantification, coldTime: Duration, generation gen: Int) {
         guard gen == generation else { return }
         isChecking = false
-        isFitQuick = .now - fitStart <= quickLimit
-        guard let shown else { return }
+        isFitQuick = coldTime <= quickLimit
         fit = Self.shown(shown, intensitiesOnly: intensitiesOnly)
         plot = Self.plot(spectrum: spectrumCounts, fit: shown)
     }

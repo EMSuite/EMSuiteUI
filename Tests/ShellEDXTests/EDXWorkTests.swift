@@ -134,7 +134,100 @@ nonisolated final class EDXWorkTests: XCTestCase {
         XCTAssertEqual(again.work, work, "closed before the fit is back, nothing is lost")
         again.stop()
         XCTAssertFalse(try XCTUnwrap(again.work).isQuantified)
+        XCTAssertEqual(again.work?.mapMode, EDXMapMode.net.rawValue, "the maps waited for the fit that was stopped")
         await again.settled()
+
+        // Maps chosen on the reopened file are as unknown as on any: only a pass that has landed says they are quick.
+        await waiting.quantify()?.value
+        await waiting.settled()
+        waiting.setMapMode(.weight)
+        XCTAssertEqual(waiting.mapsState, .running)
+        XCTAssertEqual(waiting.work?.mapMode, EDXMapMode.net.rawValue)
+        await waiting.settled()
+        XCTAssertEqual(waiting.work?.mapMode, EDXMapMode.weight.rawValue)
+    }
+
+    /// A fit repeated on the open file is fast because the axis and the search for other elements are kept; the reopened file has to do both
+    /// again, so their time counts. Mutation: either time not added.
+    @MainActor func testARepeatedFitIsNotTakenForAQuickOne() async throws {
+        let session = await openRoom()
+        await session.quantify()?.value
+        await session.settled()
+        XCTAssertTrue(try XCTUnwrap(session.work).isQuantified)
+        session.quickLimit = session.computeCache.savedTime       // what the first run spent on the two alone
+        XCTAssertGreaterThan(session.quickLimit, .zero)
+        let kept = session.quickLimit
+        session.changeMethod { $0.sigmaK = 0.1 }
+        await session.settled()
+        XCTAssertEqual(session.computeCache.savedTime, kept, "precondition: both came from the cache")
+        XCTAssertFalse(try XCTUnwrap(session.work).isQuantified)
+    }
+
+    /// Closed before Auto ID has answered, the file finds its elements when it opens again, those a person took out excepted; one that
+    /// Auto ID had answered on is left alone (`testTheWorkComesBackAndQuantifyRunsAgain`), and so is one where it was stopped.
+    /// Mutation: the work not saying that Auto ID was still due; Auto ID run on the selected region.
+    @MainActor func testAutoIDStillDueRunsOnTheReopenedFile() async throws {
+        let whole = await openRoom()
+        let early = EDXSession(host: .test)
+        early.bind(EDXSessionTests.source())
+        early.drawRectangle(Self.left)
+        let work = try XCTUnwrap(early.work)
+        XCTAssertTrue(work.picks.isEmpty && work.isAutoIDDue)
+        early.stop()
+        XCTAssertFalse(try XCTUnwrap(early.work).isAutoIDDue)
+        await early.settled()
+
+        let second = await openRoom(restoring: try stored(work))
+        XCTAssertEqual(second.picks.map(\.symbol), whole.picks.map(\.symbol))
+        XCTAssertEqual(second.pins.map(\.region), [.rectangle(Self.left)])
+        XCTAssertFalse(try XCTUnwrap(second.work).isAutoIDDue)
+    }
+
+    /// A spectrum the app gives no composition for has none after a restore either, from the first fit on: whether the app restores on the
+    /// open file or the work comes with the open. Mutation: the reason cleared by `restore`; not kept in the work.
+    @MainActor func testIntensitiesOnlyOutlivesARestore() async throws {
+        let session = await openRoom()
+        session.setIntensitiesOnly("SEM")
+        await session.quantify()?.value
+        await session.settled()
+        let work = try XCTUnwrap(session.work)
+        await session.restore(work)
+        XCTAssertEqual(session.intensitiesOnly, "SEM")
+        await session.settled()
+        XCTAssertTrue(try XCTUnwrap(session.fit).rows.allSatisfy { $0.atomicPercent == nil })
+        let reopened = EDXSession(host: .test)
+        let kept = try stored(work)
+        await reopened.bind(EDXSessionTests.source(), restoring: kept).value
+        XCTAssertTrue(try XCTUnwrap(reopened.fit).rows.allSatisfy { $0.atomicPercent == nil }, "no at% while the app has not spoken yet")
+        await reopened.settled()
+        await reopened.bind(EDXSessionTests.source()).value
+        XCTAssertNil(reopened.intensitiesOnly, "another file starts without")
+        await reopened.settled()
+    }
+
+    /// The form a file holds. A change here loses people's work: a property added later is optional and joins no existing literal.
+    /// Mutation: a stored property or one of its words renamed.
+    func testTheValueKeepsItsFormInAFile() throws {
+        let json = Data("""
+        {"version": 1, "picks": [{"symbol": "Cu", "role": "fitOnly", "manual": true, "family": "L", "lines": ["Cu_La"]}], "dismissed": ["Mg"],
+         "regions": [{"name": "Precipitate", "number": 3, "color": {"red": 0.25, "green": 0.5, "blue": 0.75}, "isVisible": true,
+                      "shape": {"kind": "ellipse", "numbers": [0, 0, 1, 1]}}],
+         "lines": [{"name": "Line 1", "number": 1, "isVisible": false, "ends": [0, 0.5, 2, 0.5]}],
+         "selectedRegion": {"kind": "rectangle", "numbers": [1, 0, 2, 1]}, "selectedLine": 0, "method": "{}", "mapMode": "weight", "mapMethod": "zeta",
+         "dose": {}, "isQuantified": true, "isAutoIDDue": false, "intensitiesOnly": "SEM", "colorsIssued": 4, "linesIssued": 1}
+        """.utf8)
+        var was = try XCTUnwrap(try JSONSerialization.jsonObject(with: json) as? [String: Any])
+        was["dose"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(EDXDoseInputs()))
+        let work = try JSONDecoder().decode(EDXWork.self, from: JSONSerialization.data(withJSONObject: was))
+        let written = try XCTUnwrap(try JSONSerialization.jsonObject(with: JSONEncoder().encode(work)) as? NSDictionary)
+        XCTAssertEqual(written, was as NSDictionary)
+        let pick = try XCTUnwrap(work.picks[0].pick)
+        XCTAssertEqual(pick, EDXPick(symbol: "Cu", role: .fitOnly, manual: true, family: .L, lines: ["Cu_La"]))
+        XCTAssertEqual(work.regions[0].shape.region(nx: 2, ny: 1), .ellipse(Self.left))
+        XCTAssertEqual(work.selectedRegion.region(nx: 2, ny: 1), .rectangle(Self.right))
+        XCTAssertNotNil(EDXWork.Shape(kind: "polygon", numbers: [0, 0, 2, 0, 2, 1, 0, 1]).region(nx: 2, ny: 1))
+        XCTAssertEqual(EDXMapMode(rawValue: work.mapMode), .weight)
+        XCTAssertEqual(EDXMapMethod(rawValue: work.mapMethod), .zeta)
     }
 
     /// A file given work that was all taken back is still that file's work, or its owner would lose what was kept.
@@ -143,7 +236,8 @@ nonisolated final class EDXWorkTests: XCTestCase {
         let first = await openRoom()
         first.changeMethod { $0.background = .empiricalWithAlEdge }
         let work = try XCTUnwrap(first.work)
-        await first.bind(EDXSessionTests.source(), restoring: try stored(work)).value
+        let kept = try stored(work)
+        await first.bind(EDXSessionTests.source(), restoring: kept).value
         await first.settled()
         XCTAssertEqual(first.work, work)
     }
@@ -172,6 +266,7 @@ nonisolated final class EDXWorkTests: XCTestCase {
         work.selectedRegion = EDXWork.Shape(kind: "rectangle", numbers: [10, 10, 20, 20])
         work.mapMode = "volume"
         work.colorsIssued = .max; work.linesIssued = -3
+        work.regions[6].number = .min; work.lines[2].number = .max
 
         let second = await openRoom(restoring: try stored(work))
         XCTAssertEqual(second.picks.map(\.symbol), symbols)
@@ -181,6 +276,10 @@ nonisolated final class EDXWorkTests: XCTestCase {
         XCTAssertNil(second.selectedLineID)
         XCTAssertEqual(second.region, .wholeMap)
         XCTAssertEqual(second.mapMode, .net)
+        XCTAssertEqual(second.pins.map(\.number), [1])
+        XCTAssertEqual(second.lines.map(\.number), [1 << 30])
+        XCTAssertEqual(second.workLeftOut, "Left out of the work kept with this file, because it does not fit: 1 element, 7 regions, 2 lines. "
+            + "The kept map settings cannot be read by this version and are not used.")
         second.drawRectangle(Self.right)                          // a damaged counter does not trap
         XCTAssertEqual(second.pins.count, 2)
     }
@@ -206,6 +305,7 @@ nonisolated final class EDXWorkTests: XCTestCase {
         await session.restore(work)
         await session.settled()
         XCTAssertEqual(session.work, work)
+        XCTAssertNil(session.workLeftOut)
         XCTAssertEqual(read.count, 1)
         session.close()
         XCTAssertEqual(read, [work, work])
@@ -213,8 +313,32 @@ nonisolated final class EDXWorkTests: XCTestCase {
         XCTAssertNil(session.source, "nothing to restore onto")
     }
 
+    /// The file that is open, opened again, starts on what the app kept a moment before, not on what it had when the open was asked for.
+    /// Mutation: the work looked up before `onWillReplace`.
+    @MainActor func testAFileOpenedOverItselfKeepsTheLatestWork() async {
+        let session = await openRoom()
+        var kept: EDXWork?
+        session.onWillReplace = { [unowned session] in kept = session.work }
+        session.drawRectangle(Self.left)
+        await session.bind(EDXSessionTests.source(), restoring: kept).value
+        XCTAssertEqual(session.pins.count, 1)
+        await session.settled()
+    }
+
+    /// A pool of the 4D scan is the app's, not this file's: looking at one is nothing to keep.
+    /// Mutation: any region but the whole map counted.
+    @MainActor func testAPoolIsNotWork() async throws {
+        let session = await openRoom()
+        session.applyPools([EDXPoolRegion(kind: "phase", name: "Left", mask: [true, false], key: "l@1")])
+        session.selectPool(session.pools[0])
+        XCTAssertNotEqual(session.region, .wholeMap)
+        XCTAssertNil(session.work)
+        await session.settled()
+    }
+
     /// A method or a value from a newer version is not read as this one's: the elements stay without a fit made another way, and the
-    /// newer value starts the room as if there were none.
+    /// newer value starts the room as if there were none. Neither is lost by being opened here: `work` gives both back until the person
+    /// changes what they stand for, and the room says so. Mutation: `work` nil, or with this version's method, right after the restore.
     @MainActor func testANewerVersionIsNotRead() async throws {
         let first = await openRoom()
         await first.quantify()?.value
@@ -224,10 +348,20 @@ nonisolated final class EDXWorkTests: XCTestCase {
         let second = await openRoom(restoring: work)
         XCTAssertEqual(second.picks, first.picks)
         XCTAssertNil(second.fit)
+        XCTAssertEqual(second.work, work)
+        XCTAssertEqual(second.workLeftOut, "The kept quantification settings cannot be read by this version and are not used.")
+        second.drawRectangle(Self.left)
+        XCTAssertEqual(second.work?.method, work.method)
+        await second.quantify()?.value
+        await second.settled()
+        XCTAssertEqual(second.work?.method, second.method.canonicalJSON)
         work.version = 99
         let third = await openRoom(restoring: work)
         XCTAssertNotEqual(third.autoID, .idle, "opened as a new file, with Auto ID")
-        XCTAssertNil(third.work)
+        XCTAssertEqual(third.work, work)
+        XCTAssertNotNil(third.workLeftOut)
+        third.drawRectangle(Self.left)
+        XCTAssertEqual(third.work?.version, EDXWork.currentVersion)
     }
 
     /// An app that follows `work` with observation tracking hears of the first change and of each kind after it.

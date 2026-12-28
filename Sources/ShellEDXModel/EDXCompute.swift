@@ -125,6 +125,9 @@ public nonisolated final class EDXComputeCache: @unchecked Sendable {
     package let spectrumLimit: Int
     private var refinements: [String: AxisRefinementResult] = [:]
     private var proposals: [String: ProposalResult] = [:]
+    /// What a refinement or a proposal took when it was computed, by its key: a fit that finds it here is only quick because of it.
+    private var refinementTimes: [String: Duration] = [:]
+    private var proposalTimes: [String: Duration] = [:]
 
     public init() { mapByteBudget = 512 << 20; spectrumLimit = 512 }
 
@@ -164,6 +167,8 @@ public nonisolated final class EDXComputeCache: @unchecked Sendable {
             }
         }
     }
+    /// What the kept refinements and proposals took together (a test's question).
+    package var savedTime: Duration { lock.withLock { refinementTimes.values.reduce(.zero, +) + proposalTimes.values.reduce(.zero, +) } }
     /// The maps' keys, least recently used first (a test's question).
     package var mapKeys: [String] { lock.withLock { mapOrder } }
     package var spectrumKeys: [String] { lock.withLock { spectrumOrder } }
@@ -173,9 +178,13 @@ public nonisolated final class EDXComputeCache: @unchecked Sendable {
         order.append(key)
     }
     package func refinement(_ key: String) -> AxisRefinementResult? { lock.withLock { refinements[key] } }
-    package func setRefinement(_ r: AxisRefinementResult, _ key: String) { lock.withLock { refinements[key] = r } }
+    package func refinementTime(_ key: String) -> Duration { lock.withLock { refinementTimes[key] ?? .zero } }
+    package func setRefinement(_ r: AxisRefinementResult, _ key: String, took: Duration) {
+        lock.withLock { refinements[key] = r; refinementTimes[key] = took }
+    }
     public func proposal(_ key: String) -> ProposalResult? { lock.withLock { proposals[key] } }
-    package func setProposal(_ p: ProposalResult, _ key: String) { lock.withLock { proposals[key] = p } }
+    package func proposalTime(_ key: String) -> Duration { lock.withLock { proposalTimes[key] ?? .zero } }
+    package func setProposal(_ p: ProposalResult, _ key: String, took: Duration) { lock.withLock { proposals[key] = p; proposalTimes[key] = took } }
 
     /// One window's map key: the channel ranges decide the map, nothing else does.
     public static func key(_ w: ResolvedWindow) -> String {
@@ -475,6 +484,8 @@ public nonisolated enum EDXCompute {
     public struct Quantified: Sendable {
         public let fit: PooledQuantification
         public let input: PooledQuantificationInput
+        /// How long the fit takes with nothing cached, as on a file just opened: its own time, and that of the run the refinement came from.
+        package let coldTime: Duration
     }
 
     /// The pooled fit of the region's spectrum with the method: Cliff-Lorimer with the typed or computed k, the absorption
@@ -488,26 +499,31 @@ public nonisolated enum EDXCompute {
         let input = PooledQuantificationInput(counts: spectrum, axis: source.energyAxis, method: method, metadata: source.metadata,
                                               regionName: region.name, pixelCount: region.pixelCount(nx: source.nx, ny: source.ny),
                                               refinement: cache.refinement(key))
+        let start = ContinuousClock.now
         let fit = try PooledQuantifier.run(input, tables: tables)
-        if let r = fit.refinement, input.refinement == nil { cache.setRefinement(r, key) }
-        return Quantified(fit: fit, input: input)
+        let took = ContinuousClock.now - start
+        if let r = fit.refinement, input.refinement == nil { cache.setRefinement(r, key, took: took) }
+        return Quantified(fit: fit, input: input, coldTime: input.refinement == nil ? took : took + cache.refinementTime(key))
     }
 
     /// The unlisted-line check and the fit-range sensitivity for a finished fit (the proposer, 5 to 20 s at 4096 channels,
-    /// cached per region and settings; then one refit). Throws `ProposerError.cancelled` when the caller's task was cancelled.
-    package static func checked(_ q: Quantified, region: EDXRegion, cache: EDXComputeCache) throws -> PooledQuantification {
+    /// cached per region and settings; then one refit), with the time the fit and its check take with nothing cached. Throws
+    /// `ProposerError.cancelled` when the caller's task was cancelled.
+    package static func checked(_ q: Quantified, region: EDXRegion, cache: EDXComputeCache) throws -> (fit: PooledQuantification, coldTime: Duration) {
         let key = "\(region.cacheKey)|\(q.fit.usedAxis)|\(UnlistedLineChecker.proposerSettings(q.fit))"
+        let start = ContinuousClock.now
         let proposal: ProposalResult
-        if let p = cache.proposal(key) { proposal = p } else {
+        var saved = Duration.zero
+        if let p = cache.proposal(key) { proposal = p; saved = cache.proposalTime(key) } else {
             proposal = try UnlistedLineChecker.propose(counts: q.input.counts.map { Double($0) }, quantification: q.fit)
-            cache.setProposal(proposal, key)
+            cache.setProposal(proposal, key, took: .now - start)
         }
         let check = UnlistedLineChecker.check(proposal: proposal, input: q.input, quantification: q.fit)
         var shown = UnlistedLineChecker.withholding(q.fit, check)
         if let s = FitRangeSensitivityCheck.run(input: q.input, quantification: q.fit) {
             shown = FitRangeSensitivityCheck.attaching(shown, s)
         }
-        return shown
+        return (shown, q.coldTime + saved + (.now - start))
     }
 
     // MARK: Export

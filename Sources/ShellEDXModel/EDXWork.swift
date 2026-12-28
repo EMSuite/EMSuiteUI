@@ -5,6 +5,9 @@ import Foundation
 import SpectroEDX
 
 /// The work done in an EDS room (`EDXSession.work`), to encode with the file it belongs to and to give back when that file opens again.
+///
+/// Files hold this. The names of the stored properties, and the words for roles, families, shapes, map modes and methods, stay as they are; a
+/// property added later is optional; `currentVersion` rises when one changes its meaning.
 public nonisolated struct EDXWork: Codable, Equatable, Sendable {
 
     /// Raised when a field's meaning changes; the room does not read a newer one.
@@ -58,6 +61,10 @@ public nonisolated struct EDXWork: Codable, Equatable, Sendable {
     package var dose: EDXDoseInputs
     /// Quantify had run, and quickly enough to run by itself when the file opens again (`EDXSession.quickLimit`).
     package var isQuantified: Bool
+    /// Auto ID had not answered yet: it runs when the file opens again, over these elements.
+    package var isAutoIDDue: Bool
+    /// `EDXSession.intensitiesOnly`, so that the first fit of the reopened file already gives no composition.
+    package var intensitiesOnly: String?
     /// How many colours (regions and lines) and lines were ever given out, so that a deleted one's number is not used again.
     package var colorsIssued: Int
     package var linesIssued: Int

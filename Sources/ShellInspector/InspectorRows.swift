@@ -338,7 +338,7 @@ public struct InspectorGroup<Content: View>: View {
 /// is one line at its own width, never compressed; the control takes what
 /// is left and adapts. No fixed label column. Hiding a control's own label is the caller's
 /// job. `emphasized` sets the label semibold (a ranked list's top row). `help` says what the setting means: on hover, and in the
-/// roomy density by a press on the label (`InspectorHelp`).
+/// roomy density by a press on the label (`InspectorHelp`); one that comes and goes is an empty string in between, not nil.
 public struct InspectorRow<Content: View>: View {
     private let label: String
     private let help: String?
@@ -430,7 +430,6 @@ public struct InspectorValueRow: View {
     private let help: String?
     private let mono: Bool
     @State private var isHelpOpen = false
-    @Environment(\.inspectorDensity) private var density
 
     public init(_ label: String, _ value: String, help: String? = nil, mono: Bool = false) {
         self.label = label
@@ -454,8 +453,6 @@ public struct InspectorValueRow: View {
                 InspectorRowLabel(name: label, help: help, isOpen: $isHelpOpen) { Text(label) }
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    // The label's own line is its target here, so it does not reach into the value or the row above.
-                    .frame(minHeight: InspectorHelp.opens(help, density: density) ? 44 : nil)
                     .help(InspectorHelp.text(help).map { "\(label): \($0)" } ?? label)
                 valueText
                     .frame(maxWidth: .infinity, alignment: .trailing)
@@ -658,18 +655,15 @@ public struct AdjustmentSlider: View {
     }
 }
 
-/// A named accessibility action, attached only when offered.
+/// A named accessibility action, there only while it is offered; the view around it stays the same one.
 private struct NamedActionModifier: ViewModifier {
     let name: String
     let isOffered: Bool
     let action: () -> Void
 
-    @ViewBuilder
     func body(content: Content) -> some View {
-        if isOffered {
-            content.accessibilityAction(named: Text(name), action)
-        } else {
-            content
+        content.accessibilityActions {
+            if isOffered { Button(name, action: action) }
         }
     }
 }
