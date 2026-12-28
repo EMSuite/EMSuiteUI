@@ -569,7 +569,7 @@ public final class EDXSession {
     }
 
     /// The kept method with what the person has changed since the file opened. The k-factors with their source are one choice;
-    /// the k that a run fills in for a computed set is none, nor is "Typed" with no factor typed yet.
+    /// the k that a run fills in for a computed set is none, and "Typed" with no factor typed yet never replaces typed factors.
     private static func changes(from opened: QuantificationMethod, to now: QuantificationMethod, over kept: QuantificationMethod) -> QuantificationMethod {
         var m = kept
         m.elements = []
@@ -579,8 +579,8 @@ public final class EDXSession {
         take(\.estimator); take(\.background); take(\.polynomialOrder); take(\.lockEnergyAxis); take(\.fitToKeV)
         take(\.absorptionCorrection); take(\.thickness); take(\.beamEnergyKeV); take(\.sigmaK)
         let isKKept = switch now.kFactorSource {
-        case .computed: opened.kFactorSource == .computed && kept.kFactorSource == .typed
-        case .typed where now.typedK.isEmpty: kept.kFactorSource == .typed
+        case .computed: opened.kFactorSource == .computed && kept.kFactorSource == .typed && !kept.typedK.isEmpty
+        case .typed where now.typedK.isEmpty: kept.kFactorSource == .typed || (opened.kFactorSource == .typed && opened.typedK.isEmpty)
         case .typed: opened.kFactorSource == .typed && now.typedK == opened.typedK && now.kSource == opened.kSource && now.kDate == opened.kDate
             && now.kReference == opened.kReference
         }

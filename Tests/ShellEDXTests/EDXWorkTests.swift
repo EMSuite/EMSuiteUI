@@ -581,6 +581,33 @@ nonisolated final class EDXWorkTests: XCTestCase {
         await factors.settled()
     }
 
+    /// "Typed" chosen on the file before, with no factor typed, is not work on this one: the kept source of the k-factors comes back. Kept
+    /// "Typed" without factors gives nothing back either, so a computed set stays. Mutation: an empty typed table counted as a change.
+    @MainActor func testAnEmptyTypedTableFromTheFileBeforeGivesWay() async throws {
+        let first = await openRoom()
+        first.changeMethod { $0.beamEnergyKeV = 120 }
+        let computed = try stored(XCTUnwrap(first.work))
+        first.changeMethod { $0.kFactorSource = .typed }
+        let empty = try stored(XCTUnwrap(first.work))
+
+        let next = await openRoom()
+        next.changeMethod { $0.kFactorSource = .typed }
+        await next.bind(EDXSessionTests.source()).value
+        await next.settled()
+        XCTAssertEqual(next.method.kFactorSource, .typed)
+        next.toggle("Mg")                                         // something done, so the record is added, not opened with
+        XCTAssertTrue(next.complete(from: computed, on: try XCTUnwrap(next.source)))
+        XCTAssertEqual(next.method.kFactorSource, .computed)
+        XCTAssertEqual(next.method.beamEnergyKeV, 120)
+        await next.settled()
+
+        let other = await openRoom()
+        other.toggle("Mg")
+        XCTAssertTrue(other.complete(from: empty, on: try XCTUnwrap(other.source)))
+        XCTAssertEqual(other.method.kFactorSource, .computed)
+        await other.settled()
+    }
+
     /// The person has opened the next file by the time the record is read; and with nothing done yet the record is restored whole. Mutations:
     /// `complete` not comparing the image; an untouched room left without its work.
     @MainActor func testLateWorkGoesOnlyOntoItsOwnImage() async throws {
