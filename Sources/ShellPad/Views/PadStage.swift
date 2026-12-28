@@ -1,0 +1,123 @@
+//
+//  PadStage.swift
+//  Role: what one step puts into the frame: its pictures with their zooms, its tools, and what its results need. And what the frame hands
+//        back to the app for drawing a picture.
+//
+
+import ShellControls
+import SwiftUI
+
+/// One picture of a step with its zoom. The app owns the zoom model (`@State`), so a picture keeps its zoom while another step is open.
+public struct PadPane: Identifiable {
+    public let picture: PadPicture
+    public let zoom: PaneZoomModel
+    public var id: String { picture.id }
+
+    /// - Parameters:
+    ///   - id: Stable for the step, and the end of the picture's accessibility identifier ("pattern").
+    ///   - name: What the picture shows ("Virtual image"), for VoiceOver and the zoom buttons.
+    ///   - size: Width and height as drawn, in data pixels.
+    public init(id: String, name: String, size: CGSize, zoom: PaneZoomModel) {
+        self.picture = PadPicture(id: id, name: name, size: size)
+        self.zoom = zoom
+    }
+}
+
+/// What the tray shows for a step.
+public nonisolated enum PadResults: Equatable, Sendable {
+    /// Nothing: the bottom line has only its sentence and its verb.
+    case none
+    /// Numbers or a table: the tray is as high as they are, up to its limit, and scrolls then.
+    case fitting
+    /// A plot: it gets the whole height the tray may have, and does not scroll.
+    case filling
+}
+
+/// What one step puts into the frame.
+public struct PadStage<ToolID: Hashable> {
+    /// One picture, or two linked ones with the step's main picture first. None before a file is open.
+    public var panes: [PadPane]
+    public var tools: [PictureTool<ToolID>]
+    /// The tool in hand; nil for a step without tools.
+    public var tool: Binding<ToolID>?
+    /// Whether the step has a colour key, which stands above the main picture.
+    public var hasColourKey: Bool
+    public var results: PadResults
+
+    public init(panes: [PadPane], tools: [PictureTool<ToolID>], tool: Binding<ToolID>, hasColourKey: Bool = false, results: PadResults = .none) {
+        self.panes = panes
+        self.tools = tools
+        self.tool = tool
+        self.hasColourKey = hasColourKey
+        self.results = results
+    }
+}
+
+extension PadStage where ToolID == Never {
+    /// A step without tools.
+    public init(panes: [PadPane], hasColourKey: Bool = false, results: PadResults = .none) {
+        self.panes = panes
+        self.tools = []
+        self.tool = nil
+        self.hasColourKey = hasColourKey
+        self.results = results
+    }
+}
+
+/// What the Undo and Redo buttons do and say.
+public struct PadUndo {
+    public let canUndo: Bool
+    public let canRedo: Bool
+    /// What would be undone ("Move Detector"), for VoiceOver and the menu; nil says only "Undo".
+    public let undoName: String?
+    public let redoName: String?
+    public let undo: @MainActor () -> Void
+    public let redo: @MainActor () -> Void
+
+    public init(canUndo: Bool, canRedo: Bool, undoName: String? = nil, redoName: String? = nil,
+                undo: @escaping @MainActor () -> Void, redo: @escaping @MainActor () -> Void) {
+        self.canUndo = canUndo
+        self.canRedo = canRedo
+        self.undoName = undoName
+        self.redoName = redoName
+        self.undo = undo
+        self.redo = redo
+    }
+
+    var undoTitle: String { undoName.map { "Undo \($0)" } ?? "Undo" }
+    var redoTitle: String { redoName.map { "Redo \($0)" } ?? "Redo" }
+}
+
+/// Where a picture stands, for the app's view of it. All rectangles are in the picture view's own coordinates: the frame lays the view out
+/// at `size`, which is the whole window for one picture.
+public struct PadPictureContext: Identifiable {
+    public let id: String
+    public let zoom: PaneZoomModel
+    /// Whether the zoom buttons and View > Zoom act on this picture.
+    public let isActive: Bool
+    /// The view's size: what a zoomed picture may fill.
+    public let size: CGSize
+    /// The part no glass covers. Nothing to read or to press belongs outside it.
+    public let clear: CGRect
+    /// The whole picture at 1x, undistorted, inside `clear`.
+    public let fit: CGRect
+    let slot: PadPictureSlot
+
+    init(slot: PadPictureSlot, zoom: PaneZoomModel, isActive: Bool) {
+        self.id = slot.id
+        self.slot = slot
+        self.zoom = zoom
+        self.isActive = isActive
+        self.size = slot.cell.size
+        self.clear = slot.clear.offsetBy(dx: -slot.cell.minX, dy: -slot.cell.minY)
+        self.fit = slot.fit.offsetBy(dx: -slot.cell.minX, dy: -slot.cell.minY)
+    }
+
+    /// Screen points for one data pixel at 1x; times `zoom.state.drawZoom` for now. A scale bar is made from it.
+    public func pointsPerPixel(width: CGFloat) -> CGFloat { width > 0 ? fit.width / width : 0 }
+
+    /// The part of the picture that can be seen now, in the view's coordinates.
+    @MainActor public var visible: CGRect {
+        slot.visible(zoom: zoom.state.drawZoom, offset: zoom.state.effectiveOffset).offsetBy(dx: -slot.cell.minX, dy: -slot.cell.minY)
+    }
+}

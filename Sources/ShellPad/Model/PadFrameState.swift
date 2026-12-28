@@ -28,6 +28,8 @@ public nonisolated struct PadSituation: Equatable, Sendable {
     var placement: PadSettingsPlacement { PadSettingsPlacement(window: window) }
     /// Without results the tray has only the settings to show, and nothing where those have a panel.
     public var canOpenTray: Bool { hasResults || placement == .tray }
+    /// Whether the tray has both sides, and so its Results and Settings tabs.
+    var hasTabs: Bool { hasResults && placement == .tray }
 }
 
 /// One window's frame. The window owns it as `@State`.
