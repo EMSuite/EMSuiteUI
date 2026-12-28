@@ -113,6 +113,7 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
         await check("room-each-map", room, size: CGSize(width: 820, height: 1060))
         state.showsEachMap = false
         await check("room-largest-text", room.dynamicTypeSize(.accessibility5), size: CGSize(width: 820, height: 1060))
+        await check("room-narrow-largest-text", room.dynamicTypeSize(.accessibility5), size: CGSize(width: 375, height: 860))
         #endif
     }
 
