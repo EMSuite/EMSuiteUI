@@ -1,7 +1,8 @@
 # Unused-code scan (Periphery). A copy of the suite's template; edit it there.
 # Weekly: builds the package and its tests, scans with --retain-public (a kit's public API is used by the apps), and keeps
 # one open issue, "Periphery weekly scan", up to date with the findings. Findings are for triage; nothing is deleted here.
-# On a pull request that touches Swift: the same scan without the findings .periphery-baseline.json records (triaged and
+# On a pull request that touches Swift and carries the label `periphery` (GitHub's Macs are few), and by hand on another branch than main:
+# the same scan without the findings .periphery-baseline.json records (triaged and
 # kept) and without Codable properties (test fixtures). A finding that is left is new: it is annotated on the PR as a
 # warning and the job stays green. Delete the code or, for a false positive, write the baseline again in the same PR:
 #   swift build --build-system native --build-tests
@@ -14,6 +15,7 @@ on:
     - cron: "17 3 * * 0"
   workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths: ["**.swift", ".periphery-baseline.json", ".github/workflows/periphery.yml"]
 
 permissions:
@@ -22,7 +24,7 @@ permissions:
 
 jobs:
   scan:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -55,7 +57,9 @@ jobs:
 
   new-findings:
     name: New unused code (warning only)
-    if: github.event_name == 'pull_request'
+    if: >-
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'periphery'))
+      || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
     runs-on: macos-26
     timeout-minutes: 30
     permissions:

@@ -27,6 +27,7 @@ it too: the pieces take values and bindings, not an app's model.
 | `ShellPhaseLibrary` | the phase library: `Phase` (DiffractoKit's structure snapshot with its source and fingerprint), `PhaseLibrary` and its folder store, `KeychainAPIKeyStore`, `MaterialsProjectClient` (the polite client), the models of the Add Phase sheet and the Materials Project settings pane, and a phase's edits (name, notes, lattice, Reset to Source); no SwiftUI |
 | `ShellPhaseViews` | the Add Phase sheet (`AddPhaseSheet`) with My Phases (`MyPhasesView`), the lattice fields for a room's inspector (`PhaseLatticeFields`) and the Materials Project settings pane (`MaterialsProjectSettingsPane`, `MaterialsProjectSettingsSections`) |
 | `ShellQuickLook` | Quick Look for both apps' extensions: `QuickLookRendering` (the thumbnail's grey pixels, log scale for patterns, a trace for spectra) and `QuickLookCard` (the spacebar card: the image with its scale bar, `QuickLookScaleBar`, and the header facts), from FormatoKit's `Peek`; links no app code |
+| `ShellLibrary` | the library both apps open with (`LibraryView`, `LibraryModel`): recent files with pictures, Open, folders, files that belong together, iCloud, examples (`docs/library.md`) |
 | `ShellAgentDoor` | the agent door: a local MCP server over HTTP, off until the person turns it on, with each app's tools |
 
 `CHANGELOG.md` lists every public piece as it was added.
