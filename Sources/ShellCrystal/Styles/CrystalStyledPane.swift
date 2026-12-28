@@ -1,0 +1,199 @@
+//
+//  CrystalStyledPane.swift
+//  Role: the crystal in the chosen style on screen: the RealityKit scene, the chip that names the ball under the pointer or the finger,
+//        and the element symbols under Differentiate Without Color. It takes an orientation and draws it; gestures, keys, legend and the
+//        VoiceOver element are `CrystalView`'s. Meshes are made off the main actor, and the crystal on screen stays until the next one
+//        is ready, so a change of style never shows an empty pane.
+//
+
+import CoreGraphics
+import RealityKit
+import simd
+import SwiftUI
+
+/// What decides the meshes. The lens and the orientation do not.
+nonisolated struct CrystalDrawingRequest: Equatable, Sendable {
+    var coordination: CrystalCoordination
+    var style: CrystalStyle
+    var showsUnitCell: Bool
+    var increasedContrast: Bool
+}
+
+struct CrystalStyledPane: View {
+    let coordination: CrystalCoordination
+    let appearance: CrystalAppearance
+    let orientation: simd_double3x3
+    let showsUnitCell: Bool
+    /// The crystal follows a hand: it is set at once, never spun.
+    let dragging: Bool
+    /// The pointer on the pane, and where a finger tapped, in its points; nil for none.
+    let pointer: CGPoint?
+    let touched: CGPoint?
+
+    @State private var stage = CrystalStageModel()
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+
+    init(coordination: CrystalCoordination, appearance: CrystalAppearance, orientation: simd_double3x3, showsUnitCell: Bool, dragging: Bool,
+         pointer: CGPoint? = nil, touched: CGPoint? = nil) {
+        self.coordination = coordination; self.appearance = appearance; self.orientation = orientation
+        self.showsUnitCell = showsUnitCell; self.dragging = dragging; self.pointer = pointer; self.touched = touched
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let viewpoint = stage.layout.map {
+                CrystalViewpoint($0.seen(inPerspective: appearance.perspective), orientation: orientation, size: proxy.size)
+            }
+            RealityView { [stage] content in
+                #if !os(macOS)
+                content.camera = .virtual   // iPadOS shows the device's camera behind the scene otherwise, and asks for it
+                #endif
+                content.add(stage.anchor)
+                stage.frames = content.subscribe(to: SceneEvents.Update.self) { [weak stage] event in stage?.step(event.deltaTime) }
+            } update: { _ in
+                stage.show(orientation, dragging: dragging, reduceMotion: reduceMotion)
+                if let viewpoint { stage.look(from: viewpoint) }
+            }
+            .overlay {
+                if let viewpoint, differentiateWithoutColor { CrystalBallSymbols(viewpoint: viewpoint) }
+            }
+            .overlay(alignment: .topLeading) {
+                if let viewpoint { chip(viewpoint) }
+            }
+            .overlay {
+                if stage.failed { Text("The crystal could not be drawn.").font(.callout).foregroundStyle(.white.opacity(0.85)) }
+            }
+        }
+        .task(id: request) { await stage.draw(request) }
+    }
+
+    private var request: CrystalDrawingRequest {
+        CrystalDrawingRequest(coordination: coordination, style: appearance.style, showsUnitCell: showsUnitCell,
+                              increasedContrast: contrast == .increased)
+    }
+
+    @ViewBuilder private func chip(_ viewpoint: CrystalViewpoint) -> some View {
+        let width = viewpoint.size.width
+        if let pointer, let index = viewpoint.ball(at: pointer) {
+            CrystalBallChip(ball: viewpoint.layout.balls[index])
+                .position(x: min(pointer.x + 70, width - 70), y: max(pointer.y - 22, 16))
+        } else if let touched, let index = viewpoint.ball(touchedAt: touched) {
+            // Above the finger, or it would cover the name.
+            CrystalBallChip(ball: viewpoint.layout.balls[index])
+                .position(x: max(min(touched.x, width - 70), 70), y: max(touched.y - 44, 16))
+        }
+    }
+}
+
+/// Holds the entities between updates: a new request makes new meshes, a turn moves one pivot, a new lens swaps the camera.
+@Observable
+final class CrystalStageModel {
+    /// The layout on screen, for the pointer and the symbols; nil until the first drawing is there.
+    private(set) var layout: CrystalLayout?
+    private(set) var failed = false
+
+    @ObservationIgnored let anchor = Entity()
+    @ObservationIgnored var frames: EventSubscription?
+    @ObservationIgnored private var entities: CrystalDrawnEntities?
+    @ObservationIgnored private var camera: (entity: Entity, viewpoint: CameraKey)?
+    /// The orientation asked for, the one drawn, and the spin between them while it runs.
+    @ObservationIgnored private var target: simd_double3x3?
+    @ObservationIgnored private var spin: CrystalSpin?
+
+    private struct CameraKey: Equatable {
+        var radius: Double
+        var size: CGSize
+        var perspective: Bool
+    }
+
+    func draw(_ request: CrystalDrawingRequest) async {
+        do {
+            let (layout, drawing) = await CrystalDrawing.make(request.coordination, appearance: CrystalAppearance(style: request.style),
+                                                              showsUnitCell: request.showsUnitCell, increasedContrast: request.increasedContrast)
+            let studio = try await CrystalStudioResources.shared()
+            guard !Task.isCancelled else { return }
+            let next = try CrystalDrawnEntities(drawing, studio: studio)
+            if let target { next.turn(to: spin?.orientation ?? target) }
+            entities?.root.removeFromParent()
+            entities = next
+            anchor.addChild(next.root)
+            failed = false
+            self.layout = layout
+        } catch {
+            guard !Task.isCancelled else { return }
+            failed = true
+        }
+    }
+
+    /// Turns to `orientation`: at once while dragging, for small steps and under Reduce Motion (the view crossfades); otherwise a spin.
+    func show(_ orientation: simd_double3x3, dragging: Bool, reduceMotion: Bool) {
+        guard orientation != target else { return }
+        let shown = spin?.orientation ?? target
+        target = orientation
+        if let shown, CrystalMotion.transition(from: shown, to: orientation, dragging: dragging, reduceMotion: reduceMotion) == .spin {
+            spin = CrystalSpin(from: shown, to: orientation, duration: CrystalMotion.duration)
+        } else {
+            spin = nil
+            entities?.turn(to: orientation)
+        }
+    }
+
+    /// One frame of a running spin.
+    func step(_ seconds: Double) {
+        guard spin != nil, let target else { return }
+        spin?.advance(by: seconds)
+        entities?.turn(to: spin?.orientation ?? target)
+        if spin?.isOver == true { spin = nil }
+    }
+
+    func look(from viewpoint: CrystalViewpoint) {
+        let key = CameraKey(radius: viewpoint.layout.radius, size: viewpoint.size, perspective: viewpoint.layout.appearance.perspective)
+        guard key != camera?.viewpoint else { return }
+        camera?.entity.removeFromParent()
+        let entity = CrystalDrawnEntities.camera(viewpoint)
+        anchor.addChild(entity)
+        camera = (entity, key)
+    }
+}
+
+/// The chip beside the pointer: the element, or for a shared site its elements by occupancy, each beside its colour.
+struct CrystalBallChip: View {
+    let ball: CrystalBall
+
+    var body: some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 2) {
+                ForEach(Array(ball.shares.enumerated()), id: \.offset) { _, share in
+                    let c = share.atomicNumber.map(CrystalPalette.color(z:)) ?? CrystalDrawing.vacancy
+                    Circle().fill(Color(red: c.x, green: c.y, blue: c.z)).frame(width: 10, height: 10)
+                }
+            }
+            Text(ball.words).font(.callout)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+        .environment(\.colorScheme, .dark)
+        .fixedSize()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Element symbols on the visible balls, under Differentiate Without Color.
+struct CrystalBallSymbols: View {
+    let viewpoint: CrystalViewpoint
+
+    var body: some View {
+        Canvas { context, _ in
+            for label in viewpoint.labelledBalls() {
+                let symbols = viewpoint.layout.balls[label.index].shares.compactMap(\.atomicNumber).map(CrystalElements.symbol(z:))
+                context.draw(Text(symbols.joined(separator: "/")).font(.caption.weight(.semibold)).foregroundStyle(.black), at: label.point)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}

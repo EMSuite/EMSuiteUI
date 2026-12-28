@@ -1,0 +1,54 @@
+//
+//  CrystalStyleControls.swift
+//  Role: the reader's two choices as controls, for the Crystal section of an inspector and for the View menu, on the Mac and on iPad:
+//        the style and the lens. Both apps use these, so the words and the reason for a style that is not offered are the same.
+//
+
+import SwiftUI
+
+/// The Style row: Ball and Stick, Space Filling, Polyhedra. Reached by Tab and the arrow keys on the Mac.
+public struct CrystalStylePicker: View {
+    @Binding private var style: CrystalStyle
+    private let hasPolyhedra: Bool
+
+    /// - Parameter hasPolyhedra: `CrystalCoordination.hasPolyhedra`, or whether the coordination on screen has any.
+    public init(selection: Binding<CrystalStyle>, hasPolyhedra: Bool) {
+        _style = selection
+        self.hasPolyhedra = hasPolyhedra
+    }
+
+    public var body: some View {
+        Picker(selection: $style) {
+            ForEach(CrystalStyle.allCases) { choice in
+                Label(choice.title, systemImage: choice.symbol)
+                    .tag(choice)
+                    // The style that is on stays in the list: a phase without polyhedra may arrive while it is chosen.
+                    .selectionDisabled(choice == .polyhedra && !hasPolyhedra && style != .polyhedra)
+            }
+        } label: {
+            Text("Style")
+            if let note { Text(note) }
+        }
+        .pickerStyle(.menu)
+        .help(note ?? style.help)
+        .accessibilityHint(note ?? style.help)
+        .accessibilityIdentifier("crystal-style")
+    }
+
+    /// Why Polyhedra is not offered, or not drawn.
+    private var note: String? { hasPolyhedra ? nil : CrystalStyle.noPolyhedra(chosen: style == .polyhedra) }
+}
+
+/// The Perspective switch: a row in an inspector, a menu item with a tick in the View menu.
+public struct CrystalPerspectiveToggle: View {
+    @Binding private var isOn: Bool
+
+    public init(isOn: Binding<Bool>) { _isOn = isOn }
+
+    public var body: some View {
+        Toggle("Perspective", isOn: $isOn)
+            .help(CrystalAppearance.perspectiveHelp)
+            .accessibilityHint(CrystalAppearance.perspectiveHelp)
+            .accessibilityIdentifier("crystal-perspective")
+    }
+}

@@ -70,6 +70,13 @@ public nonisolated struct CrystalDrawing: Equatable, Sendable {
         radius = layout.radius
     }
 
+    /// Lays `coordination` out and draws it, off the main actor.
+    @concurrent static func make(_ coordination: CrystalCoordination, appearance: CrystalAppearance, showsUnitCell: Bool,
+                                 increasedContrast: Bool) async -> (layout: CrystalLayout, drawing: CrystalDrawing) {
+        let layout = CrystalLayout(coordination, appearance: appearance, showsUnitCell: showsUnitCell)
+        return (layout, CrystalDrawing(layout, increasedContrast: increasedContrast))
+    }
+
     public var triangleCount: Int { surfaces.reduce(0) { $0 + $1.triangles.count / 3 } }
 
     /// How finely a scene of so many balls is drawn.

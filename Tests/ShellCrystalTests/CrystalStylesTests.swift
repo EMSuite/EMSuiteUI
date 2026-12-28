@@ -446,4 +446,36 @@ nonisolated final class CrystalStylesTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(CrystalAppearance.self, from: saved), CrystalAppearance(style: .polyhedra, perspective: true))
         XCTAssertEqual(CrystalStyle.allCases.map(\.title), ["Ball and Stick", "Space Filling", "Polyhedra"])
     }
+
+    // MARK: - Lens and spin
+
+    /// The other lens leaves every ball where it is, so a pane keeps its meshes.
+    func testTheLensMovesNoBall() {
+        let layout = CrystalLayout(scene: CrystalGeometryTests.silicon())
+        let near = layout.seen(inPerspective: true)
+        XCTAssertTrue(near.appearance.perspective)
+        XCTAssertEqual(near.balls, layout.balls)
+        XCTAssertEqual(near.seen(inPerspective: false), layout)
+    }
+
+    /// A spin starts and ends exactly, goes the short way and never bends the axes.
+    func testASpinGoesTheShortWay() {
+        let start = CrystalTurn.lookingDown([0, 0, 1], up: [0, 1, 0]), end = CrystalTurn.lookingDown([1, 1, 0], up: [0, 0, 1])
+        let whole = CrystalTurn.angle(from: start, to: end)
+        var spin = CrystalSpin(from: start, to: end, duration: 0.35)
+        XCTAssertLessThan(CrystalTurn.angle(from: start, to: spin.orientation), 1e-6)
+        var last = 0.0
+        for _ in 0..<20 {
+            spin.advance(by: 0.0175)
+            let now = spin.orientation
+            let done = CrystalTurn.angle(from: start, to: now), left = CrystalTurn.angle(from: now, to: end)
+            XCTAssertEqual(done + left, whole, accuracy: 1e-6, "on the shortest way")
+            XCTAssertGreaterThanOrEqual(done, last - 1e-9)
+            XCTAssertEqual(now.determinant, 1, accuracy: 1e-9)
+            last = done
+        }
+        spin.advance(by: 0.01)
+        XCTAssertTrue(spin.isOver)
+        XCTAssertEqual(spin.orientation, end)
+    }
 }

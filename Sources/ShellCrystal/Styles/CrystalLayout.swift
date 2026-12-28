@@ -38,7 +38,7 @@ public nonisolated struct CrystalBall: Equatable, Sendable {
 public nonisolated struct CrystalLayout: Equatable, Sendable {
     public let scene: CrystalScene
     public let polyhedra: [CrystalPolyhedron]
-    public let appearance: CrystalAppearance
+    public private(set) var appearance: CrystalAppearance
     public let showsUnitCell: Bool
     public let balls: [CrystalBall]
     /// For each atom of the scene, its ball.
@@ -94,6 +94,13 @@ public nonisolated struct CrystalLayout: Equatable, Sendable {
         }
         if let outline = scene.outline { r = max(r, simd_length(outline) / 2) }
         self.radius = max(r, 1)
+    }
+
+    /// The same layout through the other lens: no ball moves, so the meshes stay as they are.
+    public func seen(inPerspective perspective: Bool) -> CrystalLayout {
+        var out = self
+        out.appearance.perspective = perspective
+        return out
     }
 
     /// In a polyhedron the solid is what counts: its atoms step back.

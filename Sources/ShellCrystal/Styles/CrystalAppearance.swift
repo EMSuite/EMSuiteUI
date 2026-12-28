@@ -42,6 +42,12 @@ public nonisolated enum CrystalStyle: String, CaseIterable, Codable, Sendable, I
         case .polyhedra: "Each cation in the solid its neighbours span."
         }
     }
+
+    /// The line under the Style control for a structure without polyhedra. `chosen`: the style is on, from a phase before.
+    static func noPolyhedra(chosen: Bool) -> String {
+        chosen ? "Drawn as ball and stick: no atom here has four or more neighbours that are all more electronegative."
+            : "No polyhedra: no atom here has four or more neighbours that are all more electronegative."
+    }
 }
 
 /// The reader's choices for one crystal view. The unit cell stays the view's own switch.
@@ -53,6 +59,9 @@ public nonisolated struct CrystalAppearance: Equatable, Hashable, Codable, Senda
     public init(style: CrystalStyle = .ballAndStick, perspective: Bool = false) {
         self.style = style; self.perspective = perspective
     }
+
+    /// What the Perspective switch does, for the help text and VoiceOver's hint.
+    static let perspectiveHelp = "Nearer atoms are drawn larger. Off, atom columns line up along the beam."
 
     /// "space filling, perspective": what VoiceOver adds to the view's value. Empty for ball and stick in parallel projection.
     public var spoken: String {

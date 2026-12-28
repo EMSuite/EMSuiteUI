@@ -58,5 +58,27 @@ a key light from the upper left with a shadow and a fill from the lower right, b
 - The camera stands 2 r + 0.1 from the centre (at least 2) with its far plane 2 r + 1 beyond (at least 10), r the scene's radius,
   so a long block or a slab is never clipped (#232). A slab's outline is drawn in place of the cell.
 
-Later: space filling,
-polyhedra and perspective (MU4, 2.4); the slab and its box (2.5).
+## Styles and the lens (#202)
+
+`CrystalAppearance` holds the reader's two choices as plain data: the style and `perspective`. The files are in
+`Sources/ShellCrystal/Styles/`. `CrystalPicture.image` draws any of them at any width and height with no window;
+`CrystalStylePicker` and `CrystalPerspectiveToggle` are the controls both apps use. The pane (`CrystalStyledPane`) is not yet
+connected to `CrystalView`, which draws ball and stick in parallel projection as before.
+
+- **Ball and stick**: the radii of the view as it was.
+- **Space filling**: covalent radii (Cordero 2008) times one factor per structure, so that the closest pair of neighbours just
+  touches and no two balls overlap. The factor stays between 0.5 and 1.7. The sizes are drawing data, not ionic or metallic radii.
+- **Polyhedra**: the hull of the neighbours the app's bonds name. An atom is a centre when it has at least four neighbours and each
+  is more electronegative (Pauling's scale, as pymatgen's periodic table carries it). Atoms with more than eight neighbours (Sr in
+  SrTiO3) stay balls unless the structure has no smaller polyhedron. `CrystalCoordination.unitCell` adds the corners that lie outside the
+  cell. Where there is none (`hasPolyhedra`), the control says so and ball and stick is drawn. Up to 160 polyhedra are glass, more
+  are opaque.
+- **Shared sites**: atoms on one position are one ball, cut into wedges by occupancy, the vacant part in grey.
+- **Perspective** starts off: only in parallel projection do atom columns line up the way the pattern is indexed. The lens spans 30°
+  on the pane's shorter side and stands where the crystal just fits. `CrystalViewpoint` gives the camera, the pointer and the symbols
+  the same numbers.
+
+The light is a studio around the camera (`CrystalStudio`): a soft key at the upper left, a rim strip behind on the right, a weak fill.
+Each vertex carries how open it lies among the balls near it (the share of light spheres above its horizon block, cosine weighted, computed
+once per layout) and how far back it is (rewritten for each turn); both read one small table that darkens the colour. No custom shader.
+Balls get fewer triangles as the atoms grow in number: 5 120 up to 80 balls, 80 above 4 000.
