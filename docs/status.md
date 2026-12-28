@@ -13,6 +13,10 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   value sets it), `PaneFooter`, `ScaleBar`, colorbar, `HistogramChart` (the data's min · mean · max under fixed captions, the window's
   edges beneath them, the Log y-axis switch in its footer), `SegmentedControl` and `SegmentedPicker` (a segment can be
   disabled, with its reason), the inspector row kit (on/off rows are `InspectorSwitchRow`; a host sets `inspectorDensity` to `.roomy` for 44-pt rows, buttons and segmented controls on one grouped ground and a larger histogram readout, the default `.regular` is the Mac size; a row's `help` text is its hover help, and in `.roomy` a press on its label opens it).
+- Words for units, numbers and code names (`ShellControls`, unreleased; no room uses them yet): `UnitWords` gives a stored unit its label, its name and
+  what VoiceOver says ("detector_px" is "detector px", "nm^-1" is "nm⁻¹"); `UnitReading` writes a number with its unit, a length in the unit that suits it
+  (0.00257 µm is "2.57 nm"), in the reader's decimal mark; `CodeNames` turns a stored key into a row title; `CodeNameCheck` finds code names, workshop
+  terms, program numbers and foreign decimal marks in a text, for tests and UI journeys. Stored names and files do not change.
 - Picture tools (`ShellControls`, opt-in per pane; 4DSTEM Studio uses none): `pictureTools(_:selection:)` puts the app's tools beside the
   picture as a strip of icons with words, targets of at least 44 pt, one in hand; `pictureZoomControl(_:)` puts Zoom Out, Fit and Zoom In
   in its trailing bottom corner, and `PaneFooter` keeps the scale bar and the colour key clear of them; `PictureToolLine` names the tool in
