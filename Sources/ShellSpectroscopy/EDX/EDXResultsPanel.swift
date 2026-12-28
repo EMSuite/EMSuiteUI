@@ -22,6 +22,18 @@ nonisolated enum EDXResultsColumns {
     static let percentMinimum: CGFloat = 116
     /// Net counts: "10000000 ± 31307", 121 pt.
     static let netMinimum: CGFloat = 134
+
+    /// The minimum of a column that shows `texts`: what they need, up to `longest`. Every column at its longest kept 366 pt for the numbers
+    /// of a fit that needs 250, and wt% ran out of the pane with its σ.
+    static func minimum(for texts: [String], longest: CGFloat) -> CGFloat {
+        let widest = texts.map(estimate).max() ?? 0
+        return min(max(widest + cellAllowance, 60), longest)
+    }
+
+    /// No less than the width of a number in the cell font: a digit or a sign 8.2 pt, a separator or a space 4.2 pt.
+    static func estimate(_ text: String) -> CGFloat {
+        text.reduce(0) { $0 + ($1 == "." || $1 == "," || $1 == " " ? 4.2 : 8.2) }
+    }
 }
 
 struct EDXResultsPanel: View {
@@ -141,7 +153,7 @@ struct EDXResultsPanel: View {
 
     /// The regions' net counts are of each line's window and the results' of the fit: two numbers for one element, so the title says why.
     private func regionsTitle(fit: PooledQuantification?) -> some View {
-        Text(isRoomy && fit != nil ? "Regions · net counts from the line windows, not from the fit" : "Regions")
+        Text(fit != nil ? "Regions · net counts from the line windows, not from the fit" : "Regions")
             .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.top, 4)
@@ -199,6 +211,9 @@ private struct FitTable: View {
 
     var body: some View {
         let rows = EDXRoomFormat.fitRows(fit)
+        let net = EDXResultsColumns.minimum(for: rows.map(\.net), longest: EDXResultsColumns.netMinimum)
+        let at = EDXResultsColumns.minimum(for: rows.map(\.atPercent), longest: EDXResultsColumns.percentMinimum)
+        let wt = EDXResultsColumns.minimum(for: rows.map(\.wtPercent), longest: EDXResultsColumns.percentMinimum)
         Table(rows) {
             TableColumn("Element") { r in
                 HStack(spacing: 4) {
@@ -208,13 +223,13 @@ private struct FitTable: View {
                     if let n = r.note { Image(systemName: "exclamationmark.circle").foregroundStyle(.secondary).help(n).accessibilityLabel(n) }
                 }
             }.width(min: 56, ideal: 70)
-            TableColumn("Net") { r in Text(r.net).monospacedDigit().lineLimit(1).help(r.line) }.width(min: EDXResultsColumns.netMinimum, ideal: EDXResultsColumns.netMinimum + 6)
-            TableColumn("at%") { r in Text(r.atPercent).monospacedDigit().lineLimit(1) }.width(min: EDXResultsColumns.percentMinimum, ideal: EDXResultsColumns.percentMinimum + 6)
+            TableColumn("Net") { r in Text(r.net).monospacedDigit().lineLimit(1).help(r.line) }.width(min: net, ideal: net + 6)
+            TableColumn("at%") { r in Text(r.atPercent).monospacedDigit().lineLimit(1) }.width(min: at, ideal: at + 6)
             TableColumn("wt%") { r in
                 Text(r.wtPercent).monospacedDigit().lineLimit(1)
                     .accessibilityIdentifier("edx.composition.\(r.element).wt")
                     .accessibilityValue(r.wtValue.map { String(format: "%.4f", $0) } ?? "")
-            }.width(min: EDXResultsColumns.percentMinimum, ideal: EDXResultsColumns.percentMinimum + 6)
+            }.width(min: wt, ideal: wt + 6)
         }
         .plainTableRows()
         .accessibilityIdentifier("edx.compositionTable")
