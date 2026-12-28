@@ -246,7 +246,7 @@ public final class EDXRoomState {
     }
 
     /// The work `figureRasters` does, one job per picture: the colour mix under `EDXFigureContent.mixKey` when it has members, then each
-    /// element map by its symbol (`mapsPNGNow` runs them at once for the agent door).
+    /// element map by its symbol (`mapsContentNow` runs them at once).
     @MainActor static func figureRasterJobs(of session: EDXSession, appearance: MapAppearance, filter: EDXMapFilter)
         -> [(key: String, raster: @Sendable () -> [UInt8])] {
         let items = EDXMapsComposition.items(scan: session.source?.scanImage, tiles: session.shownTiles, appearance: appearance)
