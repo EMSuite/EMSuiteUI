@@ -21,7 +21,7 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   Under the region tools stand Zoom In, Fit and Zoom Out for all maps at once; an app's own room gets them by handing in `zoom`.
   An app whose own menu lists the EDS room's files sets `EDXRoomState.showsExportSection` to false (default true), and the inspector
   has no Export section.
-- The picture look (`PictureLook` in `ShellControls`, unreleased): what stands on a picture has one dark plate and one type size, readable on a
+- The picture look (`PictureLook` in `ShellControls`, unreleased): what stands on a picture has one dark plate and one family of type, readable on a
   white map and on a dark pattern, in light and in dark windows (`picturePlate()`, `pictureLabelPlate()`, `PictureZoomBadge`, `PictureKey`; the
   scale bar and the colour bar use it), and a mark drawn on a picture has a dark edge, its own width at any zoom and one colour in both
   appearances (`strokeOnPicture`, `strokedOnPicture`, `labelsOnPicture`, `pictureMarks()`). A spot has one of three marks (`SpotMark`): a ring

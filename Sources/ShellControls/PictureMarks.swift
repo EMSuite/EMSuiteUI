@@ -26,7 +26,8 @@ public nonisolated enum MarkInk: CaseIterable, Sendable {
         return Color(.sRGB, red: ink.red / 255, green: ink.green / 255, blue: ink.blue / 255, opacity: self == .guide ? 0.3 : 1)
     }
 
-    /// The ink in sRGB, 0 to 255. The four strong ones stay apart for the common colour-vision deficiencies.
+    /// The ink in sRGB, 0 to 255. Blue and orange stay far apart for the common colour-vision deficiencies. Orange and yellow, and the two
+    /// blues, do not: there the shape tells them apart (a dashed ring, a cross; a ring, an outline).
     var rgb: (red: Double, green: Double, blue: Double) {
         switch self {
         case .spot: (90, 216, 255)

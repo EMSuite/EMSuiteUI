@@ -68,7 +68,7 @@ nonisolated final class PictureLookTests: XCTestCase {
         XCTAssertNotNil(ColorbarLayout.placement(low: size(12), high: size(7), unit: .zero, zeroWord: size(8), zero: 0.25).zero, "−2 to 6 has room")
     }
 
-    /// The bar does not grow for one digit: a zero off the middle has its tick, and its word only where the bar's own width has room.
+    /// The bar hardly grows for one digit (by a tenth at most): a zero off the middle has its tick, and its word only where there is room.
     @MainActor func testTheBarStaysNarrowWhereZeroHasNoRoom() {
         for zero in [0.02, 0.2, 0.4, 0.8] as [CGFloat] {
             let p = ColorbarLayout.placement(low: size(60), high: size(44), unit: size(36), zeroWord: size(8), zero: zero)

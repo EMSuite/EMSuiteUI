@@ -105,7 +105,8 @@ public struct Colorbar: View {
         return (entry(lower) * (1 - weight) + entry(upper) * weight) / 255
     }
 
-    /// One end of the range as the bar writes it, in the reader's locale: "11600", "−0,02908", "1.25 × 10⁶".
+    /// A value of a map in the bar's spelling, in the reader's locale: "11600", "−0,02908", "1.25 × 10⁶". The bar's own ends are
+    /// `ColorbarWords`, which gives them the digits their range needs.
     public nonisolated static func format(_ value: Double, locale: Locale = .autoupdatingCurrent) -> String {
         ReadingNumber.text(value, locale: locale)
     }

@@ -56,7 +56,8 @@ public nonisolated enum PictureLook {
 // MARK: - The ground
 
 /// The quiet ground a room's pictures stand on, edge to edge between the panes: gray enough that a white map ends where it ends, and not so
-/// black in a dark window that dark data run into it. `someView.background(PictureStage())`.
+/// black in a dark window that dark data run into it. `panes.background(PictureStage(), ignoresSafeAreaEdges: [])`: without the empty set
+/// SwiftUI draws a background on under a toolbar the panes touch.
 public nonisolated struct PictureStage: ShapeStyle {
     public init() {}
 
