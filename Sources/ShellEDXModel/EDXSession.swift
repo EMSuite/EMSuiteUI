@@ -354,15 +354,17 @@ public final class EDXSession {
         if self.source != nil { onWillReplace?() }
         let chain = start(on: source, restoring: work())
         onBind?(source)
-        return chain
+        return bindTask ?? chain   // `onBind` may have started the room over (`restore`): the caller waits for that start, not the one it replaced
     }
 
     /// Starts the room over on the image it has, with `work` (`bind(_:restoring:)`): `EDXSession.work` answers with it from this call on, and
     /// the returned task ends when the spectrum and, where it had run, the fit are there. For an app that learns of the work only once the
     /// file is open: `open(url:restoring:)` spares the first Auto ID. What the app said of the file (`setIntensitiesOnly`) stands.
+    /// `image` is the one the work belongs to (what `onBind` gave): with another image open by now nothing happens and the answer is nil, so
+    /// a look-up that took a moment cannot put one file's work on the next.
     @discardableResult
-    public func restore(_ work: EDXWork) -> Task<Void, Never>? {
-        guard let source else { return nil }
+    public func restore(_ work: EDXWork, on image: any SpectrumImageSource) -> Task<Void, Never>? {
+        guard let source, source === image else { return nil }
         return start(on: source, restoring: work, intensitiesOnly: intensitiesOnly)
     }
 
