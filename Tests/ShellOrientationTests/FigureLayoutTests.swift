@@ -11,7 +11,7 @@ import Foundation
 import ShellMetal
 import XCTest
 
-final class FigureLayoutTests: XCTestCase {
+nonisolated final class FigureLayoutTests: XCTestCase {
     private var regions: [(String, SphereRegion)] {
         laueNames.map { ($0, SphereRegion.sector(PointGroup.named($0)!)) } + [("hemisphere", .hemisphere())]
             + LaueClass.allCases.map { ("kit \($0)", OrientationKey(laueClass: $0).region) }
@@ -27,6 +27,7 @@ final class FigureLayoutTests: XCTestCase {
                 XCTAssertLessThan(distance(a, b), 0.03, "\(name): a gap in the outline")
                 XCTAssertGreaterThan(distance(a, b), 1e-6, "\(name): a point twice")
             }
+            XCTAssertNotNil(region.direction(at: SphereRegion.place(of: region.middle)), "\(name): the arrow keys start in the middle")
             for corner in region.corners where corner.placement == .outside {
                 XCTAssertLessThan(region.outline.map { distance($0, corner.place) }.min()!, 0.02, "\(name) \(corner.text)")
             }

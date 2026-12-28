@@ -7,7 +7,7 @@ import DiffractoCore
 import DiffractoOrientation
 import Foundation
 
-struct Reference: Decodable {
+nonisolated struct Reference: Decodable {
     struct Key: Decodable {
         let labels: [[Int]]
         let corners: [[Double]]
@@ -51,15 +51,15 @@ struct Reference: Decodable {
     }
 }
 
-func vector(_ row: [Double]) -> SIMD3<Double> { SIMD3(row[0], row[1], row[2]) }
+nonisolated func vector(_ row: [Double]) -> SIMD3<Double> { SIMD3(row[0], row[1], row[2]) }
 
-func distance(_ a: SIMD2<Double>, _ b: SIMD2<Double>) -> Double { ((a - b) * (a - b)).sum().squareRoot() }
+nonisolated func distance(_ a: SIMD2<Double>, _ b: SIMD2<Double>) -> Double { ((a - b) * (a - b)).sum().squareRoot() }
 
 /// The eleven Laue groups.
-let laueNames = ["-1", "2/m", "mmm", "4/m", "4/mmm", "-3", "-3m", "6/m", "6/mmm", "m-3", "m-3m"]
+nonisolated let laueNames = ["-1", "2/m", "mmm", "4/m", "4/mmm", "-3", "-3m", "6/m", "6/mmm", "m-3", "m-3m"]
 
 /// The same directions each run.
-struct Directions: Sequence, IteratorProtocol {
+nonisolated struct Directions: Sequence, IteratorProtocol {
     private var state: UInt64 = 42
 
     private mutating func unit() -> Double {

@@ -18,6 +18,8 @@ import Foundation
 public nonisolated struct DensityField: Sendable {
     /// The largest density of a bin, the top of the colour scale.
     public let peak: Double
+    /// The middle of that bin; nil without a density.
+    public let peakDirection: SIMD3<Double>?
     private let grid: EqualAreaGrid
     /// Azimuth-major, as the kit's: the density, and what a sample without texture gives the bin (1 everywhere in a pole figure).
     private let density: [Double]
@@ -38,9 +40,17 @@ public nonisolated struct DensityField: Sendable {
         } else {
             flat = [Double](repeating: 1, count: map.values.count)
         }
-        var peak = 0.0
-        for k in density.indices where !map.mask[k] && flat[k] > Self.sliver { peak = max(peak, density[k] / flat[k]) }
+        var peak = 0.0, strongest: Int?
+        for k in density.indices where !map.mask[k] && flat[k] > Self.sliver && density[k] / flat[k] > peak {
+            peak = density[k] / flat[k]
+            strongest = k
+        }
         self.peak = peak
+        let bins = grid
+        peakDirection = strongest.map { k in
+            let i = k / bins.polarBins, j = k % bins.polarBins
+            return Vector3.fromPolar(azimuth: (bins.azimuthEdges[i] + bins.azimuthEdges[i + 1]) / 2, polar: (bins.polarEdges[j] + bins.polarEdges[j + 1]) / 2)
+        }
         var middle = (density: 0.0, flat: 0.0)
         for i in 0..<grid.azimuthBins {
             middle.density += density[i * grid.polarBins]
@@ -118,6 +128,14 @@ public nonisolated struct DensityField: Sendable {
         let all: [Double] = if peak <= 3 { [1, 1.5, 2, 2.5] } else if peak <= 6 { [1, 2, 3, 4, 5] }
             else { Array(sequence(first: 1.0) { $0 * 2 }.prefix { $0 < peak }) }
         return all.filter { $0 < peak * 0.98 }
+    }
+
+    /// Whether a line at `level` is drawn dark: on the bright end of the colours, whichever colours they are.
+    static func inkIsDark(at level: Double, top: Double, lut: [UInt8]) -> Bool {
+        let last = lut.count / 4 - 1
+        guard last > 0, top > 0 else { return false }
+        let k = 4 * Int(min(max(level / top, 0), 1) * Double(last))
+        return 0.2126 * Double(lut[k]) + 0.7152 * Double(lut[k + 1]) + 0.0722 * Double(lut[k + 2]) > 115
     }
 
     /// The line of equal density `level` in the stereographic plane, as polylines (closed ones end where they start). Drawn over the

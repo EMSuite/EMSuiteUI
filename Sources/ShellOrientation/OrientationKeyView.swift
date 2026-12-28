@@ -1,0 +1,84 @@
+//
+//  OrientationKeyView.swift
+//  Role: the colour key of an orientation map. It stands on the ground beside or above the map, never on it. A tap reads a colour's
+//        crystal direction; the app passes the direction of the selected point, and the ring shows where it lies.
+//
+
+import Foundation
+import ShellMetal
+import SwiftUI
+
+public struct OrientationKeyView: View {
+    private let key: OrientationKey
+    private let title: String?
+    private let selected: SIMD3<Double>?
+
+    @State private var drawing: SphereDrawing
+    @State private var touched: SIMD2<Double>?
+    @State private var pointer: SIMD2<Double>?
+
+    /// - Parameters:
+    ///   - title: What the colours stand for, "Along Z"; nil where the map beside it says so.
+    ///   - selected: The crystal direction of the point selected on the map, in the map's crystal frame.
+    public init(_ key: OrientationKey, title: String? = nil, selected: SIMD3<Double>? = nil) {
+        self.init(key, title: title, selected: selected, drawing: SphereDrawing())
+    }
+
+    init(_ key: OrientationKey, title: String?, selected: SIMD3<Double>?, drawing: SphereDrawing) {
+        self.key = key
+        self.title = title
+        self.selected = selected
+        _drawing = State(initialValue: drawing)
+    }
+
+    public var body: some View {
+        let ring = touched ?? selected.flatMap(key.place(of:)), place = pointer ?? ring
+        VStack(alignment: .leading, spacing: 8) {
+            if let title { Text(title).font(.headline) }
+            SphereFigure(region: key.region, drawing: drawing, probe: Binding { ring } set: { touched = $0 }, pointer: $pointer)
+            KeyReading(key: key, direction: place.flatMap(key.direction(at:)))
+        }
+        .modifier(SphereKeys(region: key.region, probe: Binding { ring } set: { touched = $0 }))
+        // A new point on the map takes the ring back from the finger.
+        .onChange(of: selected) { touched = nil }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel((title.map { $0 + ", " } ?? "") + "colour key, crystal symmetry \(key.laueSymbol)")
+        .accessibilityValue(spokenReading(ring) ?? key.spokenColours)
+        .task(id: key.id) {
+            let raster = await OrientationKeyView.raster(key)
+            guard !Task.isCancelled else { return }
+            drawing = SphereDrawing(raster: raster)
+        }
+    }
+
+    private func spokenReading(_ place: SIMD2<Double>?) -> String? {
+        place.flatMap(key.direction(at:)).map { direction in
+            [key.indices(near: direction).map { MillerText.spoken($0) }, OrientationKey.word(for: key.colour(of: direction))].compactMap(\.self).joined(separator: " ")
+        }
+    }
+
+    @concurrent private nonisolated static func raster(_ key: OrientationKey) async -> SphereRaster { key.raster(side: 640) }
+}
+
+/// "■ [213]" for a read place, the crystal symmetry otherwise.
+private struct KeyReading: View {
+    let key: OrientationKey
+    let direction: SIMD3<Double>?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let direction {
+                let rgb = key.colour(of: direction)
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(Color(.sRGB, red: rgb.x, green: rgb.y, blue: rgb.z))
+                    .strokeBorder(.primary.opacity(0.35), lineWidth: 0.5)
+                    .frame(width: 14, height: 14)
+                Text(key.indices(near: direction).map { MillerText.text($0) } ?? key.laueSymbol)
+            } else {
+                Text("Symmetry \(key.laueSymbol)").foregroundStyle(.secondary)
+            }
+        }
+        .font(.callout.monospacedDigit())
+        .lineLimit(1)
+    }
+}

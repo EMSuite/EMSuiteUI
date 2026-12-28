@@ -42,6 +42,12 @@ public nonisolated struct SphereRegion: Sendable {
     public var width: Double { x.upperBound - x.lowerBound }
     public var height: Double { y.upperBound - y.lowerBound }
 
+    /// The direction in the middle of the region.
+    public var middle: SIMD3<Double> {
+        let sum = cornerDirections.reduce(normals.reduce(.zero, +) * 1e-3, +)
+        return Vector3.unit(sum)
+    }
+
     static let projection = StereographicProjection(pole: -1)
 
     // MARK: The two kinds

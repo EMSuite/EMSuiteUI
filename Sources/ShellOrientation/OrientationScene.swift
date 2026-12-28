@@ -56,7 +56,7 @@ public nonisolated enum OrientationScene {
                               typeSize t: Double) -> (layers: [FigureLayer], below: Double) {
         let place = Placed(figure.region, x: x, y: y + 1.6 * t, side: width, typeSize: t)
         var below = place.below
-        var layers: [FigureLayer] = [.text(FigureText(figure.title, at: FigurePoint(x: x, y: y + t), bold: true))]
+        var layers: [FigureLayer] = [.text(FigureText(figure.heading, at: FigurePoint(x: x, y: y + t), bold: true))]
         if let raster = figure.raster(lut: lut, top: top, side: pixels) { layers.append(place.picture(raster)) }
         for line in figure.region.grid(tilt: 30, azimuth: 45) where figure.density == nil {
             layers += place.inside(line, colour: gridGrey, width: 0.35)
@@ -64,8 +64,7 @@ public nonisolated enum OrientationScene {
         if contours, let density = figure.density {
             let levels = DensityField.levels(peak: top)
             for (level, lines) in zip(levels, density.contours(levels, in: figure.region)) {
-                // Dark on the bright end, light on the dark one.
-                let colour = FigureColor(gray: level > 0.55 * top ? 0 : 1, alpha: level == 1 ? 0.9 : 0.6)
+                let colour = FigureColor(gray: DensityField.inkIsDark(at: level, top: top, lut: lut) ? 0 : 1, alpha: level == 1 ? 0.9 : 0.6)
                 for line in lines { layers += place.inside(line, colour: colour, width: level == 1 ? 0.6 : 0.35) }
             }
         }
@@ -157,7 +156,7 @@ public nonisolated enum OrientationScene {
             // Helvetica's digits are 0.556 of the size wide; a bar sits over its digit and takes no width.
             let sizes = region.corners.map { CGSize(width: Double($0.text.count) * 0.556 * typeSize, height: typeSize) }
             let fit = FigureFit(region, sizes: sizes, in: CGSize(width: side - 2 * margin, height: side - 2 * margin), gap: 0.4 * typeSize)
-            let used = fit.labels.reduce(fit.picture) { $0.union($1) }
+            let used = fit.used
             self.region = region
             self.fit = fit
             self.x = x + margin

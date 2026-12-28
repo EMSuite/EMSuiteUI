@@ -12,6 +12,8 @@ public nonisolated struct FigureFit: Sendable, Equatable {
     public let picture: CGRect
     /// The frame of each corner's name, in the order of `region.corners`; empty where the room is too small for them.
     public let labels: [CGRect]
+    /// The figure and its names together.
+    public var used: CGRect { labels.reduce(picture) { $0.union($1) } }
     /// Whether the names stand at their corners.
     public var showsNames: Bool { !labels.isEmpty }
     private let originX: Double

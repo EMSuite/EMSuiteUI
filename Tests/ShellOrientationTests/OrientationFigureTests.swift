@@ -10,7 +10,7 @@ import DiffractoOrientation
 import ShellMetal
 import XCTest
 
-final class OrientationFigureTests: XCTestCase {
+nonisolated final class OrientationFigureTests: XCTestCase {
     private func figures(_ texture: Reference.Texture, _ content: OrientationFigure.Content = .density()) throws
         -> (pole: OrientationFigure, inverse: OrientationFigure) {
         (try OrientationFigure.pole(texture.orientations, family: texture.family, lattice: texture.cell, content: content),
@@ -170,6 +170,18 @@ final class OrientationFigureTests: XCTestCase {
         XCTAssertEqual(pole.reading(at: SIMD2(0, tan(Double.pi / 12)), locale: locale)?.place, "tilt 30°, azimuth 90°")
         XCTAssertNil(pole.reading(at: SIMD2(1.1, 0)))
         XCTAssertEqual(inverse.reading(at: SIMD2(0.366, 0.366), locale: locale)?.place, "[111]")
+    }
+
+    /// With nothing probed the line under a figure names the strongest place, and that place reads the top of the scale.
+    func testTheSummaryNamesTheStrongestPlace() throws {
+        for texture in try Reference.load().textures {
+            for figure in [try figures(texture).pole, try figures(texture).inverse] {
+                let field = try XCTUnwrap(figure.density), direction = try XCTUnwrap(field.peakDirection)
+                XCTAssertEqual(field.value(at: direction), field.peak, accuracy: 0.03 * field.peak)
+                let reading = try XCTUnwrap(figure.reading(at: SphereRegion.place(of: direction)))
+                XCTAssertTrue(figure.summary.hasSuffix(reading.place), figure.summary)
+            }
+        }
     }
 
     func testALargeMapIsSampledAndSaysSo() throws {

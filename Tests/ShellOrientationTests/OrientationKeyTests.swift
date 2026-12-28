@@ -8,7 +8,7 @@ import DiffractoOrientation
 @testable import ShellOrientation
 import XCTest
 
-final class OrientationKeyTests: XCTestCase {
+nonisolated final class OrientationKeyTests: XCTestCase {
     func testColoursAreOrixs() throws {
         let reference = try Reference.load()
         XCTAssertEqual(Set(reference.keys.keys), Set(laueNames))

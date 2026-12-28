@@ -54,6 +54,14 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   their calibrations as FormatoCore's `FormatoMetadataEntry` and `FormatoProvenance`, phases with source and licence, steps
   with every setting, results, what was drawn, what to cite; canonical JSON (sorted keys, shortest round-trip numbers) that
   refuses a path, and `MethodsParagraph`, the paragraph for a paper. Pins M1 and M2: golden records and paragraphs.
+- Orientation figures (`ShellOrientation`), for both apps on Mac and iPad: the colour key of an orientation map in the eleven Laue
+  groups (`OrientationKeyView`), pole figures and inverse pole figures as densities with contours or as single orientations
+  (`OrientationFigures`), the misorientation chart (`MisorientationChart`), and all of them as `FigureScene`s to export
+  (`OrientationScene`). The mathematics is DiffractoKit's (orix 0.15.0); this target draws it. A tap reads a place, a drag moves the
+  probe. Checked against orix 0.15.0 and pyxem 0.21.0 (`tools/shell_orientation_reference.py`): colours to 1e-7, corner names and
+  places, points, densities. One intended difference: an inverse pole figure's bins are divided by what orix gives a sample without
+  texture in the same bins, which is 1 except along the sector's border (0.5 to 1.25 along m-3m's curved side). Known limit: orix
+  smooths in steps of azimuth, not on the sphere, so a density at the centre of a pole figure is too low and spreads in spokes.
 - The agent door (`ShellAgentDoor`, since 0.6.0): a local API, off until the person turns it on in Settings, through which
   an agent on this Mac looks at the app's open windows; each app registers its own tools. The app is the MCP server itself,
   over HTTP at `/mcp`; Claude desktop connects through the extension in `DesktopExtension/` (`docs/agent-door.md`). Since

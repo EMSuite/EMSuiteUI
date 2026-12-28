@@ -23,8 +23,12 @@ public nonisolated struct OrientationFigure: Sendable, Identifiable {
 
     public var id: String
     public let kind: Kind
+    /// New for each figure made, so a view draws again when the data behind the same title changed.
+    let revision = UUID()
     /// "{101̅0}", "Z".
     public let title: String
+    /// What stands over the figure: "{101̅0}", "Along Z".
+    public var heading: String { kind == .pole ? title : "Along \(title)" }
     /// The title for VoiceOver: "pole figure 1 0 minus 1 0".
     public let spokenTitle: String
     public let region: SphereRegion
@@ -138,6 +142,24 @@ public nonisolated struct OrientationFigure: Sendable, Identifiable {
         }
     }
 
+    /// A contour of the density, ready to stroke.
+    struct ContourLine: Sendable {
+        var path: [SIMD2<Double>]
+        var isDark: Bool
+        /// The line of 1 × random, between more and less than no texture.
+        var isRandom: Bool
+    }
+
+    /// The picture and, where wanted, the contours of the density on a scale from 0 to `top`: the slow part of drawing, done off the main actor.
+    func drawn(lut: [UInt8], top: Double, contours: Bool, side: Int = 720) -> (raster: SphereRaster?, lines: [ContourLine]) {
+        guard let density, top > 0 else { return (nil, []) }
+        let levels = contours ? DensityField.levels(peak: top) : []
+        let lines = zip(levels, density.contours(levels, in: region)).flatMap { level, lines in
+            lines.map { ContourLine(path: $0, isDark: DensityField.inkIsDark(at: level, top: top, lut: lut), isRandom: level == 1) }
+        }
+        return (raster(lut: lut, top: top, side: side), lines)
+    }
+
     /// One top for the colour scale of several figures, so the same colour is the same density in all of them.
     public static func sharedPeak(_ figures: [OrientationFigure]) -> Double {
         figures.compactMap(\.density?.peak).max() ?? 0
@@ -165,13 +187,25 @@ public nonisolated struct OrientationFigure: Sendable, Identifiable {
         /// "2.41 × random"; nil on a figure of points.
         public var density: String?
 
+        /// "[213]  ·  2.41 × random".
         public var text: String { density.map { place + "  ·  " + $0 } ?? place }
+
+        /// For VoiceOver: "2 1 3, 2.41 times random".
+        public var spoken: String { density.map { spokenPlace + ", " + $0.replacingOccurrences(of: "×", with: "times") } ?? spokenPlace }
     }
 
-    /// "strongest 4.2 times random at …" or how many orientations the points stand for.
+    /// The figure in one line while nothing is probed: "strongest 4.2 × random at [111]", or how many orientations the points show.
+    public var summary: String {
+        guard let density else { return pointCaption }
+        guard let direction = density.peakDirection, let peak = reading(at: SphereRegion.place(of: direction)) else { return "no orientations" }
+        return "strongest \(density.peak.formatted(.number.precision(.fractionLength(1)))) × random at \(peak.place)"
+    }
+
+    /// The same for VoiceOver.
     public var spokenSummary: String {
-        if let density { return "strongest \(density.peak.formatted(.number.precision(.fractionLength(1)))) times random" }
-        return pointCaption
+        guard let density else { return pointCaption }
+        guard let direction = density.peakDirection, let peak = reading(at: SphereRegion.place(of: direction)) else { return "no orientations" }
+        return "strongest \(density.peak.formatted(.number.precision(.fractionLength(1)))) times random at \(peak.spokenPlace)"
     }
 
     /// "1,200 orientations", or "1,000 of 262,144 orientations" when only a sample is drawn.
