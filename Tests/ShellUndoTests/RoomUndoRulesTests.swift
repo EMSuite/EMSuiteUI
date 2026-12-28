@@ -48,7 +48,7 @@ nonisolated final class RoomUndoRulesTests: XCTestCase {
         for mark in [Mark(id: 1), Mark(id: 2, width: 5), Mark(id: 3)] { measurements.add(mark) }
         let recorder = UndoRecorder<Measurements, ListChange<Mark>>(measurements, scope: { $0.session?.file }, read: { $0.marks },
                                                                     write: { model, _, change in
-            for edit in change.edits {
+            for edit in change.edits(on: model.marks) {
                 switch edit {
                 case .remove(let id): model.remove(id)
                 case .replace(let mark): model.replace(mark)
@@ -103,6 +103,17 @@ nonisolated final class RoomUndoRulesTests: XCTestCase {
         undo.undo()
         XCTAssertEqual(measurements.marks.map(\.id), [1, 3])
         XCTAssertFalse(undo.canRedo)
+    }
+
+    /// Something else took marks away since: the place in the list is past its end by now.
+    @MainActor func testAMarkGoesToTheEndOfAListThatHasBecomeShorter() {
+        let (measurements, recorder, session) = threeMarks()
+        let undo = makeManager()
+        act(undo) { measurements.remove([3], recorder, in: undo) }
+        measurements.remove([1], recorder, in: nil)
+        undo.undo()
+        XCTAssertEqual(measurements.marks.map(\.id), [2, 3])
+        XCTAssertNotNil(session.file)
     }
 
     @MainActor func testTheUndoDoesNotKeepTheImage() {
@@ -297,7 +308,7 @@ nonisolated final class RoomUndoRulesTests: XCTestCase {
         let item = Scaled(), undo = makeManager()
         var status: [String] = []
         let recorder = UndoRecorder<Scaled, ValueChange<Double?>>(item, read: { $0.scale }, write: { item, scale, _ in item.set(scale) })
-        recorder.onOutcome = { _ in status.append(item.scale.map { "Scale set by hand: \($0)" } ?? "The file's calibration again") }
+        recorder.onOutcome = { item, _ in status.append(item.scale.map { "Scale set by hand: \($0)" } ?? "The file's calibration again") }
         act(undo) { recorder.perform(UndoName("Set Scale"), in: undo) { $0.set(0.5) } }
         act(undo) { recorder.perform(UndoName("Set Scale"), in: undo) { $0.set(0.2) } }
         undo.undo()
@@ -338,7 +349,7 @@ nonisolated final class RoomUndoRulesTests: XCTestCase {
         let window = Window(), undo = makeManager()
         var said = ""
         let recorder = UndoRecorder<Window, ValueChange<[String: [Int]]>>(window, scope: { $0.dataset }, \.labels)
-        recorder.onOutcome = { said = $0.sentence }
+        recorder.onOutcome = { said = $1.sentence }
         window.labels = ["1,1": [9, 9]]
         act(undo) { recorder.perform(UndoName("Import Labels"), in: undo) { $0.labels = ["0,0": [2, 3]] } }
         undo.undo()

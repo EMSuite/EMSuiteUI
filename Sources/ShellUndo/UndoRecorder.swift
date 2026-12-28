@@ -47,7 +47,7 @@ public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
     }
 
     /// Called after each undo and redo, and for one that could not run.
-    public var onOutcome: ((UndoOutcome) -> Void)?
+    public var onOutcome: ((Target, UndoOutcome) -> Void)?
 
     private final class Step {
         let name: UndoName
@@ -112,7 +112,8 @@ public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
     ///     come back too (a spot's answer) may be in it if `==` ignores it; compared, its arrival would make the step unfit.
     ///   - write: Makes the state the given one, by assigning it or by the change's edits, and asks for results again. It may refuse by
     ///     changing nothing.
-    ///   - commit: For a model that shows a drag before it takes it: takes what is shown now. Runs when a drag ends, however it ends.
+    ///   - commit: For a model that shows a drag before it takes it: takes what is shown now. Runs when a drag ends or is
+    ///     cancelled on the file it began on.
     public init(_ target: Target, scope: @escaping (Target) -> AnyHashable? = { _ in nil }, read: @escaping (Target) -> State,
                 write: @escaping (Target, State, Change) -> Void, commit: @escaping (Target) -> Void = { _ in }) {
         self.target = target
@@ -135,7 +136,8 @@ public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
         register(name, since: before, in: manager)
     }
 
-    /// The state now, for a change whose result comes later (Find Spots): take it at the start and `register` at the end.
+    /// The state now, to `register` from once the change is made. For a result that comes later (Find Spots) take it just before the result
+    /// is put in, or at the start if that already clears something: what the person changes in between is taken back with the step.
     public func snapshot() -> Snapshot? { target.map { Snapshot(state: read($0), scope: scope($0)) } }
 
     /// Registers what changed since `before`. Nothing when nothing did, or when another file is open by now.
@@ -149,6 +151,7 @@ public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
 
     /// One position of a drag, a slider or a held handle. The first one begins the step, `endDrag` registers it. Call it for each position
     /// and make the change in `body`: after a cancel, or an undo with the finger still down, the rest of the drag is ignored.
+    /// A drag that never gets its `endDrag` is taken back by the next undo, so give the view `endsUndoDrag(of:whenNoLonger:)`.
     public func drag(_ name: UndoName, in manager: UndoManager?, _ body: (Target) -> Void) {
         drag({ _, _ in name }, in: manager, body)
     }
@@ -207,7 +210,7 @@ public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
         guard let after = snapshot() else { return }
         let time = now()
         if let last = lastNudge, let step = last.step, step === UndoShared.lastStep, step.name == name, step.scope == after.scope,
-           time - last.time < Self.nudgeGap, let manager, manager === self.manager,
+           time - last.time < Self.nudgeGap, let manager, manager === self.manager, manager.undoActionName == name.text,
            Change(from: last.after, to: before.state) == nil, let back = Change(from: after.state, to: last.before.state) {
             step.change = back
             lastNudge = Nudge(step: step, before: last.before, after: after.state, time: time)
@@ -258,7 +261,7 @@ public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
     private func run(_ step: Step, on manager: UndoManager) {
         for drop in UndoShared.openDrags.values { drop(manager) }
         let done = runs(step, on: manager)
-        onOutcome?(UndoOutcome(direction: manager.isRedoing ? .redo : .undo, name: step.name, ran: done))
+        if let target { onOutcome?(target, UndoOutcome(direction: manager.isRedoing ? .redo : .undo, name: step.name, ran: done)) }
     }
 
     private func runs(_ step: Step, on manager: UndoManager) -> Bool {

@@ -42,7 +42,8 @@ extension View {
     public func followsWindowUndo(_ availability: UndoAvailability) -> some View { modifier(WindowUndoFollower(availability: availability)) }
 
     /// Ends the recorder's drag when the gesture's `@GestureState` flag goes back to false, or the view goes. A gesture the system cancels
-    /// never calls `onEnded`; without this the next drag would join the one before.
+    /// never calls `onEnded`; without this the next undo would take that drag
+    /// back, or the next drag would join it.
     public func endsUndoDrag<Target, Change>(of recorder: UndoRecorder<Target, Change>, whenNoLonger dragging: Bool) -> some View {
         onChange(of: dragging) { _, now in
             if !now { recorder.endDrag() }

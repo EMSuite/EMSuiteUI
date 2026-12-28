@@ -240,6 +240,14 @@ nonisolated final class UndoRecorderTests: XCTestCase {
         XCTAssertEqual(picture.box?.x, 13, "after a change of another thing")
         XCTAssertEqual(picture.marks.count, 1)
 
+        act(undo) {                                                                                              // a text field's own undo
+            undo.registerUndo(withTarget: picture) { _ in }
+            undo.setActionName("Typing")
+        }
+        press()                                                                                                  // 14
+        undo.undo()
+        XCTAssertEqual(picture.box?.x, 13, "after a step no recorder made")
+
         press()                                                                                                  // 14
         undo.removeAllActions()
         press()                                                                                                  // 15
@@ -308,7 +316,7 @@ nonisolated final class UndoRecorderTests: XCTestCase {
     @MainActor func testTheOutcomeIsSaid() {
         let picture = Picture(), undo = makeManager(), recorder = boxRecorder(picture)
         var said: [String] = []
-        recorder.onOutcome = { said.append($0.sentence) }
+        recorder.onOutcome = { said.append($1.sentence) }
         act(undo) { recorder.perform(.move(.fftBox), in: undo) { $0.box?.x = 20 } }
         undo.undo()
         undo.redo()
@@ -322,6 +330,28 @@ nonisolated final class UndoRecorderTests: XCTestCase {
         undo.redo()
         XCTAssertEqual(said, ["Undone: Move FFT Box", "Redone: Move FFT Box", "Not undone: Move FFT Box no longer fits what is there now",
                               "Undone: Clear FFT Box", "Not redone: Clear FFT Box no longer fits what is there now"])
+    }
+
+    /// As in the app: the manager makes a group of each pass of the run loop by itself.
+    @MainActor func testStepsAreApartWhenTheRunLoopMakesTheGroups() {
+        let picture = Picture(), undo = UndoManager(), recorder = boxRecorder(picture)
+        for x in 11...20 {
+            recorder.drag(.move(.fftBox), in: undo) { $0.box?.x = Double(x) }
+            turnRunLoop()
+        }
+        recorder.endDrag()
+        turnRunLoop()
+        recorder.perform(.clear(.fftBox), in: undo) { $0.box = nil }
+        turnRunLoop()
+        undo.undo()
+        XCTAssertEqual(picture.box?.x, 20)
+        XCTAssertEqual(undo.undoActionName, "Move FFT Box")
+        undo.undo()
+        XCTAssertEqual(picture.box?.x, 10)
+        XCTAssertFalse(undo.canUndo)
+        undo.redo()
+        undo.redo()
+        XCTAssertNil(picture.box)
     }
 
     // MARK: Lifetime

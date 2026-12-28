@@ -38,6 +38,9 @@ final class Picture {
     manager.endUndoGrouping()
 }
 
+/// One pass of the run loop, at whose end a manager that groups by event closes its group.
+@MainActor func turnRunLoop() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+
 @MainActor func boxRecorder(_ picture: Picture) -> UndoRecorder<Picture, ValueChange<Box?>> {
     UndoRecorder(picture, scope: { $0.file }, \.box)
 }

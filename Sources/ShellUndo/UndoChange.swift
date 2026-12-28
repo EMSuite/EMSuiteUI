@@ -33,7 +33,8 @@ extension ValueChange: Sendable where State: Sendable {}
 /// also changes another item (the next phase becomes the matrix), write the room's own change around this one, or an edit of that item
 /// would stop the undo.
 public nonisolated struct ListChange<Item: Identifiable & Equatable>: UndoChange {
-    /// One edit of the list. A room whose list keeps books (a history, results per mark) runs these through its own methods, in order.
+    /// One edit of the list. A room whose list keeps books (a history, results per mark) runs these through its own methods, in order
+    /// (`edits(on:)`).
     public enum Edit {
         case remove(Item.ID)
         case replace(Item)
@@ -69,9 +70,12 @@ public nonisolated struct ListChange<Item: Identifiable & Equatable>: UndoChange
         self.replaced = replaced
     }
 
-    /// The edits that make the change: first what goes, then what changes, then what comes, each at its place in the list.
-    public var edits: [Edit] {
-        taken.map { .remove($0.item.id) } + replaced.map { .replace($0.to) } + put.map { .insert($0.item, at: $0.index) }
+    /// The edits that make the change to `state`, a list it fits: first what goes, then what changes, then what comes, each at its place,
+    /// or at the end of a list that has become shorter.
+    public func edits(on state: [Item]) -> [Edit] {
+        let left = state.count - taken.count
+        return taken.map { .remove($0.item.id) } + replaced.map { .replace($0.to) }
+            + put.enumerated().map { .insert($1.item, at: min($1.index, left + $0)) }
     }
 
     public func applied(to state: [Item]) -> [Item]? {
@@ -79,11 +83,11 @@ public nonisolated struct ListChange<Item: Identifiable & Equatable>: UndoChange
         let gone = Set(taken.map(\.item.id))
         guard taken.allSatisfy({ now[$0.item.id] == $0.item }), replaced.allSatisfy({ now[$0.from.id] == $0.from }),
               put.allSatisfy({ now[$0.item.id] == nil || gone.contains($0.item.id) }) else { return nil }
-        return edits.reduce(into: state) { list, edit in
+        return edits(on: state).reduce(into: state) { list, edit in
             switch edit {
             case .remove(let id): list.removeAll { $0.id == id }
             case .replace(let item): if let index = list.firstIndex(where: { $0.id == item.id }) { list[index] = item }
-            case .insert(let item, let index): list.insert(item, at: min(index, list.count))
+            case .insert(let item, let index): list.insert(item, at: index)
             }
         }
     }
