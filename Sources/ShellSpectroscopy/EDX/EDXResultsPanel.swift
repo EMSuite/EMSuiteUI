@@ -71,7 +71,7 @@ struct EDXResultsPanel: View {
                 Divider()
                 regionsTitle(fit: fit)
                 EDXRegionTable(rows: session.pinRows)
-                    .frame(height: min(CGFloat(session.pinRows.count) * (isRoomy ? regionRow : 22) + (isRoomy ? regionRow + 12 : 34), 170))   // science: a table's rows
+                    .frame(height: regionsHeight(session.pinRows.count))
             }
             if let failure {
                 InspectorWarning(failure, systemImage: "xmark.octagon.fill")
@@ -82,6 +82,11 @@ struct EDXResultsPanel: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("edx.results")
+    }
+
+    private func regionsHeight(_ count: Int) -> CGFloat {
+        let row: CGFloat = isRoomy ? regionRow : 22, titles: CGFloat = isRoomy ? regionRow + 12 : 34   // science: a table's rows
+        return min(CGFloat(count) * row + titles, 170)
     }
 
     private func header(fit: PooledQuantification?, isFitting: Bool) -> some View {

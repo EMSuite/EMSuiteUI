@@ -382,8 +382,8 @@ struct EDXSpectrumView: View {
         }
         for band in bands where !fill.isEmpty {
             var part = context
-            part.clip(to: Path(CGRect(x: x(band.range.lowerBound), y: area.minY, width: x(band.range.upperBound) - x(band.range.lowerBound), height: area.height)
-                .intersection(area)))
+            let from = x(band.range.lowerBound), to = x(band.range.upperBound)
+            part.clip(to: Path(CGRect(x: from, y: area.minY, width: to - from, height: area.height).intersection(area)))
             part.fill(fill, with: .color(band.color.color.opacity(0.75)))
         }
         context.stroke(line, with: .color(EDXSpectrumSeries.spectrum.color), lineWidth: lineWidth)
@@ -416,10 +416,11 @@ struct EDXSpectrumView: View {
             let left = min(max(x(m.energy) - width / 2, area.minX), area.maxX - width)
             guard let row = rowEnds.firstIndex(where: { left >= $0 + 4 }) else { continue }
             rowEnds[row] = left + width
-            var p = Path(); p.move(to: CGPoint(x: x(m.energy), y: area.minY + rowHeight - 1 + CGFloat(row) * rowHeight)); p.addLine(to: CGPoint(x: x(m.energy), y: area.maxY))
+            let rowTop: CGFloat = area.minY + CGFloat(row) * rowHeight
+            var p = Path(); p.move(to: CGPoint(x: x(m.energy), y: rowTop + rowHeight - 1)); p.addLine(to: CGPoint(x: x(m.energy), y: area.maxY))
             context.stroke(p, with: .color(m.quantified ? .primary.opacity(0.5) : .secondary.opacity(0.4)),
                            style: StrokeStyle(lineWidth: 0.75, dash: [3, 3]))
-            context.draw(text, at: CGPoint(x: left + width / 2, y: area.minY + rowHeight - 7 + CGFloat(row) * rowHeight))
+            context.draw(text, at: CGPoint(x: left + width / 2, y: rowTop + rowHeight - 7))
         }
         context.stroke(Path(area), with: .color(.secondary.opacity(0.4)), lineWidth: 0.5)
 
