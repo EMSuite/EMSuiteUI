@@ -241,13 +241,13 @@ nonisolated final class InspectorDensityTests: XCTestCase {
         }
         for density in InspectorDensity.allCases {
             let help = Help(), seen = Seen()
-            let host = NSHostingView(rootView: Host(help: help, seen: seen).environment(\.inspectorDensity, density))
-            host.layoutSubtreeIfNeeded()
+            let host = LiveHost(Host(help: help, seen: seen).environment(\.inspectorDensity, density))
+            host.layOut()
             let texts = ["Short: what it means.", String(repeating: "A long first phrase with no end ", count: 5), "", "Again."]
             for text in texts {
                 help.text = text
                 RunLoop.main.run(until: .now + 0.05)
-                host.layoutSubtreeIfNeeded()
+                host.layOut()
             }
             XCTAssertTrue(Set(seen.texts).isSuperset(of: texts), "every text reached the hosted row, \(density)")
             XCTAssertEqual(seen.ids.count, 1, "\(density)")
