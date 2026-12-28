@@ -10,6 +10,13 @@ import ShellEDXModel
 import ShellLayout
 import SwiftUI
 
+/// How far type grows with the text size setting where the room for it does not: the symbols of buttons side by side, and the words
+/// inside the plot. The reading in the header, VoiceOver and the results take every size.
+nonisolated enum SpectrumType {
+    static let symbols = DynamicTypeSize.xxxLarge
+    static let plot = DynamicTypeSize.xxLarge
+}
+
 struct EDXSpectrumHeader: View {
     static let height: CGFloat = 48
 
@@ -54,7 +61,7 @@ struct EDXSpectrumHeader: View {
                     Button("Clear the Pixel", systemImage: "xmark") { state.probePixel = nil }
                 }
             } label: {
-                Image(systemName: "ellipsis.circle").frame(width: PictureControlMetrics.target, height: PictureControlMetrics.target).contentShape(Rectangle())
+                Image(systemName: "ellipsis.circle").dynamicTypeSize(...SpectrumType.symbols).frame(width: PictureControlMetrics.target, height: PictureControlMetrics.target).contentShape(Rectangle())
             }
             .accessibilityLabel("More for the spectrum")
             .accessibilityIdentifier("edx.spectrum.more")
@@ -105,7 +112,7 @@ struct EDXSpectrumHeader: View {
                     Text(text).font(.callout.weight(.medium)).monospacedDigit().lineLimit(1)
                     if let below { Text(below).font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(1) }
                 }
-                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).imageScale(.small)
+                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).imageScale(.small).dynamicTypeSize(...SpectrumType.symbols)
             }
             .frame(minHeight: PictureControlMetrics.target)
             .contentShape(Rectangle())
@@ -117,7 +124,7 @@ struct EDXSpectrumHeader: View {
 
     private func button(_ name: String, _ symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).frame(width: PictureControlMetrics.target, height: PictureControlMetrics.target).contentShape(Rectangle())
+            Image(systemName: symbol).dynamicTypeSize(...SpectrumType.symbols).frame(width: PictureControlMetrics.target, height: PictureControlMetrics.target).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(.tint)

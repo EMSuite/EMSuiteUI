@@ -7,6 +7,11 @@
 import ShellControls
 import SwiftUI
 
+extension PictureLook {
+    /// Words and symbols on a picture grow this far with the text size setting: beyond it they would cover the picture they name.
+    static let largestType = DynamicTypeSize.xxxLarge
+}
+
 /// Four strokes that point at a pixel and leave it free: the pixel's own mark is a few points wide and lies under the finger.
 struct ProbeCross: View {
     let pixel: (x: Int, y: Int)
@@ -60,6 +65,7 @@ struct PictureButtonFace: View {
     var body: some View {
         Image(systemName: symbol)
             .font(.body.weight(.semibold))
+            .dynamicTypeSize(...PictureLook.largestType)
             .foregroundStyle(.white.opacity(isEnabled ? 1 : 0.4))
             .frame(width: 30, height: 30)
             .background(.black.opacity(PictureLook.plateOpacity), in: Circle())

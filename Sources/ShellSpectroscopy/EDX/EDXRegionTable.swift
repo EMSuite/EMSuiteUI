@@ -10,6 +10,46 @@ import ShellLayout
 import SwiftUI
 import ShellEDXModel
 
+/// The regions in the accessibility text sizes: each with its numbers under its name.
+struct EDXRegionStack: View {
+    let rows: [EDXPins.Row]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(rows, id: \.pin.id) { row in
+                VStack(alignment: .leading, spacing: 4) {
+                    Label {
+                        Text(row.pin.isVisible ? row.pin.name : "\(row.pin.name), hidden").font(.body.weight(.semibold))
+                    } icon: {
+                        Circle().fill(EDXRegionBridge.color(row.pin.color, number: row.pin.number).color).frame(width: LayoutPolicy.regionSwatchSize, height: LayoutPolicy.regionSwatchSize)
+                    }
+                    ForEach(Self.numbers(of: row), id: \.name) { number in
+                        NamedNumber(name: number.name, number: number.value).accessibilityElement(children: .combine)
+                    }
+                }
+                Divider()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("edx.regionTable")
+    }
+
+    nonisolated struct Number: Equatable {
+        var name: String
+        var value: String
+    }
+
+    /// The table's columns, in its order.
+    nonisolated static func numbers(of row: EDXPins.Row, locale: Locale = .autoupdatingCurrent) -> [Number] {
+        var out = [Number(name: "Pixels", value: "\(row.pixels)"), Number(name: "Counts", value: EDXRoomFormat.counts(Double(row.counts)))]
+        for (symbol, net) in zip(row.elements, row.net) { out.append(Number(name: "\(symbol) net", value: net.map { EDXRoomFormat.counts($0) } ?? "–")) }
+        for (symbol, percent) in zip(row.elements, row.atomicPercent ?? []) { out.append(Number(name: "\(symbol) at%", value: Num.sig(percent, 3, locale: locale))) }
+        return out
+    }
+}
+
 struct EDXRegionTable: View {
     let rows: [EDXPins.Row]
     @Environment(\.roomyControls) private var isRoomy

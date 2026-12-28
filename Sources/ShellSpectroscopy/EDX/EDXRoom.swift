@@ -215,6 +215,7 @@ private struct EDXHoverSpectrum: View {
                     SpectrumLayerLegend(layers: layers.filter { !$0.isTemporary }).padding(.leading, 56).padding(.top, 2)
                         .allowsHitTesting(false)
                 }
+                .dynamicTypeSize(...SpectrumType.plot)
         }
             .task(id: state.readPixel) {
                 guard let at = state.readPixel, let source = session.source else { hover = nil; return }

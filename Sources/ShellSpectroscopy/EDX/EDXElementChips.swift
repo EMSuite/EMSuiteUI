@@ -36,6 +36,7 @@ struct EDXElementChips: View {
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             Button { state.showsEachMap.toggle() } label: {
                 Image(systemName: state.showsEachMap ? "square" : "square.grid.2x2")
+                    .dynamicTypeSize(...SpectrumType.symbols)
                     .frame(width: PictureControlMetrics.target, height: PictureControlMetrics.target)
                     .contentShape(Rectangle())
             }

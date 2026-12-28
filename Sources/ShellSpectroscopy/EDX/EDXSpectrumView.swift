@@ -404,14 +404,16 @@ struct EDXSpectrumView: View {
         var rowEnds = [CGFloat](repeating: -.infinity, count: 4)
         for m in markers.sorted(by: { $0.energy < $1.energy }) where w.contains(m.energy) {
             let text = Text(m.label).font(.caption2).foregroundStyle(m.quantified ? .primary : .secondary)
-            let width = context.resolve(text).measure(in: CGSize(width: 200, height: 20)).width
+            let measured = context.resolve(text).measure(in: CGSize(width: 200, height: 40)), width = measured.width
+            // 11 points at the usual size; more where the text is set larger.
+            let rowHeight = max(11, measured.height - 3)
             let left = min(max(x(m.energy) - width / 2, area.minX), area.maxX - width)
             guard let row = rowEnds.firstIndex(where: { left >= $0 + 4 }) else { continue }
             rowEnds[row] = left + width
-            var p = Path(); p.move(to: CGPoint(x: x(m.energy), y: area.minY + 10 + CGFloat(row) * 11)); p.addLine(to: CGPoint(x: x(m.energy), y: area.maxY))
+            var p = Path(); p.move(to: CGPoint(x: x(m.energy), y: area.minY + rowHeight - 1 + CGFloat(row) * rowHeight)); p.addLine(to: CGPoint(x: x(m.energy), y: area.maxY))
             context.stroke(p, with: .color(m.quantified ? .primary.opacity(0.5) : .secondary.opacity(0.4)),
                            style: StrokeStyle(lineWidth: 0.75, dash: [3, 3]))
-            context.draw(text, at: CGPoint(x: left + width / 2, y: area.minY + 4 + CGFloat(row) * 11))
+            context.draw(text, at: CGPoint(x: left + width / 2, y: area.minY + rowHeight - 7 + CGFloat(row) * rowHeight))
         }
         context.stroke(Path(area), with: .color(.secondary.opacity(0.4)), lineWidth: 0.5)
 

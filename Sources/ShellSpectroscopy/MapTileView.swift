@@ -132,6 +132,7 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
             if image == nil, let placeholder {
                 Text(placeholder).font(.callout).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center).padding(16)
                     .frame(width: size.width, height: size.height).allowsHitTesting(false)
+                    .dynamicTypeSize(...PictureLook.largestType)
                     .accessibilityIdentifier("maps.placeholder")
             }
             HStack(spacing: 6) {
@@ -147,6 +148,7 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
                         .accessibilityIdentifier("maps.filteredTag")
                 }
             }
+            .dynamicTypeSize(...PictureLook.largestType)
             .padding(6)
             // The corner buttons' room, so a long name ends before them.
             .padding(.trailing, touchProbe == nil ? 0 : PictureControlMetrics.target)
@@ -322,6 +324,7 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
         // A button, not a tap gesture: the keyboard reaches it, and VoiceOver presses it (EMSuiteUI#126).
         return Button { showControls.toggle() } label: {
             ScaleBar(unitsPerPoint: perPoint, unitLabel: pixelUnit ?? "px")
+                .dynamicTypeSize(...PictureLook.largestType)
                 .padding(4)
                 .frame(minWidth: isRoomy ? PictureControlMetrics.target : nil, minHeight: isRoomy ? PictureControlMetrics.target : nil, alignment: .bottomLeading)
                 .contentShape(Rectangle())

@@ -445,4 +445,33 @@ nonisolated final class EDXRoomTests: XCTestCase {
         let tile = squeezed(try source("Sources/ShellSpectroscopy/MapTileView.swift"))
         XCTAssertTrue(tile.contains(".lineLimit(1) .pictureLabelPlate()"), "the name stands on the plate of the pictures (PictureLookTests holds its contrast)")
     }
+
+    // MARK: What the pictures of the iPad room showed (EMSuiteUI#294)
+
+    /// The fit's quality has the decimal separator of the numbers beside it; the kit writes a point.
+    func testTheFitQualityIsWrittenInTheReadersLocale() {
+        let german = Locale(identifier: "de_DE"), english = Locale(identifier: "en_US")
+        XCTAssertEqual(EDXRoomFormat.fitQuality("χ²ᵣ 0.97 (Pearson)", locale: german), "χ²ᵣ 0,97 · Pearson")
+        XCTAssertEqual(EDXRoomFormat.fitQuality("χ²ᵣ 0.97 (Pearson)", locale: english), "χ²ᵣ 0.97 · Pearson")
+        XCTAssertEqual(EDXRoomFormat.fitQuality("reduced deviance 1.02", locale: german), "reduced deviance 1,02")
+    }
+
+    /// The words of an empty colour mix show only while it is empty, not while its picture is being made.
+    @MainActor func testOnlyAnEmptyMixIsEmpty() {
+        let tile = EDXMapTile(symbol: "Al", width: 2, height: 1, values: [1, 2], version: 1, line: "Al Kα", note: nil)
+        func spec(_ members: [EDXMixMember]) -> EDXMapTileHost.Spec {
+            EDXMapTileHost.spec(for: EDXGridItem(id: EDXGridItem.mixID, kind: .mix(members)), appearance: MapAppearance(), filter: .off, width: 2)
+        }
+        XCTAssertTrue(spec([]).isEmpty)
+        XCTAssertFalse(spec([EDXMixMember(id: "Al", tile: tile, scan: nil)]).isEmpty)
+    }
+
+    /// In the largest text a region's numbers stand under its name: the same ones as the table's columns, a missing one as a dash.
+    func testTheStackedRegionHasTheTablesNumbers() {
+        let row = EDXPins.Row(pin: EDXPin(name: "Region 1", region: .wholeMap), pixels: 208, counts: 45213, elements: ["Mg", "Al"], net: [8928, nil],
+                              weightPercent: nil, atomicPercent: [25.44, 74.56])
+        let numbers = EDXRegionStack.numbers(of: row, locale: Locale(identifier: "de_DE"))
+        XCTAssertEqual(numbers.map(\.name), ["Pixels", "Counts", "Mg net", "Al net", "Mg at%", "Al at%"])
+        XCTAssertEqual(numbers.map(\.value), ["208", "45213", "8928", "–", "25,4", "74,6"])
+    }
 }

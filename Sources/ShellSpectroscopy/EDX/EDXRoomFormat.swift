@@ -206,8 +206,11 @@ public nonisolated enum EDXRoomFormat {
     }
 
     /// "Fit quality · χ²ᵣ 1.04 · Pearson": the kit's own text.
-    package static func fitQuality(_ q: PooledQuantification) -> String {
-        let t = q.qualityText
+    package static func fitQuality(_ q: PooledQuantification) -> String { fitQuality(q.qualityText) }
+
+    /// The kit writes the number with a point; the numbers beside it have the reader's decimal separator.
+    static func fitQuality(_ kitText: String, locale: Locale = .autoupdatingCurrent) -> String {
+        let t = kitText.replacingOccurrences(of: ".", with: locale.decimalSeparator ?? ".")
         guard t.hasSuffix(")"), let open = t.range(of: " (", options: .backwards) else { return t }
         return String(t[..<open.lowerBound]) + " \u{00B7} " + t[open.upperBound..<t.index(before: t.endIndex)]
     }

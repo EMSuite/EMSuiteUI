@@ -37,6 +37,8 @@ public struct EDXMixMember: Identifiable {
 /// image and the maps are the tiles on the right.
 public enum EDXMapsComposition {
     public static let placeholder = "Select maps on the right to build the colour mix"
+    /// Where the elements are chips over the picture.
+    static let touchPlaceholder = "Tap an element above to give it a colour here"
 
     /// The ids a click can select: the scan image first, then the element maps.
     public static func selectable(scan: [Float]?, tiles: [EDXMapTile]) -> [String] { (scan == nil ? [] : ["haadf"]) + tiles.map(\.symbol) }
@@ -176,7 +178,7 @@ struct EDXMapTileHost: View {
                         return tile
                     },
                     filteredTag: spec.filtered,
-                    inMix: inMix, onToggleMix: toggleMix, placeholder: isMix ? EDXMapsComposition.placeholder : nil, transform: $state.mapView,
+                    inMix: inMix, onToggleMix: toggleMix, placeholder: isMix && spec.isEmpty ? (isRoomy ? EDXMapsComposition.touchPlaceholder : EDXMapsComposition.placeholder) : nil, transform: $state.mapView,
                     probe: probe(spec),
                     onHover: { pixel in
                         state.hoverPixel = pixel.map { EDXHoverPixel(x: $0.x, y: $0.y) }

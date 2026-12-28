@@ -37,7 +37,7 @@ struct PeriodicTouchPicker: View {
             .accessibilityIdentifier("periodicTable.open")
         }
         .controlSize(.large)
-        .padding(.vertical, 4)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .sheet(isPresented: $isOpen) { PeriodicTouchSheet(actions: actions) }
     }
@@ -140,6 +140,8 @@ struct PeriodicTouchSheet: View {
         } label: {
             Text(symbol)
                 .font(.body.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5)
+                // Two letters fill the cell at this size; larger, each symbol would shrink by its own width.
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .frame(width: side, height: PeriodicTouchTable.cell)
                 .modifier(PeriodicCellLook(state: state, corner: 6))
         }
@@ -170,7 +172,8 @@ private struct PeriodicElementBar: View {
         }
         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
         .padding(.horizontal, 16).padding(.vertical, 8)
-        .background(.bar)
+        // Solid: the table scrolls behind it.
+        .background(.background)
         .overlay(alignment: .top) { Divider() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("periodicTable.bar")

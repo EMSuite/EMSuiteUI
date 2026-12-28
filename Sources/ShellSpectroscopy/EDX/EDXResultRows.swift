@@ -64,7 +64,7 @@ struct EDXResultGrid: View {
 
     var body: some View {
         ScrollView {
-            // Sideways only where the largest text needs it.
+            // Sideways only in a pane dragged very narrow.
             ViewThatFits(in: .horizontal) {
                 grid
                 ScrollView(.horizontal) { grid }
@@ -83,8 +83,9 @@ struct EDXResultGrid: View {
     private var grid: some View {
         Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 0) {
             GridRow {
-                Text("Element").gridColumnAlignment(.leading)
-                ForEach(titles, id: \.self) { Text($0).frame(maxWidth: .infinity, alignment: .trailing) }
+                // The one column that takes what is left: with every column flexible the grid gave them equal widths and ran over the pane.
+                Text("Element").frame(maxWidth: .infinity, alignment: .leading).gridColumnAlignment(.leading)
+                ForEach(titles, id: \.self) { Text($0) }
             }
             .font(.subheadline).foregroundStyle(.secondary)
             .padding(.vertical, 8)
@@ -120,11 +121,71 @@ struct EDXResultGrid: View {
             if let sigma = shown.sigma { Text(sigma).font(.caption).foregroundStyle(.secondary) }
         }
         .monospacedDigit().lineLimit(1).fixedSize()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(row.element) \(title)")
-        .accessibilityValue(title == "wt%" ? row.wtValue.map { String(format: "%.4f", $0) } ?? text : text)
-        .accessibilityIdentifier("edx.composition.\(row.element).\(title == "wt%" ? "wt" : title == "at%" ? "at" : "net")")
+        .modifier(ResultAccessibility(text: text, row: row, title: title))
     }
+}
+
+/// What VoiceOver and a UI test read of one number, in the grid and in the stacked form.
+private struct ResultAccessibility: ViewModifier {
+    let text: String
+    let row: EDXResultRow
+    let title: String
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(row.element) \(title)")
+            .accessibilityValue(title == "wt%" ? row.wtValue.map { String(format: "%.4f", $0) } ?? text : text)
+            .accessibilityIdentifier("edx.composition.\(row.element).\(title == "wt%" ? "wt" : title == "at%" ? "at" : "net")")
+    }
+}
+
+/// The results in the accessibility text sizes: an element's numbers under its name, since no pane holds four columns of them. It does not
+/// scroll by itself: the panel scrolls it together with the regions.
+struct EDXResultStack: View {
+    let titles: [String]
+    let rows: [EDXResultRow]
+    let identifier: String
+    var footer: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(rows) { row in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 4) {
+                        Text(row.element).font(.body.weight(.semibold)).accessibilityIdentifier("edx.composition.\(row.element)")
+                        if let note = row.note { ReasonButton(note, about: row.element).dynamicTypeSize(...SpectrumType.symbols) }
+                    }
+                    Text(row.isReference ? "\(row.line) · reference" : row.line).font(.caption).foregroundStyle(.secondary)
+                    ForEach(Array(row.values.enumerated()), id: \.offset) { i, text in
+                        NamedNumber(name: titles[i], number: text).modifier(ResultAccessibility(text: text, row: row, title: titles[i]))
+                    }
+                }
+                Divider()
+            }
+            if let footer { Text(footer).font(.caption).foregroundStyle(.secondary) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// A number and what it is: on one line where both fit, else the number below its name.
+struct NamedNumber: View {
+    let name: String
+    let number: String
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) { label; Spacer(minLength: 0); value }
+            VStack(alignment: .leading, spacing: 0) { label; value }
+        }
+    }
+
+    private var label: some View { Text(name).font(.callout).foregroundStyle(.secondary) }
+    private var value: some View { Text(number).font(.callout).monospacedDigit() }
 }
 
 /// A sentence a pointer reads on hover, behind a button.

@@ -27,6 +27,10 @@ nonisolated enum EDXResultsColumns {
 struct EDXResultsPanel: View {
     let session: EDXSession
     @Environment(\.roomyControls) private var isRoomy
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .callout) private var regionRow: CGFloat = 32
+    /// In the accessibility text sizes the numbers stand under their names and the panel scrolls as one (iPad).
+    private var isStacked: Bool { isRoomy && typeSize.isAccessibilitySize }
 
     var body: some View {
         // One read of each observed property, here.
@@ -37,40 +41,15 @@ struct EDXResultsPanel: View {
         let isChecking = session.isChecking
         let autoID = session.autoID
         VStack(spacing: 0) {
-            HStack(spacing: LayoutPolicy.inspectorRowSpacing) {
-                Text("Results · \(session.regionName)").font(.callout.weight(.semibold)).lineLimit(1)
-                Spacer(minLength: 0)
-                // The method, once, here: the at% and wt% columns say only their names.
-                if let fit, fit.hasAbundance {
-                    Text(EDXRoomFormat.methodCaption(fit.method))
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                        .help(fit.method.kSource.isEmpty ? "The method at% and wt% come from" : "k-factors: \(EDXQuantMaps.sourceWithoutValidationClause(fit.method.kSource))")
-                        .accessibilityIdentifier("edx.method")
-                }
-                // No composition: the header says so and why, where the at% column's dashes are (Electron-Microscopy-Studio#1027);
-                // the reason was only in the notes' popover.
-                // A spectrum the app marks intensities-only (an SEM spectrum: exSpy gives its line intensities only) says so in words.
-                if fit != nil, let why = session.intensitiesOnly {
-                    Text("Line intensities only")
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        .help(why).accessibilityLabel("Line intensities only: \(why)")
-                        .accessibilityIdentifier("edx.intensitiesOnly")
-                } else if let fit, !fit.hasAbundance {
-                    Text("at% not computed")
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        .help(fit.abundanceRefusal.map { "at% not computed: \($0)" } ?? "at% not computed")
-                        .accessibilityLabel(fit.abundanceRefusal.map { "at% not computed: \($0)" } ?? "at% not computed")
-                        .accessibilityIdentifier("edx.atPercentRefused")
-                }
-                if isRoomy, let reason = Self.reason(fit: fit, intensitiesOnly: session.intensitiesOnly) { ReasonButton(reason, about: "the composition", symbol: "info.circle") }
-                if isFitting { ProgressView().controlSize(.small).accessibilityLabel("Fitting the spectrum") }
-            }
-            .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding)
-            .frame(height: LayoutPolicy.paneHeaderHeight)
+            header(fit: fit, isFitting: isFitting)
+                .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding)
+                .frame(minHeight: LayoutPolicy.paneHeaderHeight, maxHeight: isRoomy ? nil : LayoutPolicy.paneHeaderHeight)
             Divider()
             // The table keeps the room: whatever the fit says about itself is one line below it, opening a popover.
             Group {
-                if let fit {
+                if isStacked, fit != nil || !rows.isEmpty {
+                    ScrollView { stacked(fit: fit, rows: rows) }
+                } else if let fit {
                     if isRoomy {
                         EDXResultGrid(titles: ["Net", "at%", "wt%"], rows: EDXResultRow.rows(of: EDXRoomFormat.fitRows(fit)), identifier: "edx.compositionTable")
                     } else {
@@ -81,20 +60,18 @@ struct EDXResultsPanel: View {
                                            description: Text(EDXRoomFormat.noElementsDetail))
                 } else if isRoomy {
                     EDXResultGrid(titles: ["Net counts"], rows: EDXResultRow.rows(of: rows), identifier: "edx.results.table",
-                                  footer: "± is 1σ of the counting alone: σ² = G + s²B.")
+                                  footer: Self.sigmaNote)
                 } else {
                     WindowTable(rows: rows)
                 }
             }
             .frame(maxHeight: .infinity)
-            if !session.pinRows.isEmpty {
+            if !session.pinRows.isEmpty, !isStacked || (fit == nil && rows.isEmpty) {
                 // The regions, one row each: a result of the same standing as the composition (it was a tab of its own).
                 Divider()
-                Text("Regions").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.top, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                regionsTitle(fit: fit)
                 EDXRegionTable(rows: session.pinRows)
-                    .frame(height: min(CGFloat(session.pinRows.count) * (isRoomy ? 32 : 22) + (isRoomy ? 44 : 34), 170))   // science: a table's rows
+                    .frame(height: min(CGFloat(session.pinRows.count) * (isRoomy ? regionRow : 22) + (isRoomy ? regionRow + 12 : 34), 170))   // science: a table's rows
             }
             if let failure {
                 InspectorWarning(failure, systemImage: "xmark.octagon.fill")
@@ -106,6 +83,81 @@ struct EDXResultsPanel: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("edx.results")
     }
+
+    private func header(fit: PooledQuantification?, isFitting: Bool) -> some View {
+        HStack(spacing: LayoutPolicy.inspectorRowSpacing) {
+            // The method, once, here: the at% and wt% columns say only their names. On iPad it gives way to the title where both do not
+            // fit: the button beside it says it too.
+            let method: PooledQuantification? = fit.flatMap { $0.hasAbundance ? $0 : nil }
+            if isRoomy, let method {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: LayoutPolicy.inspectorRowSpacing) {
+                        title
+                        Spacer(minLength: 0)
+                        Text(EDXRoomFormat.methodCaption(method.method)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            .accessibilityIdentifier("edx.method")
+                    }
+                    title
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                title
+                Spacer(minLength: 0)
+            }
+            if !isRoomy, let fit = method {
+                Text(EDXRoomFormat.methodCaption(fit.method))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    .help(fit.method.kSource.isEmpty ? "The method at% and wt% come from" : "k-factors: \(EDXQuantMaps.sourceWithoutValidationClause(fit.method.kSource))")
+                    .accessibilityIdentifier("edx.method")
+            }
+            // No composition: the header says so and why, where the at% column's dashes are (Electron-Microscopy-Studio#1027);
+            // the reason was only in the notes' popover.
+            // A spectrum the app marks intensities-only (an SEM spectrum: exSpy gives its line intensities only) says so in words.
+            if fit != nil, let why = session.intensitiesOnly {
+                Text("Line intensities only")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .help(why).accessibilityLabel("Line intensities only: \(why)")
+                    .accessibilityIdentifier("edx.intensitiesOnly")
+            } else if let fit, !fit.hasAbundance {
+                Text("at% not computed")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .help(fit.abundanceRefusal.map { "at% not computed: \($0)" } ?? "at% not computed")
+                    .accessibilityLabel(fit.abundanceRefusal.map { "at% not computed: \($0)" } ?? "at% not computed")
+                    .accessibilityIdentifier("edx.atPercentRefused")
+            }
+            if isRoomy, let reason = Self.reason(fit: fit, intensitiesOnly: session.intensitiesOnly) { ReasonButton(reason, about: "the composition", symbol: "info.circle") }
+            if isFitting { ProgressView().controlSize(.small).accessibilityLabel("Fitting the spectrum") }
+        }
+    }
+
+    private var title: some View {
+        Text("Results · \(session.regionName)").font(.callout.weight(.semibold)).lineLimit(1).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
+    /// The regions' net counts are of each line's window and the results' of the fit: two numbers for one element, so the title says why.
+    private func regionsTitle(fit: PooledQuantification?) -> some View {
+        Text(isRoomy && fit != nil ? "Regions · net counts from the line windows, not from the fit" : "Regions")
+            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.top, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func stacked(fit: PooledQuantification?, rows: [EDXWindowRow]) -> some View {
+        VStack(spacing: 0) {
+            if let fit {
+                EDXResultStack(titles: ["Net", "at%", "wt%"], rows: EDXResultRow.rows(of: EDXRoomFormat.fitRows(fit)), identifier: "edx.compositionTable")
+            } else {
+                EDXResultStack(titles: ["Net counts"], rows: EDXResultRow.rows(of: rows), identifier: "edx.results.table", footer: Self.sigmaNote)
+            }
+            if !session.pinRows.isEmpty {
+                regionsTitle(fit: fit)
+                EDXRegionStack(rows: session.pinRows)
+            }
+        }
+    }
+
+    private static let sigmaNote = "± is 1σ of the counting alone: σ² = G + s²B."
 
     /// What the header's caption says on hover, for a reader without a pointer: where at% and wt% come from, or why there is none.
     static func reason(fit: PooledQuantification?, intensitiesOnly: String?) -> String? {
@@ -195,15 +247,25 @@ private struct FitFooter: View {
         let notes = Self.notes(of: fit, autoID: autoID)
         Button { open.toggle() } label: {
             HStack(spacing: 6) {
-                if !notes.isEmpty { Text("\(notes.count) \(notes.count == 1 ? "note" : "notes")") ; Text("·") }
-                Text(summary)
+                let count = notes.isEmpty ? nil : "\(notes.count) \(notes.count == 1 ? "note" : "notes")"
+                if isRoomy {
+                    // The notes before the fit's quality where there is no room for both: the popover has it.
+                    ViewThatFits(in: .horizontal) {
+                        Text([count, summary].compactMap { $0 }.joined(separator: " · "))
+                        Text(count ?? summary)
+                    }
+                } else {
+                    if let count { Text(count); Text("·") }
+                    Text(summary)
+                }
                 if isChecking { ProgressView().controlSize(.mini).accessibilityLabel("Checking the result") }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up").font(.caption2)
             }
             .font(isRoomy ? .callout : .caption).foregroundStyle(.secondary).lineLimit(1)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding)
-            .frame(height: LayoutPolicy.paneHeaderHeight)
+            .frame(minHeight: LayoutPolicy.paneHeaderHeight, maxHeight: isRoomy ? nil : LayoutPolicy.paneHeaderHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
