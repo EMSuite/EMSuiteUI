@@ -86,6 +86,17 @@ import Testing
             == "map.emi is read together with its .ser files, which are not in its folder. Copy them there and try again.")
     }
 
+    /// Its header is there: what the save lacks is the number before.
+    @Test func theFirstMissingNumberIsNamed() {
+        func lacks(_ names: [String]) -> [String] {
+            LibraryGrouping.picks(from: names.map { URL(fileURLWithPath: "/lab/" + $0) }, sets: LibraryFileSet.fourDSTEMStudio, inFolder: true).last!.missing
+        }
+        #expect(lacks(["run.hdr", "run1.mib", "run3.mib"]) == ["run2.mib"])
+        #expect(lacks(["RUN.HDR", "RUN12.MIB"]) == ["RUN1.MIB"])
+        #expect(lacks(["run.hdr", "run1.mib", "run1.hdr", "run2.mib"]) == ["its .hdr file"])
+        #expect(lacks(["run1.mib", "run3.mib"]) == ["its .hdr file"])
+    }
+
     @Test func aFileOfAFixedNameBelongsToTheScanBesideIt() {
         #expect(picks(["Pattern.dat", "setting.txt"], LibraryFileSet.electronMicroscopyStudio) == [["Pattern.dat", "setting.txt"]])
         #expect(missing("Pattern.dat", LibraryFileSet.electronMicroscopyStudio) == ["Setting.txt"])

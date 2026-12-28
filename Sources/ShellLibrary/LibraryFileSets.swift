@@ -148,9 +148,22 @@ public nonisolated enum LibraryGrouping {
             }
         }
         for file in files where !taken.contains(file.index) && !used.contains(file.index) {
-            picks.append((file.index, LibraryPick(url: file.url, missing: missing(beside: file, in: sets))))
+            picks.append((file.index, LibraryPick(url: file.url, missing: before(file).map { [$0] } ?? missing(beside: file, in: sets))))
         }
         return picks.sorted { $0.index < $1.index }.map(\.pick)
+
+        /// run2.mib, for a run3.mib whose run.hdr is here: the first number its save lacks.
+        func before(_ file: File) -> String? {
+            guard let set = sets.first(where: { $0.numbered == file.ext && $0.numbering != .underscoreDigit }), let stem = file.stem.withoutNumber,
+                  index[Key(folder: file.folder, stem: file.stem)]?.contains(where: { set.isHeader($0.ext) }) != true,
+                  index[Key(folder: file.folder, stem: stem)]?.contains(where: { set.isHeader($0.ext) }) == true else { return nil }
+            var number = 1
+            while index[Key(folder: file.folder, stem: "\(stem)\(number)")]?.contains(where: { $0.ext == file.ext }) == true { number += 1 }
+            // The header may be run.mib's alone; or all numbers are there, one with a header of its own: then it is not known what is missing.
+            let isPair = index[Key(folder: file.folder, stem: stem)]?.contains(where: { $0.ext == file.ext }) == true
+            guard number < Int(file.stem.dropFirst(stem.count)) ?? 0, number > 1 || !isPair else { return nil }
+            return "\(file.name.prefix(stem.count))\(number)\(file.name.suffix(file.ext.count + 1))"
+        }
 
         func add(_ set: LibraryFileSet, _ own: [File], with shared: [File] = []) {
             let members = own + shared
