@@ -161,7 +161,7 @@ struct ProblemPanel: View {
                 .accessibilityElement(children: .combine)
                 if !problem.files.isEmpty { ProblemFiles(files: problem.files) }
                 StateButtons(alignment: .leading) {
-                    ProblemWays(problem: problem, actions: actions, answersKeys: false, copies: true)
+                    ProblemWays(problem: problem, actions: actions, answersKeys: false, isPanel: true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -188,15 +188,16 @@ private struct ProblemWays: View {
     let problem: Problem
     let actions: [WayOut: () -> Void]
     let answersKeys: Bool
-    /// "Copy Details" among them, before Close: the panel has no fold for the technical words.
-    var copies = false
+    /// Over a picture: "Copy Details" is among them, since the panel has no fold for the technical words, and Close always is.
+    var isPanel = false
 
     var body: some View {
-        let ways = problem.waysOut.filter { actions[$0] != nil }
+        let given = problem.waysOut.filter { actions[$0] != nil }
+        let ways = isPanel && !given.contains(.close) ? given + [.close] : given
         ForEach(ways, id: \.self) { way in
             // Closing is a way back, not a next step: never blue.
             let isNextStep = way == ways.first && way != .close
-            if copies, way == .close { CopyDetailsButton(problem: problem) }
+            if isPanel, way == .close { CopyDetailsButton(problem: problem) }
             StateButton(title: way.title, isNextStep: isNextStep) { actions[way]?() }
                 .keyboardShortcut(shortcut(way, isNextStep: isNextStep))
                 .accessibilityIdentifier("state.problem.\(way.name)")
@@ -242,7 +243,7 @@ private struct CopyDetailsButton: View {
     @State private var isCopied = false
 
     var body: some View {
-        StateButton(title: isCopied ? "Copied" : "Copy Details") {
+        StateButton(title: isCopied ? "Copied" : "Copy Details", widest: "Copy Details") {
             Pasteboard.copy(problem.copyText)
             isCopied = true
         }

@@ -92,6 +92,8 @@ struct StateHeading: View {
 struct StateButton: View {
     let title: String
     var isNextStep = false
+    /// The longest title this button will have, where its title changes: the button keeps that width.
+    var widest: String?
     let perform: () -> Void
 
     @Environment(\.roomyControls) private var isRoomy
@@ -99,9 +101,9 @@ struct StateButton: View {
     var body: some View {
         Group {
             if isNextStep {
-                Button(title, action: perform).buttonStyle(.borderedProminent)
+                Button(action: perform) { label }.buttonStyle(.borderedProminent)
             } else {
-                Button(title, action: perform).buttonStyle(.bordered)
+                Button(action: perform) { label }.buttonStyle(.bordered)
             }
         }
         .buttonBorderShape(.capsule)
@@ -109,6 +111,13 @@ struct StateButton: View {
         #if !os(macOS)
         .frame(minHeight: StateMetrics.target)
         #endif
+    }
+
+    private var label: some View {
+        Text(widest ?? title)
+            .opacity(widest == nil ? 1 : 0)
+            .accessibilityHidden(widest != nil)
+            .overlay { if widest != nil { Text(title) } }
     }
 }
 

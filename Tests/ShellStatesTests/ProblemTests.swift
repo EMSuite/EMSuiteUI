@@ -23,7 +23,9 @@ private nonisolated enum PlainError: Error {
 
 private nonisolated enum DescribedError: Error, CustomStringConvertible {
     case stopped
-    var description: String { "The template library is empty." }
+    /// As DiffractoKit says it.
+    case cancelled
+    var description: String { self == .stopped ? "The template library is empty." : "The template generation was cancelled." }
 }
 
 nonisolated final class ProblemTests: XCTestCase {
@@ -119,6 +121,7 @@ nonisolated final class ProblemTests: XCTestCase {
     func testAKitsOwnWordForStoppedIsNoProblem() {
         XCTAssertNil(Problem(.open("a.mib"), error: FormatoCancelled()))
         XCTAssertNil(Problem(.run("Auto ID"), error: PlainError.cancelled))
+        XCTAssertNil(Problem(.run("Index"), error: DescribedError.cancelled))
         XCTAssertNil(Problem(.run("Index"), error: DescribedError.stopped, wasStopped: true))
     }
 

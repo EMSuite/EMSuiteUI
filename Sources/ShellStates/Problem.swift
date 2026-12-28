@@ -190,9 +190,11 @@ public nonisolated struct Problem: Equatable, Sendable, Identifiable {
     static func isCancellation(_ error: any Error) -> Bool {
         if error is CancellationError { return true }
         if !isSystem(error) {
-            // The kits' own: `FormatoCancelled`, `ElementProposer.ProposerError.cancelled`. By name, so this target needs no kit.
-            let names = [String(describing: type(of: error)), String(describing: error)].map { $0.lowercased() }
-            return names[0].hasSuffix("cancelled") || names[1] == "cancelled"
+            // The kits' own: `FormatoCancelled`, `ProposerError.cancelled`, "The template generation was cancelled." By name, so this target
+            // needs no kit.
+            return [String(describing: type(of: error)), String(describing: error)].contains { name in
+                name.lowercased().trimmingCharacters(in: .punctuationCharacters).hasSuffix("cancelled")
+            }
         }
         return chain(error).contains { e in
             switch e.domain {

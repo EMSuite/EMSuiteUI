@@ -70,7 +70,7 @@ public nonisolated struct WaitProgress: Equatable, Sendable {
         let stoodStill = gap >= stallLimit
         self.done = done
         lastGrowth = max(lastGrowth, time)
-        if !isFirst { usualGap = usualGap.map { 0.7 * $0 + 0.3 * gap } ?? gap }
+        if !isFirst { usualGap = usualGap.map { 0.7 * $0 + 0.3 * min(gap, stallLimit) } ?? gap }
         // The time before the first report (a drive that wakes up, a long header) and a pause are not the work's rate: it is measured anew.
         if isFirst || stoodStill {
             samples = [Sample(time: time, done: done)]
@@ -92,8 +92,10 @@ public nonisolated struct WaitProgress: Equatable, Sendable {
     public func secondsLeft(at now: Date) -> TimeInterval? {
         guard let total, let fraction, fraction >= Self.minimumShare, fraction < 1,
               !isStalled(at: now), let first = samples.first else { return nil }
-        // Up to now, not up to the last count: while nothing arrives the time left grows instead of standing still.
-        let span = now.timeIntervalSince(first.time)
+        // Up to now, not up to the last count: while nothing arrives the time left grows instead of standing still. The usual silence between
+        // two reports does not count, or the time left would swing with each iteration.
+        let silent = max(now.timeIntervalSince(lastGrowth), 0)
+        let span = now.timeIntervalSince(first.time) - min(silent, usualGap ?? 0)
         guard span >= Self.minimumElapsed, done > first.done else { return nil }
         return (total - done) * span / (done - first.done)
     }

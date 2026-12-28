@@ -117,8 +117,17 @@ nonisolated final class WaitProgressTests: XCTestCase {
         var wait = WaitProgress(.count("iterations"), total: 20, startedAt: start)
         for turn in 1...5 { wait.advance(to: Double(turn), at: at(Double(turn) * 12)) }
         XCTAssertFalse(wait.isStalled(at: at(71)))
-        XCTAssertEqual(wait.secondsLeft(at: at(60)) ?? 0, 180, accuracy: 1)
+        for since in [0.0, 6, 11.9] {
+            XCTAssertEqual(wait.secondsLeft(at: at(60 + since)) ?? 0, 180, accuracy: 1, "\(since) seconds after a report")
+        }
         XCTAssertTrue(wait.isStalled(at: at(60 + 40)), "three times the usual gap")
+    }
+
+    func testOneLongPauseDoesNotHideTheNextOne() {
+        var wait = WaitProgress(.count("iterations"), total: 100, startedAt: start)
+        for turn in 1...4 { wait.advance(to: Double(turn), at: at(Double(turn) * 5)) }
+        wait.advance(to: 5, at: at(620))
+        XCTAssertTrue(wait.isStalled(at: at(650)))
     }
 
     func testCountsAreGroupedAndPercentsKeepTheirLastOne() {
