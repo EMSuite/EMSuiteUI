@@ -10,6 +10,7 @@ import SwiftUI
 import XCTest
 import UniformTypeIdentifiers
 import ShellControls
+import ShellSnapshotTesting
 import SpectroCore
 import SpectroEDX
 @testable import ShellEDXModel
@@ -149,8 +150,30 @@ nonisolated final class EDXRoomTests: XCTestCase {
         XCTAssertNotEqual(EDXRegionBridge.defaultColoring("Mg"), EDXRegionBridge.defaultColoring("Al"))
         XCTAssertEqual(EDXRegionBridge.defaultColoring("Mg"), EDXRegionBridge.defaultColoring("Mg"))
         if case .color = EDXRegionBridge.defaultColoring("Si") {} else { XCTFail("an element map runs from black to its colour") }
-        let room = squeezed((try? source("Sources/ShellSpectroscopy/EDX/EDXRoom.swift")) ?? "")
-        XCTAssertTrue(room.contains("state.resetForNewFile()"), "a new file starts from the defaults (EDXProbePixelTests)")
+    }
+
+    /// The room on screen keeps the colours a person gave its maps, and gives them up for another image, here one of the same name that was
+    /// opened while the room was not on screen. Red under: the room not following its image, or only its name.
+    @MainActor func testAnotherImageStartsInTheElementsOwnColours() async {
+        let session = EDXSession(host: .test), state = EDXRoomState()
+        func show() async {
+            let room = EDXRoom(session: session, state: state, actions: EDXRoomActions(report: { _ in }, present: { _ in }), openExtensions: ["emd"])
+            let picture = await Snapshot.render(room, size: CGSize(width: 900, height: 700), appearance: .light, settling: 0.3)
+            XCTAssertNotNil(picture)
+        }
+        await session.bind(EDXSessionTests.source()).value
+        await session.settled()
+        await show()
+        let name = session.fileName
+        state.appearance.set(.color(RegionColor(red: 0, green: 0, blue: 1)), for: "Al")
+        await show()
+        XCTAssertNotNil(state.appearance.colorings["Al"], "the same image keeps them")
+
+        await session.bind(EDXSessionTests.source()).value
+        await session.settled()
+        XCTAssertEqual(session.fileName, name, "precondition: only the image is another")
+        await show()
+        XCTAssertNil(state.appearance.colorings["Al"])
     }
 
     @MainActor func testTheRoomStatesStartWithNothingSolo() {
