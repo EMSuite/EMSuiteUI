@@ -61,17 +61,31 @@ nonisolated final class ZoomKeepsScaleTests: XCTestCase {
         }
     }
 
-    /// Mutation: each size counted from the one before -> red, at the limit and at the fit.
-    func testADragThroughEverySizeGivesTheViewBack() {
-        for state in [zoomed(4, 100, -50), zoomed(64, 9000, 300), zoomed(1.2, 10, 10)] {
-            var keeper = ZoomScaleKeeper(), view = state, box = tall
-            for side in [CGFloat(300), 60, 5, 0, 5, 900, 600] {
-                let next = CGSize(width: side, height: side)
-                view = keeper.follow(view, from: box, to: next)
-                box = next
-            }
-            XCTAssertEqual(view, state)
+    /// The view after the pane went from `tall` through square boxes of these sides.
+    private func followed(_ state: ZoomPan, through sides: [CGFloat], _ keeper: inout ZoomScaleKeeper) -> ZoomPan {
+        var view = state, box = tall
+        for side in sides {
+            let next = CGSize(width: side, height: side)
+            view = keeper.follow(view, from: box, to: next)
+            box = next
         }
+        return view
+    }
+
+    /// Mutations: each size counted from the one before; a pane that shuts at once forgets the view.
+    func testADragThroughEverySizeGivesTheViewBack() {
+        for state in [zoomed(4, 100, -50), zoomed(4, 900, 900), zoomed(64, 9000, 300)] {
+            for sides in [[CGFloat(300), 60, 5, 0, 5, 900, 600], [0, 5, 50, 400, 600], [0, 600]] {
+                var keeper = ZoomScaleKeeper()
+                XCTAssertEqual(followed(state, through: sides, &keeper), state, "\(sides)")
+            }
+        }
+    }
+
+    /// The pane outgrew the zoom and the picture went to its fit; a reset there cannot be seen. Mutation: the count goes on at the fit.
+    func testAnOldZoomDoesNotComeBackFromTheFit() {
+        var keeper = ZoomScaleKeeper()
+        XCTAssertEqual(followed(zoomed(1.2, 10, 10), through: [900, 600, 300], &keeper), ZoomPan())
     }
 
     func testAZoomDuringTheDragCountsFromThere() {

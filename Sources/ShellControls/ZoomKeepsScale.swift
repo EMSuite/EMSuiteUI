@@ -11,8 +11,9 @@ nonisolated extension ZoomPan {
     /// zoom in a smaller box draws a smaller picture; here every pixel keeps its size on screen, and its place from the pane's top centre, in a
     /// pane that hangs its picture from the top (`LayoutPolicy.pictureAlignment`).
     ///
-    /// Where the largest zoom does not reach that size in the smaller box, the picture shrinks towards the pane's top centre. A picture at its
-    /// fit stays at its fit, and so does one the pane has outgrown. A box of another shape is another picture and changes nothing, as does a
+    /// Two limits come first. Where the largest zoom does not reach that size in the smaller box, the picture shrinks towards the pane's top
+    /// centre; and a pan never leaves the pane, so a picture panned to an edge moves with that edge when its pane grows. A picture at its fit
+    /// stays at its fit, one the pane has outgrown goes to it, and one smaller than its fit is left alone. A box of another shape is another picture and changes nothing, as does a
     /// gesture in flight.
     public func keepingScale(from old: CGSize, to new: CGSize) -> ZoomPan {
         guard zoom > 1, liveZoom == 1, liveOffset == .zero, old != new, Self.isSameShape(old, new) else { return self }
@@ -35,7 +36,8 @@ nonisolated extension ZoomPan {
 }
 
 /// Follows one pane through its sizes. It counts every size from the view the person left, not from the size before: a drag that takes the
-/// pane through a height where the zoom's limit or the fit steps in gives the same view back when it returns.
+/// pane through a height where the zoom's or the pan's limit steps in, or shuts it, gives the same view back when it returns. At the fit the
+/// count starts afresh: a reset looks no different there, and an old zoom must not land on the next picture.
 nonisolated struct ZoomScaleKeeper: Equatable {
     private var left: (view: ZoomPan, box: CGSize)?
     /// What the last size showed; another view means the person has zoomed or panned since.
@@ -45,9 +47,12 @@ nonisolated struct ZoomScaleKeeper: Equatable {
 
     /// The view to show in `new`, when `current` is shown in `old`.
     mutating func follow(_ current: ZoomPan, from old: CGSize, to new: CGSize) -> ZoomPan {
+        if left == nil || current != shown || current.zoom <= 1 {
+            left = old.width > 0 && old.height > 0 ? (current, old) : nil
+            shown = current
+        }
         // Shut to nothing: the view waits for the pane to come back.
         guard new.width > 0, new.height > 0 else { return current }
-        if left == nil || current != shown { left = old.width > 0 && old.height > 0 ? (current, old) : nil }
         guard let left, ZoomPan.isSameShape(left.box, new) else {
             self.left = nil
             return current
@@ -69,7 +74,8 @@ private struct ZoomKeepsScale: ViewModifier {
 
 extension View {
     /// Keeps a zoomed picture's scale while its pane changes size (`ZoomPan.keepingScale`). For a pane with a zoom of its own, beside
-    /// `zoomPan` with the same `box`; not for tiles that share one zoom, which count it from each tile's fit.
+    /// `zoomPan` with the same `box`, that hangs its picture from the top; so not for `ImageViewport(pane:)`, which centres it, nor for tiles
+    /// that share one zoom, which count it from each tile's fit.
     public func zoomKeepsScale(_ model: PaneZoomModel, box: CGSize) -> some View {
         modifier(ZoomKeepsScale(model: model, box: box))
     }
