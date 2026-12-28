@@ -3,6 +3,7 @@
 //  The iPad frame at the windows it meets: full screen in both orientations, split view, a small window. Rectangles, no screen.
 //
 
+import CoreGraphics
 import XCTest
 @testable import ShellPad
 
@@ -68,10 +69,11 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
         }
     }
 
-    func testTheZoomButtonsStayInTheFreeAreasCorner() {
+    func testTheZoomButtonsWithSwapStayInTheFreeArea() {
         for input in everyInput() {
-            let layout = PadFrameLayout(input)
-            XCTAssertEqual(layout.zoomCorner, CGPoint(x: layout.free.maxX - 10, y: layout.free.maxY - 10))
+            let layout = PadFrameLayout(input), size = CGSize(width: 198, height: 44)
+            let buttons = CGRect(x: layout.zoomCorner.x - size.width, y: layout.zoomCorner.y - size.height, width: size.width, height: size.height)
+            XCTAssertTrue(layout.free.holds(buttons), "\(input)")
         }
     }
 
@@ -160,15 +162,17 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
     // MARK: The keyboard
 
     func testSettingsInTheTrayRiseAboveTheKeyboardAndThePictureKeepsItsSize() {
-        let window = CGSize(width: 834, height: 1210)
-        let resting = PadFrameLayout(input(window) { $0.isTrayOpen = true; $0.trayShowsSettings = true })
-        let typing = PadFrameLayout(input(window) { $0.isTrayOpen = true; $0.trayShowsSettings = true; $0.keyboard = 400 })
-        XCTAssertEqual(typing.tray.maxY, 1210 - 400 - 16)
-        XCTAssertGreaterThanOrEqual(typing.tray.minY, 78)
-        XCTAssertEqual(typing.free, resting.free)
-        XCTAssertEqual(typing.strip, resting.strip)
-        // Results have no fields: a keyboard does not move them.
-        XCTAssertEqual(PadFrameLayout(input(window) { $0.isTrayOpen = true; $0.keyboard = 400 }).tray, resting.tray)
+        // In the low window the tray gets lower to stay above the keyboard; the picture must not grow for it.
+        for window in [CGSize(width: 834, height: 1210), CGSize(width: 834, height: 700)] {
+            let resting = PadFrameLayout(input(window) { $0.isTrayOpen = true; $0.trayShowsSettings = true })
+            let typing = PadFrameLayout(input(window) { $0.isTrayOpen = true; $0.trayShowsSettings = true; $0.keyboard = 400 })
+            XCTAssertEqual(typing.tray.maxY, window.height - 400 - 16)
+            XCTAssertGreaterThanOrEqual(typing.tray.minY, 78)
+            XCTAssertEqual(typing.free, resting.free)
+            XCTAssertEqual(typing.strip, resting.strip)
+            // Results have no fields: a keyboard does not move them.
+            XCTAssertEqual(PadFrameLayout(input(window) { $0.isTrayOpen = true; $0.keyboard = 400 }).tray, resting.tray)
+        }
     }
 
     func testTheSettingsPanelEndsAboveTheKeyboard() {
@@ -185,5 +189,11 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
         XCTAssertEqual(key.height, 44)
         let slot = PadPictureLayout.slots([PadPicture(id: "map", name: "Map", size: CGSize(width: 75, height: 55))], in: layout)[0]
         XCTAssertEqual(slot.cell.minY, key.maxY, "a zoomed map ends under its key")
+        for zoom in [0.5, 1, 1.4, 2, 30] {
+            let visible = slot.visible(zoom: zoom), place = PadPictureLayout.key(above: visible, in: layout)
+            XCTAssertEqual(place.maxY, visible.minY, accuracy: 1e-9)
+            XCTAssertEqual(place.maxX, visible.maxX, accuracy: 1e-9)
+            XCTAssertGreaterThanOrEqual(place.minY, key.minY - 1e-9)
+        }
     }
 }

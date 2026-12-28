@@ -4,6 +4,7 @@
 //        the other, whichever shows more picture. Plain arithmetic, no SwiftUI.
 //
 
+import CoreGraphics
 import Foundation
 
 /// One picture of a step: its name on screen and its size in data pixels.
@@ -59,24 +60,44 @@ public nonisolated enum PadPictureLayout {
     /// The slots of `pictures` in their order; the first is the step's main picture. Only the first two are placed: a step has no more.
     ///
     /// - Parameters:
-    ///   - hasKey: One picture with a colour key above it starts under the key, so the key is never on the data.
-    public static func slots(_ pictures: [PadPicture], in layout: PadFrameLayout) -> [PadPictureSlot] {
+    ///   - keyed: The picture the colour key belongs to, where the layout has a key; nil for the first. No picture starts higher than under its
+    ///     key, so the key is never on the data, however far that is zoomed.
+    public static func slots(_ pictures: [PadPicture], keyed: PadPicture.ID? = nil, in layout: PadFrameLayout) -> [PadPictureSlot] {
         guard let main = pictures.first else { return [] }
         guard pictures.count > 1 else {
             let top = layout.key == nil ? 0 : layout.free.minY
             let cell = CGRect(x: 0, y: top, width: layout.window.width, height: max(0, layout.window.height - top))
             return [PadPictureSlot(id: main.id, cell: cell, clear: layout.free, fit: centred(fitted(main.size, in: layout.free.size), in: layout.free))]
         }
-        return pair(main, pictures[1], in: layout.free)
+        return pair(main, pictures[1], in: layout.free, keyOverSecond: keyed == pictures[1].id ? layout.key : nil)
+    }
+
+    /// Where the colour key stands: on the ground right above the part of its picture that can be seen, ending where that ends.
+    public static func key(above visible: CGRect, in layout: PadFrameLayout) -> CGRect {
+        CGRect(x: layout.free.minX, y: visible.minY - PadMetrics.keyHeight, width: max(0, visible.maxX - layout.free.minX), height: PadMetrics.keyHeight)
+    }
+
+    /// The pan of a zoomed picture whose fitted size has changed from `old` to `new` (the tray opened, the window turned), so the same part
+    /// of the picture stays in the middle: a pan is kept in screen points.
+    public static func pan(_ offset: CGSize, from old: CGSize, to new: CGSize) -> CGSize {
+        guard old.width > 0, old.height > 0, new.width > 0, new.height > 0 else { return offset }
+        return CGSize(width: offset.width * new.width / old.width, height: offset.height * new.height / old.height)
     }
 
     /// Two pictures: every split of the area is tried, side by side and one above the other, and the one that shows most wins.
-    static func pair(_ main: PadPicture, _ second: PadPicture, in free: CGRect) -> [PadPictureSlot] {
+    ///
+    /// - Parameters:
+    ///   - keyOverSecond: The key's strip above `free`, when the key belongs to the second picture. One above the other, the key then stands
+    ///     between the two, and the first picture gets the strip.
+    static func pair(_ main: PadPicture, _ second: PadPicture, in free: CGRect, keyOverSecond: CGRect? = nil) -> [PadPictureSlot] {
+        func area(_ isStacked: Bool) -> CGRect { isStacked ? keyOverSecond.map(free.union) ?? free : free }
+        func gap(_ isStacked: Bool) -> CGFloat { isStacked ? keyOverSecond?.height ?? Self.gap : Self.gap }
         struct Split { var isStacked: Bool; var main, second: CGSize }
         let secondCap = CGSize(width: second.size.width * secondPointsPerPixel, height: second.size.height * secondPointsPerPixel)
 
         let splits: [Split] = [false, true].flatMap { isStacked in
-            stride(from: 30, through: 74, by: 2).map { percent in
+            let free = area(isStacked), gap = gap(isStacked)
+            return stride(from: 30, through: 74, by: 2).map { percent in
                 let share = CGFloat(percent) / 100
                 let along = max(0, (isStacked ? free.height : free.width) - gap)
                 func cell(_ length: CGFloat) -> CGSize {
@@ -96,6 +117,7 @@ public nonisolated enum PadPictureLayout {
         guard let best else { return [] }
 
         // The pictures meet in the middle of the area, and each cell reaches out to the area's edge, so a zoomed picture has room.
+        let free = area(best.isStacked), gap = gap(best.isStacked)
         if best.isStacked {
             let spare = max(0, free.height - best.main.height - best.second.height - gap) / 2
             let upper = CGRect(x: free.minX, y: free.minY, width: free.width, height: spare + best.main.height)

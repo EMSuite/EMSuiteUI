@@ -76,6 +76,7 @@ struct PadBottomLine: View {
 /// The first words in bold, the rest after them or, where that does not fit, under them.
 private struct PadSentenceText: View {
     let sentence: PadSentence
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -83,10 +84,13 @@ private struct PadSentenceText: View {
                 title.lineLimit(1)
                 detail.lineLimit(1)
             }
+            // One line each: a number that grows by a digit must not make the line higher, and the picture smaller, under the finger. The
+            // largest text sizes get all the lines they need.
             VStack(alignment: .leading, spacing: 1) {
                 title
                 detail
             }
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
         }
         .monospacedDigit()
         .multilineTextAlignment(.leading)

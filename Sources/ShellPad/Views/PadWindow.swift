@@ -27,17 +27,21 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
     var body: some View {
         ZStack {
             Color.clear
-                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { inset in
+                    // A keyboard came or went; the home indicator's few points are no movement.
+                    withAnimation(abs(inset - bottomInset) > 60 ? motion : nil) { bottomInset = inset }
+                }
                 .accessibilityHidden(true)
             GeometryReader { proxy in
                 let safe = proxy.safeAreaInsets
                 let window = CGSize(width: proxy.size.width + safe.leading + safe.trailing, height: proxy.size.height + safe.top + safe.bottom)
                 let situation = PadSituation(window: window, hasResults: content.stage.results != .none)
-                parts(layout: layout(window: window, safe: safe, situation: situation), situation: situation, safeTop: safe.top)
+                parts(layout: layout(window: window, safe: safe, situation: situation), situation: situation, safeTop: safe.top, safeBottom: safe.bottom)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .ignoresSafeArea()
                     .modifier(PadTopBar(content: content, state: state, situation: situation, windowControls: windowControls, export: export))
                     .onChange(of: window) { old, new in state.windowChanged(from: old, to: new) }
+                    .onChange(of: content.step.wrappedValue) { state.stepChanged() }
             }
             // The picture does not shrink for a keyboard; the settings rise above it (`PadFrameLayout`).
             .ignoresSafeArea(.keyboard)
@@ -59,26 +63,28 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
         return PadFrameLayout(input)
     }
 
-    private func parts(layout: PadFrameLayout, situation: PadSituation, safeTop: CGFloat) -> some View {
+    private func parts(layout: PadFrameLayout, situation: PadSituation, safeTop: CGFloat, safeBottom: CGFloat) -> some View {
         let stage = content.stage, pictures = stage.panes.map(\.picture)
-        let slots = PadPictureLayout.slots(state.ordered(pictures), in: layout)
+        let slots = PadPictureLayout.slots(state.ordered(pictures), keyed: pictures.first?.id, in: layout)
         let active = state.activePicture(of: pictures).flatMap { picture in stage.panes.first { $0.id == picture.id } }
-        // What a press changes. Only the glass moves: a picture that is drawn again at every step of an animation would stutter.
-        let arrangement = Arrangement(isTrayOpen: state.showsTray(in: situation), tab: state.tab(in: situation), settings: layout.settings)
+        // What a press changes, inside `withAnimation` where the press is taken, so nothing moves when a window opens, turns or is resized.
+        // Only the glass moves: a picture that is drawn again at every step of an animation would stutter.
+        let arrangement = Arrangement(isTrayOpen: state.showsTray(in: situation), tab: state.tab(in: situation), hasPanel: layout.settings != nil,
+                                      isTyping: bottomInset > safeBottom + 1)
         return ZStack(alignment: .topLeading) {
             PadPictures(slots: slots, panes: stage.panes, activeID: active?.id, state: state, identifierPrefix: content.identifiers.picturePrefix,
                         picture: picture)
                 .animation(nil, value: arrangement)
             PadGround(topFade: safeTop + 28)
-            if let key = layout.key, let main = slots.first {
-                // On the ground above the picture it belongs to, ending where that ends.
-                colourKey.placed(in: CGRect(x: key.minX, y: max(key.minY, main.fit.minY - key.height), width: main.fit.maxX - key.minX, height: key.height),
-                                 alignment: .trailing)
+            // The key goes with the step's main picture, also where that has changed places with the second.
+            if layout.key != nil, let main = stage.panes.first, let slot = slots.first(where: { $0.id == main.id }) {
+                PadColourKeyPlace(slot: slot, zoom: main.zoom, layout: layout, key: colourKey)
                     .animation(nil, value: arrangement)
             }
             notice.placed(in: layout.free, alignment: .bottom)
             if let strip = layout.strip, let tool = stage.tool {
-                PadToolStrip(tools: stage.tools, tool: tool, axis: layout.toolAxis, size: strip.size, identifierPrefix: content.identifiers.toolPrefix)
+                PadToolStrip(tools: stage.tools, tool: tool, answersShortcuts: stage.answersShortcuts, axis: layout.toolAxis, size: strip.size,
+                             identifierPrefix: content.identifiers.toolPrefix)
                     .offset(x: strip.minX, y: strip.minY)
             }
             if let active, let slot = slots.first(where: { $0.id == active.id }) {
@@ -100,13 +106,15 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
             PadTray(layout: layout, state: state, situation: situation, resultsKind: stage.results, sentence: content.sentence, verb: content.verb,
                     identifiers: content.identifiers, heights: $heights, results: results, settings: settings)
         }
-        .animation(reducesMotion ? nil : .snappy(duration: 0.3), value: arrangement)
     }
+
+    private var motion: Animation? { reducesMotion ? nil : .pad }
 
     private struct Arrangement: Equatable {
         let isTrayOpen: Bool
         let tab: PadTrayTab
-        let settings: CGRect?
+        let hasPanel: Bool
+        let isTyping: Bool
     }
 }
 
@@ -119,6 +127,7 @@ private struct PadPictures<Picture: View>: View {
     let identifierPrefix: String
     let picture: (PadPictureContext) -> Picture
     @Environment(\.colorScheme) private var scheme
+    @State private var sizes = PadFittedSizes()
 
     var body: some View {
         let isPair = slots.count == 2
@@ -137,9 +146,34 @@ private struct PadPictures<Picture: View>: View {
                         .accessibilityLabel(pane.picture.name)
                         .accessibilityIdentifier(identifierPrefix + slot.id)
                         .offset(x: slot.cell.minX, y: slot.cell.minY)
+                        .onChange(of: slot.fit.size, initial: true) { _, size in sizes.picture(pane.zoom, isFittedAt: size) }
                 }
             }
         }
+    }
+}
+
+/// The size each picture was last fitted at, kept while another step is open: a zoomed picture keeps its middle when that changes.
+private final class PadFittedSizes {
+    private var sizes: [ObjectIdentifier: CGSize] = [:]
+
+    func picture(_ zoom: PaneZoomModel, isFittedAt size: CGSize) {
+        let old = sizes.updateValue(size, forKey: ObjectIdentifier(zoom))
+        guard let old, old != size, size.width > 0, size.height > 0 else { return }
+        zoom.update { $0.offset = ZoomPan.clampedOffset(PadPictureLayout.pan($0.offset, from: old, to: size), zoom: $0.zoom, in: size) }
+    }
+}
+
+/// The colour key in its place. Its own view, so a pinch moves the key and re-evaluates nothing else.
+private struct PadColourKeyPlace<Key: View>: View {
+    let slot: PadPictureSlot
+    let zoom: PaneZoomModel
+    let layout: PadFrameLayout
+    let key: Key
+
+    var body: some View {
+        key.placed(in: PadPictureLayout.key(above: slot.visible(zoom: zoom.state.drawZoom, offset: zoom.state.effectiveOffset), in: layout),
+                   alignment: .trailing)
     }
 }
 

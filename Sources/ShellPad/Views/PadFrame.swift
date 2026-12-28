@@ -78,9 +78,11 @@ public struct PadFrame<StepID: Hashable, ToolID: Hashable, Picture: View, Colour
         }
         .accessibilityHidden(state.isLibraryOpen)
         .overlay {
-            ZStack {
+            ZStack(alignment: .topLeading) {
                 if state.isLibraryOpen {
+                    PadLibraryDimmer(state: state).transition(.opacity)
                     PadLibraryPanel(state: state, identifiers: content.identifiers, topClearance: max(0, windowControls.height - safeTop), library: library)
+                        .transition(.move(edge: .leading))
                 }
             }
             .animation(reducesMotion ? nil : .snappy(duration: 0.28), value: state.isLibraryOpen)

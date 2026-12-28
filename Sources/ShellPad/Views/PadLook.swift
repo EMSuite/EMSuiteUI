@@ -32,19 +32,37 @@ nonisolated enum PadLook {
     static let accentLine = Color.blue
 }
 
-/// Glass in `shape`, denser where people read, and opaque with Reduce Transparency.
+extension EnvironmentValues {
+    /// The look of Reduce Transparency, for a picture drawn without a screen: glass and what stands on it come out in wrong colours there.
+    @Entry var padIsOpaque = false
+}
+
+extension Animation {
+    /// The frame's one motion: the tray, the settings.
+    static let pad = Animation.snappy(duration: 0.3)
+}
+
+/// Glass in `shape`, denser where people read, and an opaque ground with Reduce Transparency.
 struct PadSurface<S: InsettableShape>: ViewModifier {
     let shape: S
     var isDense = false
-    @Environment(\.accessibilityReduceTransparency) private var isOpaque
+    @Environment(\.accessibilityReduceTransparency) private var reducesTransparency
+    @Environment(\.padIsOpaque) private var isDrawnOpaque
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
-        content
-            .background(PadLook.panel(scheme).opacity(isOpaque ? 1 : isDense ? 0.86 : 0), in: shape)
-            .glassEffect(isOpaque ? .identity : .regular, in: shape)
-            .overlay { shape.strokeBorder(.primary.opacity(contrast == .increased ? 0.5 : 0), lineWidth: 1).allowsHitTesting(false) }
+        // Two branches: the setting hardly ever changes, and content on glass is drawn differently even where the glass is off.
+        Group {
+            if reducesTransparency || isDrawnOpaque {
+                content.background(PadLook.panel(scheme), in: shape)
+            } else {
+                content
+                    .background(PadLook.panel(scheme).opacity(isDense ? 0.86 : 0), in: shape)
+                    .glassEffect(.regular, in: shape)
+            }
+        }
+        .overlay { shape.strokeBorder(.primary.opacity(contrast == .increased ? 0.5 : 0), lineWidth: 1).allowsHitTesting(false) }
     }
 }
 

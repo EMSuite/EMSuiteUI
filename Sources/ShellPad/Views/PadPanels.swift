@@ -41,7 +41,20 @@ struct PadSettingsPanel<Settings: View>: View {
     }
 }
 
-/// The library over the window from its left edge, the top row included. A press beside it closes it.
+/// Behind the open library: a press closes it.
+struct PadLibraryDimmer: View {
+    let state: PadFrameState
+
+    var body: some View {
+        Color.black.opacity(0.22)
+            .ignoresSafeArea()
+            .contentShape(Rectangle())
+            .onTapGesture { state.isLibraryOpen = false }
+            .accessibilityHidden(true)
+    }
+}
+
+/// The library over the window from its left edge, the top row included.
 struct PadLibraryPanel<Library: View>: View {
     let state: PadFrameState
     let identifiers: PadIdentifiers
@@ -53,48 +66,42 @@ struct PadLibraryPanel<Library: View>: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: PadLook.libraryRadius, style: .continuous)
-        ZStack(alignment: .topLeading) {
-            Color.black.opacity(0.22)
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture(perform: close)
-                .accessibilityHidden(true)
-                .transition(.opacity)
-            VStack(spacing: 0) {
-                HStack {
-                    Text("Library")
-                        .font(.title2.bold())
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 8)
-                    Button("Close", systemImage: "xmark", action: close)
-                        .labelStyle(.iconOnly)
+        VStack(spacing: 0) {
+            HStack {
+                Text("Library")
+                    .font(.title2.bold())
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Button(action: close) {
+                    // The size is the label's: a plain button answers only where its label is.
+                    Image(systemName: "xmark")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .frame(width: PadMetrics.target, height: PadMetrics.target)
                         .contentShape(Circle())
-                        .buttonStyle(.plain)
-                        .keyboardShortcut(.cancelAction)
-                        .padPointer()
-                        .accessibilityIdentifier(identifiers.closeLibrary)
                 }
-                .padding(.leading, 22)
-                .padding(.trailing, 12)
-                .padding(.top, 12)
-                library
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+                .keyboardShortcut(.cancelAction)
+                .padPointer()
+                .accessibilityIdentifier(identifiers.closeLibrary)
             }
-            .clipShape(shape)
-            .padSurface(shape, isDense: true)
-            .frame(maxWidth: Self.width)
-            .padding(Self.margin)
-            .padding(.top, topClearance)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Library")
-            .accessibilityIdentifier(identifiers.libraryPanel)
-            .accessibilityAddTraits(.isModal)
-            .accessibilityAction(.escape, close)
-            .transition(.move(edge: .leading))
+            .padding(.leading, 22)
+            .padding(.trailing, 12)
+            .padding(.top, 12)
+            library
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
+        .clipShape(shape)
+        .padSurface(shape, isDense: true)
+        .frame(maxWidth: Self.width)
+        .padding(Self.margin)
+        .padding(.top, topClearance)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Library")
+        .accessibilityIdentifier(identifiers.libraryPanel)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape, close)
     }
 
     private func close() { state.isLibraryOpen = false }

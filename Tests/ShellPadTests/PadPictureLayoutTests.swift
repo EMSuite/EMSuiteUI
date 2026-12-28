@@ -3,6 +3,7 @@
 //  One picture and two linked ones: whole, undistorted, in the free area, and as large as the window lets them be.
 //
 
+import CoreGraphics
 import XCTest
 @testable import ShellPad
 
@@ -129,5 +130,40 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
         XCTAssertGreaterThan(slots[0].fit.width, 300)
         XCTAssertEqual(slots[1].fit.size, .zero)
         XCTAssertTrue(PadPictureLayout.slots([], in: layout(CGSize(width: 834, height: 1210))).isEmpty)
+    }
+
+    // MARK: Changed places, and a changed size
+
+    func testTheKeyHasRoomAboveItsPictureAlsoAfterASwap() throws {
+        for window in PadFrameLayoutTests.windows {
+            for trayOpen in [false, true] {
+                let layout = layout(window, trayOpen: trayOpen, key: true)
+                for (main, second) in [(map, pattern), (strip, pattern), (scan, mean)] {
+                    for shown in [[main, second], [second, main]] {
+                        let slots = PadPictureLayout.slots(shown, keyed: main.id, in: layout)
+                        let keyed = try XCTUnwrap(slots.first { $0.id == main.id }), other = try XCTUnwrap(slots.first { $0.id == second.id })
+                        for zoom in [1, 3, 20] as [CGFloat] {
+                            let key = PadPictureLayout.key(above: keyed.visible(zoom: zoom), in: layout)
+                            XCTAssertGreaterThanOrEqual(key.minY, 78)
+                            let overlap = CGRect(x: keyed.visible(zoom: zoom).minX, y: key.minY, width: keyed.visible(zoom: zoom).width, height: key.height)
+                                .intersection(other.cell)
+                            XCTAssertTrue(overlap.isNull || overlap.width < 0.001 || overlap.height < 0.001, "\(window) \(main.id): \(overlap)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func testAZoomedPictureKeepsItsMiddleWhenItsPlaceChanges() {
+        let old = CGSize(width: 656, height: 656), new = CGSize(width: 432, height: 432), zoom: CGFloat = 4
+        // Panned to the picture's right edge, and somewhere inside.
+        for offset in [CGSize(width: -984, height: 0), CGSize(width: 120, height: -310)] {
+            let moved = PadPictureLayout.pan(offset, from: old, to: new)
+            XCTAssertEqual(-moved.width / (zoom * new.width), -offset.width / (zoom * old.width), accuracy: 1e-12)
+            XCTAssertEqual(-moved.height / (zoom * new.height), -offset.height / (zoom * old.height), accuracy: 1e-12)
+        }
+        XCTAssertEqual(PadPictureLayout.pan(CGSize(width: 5, height: 6), from: .zero, to: new), CGSize(width: 5, height: 6))
+        XCTAssertEqual(PadPictureLayout.pan(CGSize(width: 5, height: 6), from: old, to: .zero), CGSize(width: 5, height: 6))
     }
 }

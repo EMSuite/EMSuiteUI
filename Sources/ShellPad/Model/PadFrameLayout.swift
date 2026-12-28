@@ -5,6 +5,7 @@
 //        tested without a screen. The rules are the iPad design's (`frame.md` of 28 December 2026).
 //
 
+import CoreGraphics
 import Foundation
 
 /// The frame's numbers, in points, named once.
@@ -147,14 +148,17 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         let trayBottom = isTyping ? min(bottom, window.height - input.keyboard - margin) : bottom
         let line = max(PadMetrics.lineHeight, input.lineHeight)
         let rowHeight = hasTools && axis == .row ? PadMetrics.toolRowHeight + 2 * PadMetrics.stripPadding + PadMetrics.gap : 0
-        let leastPicture = isTyping ? 0 : PadMetrics.leastPictureHeight + rowHeight + (input.hasKey ? PadMetrics.keyHeight : 0)
-        let open = Self.openTrayHeight(line: line, natural: input.trayNaturalHeight, window: window, placement: placement,
-                                       available: trayBottom - top - PadMetrics.gap - leastPicture)
+        let leastPicture = PadMetrics.leastPictureHeight + rowHeight + (input.hasKey ? PadMetrics.keyHeight : 0)
+        func openHeight(above bottom: CGFloat, leaving picture: CGFloat) -> CGFloat {
+            Self.openTrayHeight(line: line, natural: input.trayNaturalHeight, window: window, placement: placement,
+                                available: bottom - top - PadMetrics.gap - picture)
+        }
+        let open = openHeight(above: trayBottom, leaving: isTyping ? 0 : leastPicture)
         let height = input.isTrayOpen ? open : line
         let tray = CGRect(x: trayLeft, y: trayBottom - height, width: max(0, trayRight - trayLeft), height: height)
 
         // The picture keeps its size while a keyboard is up: the area is measured to where the tray stands without one.
-        let restingTop = bottom - height
+        let restingTop = bottom - (input.isTrayOpen ? openHeight(above: bottom, leaving: leastPicture) : line)
         let freeTop = top + (input.hasKey ? PadMetrics.keyHeight : 0)
         let freeBottom = max(freeTop, restingTop - PadMetrics.gap - rowHeight)
         let free = CGRect(x: freeLeft, y: freeTop, width: freeRight - freeLeft, height: freeBottom - freeTop)

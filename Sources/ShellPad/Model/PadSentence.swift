@@ -4,6 +4,7 @@
 //        stand in the top row. No SwiftUI.
 //
 
+import CoreGraphics
 import Foundation
 
 /// The bottom line's sentence: the next thing to do, or the current result with its unit and its scope ("This grain 25.3 µm", "mean 14.0 µm

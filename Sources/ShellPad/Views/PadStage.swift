@@ -40,6 +40,8 @@ public struct PadStage<ToolID: Hashable> {
     public var tools: [PictureTool<ToolID>]
     /// The tool in hand; nil for a step without tools.
     public var tool: Binding<ToolID>?
+    /// Whether the strip answers the tools' keys. False where a menu of the app has the same keys: a key has one owner.
+    public var answersShortcuts = true
     /// Whether the step has a colour key, which stands above the main picture.
     public var hasColourKey: Bool
     public var results: PadResults
@@ -101,6 +103,9 @@ public struct PadPictureContext: Identifiable {
     public let clear: CGRect
     /// The whole picture at 1x, undistorted, inside `clear`.
     public let fit: CGRect
+    /// The smallest rectangle around `fit`, with the same middle, that covers the view: the pane of a view that zooms about its own middle.
+    /// It may reach past the view's edges, and the frame clips it.
+    public let pane: CGRect
     let slot: PadPictureSlot
 
     init(slot: PadPictureSlot, zoom: PaneZoomModel, isActive: Bool) {
@@ -111,6 +116,7 @@ public struct PadPictureContext: Identifiable {
         self.size = slot.cell.size
         self.clear = slot.clear.offsetBy(dx: -slot.cell.minX, dy: -slot.cell.minY)
         self.fit = slot.fit.offsetBy(dx: -slot.cell.minX, dy: -slot.cell.minY)
+        self.pane = slot.centredPane.offsetBy(dx: -slot.cell.minX, dy: -slot.cell.minY)
     }
 
     /// Screen points for one data pixel at 1x; times `zoom.state.drawZoom` for now. A scale bar is made from it.

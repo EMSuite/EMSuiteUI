@@ -4,6 +4,7 @@
 //        settings, marks) is the app's; this is the frame's alone. No SwiftUI.
 //
 
+import CoreGraphics
 import Foundation
 import Observation
 
@@ -132,6 +133,11 @@ public final class PadFrameState {
     /// The picture the zoom buttons act on: the one last touched, else the step's main one.
     public func activePicture(of pictures: [PadPicture]) -> PadPicture? {
         pictures.first { $0.id == touchedPicture } ?? pictures.first
+    }
+
+    /// Another step opened: its main picture is the active one, also where it shows the picture last touched.
+    public func stepChanged() {
+        if touchedPicture != nil { touchedPicture = nil }
     }
 
     public func touch(_ picture: PadPicture.ID) {

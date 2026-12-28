@@ -13,7 +13,9 @@ import SwiftUI
 ///     .padPictureCorner(context) { ScaleBar(…) }
 /// ```
 ///
-/// It is `ImageViewport` with the picture's fitted size as its box. A tool's own gestures go in an `overlay` on this view.
+/// It is `ImageViewport` with the picture's fitted size as its box, so it suits a picture people only look at. Its touches are taken inside
+/// `fit`: a picture that is zoomed past it is moved from there. For a picture with tools use a canvas of the app's own over the whole view,
+/// which takes one and two fingers itself: an overlay that takes touches keeps the pinch from this view.
 public struct PadPictureView<Content: View>: View {
     private let context: PadPictureContext
     private let onHover: ((HoverPhase) -> Void)?
@@ -28,9 +30,8 @@ public struct PadPictureView<Content: View>: View {
     }
 
     public var body: some View {
-        let pane = context.slot.centredPane.offsetBy(dx: -context.slot.cell.minX, dy: -context.slot.cell.minY)
-        ImageViewport(context.zoom, box: context.fit.size, pane: pane.size, isCommandTarget: context.isActive, onHover: onHover, content: content)
-            .placed(in: pane)
+        ImageViewport(context.zoom, box: context.fit.size, pane: context.pane.size, isCommandTarget: context.isActive, onHover: onHover, content: content)
+            .placed(in: context.pane)
             .frame(width: context.size.width, height: context.size.height, alignment: .topLeading)
     }
 }
@@ -53,6 +54,8 @@ private struct PadPictureCorner<Content: View>: View {
     var body: some View {
         content()
             .fixedSize()
+            // At the largest sizes a scale bar would hide a small picture.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .padding(PadMetrics.cornerInset)
             .placed(in: context.visible, alignment: alignment)
             .allowsHitTesting(false)

@@ -2,11 +2,12 @@
 //  PadFrameSnapshotTests.swift
 //  Plan item 2.5: the iPad frame at the five widths it has rules for, in light, dark and the largest text. iPad only: the top row is the
 //  iPad's toolbar. Compared where SNAPSHOTS=1; the references are recorded on a Mac with SNAPSHOT_RECORD=1. A package's tests have no
-//  screen, so the pictures leave out the glass: they hold the places, the words and the text sizes.
+//  screen and cannot draw glass, so the frame is drawn as with Reduce Transparency; the system's top row keeps its glass colours and shows
+//  only its places. Glass is looked at in the running app.
 //
 
 #if os(iOS)
-import ShellPad
+@testable import ShellPad
 import ShellSnapshotTesting
 import SwiftUI
 import XCTest
@@ -23,11 +24,22 @@ nonisolated final class PadFrameSnapshotTests: XCTestCase {
             for appearance in SnapshotAppearance.allCases {
                 let state = PadFrameState()
                 state.setTray(open: isTrayOpen, in: PadSituation(window: window, hasResults: true))
-                let result = Snapshot.verify(PadDemo(scene, frame: state).dynamicTypeSize(textSize),
-                                             named: "\(name)-\(Int(window.width))x\(Int(window.height))", size: window, appearance: appearance)
+                let result = Snapshot.verify(view(scene, state, textSize), named: "\(name)-\(Int(window.width))x\(Int(window.height))",
+                                             size: window, appearance: appearance)
                 if let failure = result.failure { XCTFail(failure, file: file, line: line) }
             }
         }
+    }
+
+    /// At rest: a picture taken in the middle of a movement holds nothing.
+    @MainActor private func view(_ scene: PadDemo.Scene, _ state: PadFrameState, _ textSize: DynamicTypeSize) -> some View {
+        PadDemo(scene, frame: state)
+            .dynamicTypeSize(textSize)
+            .environment(\.padIsOpaque, true)
+            .transaction {
+                $0.animation = nil
+                $0.disablesAnimations = true
+            }
     }
 
     @MainActor func testOnePictureWithItsTableClosed() throws { try check(.measure, named: "measure") }

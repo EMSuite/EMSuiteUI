@@ -10,6 +10,7 @@ import SwiftUI
 struct PadToolStrip<ToolID: Hashable>: View {
     let tools: [PictureTool<ToolID>]
     @Binding var tool: ToolID
+    let answersShortcuts: Bool
     let axis: PadToolAxis
     let size: CGSize
     let identifierPrefix: String
@@ -21,7 +22,7 @@ struct PadToolStrip<ToolID: Hashable>: View {
             ScrollView(axis == .column ? .vertical : .horizontal) {
                 stack {
                     ForEach(tools) { item in
-                        PadToolButton(tool: item, isInHand: item.id == tool, axis: axis, identifier: identifierPrefix) { tool = item.id }
+                        PadToolButton(tool: item, isInHand: item.id == tool, shortcut: answersShortcuts ? item.shortcut : nil, axis: axis, identifier: identifierPrefix) { tool = item.id }
                     }
                 }
                 .padding(PadMetrics.stripPadding)
@@ -44,6 +45,7 @@ struct PadToolStrip<ToolID: Hashable>: View {
 private struct PadToolButton<ToolID: Hashable>: View {
     let tool: PictureTool<ToolID>
     let isInHand: Bool
+    let shortcut: KeyboardShortcut?
     let axis: PadToolAxis
     let identifier: String
     let action: () -> Void
@@ -74,7 +76,7 @@ private struct PadToolButton<ToolID: Hashable>: View {
         }
         .buttonStyle(.plain)
         .disabled(tool.disabledReason != nil)
-        .keyboardShortcut(tool.shortcut)
+        .keyboardShortcut(shortcut)
         .padPointer()
         .id(tool.id)
         .accessibilityLabel(tool.name)

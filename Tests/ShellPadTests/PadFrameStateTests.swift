@@ -3,6 +3,7 @@
 //  What each press in the iPad frame does, what a drag on the bottom line ends in, and what the line says.
 //
 
+import CoreGraphics
 import XCTest
 @testable import ShellPad
 
@@ -104,7 +105,14 @@ nonisolated final class PadFrameStateTests: XCTestCase {
 
     // MARK: Pictures
 
-    @MainActor func testTheZoomButtonsActOnTheTouchedPictureAndOnTheMainOneOfANewStep() {
+    @MainActor func testANewStepStartsWithItsMainPictureAlsoWhereItShowsTheTouchedOne() {
+        let state = PadFrameState()
+        state.touch("pattern")
+        state.stepChanged()
+        XCTAssertEqual(state.activePicture(of: [map, pattern])?.id, "map")
+    }
+
+    @MainActor func testTheZoomButtonsActOnTheTouchedPictureWhereTheStepHasIt() {
         let state = PadFrameState()
         XCTAssertEqual(state.activePicture(of: [map, pattern])?.id, "map")
         state.touch("pattern")

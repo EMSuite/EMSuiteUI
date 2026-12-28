@@ -33,8 +33,9 @@ struct PadTray<Results: View, Settings: View>: View {
     @Binding var heights: PadTrayHeights
     let results: Results
     let settings: Settings
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
     /// The finger's way since it began to drag the line; nil without one.
-    @GestureState(resetTransaction: Transaction(animation: .snappy(duration: 0.3))) private var drag: CGFloat?
+    @GestureState(resetTransaction: Transaction(animation: .pad)) private var drag: CGFloat?
 
     var body: some View {
         let isOpen = state.showsTray(in: situation), isBodyShown = isOpen || drag != nil
@@ -43,7 +44,7 @@ struct PadTray<Results: View, Settings: View>: View {
             ?? layout.tray.height
         VStack(spacing: 0) {
             PadBottomLine(content: sentence, verb: verb, identifiers: identifiers, isOpen: isOpen, canOpen: situation.canOpenTray) {
-                state.toggleTray(in: situation)
+                withAnimation(motion) { state.toggleTray(in: situation) }
             }
             // At its own height, not the tray's: that follows this one.
             .fixedSize(horizontal: false, vertical: true)
@@ -66,7 +67,7 @@ struct PadTray<Results: View, Settings: View>: View {
         .padSurface(shape, isDense: isBodyShown)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifiers.tray)
-        .accessibilityAction(.escape) { state.setTray(open: false, in: situation) }
+        .accessibilityAction(.escape) { withAnimation(motion) { state.setTray(open: false, in: situation) } }
         .offset(x: layout.tray.minX, y: layout.tray.maxY - height)
     }
 
@@ -76,7 +77,7 @@ struct PadTray<Results: View, Settings: View>: View {
             .updating($drag) { value, drag, _ in drag = value.translation.height }
             .onEnded { value in
                 let open = PadTrayDrag.endsOpen(isOpen: isOpen, translation: value.translation.height, velocity: value.velocity.height)
-                if open != isOpen { state.setTray(open: open, in: situation) }
+                if open != isOpen { withAnimation(motion) { state.setTray(open: open, in: situation) } }
             }
     }
 
@@ -93,7 +94,7 @@ struct PadTray<Results: View, Settings: View>: View {
             }
             switch state.tab(in: situation) {
             case .settings:
-                PadSettingsContent(settings: settings) { heights.settings = $0 }
+                PadSettingsContent(settings: settings) { height in settle { heights.settings = height } }
             case .results where resultsKind == .filling:
                 results
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -104,7 +105,7 @@ struct PadTray<Results: View, Settings: View>: View {
                     results
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 20)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights.results = $0 }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in settle { heights.results = height } }
                         .padding(.bottom, PadTrayHeights.bottomPadding)
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -112,5 +113,10 @@ struct PadTray<Results: View, Settings: View>: View {
         }
     }
 
-    private var tab: Binding<PadTrayTab> { Binding(get: { state.tab(in: situation) }, set: { state.show($0) }) }
+    private var tab: Binding<PadTrayTab> { Binding(get: { state.tab(in: situation) }, set: { tab in withAnimation(motion) { state.show(tab) } }) }
+
+    private var motion: Animation? { reducesMotion ? nil : .pad }
+
+    /// A height that is known only now that its content is there: the opening tray goes on to it instead of jumping.
+    private func settle(_ change: () -> Void) { withAnimation(motion, change) }
 }
