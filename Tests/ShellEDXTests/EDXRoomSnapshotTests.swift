@@ -98,6 +98,9 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
         let room = EDXRoom(session: session, state: state, actions: EDXRoomActions(report: { _ in }, present: { _ in }), openExtensions: ["emd"])
         #if os(macOS)
         await check("room", room, size: CGSize(width: 1100, height: 800))
+        // The centre of a window 1389 and one 1280 pt wide, sidebar and settings open: the mix at 500 pt or more, no column cut off.
+        await check("room-1389", room, size: CGSize(width: 835, height: 780))
+        await check("room-1280", room, size: CGSize(width: 726, height: 700))
         #else
         await check("room-landscape", room, size: CGSize(width: 1080, height: 860))
         // A pixel and an energy read by a tap.

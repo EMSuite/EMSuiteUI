@@ -30,6 +30,16 @@ nonisolated enum EDXResultsColumns {
         return min(max(widest + cellAllowance, 60), longest)
     }
 
+    static let elementMinimum: CGFloat = 56
+    /// What AppKit's table puts between and beside its columns, for each (an allowance, not a measured constant).
+    static let columnGap: CGFloat = 17
+
+    /// The width the fit's table needs to show every column whole.
+    static func tableWidth(of rows: [EDXRoomFormat.FitRow]) -> CGFloat {
+        elementMinimum + minimum(for: rows.map(\.net), longest: netMinimum) + minimum(for: rows.map(\.atPercent), longest: percentMinimum)
+            + minimum(for: rows.map(\.wtPercent), longest: percentMinimum) + 4 * columnGap
+    }
+
     /// No less than the width of a number in the cell font: a digit or a sign 8.2 pt, a separator or a space 4.2 pt.
     static func estimate(_ text: String) -> CGFloat {
         text.reduce(0) { $0 + ($1 == "." || $1 == "," || $1 == " " ? 4.2 : 8.2) }
@@ -65,7 +75,7 @@ struct EDXResultsPanel: View {
                     if isRoomy {
                         EDXResultGrid(titles: ["Net", "at%", "wt%"], rows: EDXResultRow.rows(of: EDXRoomFormat.fitRows(fit)), identifier: "edx.compositionTable")
                     } else {
-                        FitTable(fit: fit)
+                        MacFitTable(fit: fit)
                     }
                 } else if rows.isEmpty {
                     ContentUnavailableView("No results yet", systemImage: "list.bullet.rectangle",
@@ -206,11 +216,26 @@ private struct WindowTable: View {
     }
 }
 
-private struct FitTable: View {
+/// The fit's table; in a pane too narrow for its columns the rows with each σ under its value, so no column is cut off.
+private struct MacFitTable: View {
     let fit: PooledQuantification
 
     var body: some View {
         let rows = EDXRoomFormat.fitRows(fit)
+        GeometryReader { geo in
+            if geo.size.width >= EDXResultsColumns.tableWidth(of: rows) {
+                FitTable(rows: rows)
+            } else {
+                EDXResultGrid(titles: ["Net", "at%", "wt%"], rows: EDXResultRow.rows(of: rows), identifier: "edx.compositionTable")
+            }
+        }
+    }
+}
+
+private struct FitTable: View {
+    let rows: [EDXRoomFormat.FitRow]
+
+    var body: some View {
         let net = EDXResultsColumns.minimum(for: rows.map(\.net), longest: EDXResultsColumns.netMinimum)
         let at = EDXResultsColumns.minimum(for: rows.map(\.atPercent), longest: EDXResultsColumns.percentMinimum)
         let wt = EDXResultsColumns.minimum(for: rows.map(\.wtPercent), longest: EDXResultsColumns.percentMinimum)
@@ -222,7 +247,7 @@ private struct FitTable: View {
                     if r.isReference { Text("ref.").font(.caption).foregroundStyle(.secondary).help("The reference element: its computed k is 1 by definition, the others are relative to it") }
                     if let n = r.note { Image(systemName: "exclamationmark.circle").foregroundStyle(.secondary).help(n).accessibilityLabel(n) }
                 }
-            }.width(min: 56, ideal: 70)
+            }.width(min: EDXResultsColumns.elementMinimum, ideal: 70)
             TableColumn("Net") { r in Text(r.net).monospacedDigit().lineLimit(1).help(r.line) }.width(min: net, ideal: net + 6)
             TableColumn("at%") { r in Text(r.atPercent).monospacedDigit().lineLimit(1) }.width(min: at, ideal: at + 6)
             TableColumn("wt%") { r in

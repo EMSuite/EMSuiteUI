@@ -1,6 +1,6 @@
 //
 //  EDXResultRows.swift
-//  Role: the results of the EDS room where it is worked by touch (iPad): one grid row per element with each 1σ under its value, and
+//  Role: the results of the EDS room where it is worked by touch (iPad), and on a Mac in a pane too narrow for the table: one grid row per element with each 1σ under its value, and
 //        behind a button what the Mac's table says on hover. SwiftUI's `Table` does not scroll sideways on iPad and keeps only its first
 //        column in a narrow window. The rows are the session's and the fit's, as in the Mac's tables (`EDXResultsPanel`).
 //
@@ -60,7 +60,9 @@ struct EDXResultGrid: View {
     let rows: [EDXResultRow]
     let identifier: String
     var footer: String?
-    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 52
+    @ScaledMetric(relativeTo: .body) private var touchRow: CGFloat = 52
+    @Environment(\.roomyControls) private var isRoomy
+    private var rowHeight: CGFloat { isRoomy ? touchRow : 36 }
 
     var body: some View {
         ScrollView {

@@ -93,6 +93,9 @@ public struct HorizontalPaneSplit<Leading: View, Trailing: View>: View {
     private let leadingName: String
     private let minimumLeading: CGFloat
     private let minimumTrailing: CGFloat
+    /// The leading pane's width while nobody has moved the divider, for the space there is; nil: the default fraction.
+    private let naturalLeading: ((CGSize) -> CGFloat)?
+    /// Below zero: the divider has not been moved.
     @SceneStorage private var storedFraction: Double
 
     public init(storageKey: String, defaultFraction: Double = 0.3, resizeLabel: String = "Resize the panes", leadingName: String = "Leading pane",
@@ -101,12 +104,23 @@ public struct HorizontalPaneSplit<Leading: View, Trailing: View>: View {
         self.leading = leading(); self.trailing = trailing()
         self.resizeLabel = resizeLabel; self.leadingName = leadingName
         self.minimumLeading = minimumLeading; self.minimumTrailing = minimumTrailing
+        self.naturalLeading = nil
         self._storedFraction = SceneStorage(wrappedValue: defaultFraction, storageKey)
     }
 
-    private var fraction: CGFloat {
-        get { CGFloat(storedFraction) }
-        nonmutating set { storedFraction = Double(newValue) }
+    /// The split starts at `naturalLeading` for the space there is, and follows it until the divider is moved.
+    init(storageKey: String, naturalLeading: @escaping (CGSize) -> CGFloat, resizeLabel: String, leadingName: String,
+         minimumLeading: CGFloat, minimumTrailing: CGFloat, @ViewBuilder leading: () -> Leading, @ViewBuilder trailing: () -> Trailing) {
+        self.leading = leading(); self.trailing = trailing()
+        self.resizeLabel = resizeLabel; self.leadingName = leadingName
+        self.minimumLeading = minimumLeading; self.minimumTrailing = minimumTrailing
+        self.naturalLeading = naturalLeading
+        self._storedFraction = SceneStorage(wrappedValue: -1, storageKey)
+    }
+
+    private func fraction(usable: CGFloat, height: CGFloat) -> CGFloat {
+        guard storedFraction < 0, let naturalLeading else { return CGFloat(storedFraction) }
+        return naturalLeading(CGSize(width: usable, height: height)) / usable
     }
 
     /// The leading pane's smallest and largest share of `usable` points (each pane keeps its floor; below two floors the split halves).
@@ -119,11 +133,12 @@ public struct HorizontalPaneSplit<Leading: View, Trailing: View>: View {
         GeometryReader { geometry in
             let usable = max(geometry.size.width - 1, 1)
             let limits = Self.bounds(usable: usable, minimumLeading: minimumLeading, minimumTrailing: minimumTrailing)
-            let leadingWidth = (usable * PaneShare.clamped(fraction, to: limits)).rounded()
+            let share = fraction(usable: usable, height: geometry.size.height)
+            let leadingWidth = (usable * PaneShare.clamped(share, to: limits)).rounded()
             HStack(spacing: 0) {
                 leading.frame(width: leadingWidth).clipped()
                 PaneDivider(panes: .sideBySide, resizeLabel: resizeLabel, firstPane: leadingName, usable: usable, limits: limits,
-                            share: Binding(get: { fraction }, set: { fraction = $0 }))
+                            share: Binding(get: { share }, set: { storedFraction = Double($0) }))
                 trailing.frame(width: usable - leadingWidth).clipped()
             }
         }
@@ -175,8 +190,11 @@ public struct AnchoredMapsBlock<Item: Identifiable, Tile: View>: View {
     }
 
     private func sideBySide(_ anchor: Item) -> some View {
-        HorizontalPaneSplit(storageKey: storageKey, defaultFraction: MapsArrangement.sideShare, resizeLabel: "Resize the colour mix and the maps",
-                            leadingName: "Colour mix", minimumLeading: 160, minimumTrailing: 260) { mix(anchor) } trailing: { maps }
+        let count = items.count, smallest = isRoomy ? MapsArrangement.touchTile : MapsArrangement.tile
+        return HorizontalPaneSplit(storageKey: storageKey,
+                                   naturalLeading: { MapsArrangement.mixWidth(count: count, aspect: aspect, in: $0, smallestTile: smallest) },
+                                   resizeLabel: "Resize the colour mix and the maps", leadingName: "Colour mix",
+                                   minimumLeading: 160, minimumTrailing: 160) { mix(anchor) } trailing: { maps }
     }
 
     private func stacked(_ anchor: Item) -> some View {

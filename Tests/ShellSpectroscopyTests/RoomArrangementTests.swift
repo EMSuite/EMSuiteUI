@@ -33,6 +33,25 @@ nonisolated final class RoomArrangementTests: XCTestCase {
         XCTAssertFalse(MapsArrangement.isStacked(count: 4, aspect: 1, in: .zero))
     }
 
+    /// A window 1389 pt wide with the sidebar, the settings and the tool strip leaves the block about 763 pt; the mix had a fixed 0.32 of it.
+    func testTheMixTakesTheRoomItsPictureNeeds() {
+        func tile(_ count: Int, _ aspect: CGFloat, _ size: CGSize, beside mix: CGFloat) -> CGFloat {
+            FittedTileLayout.best(count: count, aspect: aspect, in: CGSize(width: size.width - mix - 16, height: size.height - 16)).tile.width
+        }
+        for (count, aspect, height) in [(4, CGFloat(4) / 3, CGFloat(440)), (3, 4 / 3, 440), (4, 1, 520), (6, 1, 520), (8, 1.5, 440)] {
+            let size = CGSize(width: 763, height: height)
+            let mix = MapsArrangement.mixWidth(count: count, aspect: aspect, in: size, smallestTile: MapsArrangement.tile)
+            XCTAssertGreaterThanOrEqual(mix - 16, 500, "\(count) maps, aspect \(aspect)")
+            XCTAssertLessThanOrEqual((mix - 16) / aspect, height - 16 + 1, "no wider than its picture")
+            XCTAssertGreaterThanOrEqual(tile(count, aspect, size, beside: mix), MapsArrangement.tile, "\(count) maps, aspect \(aspect)")
+        }
+        // Where the maps cannot reach that width, the mix keeps a third and the maps what is left.
+        let small = CGSize(width: 420, height: 300)
+        XCTAssertGreaterThanOrEqual(MapsArrangement.mixWidth(count: 9, aspect: 1, in: small, smallestTile: 160), 140)
+        XCTAssertLessThanOrEqual(MapsArrangement.mixWidth(count: 9, aspect: 1, in: small, smallestTile: 160), 420)
+        XCTAssertEqual(MapsArrangement.mixWidth(count: 4, aspect: 1, in: .zero, smallestTile: 160), 0)
+    }
+
     func testTheSpectrumAndTheResultsNeedTheirLeastWidths() {
         XCTAssertTrue(LowerPane.showsBoth(width: 581, spectrum: 280, results: 300))
         XCTAssertFalse(LowerPane.showsBoth(width: 580, spectrum: 280, results: 300))

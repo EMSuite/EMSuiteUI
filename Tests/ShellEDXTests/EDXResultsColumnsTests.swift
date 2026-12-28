@@ -71,7 +71,7 @@ nonisolated final class EDXResultsColumnsTests: XCTestCase {
         }
         let net = EDXResultsColumns.minimum(for: ["9617 ± 106", "27128 ± 178", "6578 ± 88"], longest: EDXResultsColumns.netMinimum)
         let percent = EDXResultsColumns.minimum(for: ["22,7 ± 3,6", "62,3 ± 3,4", "–"], longest: EDXResultsColumns.percentMinimum)
-        XCTAssertLessThan(56 + net + 2 * percent + 4 * 17, 440, "a fit's four columns with their gaps fit the pane of a window 1100 pt wide")
+        XCTAssertLessThan(EDXResultsColumns.elementMinimum + net + 2 * percent + 4 * EDXResultsColumns.columnGap, 440, "a fit's four columns with their gaps fit the pane of a window 1100 pt wide")
         XCTAssertEqual(EDXResultsColumns.minimum(for: ["99999999 ± 9999999"], longest: EDXResultsColumns.netMinimum), EDXResultsColumns.netMinimum)
     }
 

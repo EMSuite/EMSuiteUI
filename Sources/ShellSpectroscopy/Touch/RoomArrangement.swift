@@ -9,7 +9,25 @@ import CoreGraphics
 import Foundation
 
 nonisolated enum MapsArrangement {
-    static let sideShare: CGFloat = 0.32, topShare: CGFloat = 0.45
+    static let topShare: CGFloat = 0.45
+    /// The least width of a map beside the mix that still shows its name and its scale bar, and of one with a button in its corner.
+    static let tile: CGFloat = 110, touchTile: CGFloat = 160
+
+    /// The mix's pane beside `count` maps: what the picture needs to fill the block's height, less only where the maps would come out under
+    /// `smallestTile`, and never under a third for the mix. The pictures get the space that a fixed share left empty beside them.
+    static func mixWidth(count: Int, aspect: CGFloat, in size: CGSize, smallestTile: CGFloat, spacing: CGFloat = 8) -> CGFloat {
+        guard count > 0, aspect > 0, size.width > 0 else { return size.width }
+        func tileWidth(beside mix: CGFloat) -> CGFloat {
+            let box = CGSize(width: size.width - mix - 2 * spacing, height: size.height - 2 * spacing)
+            return FittedTileLayout.best(count: count, aspect: aspect, in: box, spacing: spacing).tile.width
+        }
+        let least = (size.width / 3).rounded()
+        var mix = min(((size.height - 2 * spacing) * aspect + 2 * spacing).rounded(), size.width)
+        // The maps cannot be wider than they are beside the smallest mix; a block too small for that keeps what it can.
+        let wanted = min(smallestTile, tileWidth(beside: least))
+        while mix > least, tileWidth(beside: mix) < wanted { mix -= 4 }
+        return max(mix, least)
+    }
 
     /// Whether the mix above the maps shows more picture than the mix beside them, at the shares the two splits start with. A little
     /// more is not enough: the block would turn over at the smallest change of the window.
@@ -20,7 +38,8 @@ nonisolated enum MapsArrangement {
             let tile = FittedTileLayout.best(count: count, aspect: aspect, in: box, spacing: spacing).tile
             return CGFloat(count) * tile.width * tile.height
         }
-        let beside = area(1, size.width * sideShare, size.height) + area(count, size.width * (1 - sideShare), size.height)
+        let mix = mixWidth(count: count, aspect: aspect, in: size, smallestTile: touchTile, spacing: spacing)
+        let beside = area(1, mix, size.height) + area(count, size.width - mix, size.height)
         let above = area(1, size.width, size.height * topShare) + area(count, size.width, size.height * (1 - topShare))
         return above > 1.15 * beside
     }
