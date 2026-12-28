@@ -95,7 +95,7 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
             PadPictures(slots: slots, glassBottom: layout.glassBottom, panes: stage.panes, activeID: active?.id, state: state, identifierPrefix: content.identifiers.picturePrefix,
                         picture: picture)
                 .animation(nil, value: slots)
-            PadGround(topFade: safeTop + 28)
+            PadGround(topFade: safeTop + PadMetrics.topGap)
             // The key goes with the step's main picture, also where that has changed places with the second.
             if layout.key != nil, let main = stage.panes.first, let slot = slots.first(where: { $0.id == main.id }) {
                 PadColourKeyPlace(slot: slot, slots: slots, zoom: main.zoom, layout: layout, key: colourKey)

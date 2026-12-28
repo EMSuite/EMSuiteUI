@@ -134,6 +134,40 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
         XCTAssertTrue(PadPictureLayout.slots([], in: layout(CGSize(width: 834, height: 1210))).isEmpty)
     }
 
+    /// SwiftUI may lay a window out at no size at all, or at any on the way to its own: every place is a finite one, never less than nothing.
+    @MainActor func testNoWindowHoweverSmallGivesAPlaceThatIsNone() {
+        let none = PadPicture(id: "none", name: "", size: .zero), wide = PadPicture(id: "wide", name: "", size: CGSize(width: 1e6, height: 1))
+        // The scene that crashed on the iPad: a map, its pattern and its scan.
+        let disks = [PadPicture(id: "map", name: "", size: CGSize(width: 512, height: 512)), small, overview]
+        let steps = [[image], [none], [field], [spectrum], [map, pattern], [flat, small], [field, small], [mean, overview], [mean, square], disks,
+                     [field, small, overview], [none, small, overview], [wide, none, overview], [spectrum, map], [map, spectrum, overview]]
+        func check(_ rect: CGRect, _ what: @autoclosure () -> String) {
+            let isPlace = [rect.origin.x, rect.origin.y, rect.size.width, rect.size.height].allSatisfy(\.isFinite) && rect.size.width >= 0 && rect.size.height >= 0
+            if !isPlace { XCTFail("\(rect): \(what())") }
+        }
+        let sides = [0, 1, 40, 100, 160, 240, 320, 700, 1000] as [CGFloat]
+        for window in sides.flatMap({ width in sides.map { CGSize(width: width, height: $0) } }) {
+            for (trayOpen, hasKey, settings, line) in [(false, false, false, 60), (true, false, false, 119), (false, true, true, 60), (true, true, false, 400)] as [(Bool, Bool, Bool, CGFloat)] {
+                let layout = layout(window, trayOpen: trayOpen, key: hasKey, settings: settings, line: line)
+                for part in [layout.free, layout.tray, layout.strip, layout.settings, layout.key].compactMap({ $0 }) { check(part, "a part in \(window)") }
+                for step in steps {
+                    for keyed in [step.first?.id, step.last?.id] {
+                        let arrangement = PadPictureLayout.arrange(step, keyed: keyed, buttons: buttons, in: layout)
+                        let what = "\(step.map(\.id)) in \(window), tray \(trayOpen), key \(hasKey), line \(line)"
+                        check(arrangement.zoomButtons, what)
+                        check(arrangement.notice(in: layout), what)
+                        for slot in arrangement.slots {
+                            for shown in [slot, slot.under(glassAt: layout.glassBottom)] {
+                                for rect in [shown.cell, shown.clear, shown.fit, shown.centredPane, shown.visible(zoom: 0.25), shown.visible(zoom: 20)] { check(rect, "\(slot.id): \(what)") }
+                                check(PadPictureLayout.key(above: shown, among: arrangement.slots, zoom: 3, in: layout), "key: \(what)")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // MARK: An inset, a strip, a spectrum
 
     private var small: PadPicture { PadPicture(id: "small", name: "Here", size: CGSize(width: 128, height: 128), place: .inset) }
@@ -192,6 +226,10 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
                     if !isCramped { checkBars(slots, clearOf: zoom, what) }
                     guard hasKey, step[0].kind == .image, let keyed = slots.first(where: { $0.id == step[0].id }) else { continue }
                     checkKey(over: keyed, among: slots, in: layout, what)
+                    let key = PadPictureLayout.key(above: keyed, among: slots, in: layout), width = min(280, key.width)
+                    if !slots.contains(where: { $0.kind == .spectrum }) {
+                        XCTAssertTrue(CGRect(x: key.maxX - width, y: key.minY, width: width, height: 44).isApart(from: zoom), "buttons on the key: \(what)")
+                    }
                 }
             }
         }
@@ -271,13 +309,24 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
         }
     }
 
-    func testUnderAGrownLineTheButtonsKeepOffTheScan() {
-        for step in [[map, small, overview], [mean, small, overview], [mean, overview]] {
-            for line in [79, 119] as [CGFloat] {
-                let layout = layout(CGSize(width: 375, height: 1032), trayOpen: true, line: line)
-                let arrangement = PadPictureLayout.arrange(step, buttons: buttons, in: layout), what = "\(step.map(\.id)), line \(line)"
-                for slot in arrangement.slots.dropFirst() { XCTAssertTrue(slot.fit.isApart(from: arrangement.zoomButtons), "\(slot.id): \(what)") }
-                XCTAssertLessThanOrEqual(arrangement.zoomButtons.maxY, layout.glassBottom + 1e-6, what)
+    /// Under a grown line the buttons keep off the other pictures and the colour key too, wherever there is height for them.
+    func testUnderAGrownLineTheButtonsKeepOffTheOtherPicturesAndTheKey() {
+        for window in windows where window.width >= 375 && window.height > 700 {
+            for (trayOpen, hasKey) in [(false, false), (true, false), (false, true), (true, true)] {
+                for step in [[map, small, overview], [mean, small, overview], [flat, small, overview], [mean, overview], [flat, overview], [map, pattern], [flat, flat.at(.inset)]] {
+                    for line in [60, 79, 119, 160] as [CGFloat] {
+                        let layout = layout(window, trayOpen: trayOpen, key: hasKey, line: line)
+                        guard layout.glassBottom - layout.free.minY >= 260 else { continue }
+                        let arrangement = PadPictureLayout.arrange(step, buttons: buttons, in: layout), place = arrangement.zoomButtons
+                        let what = "\(step.map(\.id)) in \(window), tray \(trayOpen), key \(hasKey), line \(line)"
+                        for slot in arrangement.slots.dropFirst() where slot.fit.width < 218 || slot.fit.height < 130 {
+                            XCTAssertTrue(slot.fit.isApart(from: place), "\(slot.id): \(what)")
+                        }
+                        guard hasKey else { continue }
+                        let key = PadPictureLayout.key(above: arrangement.slots[0], among: arrangement.slots, in: layout)
+                        XCTAssertTrue(CGRect(x: key.maxX - 280, y: key.minY, width: 280, height: 44).isApart(from: place), "key: \(what)")
+                    }
+                }
             }
         }
     }

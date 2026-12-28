@@ -10,6 +10,7 @@
 @testable import ShellPad
 import ShellSnapshotTesting
 import SwiftUI
+import UIKit
 import XCTest
 
 nonisolated final class PadFrameSnapshotTests: XCTestCase {
@@ -40,6 +41,23 @@ nonisolated final class PadFrameSnapshotTests: XCTestCase {
                 $0.animation = nil
                 $0.disablesAnimations = true
             }
+    }
+
+    /// Runs always, without a comparison: every scene is laid out, from no size at all through the sizes a window passes when it is resized.
+    @MainActor func testEverySceneIsLaidOutAtAnySize() {
+        for scene in PadDemo.Scene.allCases {
+            let host = UIHostingController(rootView: view(scene, PadFrameState(), .large))
+            let window = UIWindow(frame: .zero)
+            window.rootViewController = host
+            window.isHidden = false
+            for size in [.zero, CGSize(width: 1, height: 1), CGSize(width: 320, height: 240)] + Self.windows + [.zero] {
+                window.frame = CGRect(origin: .zero, size: size)
+                host.view.frame = window.bounds
+                host.view.setNeedsLayout()
+                host.view.layoutIfNeeded()
+            }
+            window.isHidden = true
+        }
     }
 
     @MainActor func testOnePictureWithItsTableClosed() throws { try check(.measure, named: "measure") }

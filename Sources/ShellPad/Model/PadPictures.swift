@@ -74,7 +74,7 @@ public nonisolated struct PadPictureSlot: Identifiable, Equatable, Sendable {
 
     /// The same place with less room around the picture.
     func clipped(to area: CGRect) -> PadPictureSlot {
-        PadPictureSlot(id: id, kind: kind, cell: cell.intersection(area), clear: clear.intersection(area), fit: fit)
+        PadPictureSlot(id: id, kind: kind, cell: cell.part(in: area), clear: clear.part(in: area), fit: fit)
     }
 
     /// The same place under glass that has risen to `bottom`: the picture stays, and what is drawn on its corners moves up with the glass.
@@ -96,8 +96,7 @@ public nonisolated struct PadPictureSlot: Identifiable, Equatable, Sendable {
         let size = CGSize(width: fit.width * zoom, height: fit.height * zoom)
         let drawn = CGRect(x: fit.midX + offset.width - size.width / 2, y: fit.midY + offset.height - size.height / 2,
                            width: size.width, height: size.height)
-        let seen = drawn.intersection(clear)
-        return seen.isNull ? CGRect(origin: clear.origin, size: .zero) : seen
+        return drawn.part(in: clear)
     }
 }
 
@@ -162,9 +161,9 @@ public nonisolated enum PadPictureLayout {
         let others = second.map { two(main, $0, in: rest, key: key, hasStrip: true) } ?? [slot(main, rest, centred(main.fitted(in: rest.size), in: rest))]
         // Right under the others, so what is left of a tall area is above and below all of them.
         let bottom = others.map(\.fit.maxY).max() ?? rest.maxY, top = size.height > 0 ? bottom + gap : place.minY
-        let upper = CGRect(x: free.minX, y: free.minY, width: free.width, height: bottom - free.minY).union(key?.row ?? .null)
+        let upper = CGRect(x: free.minX, y: free.minY, width: free.width, height: bottom - free.minY)
         let lower = CGRect(x: free.minX, y: top, width: free.width, height: max(0, free.maxY - top))
-        return others.map { $0.clipped(to: upper) } + [slot(strip, lower, place.offsetBy(dx: 0, dy: top - place.minY))]
+        return others.map { $0.clipped(to: key.map { upper.union($0.row) } ?? upper) } + [slot(strip, lower, place.offsetBy(dx: 0, dy: top - place.minY))]
     }
 
     /// The main picture over the whole area and a small one in its top right corner. Beside it where that costs the main one next to nothing;

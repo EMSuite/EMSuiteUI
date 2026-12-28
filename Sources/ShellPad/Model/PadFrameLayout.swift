@@ -236,6 +236,15 @@ nonisolated extension CGRect {
     /// The same size, moved up so far that it ends at `bottom` at the latest, and never above `top`.
     func raised(to bottom: CGFloat, notAbove top: CGFloat) -> CGRect { offsetBy(dx: 0, dy: max(min(0, bottom - maxY), min(0, top - minY))) }
 
+    /// The part of this rectangle in `area`; where the two do not meet, the point of `area` nearest to it, without a size. An `intersection` is
+    /// `null` there, with an infinite origin, which no view survives.
+    func part(in area: CGRect) -> CGRect {
+        let left = min(max(minX, area.minX), area.maxX), right = min(max(maxX, area.minX), area.maxX)
+        let top = min(max(minY, area.minY), area.maxY), bottom = min(max(maxY, area.minY), area.maxY)
+        let meets = right > left && bottom > top
+        return CGRect(x: left, y: top, width: meets ? right - left : 0, height: meets ? bottom - top : 0)
+    }
+
     /// The part above `bottom`.
     func cut(at bottom: CGFloat) -> CGRect { CGRect(x: minX, y: minY, width: width, height: max(0, min(maxY, bottom) - minY)) }
 }

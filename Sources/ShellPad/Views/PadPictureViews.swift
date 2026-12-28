@@ -39,7 +39,7 @@ public struct PadPictureView<Content: View>: View {
 
 extension View {
     /// Puts a scale bar, a name or a note into a corner of the picture on this view. It stays on the part that can be seen, clear of the
-    /// glass, and takes no touches.
+    /// glass, and takes no touches. Where that part is too small for it, it is not shown: give a small picture a short bar.
     public func padPictureCorner(_ context: PadPictureContext, _ alignment: Alignment = .bottomLeading,
                                  @ViewBuilder content: @escaping () -> some View) -> some View {
         overlay(alignment: .topLeading) { PadPictureCorner(context: context, alignment: alignment, content: content) }
@@ -53,13 +53,27 @@ private struct PadPictureCorner<Content: View>: View {
     let content: () -> Content
 
     var body: some View {
-        content()
-            .fixedSize()
-            // At the largest sizes a scale bar would hide a small picture.
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .padding(PadMetrics.cornerInset)
-            .placed(in: context.visible, alignment: alignment)
-            .allowsHitTesting(false)
+        // Whole on its own picture or not at all: a bar that sticks out onto the next one would measure that.
+        ViewThatFits {
+            content()
+                .fixedSize()
+                // At the largest sizes a scale bar would hide a small picture.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .padding(edges, PadMetrics.cornerInset)
+            Color.clear.accessibilityHidden(true)
+        }
+        .placed(in: context.visible, alignment: alignment)
+        .allowsHitTesting(false)
+    }
+
+    /// The sides of the corner it stands in.
+    private var edges: Edge.Set {
+        var edges: Edge.Set = []
+        if alignment.horizontal == .leading { edges.insert(.leading) }
+        if alignment.horizontal == .trailing { edges.insert(.trailing) }
+        if alignment.vertical == .top { edges.insert(.top) }
+        if alignment.vertical == .bottom { edges.insert(.bottom) }
+        return edges
     }
 }
 
