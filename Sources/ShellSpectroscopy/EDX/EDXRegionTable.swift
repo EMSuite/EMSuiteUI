@@ -76,12 +76,14 @@ struct EDXRegionTable: View {
         ViewThatFits(in: .horizontal) {
             grid(spacing: 14)
             grid(spacing: 8)
+            // An iPad held upright: smaller numbers show the last element, which a finger would otherwise have to find.
+            if isRoomy { grid(spacing: 8, font: .footnote, headerFont: .caption2) }
             ScrollView(.horizontal) { grid(spacing: 8) }.scrollIndicatorsFlash(onAppear: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func grid(spacing: CGFloat) -> some View {
+    private func grid(spacing: CGFloat, font: Font = .callout, headerFont: Font = .caption) -> some View {
         let elements = rows.first?.elements ?? []
         let hasComposition = rows.contains { $0.atomicPercent != nil }
         return Grid(alignment: .trailing, horizontalSpacing: spacing, verticalSpacing: isRoomy ? 6 : 4) {
@@ -92,7 +94,7 @@ struct EDXRegionTable: View {
                 if hasComposition { ForEach(elements, id: \.self) { Text("\($0) at%") } }
                 ForEach(elements, id: \.self) { Text("\($0) net") }
             }
-            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            .font(headerFont.weight(.semibold)).foregroundStyle(.secondary)
             Divider().gridCellUnsizedAxes(.horizontal)
             ForEach(rows, id: \.pin.id) { row in
                 GridRow {
@@ -130,7 +132,7 @@ struct EDXRegionTable: View {
                             .accessibilityIdentifier("edx.regionTable.\(row.pin.name).\(symbol).net")
                     }
                 }
-                .font(.callout)
+                .font(font)
             }
         }
         .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, isRoomy ? 8 : 5)
