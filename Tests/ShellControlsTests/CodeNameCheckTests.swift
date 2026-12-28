@@ -16,7 +16,8 @@ nonisolated final class CodeNameCheckTests: XCTestCase {
                              ("imported_file", "From the file"), ("measured_in_app", "Measured here"), ("acom_Phi", "ACOM Phi"), ("Threshold", "Threshold"),
                              ("connectivity", "Connectivity"), ("nm", "nm"), ("detector_px", "Detector pixels"), ("q_inv_nm", "q (nm⁻¹)"),
                              ("scan_step_nm_per_px", "Scan step (nm/px)"), ("estimated_tolerance_counts_per_eV", "Estimated tolerance (counts/eV)"),
-                             ("counts_per_frame", "Counts per frame"), ("composition_counts", "Composition counts"), ("rms", "RMS")] {
+                             ("counts_per_frame", "Counts per frame"), ("q_per_angstrom", "q per angstrom"), ("counts_per_eV", "Counts per eV"),
+                             ("delta_q_per_px", "Delta q per px"), ("composition_counts", "Composition counts"), ("rms", "RMS")] {
             XCTAssertEqual(CodeNames.words(key), title, key)
             XCTAssertEqual(found(title), [], "a title passes the check itself")
         }

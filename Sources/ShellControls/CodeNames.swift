@@ -80,8 +80,9 @@ public nonisolated enum CodeNames {
             return label
         }
         guard var unit = take() else { return (key, "") }
-        if parts.last?.lowercased() == "per", parts.count > 2 {
-            guard let above = units[parts[parts.count - 2].lowercased()] else { return (key, "") }
+        if parts.last?.lowercased() == "per" {
+            // "q_per_angstrom": what stands above is no unit, or the whole key is one.
+            guard parts.count > 2, let above = units[parts[parts.count - 2].lowercased()] else { return (key, "") }
             parts.removeLast(2)
             unit = above + "/" + unit
         }
@@ -90,19 +91,16 @@ public nonisolated enum CodeNames {
 
     /// "log_intensity" as "log intensity", "phaseMap" as "phase map", "fit_rms" as "fit RMS".
     static func spaced(_ code: String) -> String {
-        var out = ""
-        var previous: Character = " "
-        for letter in code {
-            if letter == "_" {
-                out.append(" ")
-            } else if letter.isUppercase, previous.isLowercase {
-                out.append(" " + letter.lowercased())
-            } else {
-                out.append(letter)
+        code.split(separator: "_").map { part in
+            // "eV" is no camel case.
+            if units[part.lowercased()] != nil { return String(part) }
+            var out = "", previous: Character = " "
+            for letter in part {
+                out += letter.isUppercase && previous.isLowercase ? " " + letter.lowercased() : String(letter)
+                previous = letter
             }
-            previous = letter
-        }
-        return out.split(separator: " ").map { shortForms[$0.lowercased()] ?? String($0) }.joined(separator: " ")
+            return out.split(separator: " ").map { shortForms[$0.lowercased()] ?? String($0) }.joined(separator: " ")
+        }.joined(separator: " ")
     }
 
     /// Whether one word is a name from the code: "detector_px", "acom_Phi", "fitFailed". Not a symbol with an index (L_D, q_max, P6_3mc),
