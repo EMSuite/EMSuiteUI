@@ -25,7 +25,7 @@ let modelSettings: [SwiftSetting] = [
 
 let package = Package(
     name: "MacEMUI",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS(.v26), .iOS(.v26)],   // iPadOS: declared first, the targets follow one by one (#293)
     products: [
         .library(name: "ShellMetal", targets: ["ShellMetal"]),
         .library(name: "ShellControls", targets: ["ShellControls"]),
@@ -45,14 +45,16 @@ let package = Package(
         .library(name: "ShellQuickLook", targets: ["ShellQuickLook"]),
     ],
     dependencies: [
-        // ScaleBarMath (PaneFooter/ScaleBar). The apps pin exact tags.
-        .package(url: "https://github.com/EMSuite/ImagoKit", from: "0.7.0"),
+        // On the branch `integration` every kit comes from its own branch of that name. A release takes them
+        // by version again: ImagoKit from 0.7.0, SpectroKit from 0.18.1, FormatoKit from 0.11.0, DiffractoKit from 0.26.0, or newer where needed.
+        // ScaleBarMath (PaneFooter/ScaleBar).
+        .package(url: "https://github.com/EMSuite/ImagoKit", branch: "integration"),
         // The shared EDS room (ShellEDXModel, ShellSpectroscopy/EDX): SpectroKit holds its numerics, FormatoKit the MSA writer and the
-        // provenance. The two move together (one HDF5 lock); the apps pin exact tags.
-        .package(url: "https://github.com/EMSuite/SpectroKit", from: "0.18.1"),
-        .package(url: "https://github.com/EMSuite/FormatoKit", from: "0.11.0"),
-        // The phase library's structures (CrystalStructure.Snapshot). The apps pin exact tags.
-        .package(url: "https://github.com/EMSuite/DiffractoKit", from: "0.26.0"),
+        // provenance. The two move together (one HDF5 lock).
+        .package(url: "https://github.com/EMSuite/SpectroKit", branch: "integration"),
+        .package(url: "https://github.com/EMSuite/FormatoKit", branch: "integration"),
+        // The phase library's structures (CrystalStructure.Snapshot).
+        .package(url: "https://github.com/EMSuite/DiffractoKit", branch: "integration"),
     ],
     targets: [
         .target(name: "ShellMetal",
