@@ -40,6 +40,8 @@ public nonisolated enum PadMetrics {
     static let leastTrayBody: CGFloat = 120
     /// The colour key's strip above a map.
     public static let keyHeight: CGFloat = 44
+    /// What a key may be wide: a bar with a number at each end.
+    static let keyWidth: CGFloat = 280
     /// The zoom buttons' and the scale bar's distance from the corners of the free area.
     static let cornerInset: CGFloat = 10
     /// Minus, Fit and plus, and what Swap adds to them.
@@ -47,7 +49,9 @@ public nonisolated enum PadMetrics {
     static let swapWidth: CGFloat = 52
     /// The least height of a picture that has the zoom buttons in its corner.
     static let zoomPictureLeastHeight: CGFloat = 130
-    /// What a scale bar on its plate takes of a picture's bottom left corner, the margin included. The zoom buttons stay off it.
+    /// The least height of the free area where small pictures leave the zoom buttons a row of their own.
+    static let zoomRowLeastArea: CGFloat = 180
+    /// What a scale bar on its plate takes of a picture's bottom left corner, the margin included. The zoom buttons keep off it.
     static let scaleBar = CGSize(width: 112, height: 54)
     /// What the open tray must leave of a small window for the picture.
     static let leastPictureHeight: CGFloat = 120
@@ -121,7 +125,7 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
     /// The settings panel; nil while it is closed, makes room for the tray, or the settings are in the tray.
     public let settings: CGRect?
     /// The part of the window no glass covers: the fitted picture stands in it.
-    public let free: CGRect
+    public private(set) var free: CGRect
     /// The strip above `free` for the colour key; nil without one.
     public let key: CGRect?
 
@@ -190,6 +194,13 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
             let height = PadMetrics.toolRowHeight + 2 * PadMetrics.stripPadding
             self.strip = CGRect(x: left, y: restingTop - PadMetrics.gap - height, width: max(0, right - left), height: height)
         }
+    }
+
+    /// The same window with the pictures' area ending at `bottom`.
+    func withFree(to bottom: CGFloat) -> PadFrameLayout {
+        var layout = self
+        layout.free.size.height = max(0, bottom - free.minY)
+        return layout
     }
 
     /// Whether the settings panel is on screen: it needs a wide window, and in a low one it makes room for the open tray.

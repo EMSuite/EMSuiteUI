@@ -103,6 +103,8 @@ private struct PadSentenceText: View {
         }
         .monospacedDigit()
         .multilineTextAlignment(.leading)
+        // Three lines stay clear of the tray's handle.
+        .padding(.vertical, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

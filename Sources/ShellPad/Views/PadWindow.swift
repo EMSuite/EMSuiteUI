@@ -73,7 +73,10 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
 
     private func parts(layout: PadFrameLayout, situation: PadSituation, safeTop: CGFloat) -> some View {
         let stage = content.stage, pictures = stage.panes.map(\.picture)
-        let slots = PadPictureLayout.slots(state.ordered(pictures), keyed: pictures.first?.id, in: layout)
+        let isSwappable = PadFrameState.swappable(pictures) != nil
+        let buttons = CGSize(width: PadMetrics.zoomWidth + (isSwappable ? PadMetrics.swapWidth : 0), height: PadMetrics.target)
+        let arrangement = PadPictureLayout.arrange(state.ordered(pictures), keyed: pictures.first?.id, buttons: buttons, in: layout)
+        let slots = arrangement.slots
         let active = state.activePicture(of: pictures).flatMap { picture in stage.panes.first { $0.id == picture.id } }
         return ZStack(alignment: .topLeading) {
             // A press animates what it changes, inside `withAnimation` where it is taken, so nothing moves when a window opens, turns or is
@@ -93,7 +96,7 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
                              identifierPrefix: content.identifiers.toolPrefix)
                     .offset(x: strip.minX, y: strip.minY)
             }
-            PadZoomRow(active: active, slots: slots, layout: layout, isSwappable: PadFrameState.swappable(pictures) != nil,
+            PadZoomRow(active: active, slots: slots, place: arrangement.zoomButtons, isSwappable: isSwappable,
                        identifiers: content.identifiers) { state.swap(pictures) }
             if let panel = layout.settings {
                 PadSettingsPanel(settings: settings, identifier: content.identifiers.settingsPanel)
@@ -159,14 +162,12 @@ private final class PadFittedSizes {
 private struct PadZoomRow: View {
     let active: PadPane?
     let slots: [PadPictureSlot]
-    let layout: PadFrameLayout
+    let place: CGRect
     let isSwappable: Bool
     let identifiers: PadIdentifiers
     let swap: () -> Void
 
     var body: some View {
-        let size = CGSize(width: PadMetrics.zoomWidth + (isSwappable ? PadMetrics.swapWidth : 0), height: PadMetrics.target)
-        let place = PadPictureLayout.zoomButtons(size, over: slots, in: layout)
         HStack(spacing: 8) {
             if isSwappable { PadSwapButton(identifier: identifiers.swap, action: swap) }
             if let active, let slot = slots.first(where: { $0.id == active.id }) {

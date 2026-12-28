@@ -204,6 +204,11 @@ nonisolated final class PadFrameStateTests: XCTestCase {
         XCTAssertTrue(PadTopRow.showsRedo(window: 700, canRedo: false, stepsAreMenu: true))
         XCTAssertFalse(PadTopRow.showsRedo(window: 699, canRedo: false, stepsAreMenu: true))
         XCTAssertTrue(PadTopRow.showsRedo(window: 699, canRedo: true, stepsAreMenu: true))
+        // The step's name has what the buttons leave: three of them under 440 pt, five above.
+        XCTAssertEqual(PadTopRow.menuWidth(window: 375), 150)
+        XCTAssertEqual(PadTopRow.menuWidth(window: 439), 0.4 * 439)
+        XCTAssertEqual(PadTopRow.menuWidth(window: 440), 120)
+        XCTAssertEqual(PadTopRow.menuWidth(window: 699), 0.4 * 699)
         // Under 440 pt it is in the steps' menu, with the library, and only a window without that menu keeps both in the row.
         XCTAssertFalse(PadTopRow.menuHasCommands(window: 440, stepsAreMenu: true))
         XCTAssertTrue(PadTopRow.menuHasCommands(window: 439, stepsAreMenu: true))

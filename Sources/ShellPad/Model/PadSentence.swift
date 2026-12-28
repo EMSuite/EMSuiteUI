@@ -116,9 +116,10 @@ public nonisolated enum PadTopRow {
         return windowControls + 5 * buttonWidth + min(name, nameWidth) + steps + gaps <= window
     }
 
-    /// The most the steps' menu takes of a narrow row, so that all five buttons beside it stay.
+    /// The most the steps' menu takes of a narrow row, so that every button beside it stays: five, or three where the menu has the others.
     public static func menuWidth(window: CGFloat, windowControls: CGFloat = 0) -> CGFloat {
-        min(0.4 * window, max(100, window - windowControls - 5 * buttonWidth - gaps))
+        let buttons: CGFloat = menuHasCommands(window: window, stepsAreMenu: true) ? 3 : 5
+        return min(0.4 * window, max(100, window - windowControls - buttons * buttonWidth - gaps))
     }
 
     /// Under this width the steps' menu has Library and Redo at its end, and the row only the menu, Undo, Export and Settings.

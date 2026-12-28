@@ -72,6 +72,11 @@ public nonisolated struct PadPictureSlot: Identifiable, Equatable, Sendable {
     /// The picture at 1x, whole and undistorted.
     public let fit: CGRect
 
+    /// The same place with less room around the picture.
+    func clipped(to area: CGRect) -> PadPictureSlot {
+        PadPictureSlot(id: id, kind: kind, cell: cell.intersection(area), clear: clear.intersection(area), fit: fit)
+    }
+
     /// The smallest rectangle with the fitted picture at its centre that covers the cell, for a view that zooms about its own centre
     /// (`ImageViewport(pane:)`): the picture stands off the cell's centre because the glass is not the same on every side.
     public var centredPane: CGRect {
@@ -150,7 +155,11 @@ public nonisolated enum PadPictureLayout {
         let place = CGRect(x: free.midX - size.width / 2, y: free.maxY - size.height, width: size.width, height: size.height)
         let rest = CGRect(x: free.minX, y: free.minY, width: free.width, height: max(0, free.height - size.height - (size.height > 0 ? gap : 0)))
         let others = second.map { two(main, $0, in: rest, key: key, hasStrip: true) } ?? [slot(main, rest, centred(main.fitted(in: rest.size), in: rest))]
-        return others + [slot(strip, place, place)]
+        // Right under the others, so what is left of a tall area is above and below all of them.
+        let bottom = others.map(\.fit.maxY).max() ?? rest.maxY, top = size.height > 0 ? bottom + gap : place.minY
+        let upper = CGRect(x: free.minX, y: free.minY, width: free.width, height: bottom - free.minY).union(key?.row ?? .null)
+        let lower = CGRect(x: free.minX, y: top, width: free.width, height: max(0, free.maxY - top))
+        return others.map { $0.clipped(to: upper) } + [slot(strip, lower, place.offsetBy(dx: 0, dy: top - place.minY))]
     }
 
     /// The main picture over the whole area and a small one in its top right corner. Beside it where that costs the main one next to nothing;
@@ -232,36 +241,59 @@ public nonisolated enum PadPictureLayout {
         return CGRect(x: layout.free.minX, y: seen.minY - PadMetrics.keyHeight, width: max(0, seen.maxX - layout.free.minX), height: PadMetrics.keyHeight)
     }
 
-    /// Where the zoom buttons stand, `buttons` large. With one picture in the free area's bottom right corner; with several in the main
-    /// picture's. Where that is too small for them beside its scale bar, in the first corner that has room: the free area's bottom right one,
-    /// then the top right ones of the main picture, of the others and of the free area. On a spectrum always at its top. `slots` starts with the main picture. The
-    /// place does not follow the zoom: the buttons stay under the finger that presses them.
-    public static func zoomButtons(_ buttons: CGSize, over slots: [PadPictureSlot], in layout: PadFrameLayout) -> CGRect {
-        func place(in area: CGRect, atTop: Bool = false) -> CGRect {
-            let edge = PadMetrics.cornerInset, x = area.maxX - edge - buttons.width
-            return CGRect(x: max(layout.free.minX, x), y: atTop ? area.minY + edge : area.maxY - edge - buttons.height,
-                          width: buttons.width, height: buttons.height)
-        }
-        let corner = place(in: layout.free, atTop: slots.first?.kind == .spectrum)
-        guard slots.count > 1, let main = slots.first else { return corner }
-        if main.kind == .spectrum { return place(in: main.fit, atTop: true) }
+    /// The places of a step's pictures and of the zoom buttons over them.
+    public struct Arrangement: Equatable, Sendable {
+        /// As `slots(_:keyed:in:)` gives them.
+        public let slots: [PadPictureSlot]
+        /// Where the zoom buttons stand. It does not follow the zoom: the buttons stay under the finger that presses them.
+        public let zoomButtons: CGRect
+    }
 
+    /// The pictures with room for the zoom buttons, which are `buttons` large. With one picture they stand in the free area's bottom right
+    /// corner, with several in the main picture's, on a spectrum at its top. Where they would cover a scale bar, a small picture or the
+    /// colour key there and in the free area's corner, the pictures leave them a row of their own.
+    public static func arrange(_ pictures: [PadPicture], keyed: PadPicture.ID? = nil, buttons: CGSize, in layout: PadFrameLayout) -> Arrangement {
+        let slots = slots(pictures, keyed: keyed, in: layout), free = layout.free, edge = PadMetrics.cornerInset
+        func place(in area: CGRect, atTop: Bool = false) -> CGRect {
+            CGRect(x: max(free.minX, area.maxX - edge - buttons.width),
+                   y: atTop ? min(area.minY + edge, free.maxY - buttons.height) : max(free.minY, area.maxY - edge - buttons.height),
+                   width: buttons.width, height: buttons.height)
+        }
+        let corner = place(in: free)
+        guard slots.count > 1, let main = slots.first else {
+            return Arrangement(slots: slots, zoomButtons: slots.first?.kind == .spectrum ? place(in: free, atTop: true) : corner)
+        }
+        if main.kind == .spectrum { return Arrangement(slots: slots, zoomButtons: place(in: main.fit, atTop: true)) }
+
+        // Never covered: numbers, which are the scale bars and the key's.
         let bars = slots.filter { $0.kind == .image }.map { slot in
             CGRect(x: slot.fit.minX, y: slot.fit.maxY - PadMetrics.scaleBar.height, width: PadMetrics.scaleBar.width, height: PadMetrics.scaleBar.height)
         }
-        func isClear(_ place: CGRect) -> Bool { !bars.contains { $0.intersects(place) } }
-        func hasRoom(_ slot: PadPictureSlot, atTop: Bool) -> Bool {
-            let place = place(in: slot.fit, atTop: atTop)
-            return slot.fit.width >= buttons.width + 2 * PadMetrics.cornerInset && slot.fit.height >= PadMetrics.zoomPictureLeastHeight
-                && isClear(place) && !slots.contains { $0.id != slot.id && $0.fit.intersects(place) }
+        let keys = slots.filter { layout.key != nil && $0.id == keyed ?? main.id }.map { slot in
+            let row = key(above: slot, in: layout)
+            return CGRect(x: row.maxX - PadMetrics.keyWidth, y: row.minY, width: PadMetrics.keyWidth, height: row.height)
         }
-        if hasRoom(main, atTop: false) { return place(in: main.fit) }
+        func isRoomy(_ slot: PadPictureSlot) -> Bool {
+            slot.fit.width >= buttons.width + 2 * edge && slot.fit.height >= PadMetrics.zoomPictureLeastHeight
+        }
+        func isClear(_ place: CGRect, of pictures: [PadPictureSlot]) -> Bool {
+            !(bars + keys + pictures.map(\.fit)).contains { $0.intersects(place) }
+        }
+        let onMain = place(in: main.fit)
+        if isRoomy(main), isClear(onMain, of: Array(slots.dropFirst())) { return Arrangement(slots: slots, zoomButtons: onMain) }
         // Never on a spectrum's axis, also where the picture above it is too small.
-        if let spectrum = slots.first(where: { $0.kind == .spectrum }) { return place(in: spectrum.fit, atTop: true) }
-        if isClear(corner) { return corner }
-        if let roomy = slots.first(where: { hasRoom($0, atTop: true) }) { return place(in: roomy.fit, atTop: true) }
-        let top = place(in: layout.free, atTop: true)
-        return isClear(top) ? top : corner
+        if let spectrum = slots.first(where: { $0.kind == .spectrum }) { return Arrangement(slots: slots, zoomButtons: place(in: spectrum.fit, atTop: true)) }
+        if isClear(corner, of: slots.filter { !isRoomy($0) }) { return Arrangement(slots: slots, zoomButtons: corner) }
+        if free.height >= PadMetrics.zoomRowLeastArea {
+            let row = CGRect(x: corner.minX, y: free.maxY - buttons.height, width: buttons.width, height: buttons.height)
+            return Arrangement(slots: Self.slots(pictures, keyed: keyed, in: layout.withFree(to: row.minY - edge)), zoomButtons: row)
+        }
+        // The open tray of a low window leaves no height for a row: the corner that covers least of the numbers.
+        func covered(_ place: CGRect) -> CGFloat {
+            (bars + keys).map { $0.intersection(place) }.reduce(0) { $1.isNull ? $0 : $0 + $1.width * $1.height }
+        }
+        let corners = [place(in: free, atTop: true), corner, onMain, place(in: main.fit, atTop: true)]
+        return Arrangement(slots: slots, zoomButtons: corners.min { covered($0) < covered($1) } ?? corner)
     }
 
     /// The pan of a zoomed picture whose fitted size has changed from `old` to `new` (the tray opened, the window turned), so the same part

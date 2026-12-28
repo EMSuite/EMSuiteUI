@@ -156,12 +156,20 @@ private struct PadDemoTable: View {
     var body: some View {
         VStack(spacing: 0) {
             ForEach(1 ..< 5, id: \.self) { row in
-                HStack {
-                    Text("Distance \(row)")
-                    Spacer()
-                    Text("\(row * 6).3 nm").monospacedDigit()
+                // A value is never cut: where the two do not fit side by side, it stands under its name.
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        Text("Distance \(row)").fixedSize()
+                        Spacer()
+                        Text("\(row * 6).3 nm").fixedSize()
+                    }
+                    VStack(alignment: .leading) {
+                        Text("Distance \(row)")
+                        Text("\(row * 6).3 nm")
+                    }
                 }
-                .frame(minHeight: 44)
+                .monospacedDigit()
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 Divider()
             }
         }
