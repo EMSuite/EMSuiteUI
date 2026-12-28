@@ -113,15 +113,16 @@ nonisolated final class InspectorSwitchRowTests: XCTestCase {
     }
 }
 
-/// The inspector's density (EMSuiteUI#295): `.roomy` rows are at least 44 pt high, measured on the hosted rows; the default is
-/// `.regular`, whose rows keep the height of their content. Red under: a row that does not read the density, or a default of `.roomy`.
+/// The inspector's density (EMSuiteUI#295): `.roomy` rows are at least 44 pt high, measured on the hosted rows; the default on
+/// the Mac is `.regular`, whose rows keep the height of their content, and on iPad `.roomy` (EMSuiteUI#293). Red under: a row that does
+/// not read the density, or the other default.
 nonisolated final class InspectorDensityTests: XCTestCase {
     @MainActor private func height(_ row: some View, _ density: InspectorDensity?) -> CGFloat {
         let sized = row.frame(width: 320)
         if let density {
-            return NSHostingView(rootView: sized.environment(\.inspectorDensity, density)).fittingSize.height
+            return ownSize(sized.environment(\.inspectorDensity, density)).height
         }
-        return NSHostingView(rootView: sized).fittingSize.height
+        return ownSize(sized).height
     }
 
     @MainActor private func rows() -> [(String, AnyView)] {
@@ -140,6 +141,7 @@ nonisolated final class InspectorDensityTests: XCTestCase {
         }
     }
 
+    #if os(macOS)
     @MainActor func testTheDefaultIsRegularAndLeavesARowAtItsOwnHeight() {
         XCTAssertEqual(EnvironmentValues().inspectorDensity, .regular)
         for (name, row) in rows() {
@@ -149,6 +151,15 @@ nonisolated final class InspectorDensityTests: XCTestCase {
             if name != "slider" { XCTAssertLessThan(plain, 44, name) }
         }
     }
+    #else
+    @MainActor func testTheDefaultIsRoomy() {
+        XCTAssertEqual(EnvironmentValues().inspectorDensity, .roomy)
+        XCTAssertTrue(EnvironmentValues().roomyControls)
+        for (name, row) in rows() {
+            XCTAssertEqual(height(row, nil), height(row, .roomy), name)
+        }
+    }
+    #endif
 
     @MainActor func testARoomySectionsTitleRowIsATarget() {
         let section = InspectorSection("Display", expanded: .constant(false)) { InspectorValueRow("A", "1") }
@@ -167,7 +178,6 @@ nonisolated final class InspectorDensityTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(height(picker, .roomy), 44)
         XCTAssertLessThan(height(picker, .regular), 36)
         var environment = EnvironmentValues()
-        XCTAssertFalse(environment.roomyControls)
         environment.inspectorDensity = .roomy
         XCTAssertTrue(environment.roomyControls)
         environment.inspectorDensity = .regular
@@ -179,7 +189,7 @@ nonisolated final class InspectorDensityTests: XCTestCase {
     /// Red under: a mark in `.regular`, a mark without a text, or a row that does not hand its text to its label.
     @MainActor func testOnlyARoomyRowWithAHelpTextHasTheMark() {
         func width(_ row: some View, _ density: InspectorDensity) -> CGFloat {
-            NSHostingView(rootView: row.environment(\.inspectorDensity, density).fixedSize()).fittingSize.width
+            ownSize(row.environment(\.inspectorDensity, density).fixedSize()).width
         }
         let rows: [(String, (String?) -> AnyView)] = [
             ("row", { AnyView(InspectorRow("Mode", help: $0) { Text("Fast") }) }),
@@ -231,13 +241,13 @@ nonisolated final class InspectorDensityTests: XCTestCase {
         }
         for density in InspectorDensity.allCases {
             let help = Help(), seen = Seen()
-            let host = NSHostingView(rootView: Host(help: help, seen: seen).environment(\.inspectorDensity, density))
-            host.layoutSubtreeIfNeeded()
+            let host = LiveHost(Host(help: help, seen: seen).environment(\.inspectorDensity, density))
+            host.layOut()
             let texts = ["Short: what it means.", String(repeating: "A long first phrase with no end ", count: 5), "", "Again."]
             for text in texts {
                 help.text = text
                 RunLoop.main.run(until: .now + 0.05)
-                host.layoutSubtreeIfNeeded()
+                host.layOut()
             }
             XCTAssertTrue(Set(seen.texts).isSuperset(of: texts), "every text reached the hosted row, \(density)")
             XCTAssertEqual(seen.ids.count, 1, "\(density)")

@@ -146,7 +146,7 @@ public struct HistogramChart: View {
                         if let reset { reset() } else { rangeLo.wrappedValue = 0; rangeHi.wrappedValue = 1 }
                     }
                     .font(isRoomy ? .callout : .caption2)
-                    .buttonStyle(.link)
+                    .linkButtonStyle()
                     .help("Show the full range of values again")
                 }
             }

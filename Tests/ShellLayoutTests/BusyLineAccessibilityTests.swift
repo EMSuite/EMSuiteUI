@@ -1,3 +1,5 @@
+// Mac only: it finds the text through AppKit's accessibility tree.
+#if os(macOS)
 // The ticking readouts as an accessibility client reads them: hosted in a window, ticked by their own TimelineView, read
 // after two ticks (MacEMUI#39: the label kept the first second, "0 s", while the screen drew 13 s).
 
@@ -79,3 +81,4 @@ nonisolated final class BusyLineAccessibilityTests: XCTestCase {
         XCTAssertEqual(label, "2 s", "the readout kept an earlier tick")
     }
 }
+#endif

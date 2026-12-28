@@ -3,13 +3,18 @@
 //  Role: the inspector's one segmented control, always the full inspector width (control placement standard). AppKit because SwiftUI's
 //        segmented `Picker` on macOS keeps its intrinsic width whatever frame it is given; `NSSegmentedControl` with
 //        `.fillEqually` fills the width it is offered. Titles or SF symbols per segment, a tooltip and an accessibility label each.
+//        On iPad it is `UISegmentedControl`, which shares any width equally too, dims a segment that is off and shows none selected.
 //
 
-import AppKit
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
-/// A segmented control over `NSSegmentedControl`: `selection` is the segment's index, -1 for none.
-public struct SegmentedControl: NSViewRepresentable, Equatable {
+/// The app framework's segmented control, `NSSegmentedControl` or `UISegmentedControl`: `selection` is the segment's index, -1 for none.
+public struct SegmentedControl: Equatable {
     /// One segment. A segment with a `disabledReason` is drawn dimmed, cannot be picked, and has its reason as its tooltip (after its
     /// `help`, when it has one); the control's accessibility help names the segments that are off and why.
     public nonisolated enum Segment: Equatable, Sendable {
@@ -47,7 +52,10 @@ public struct SegmentedControl: NSViewRepresentable, Equatable {
     public static func == (a: SegmentedControl, b: SegmentedControl) -> Bool {
         a.label == b.label && a.segments == b.segments && a.selection.wrappedValue == b.selection.wrappedValue
     }
+}
 
+#if os(macOS)
+extension SegmentedControl: NSViewRepresentable {
     public func makeCoordinator() -> Coordinator { Coordinator(selection: selection) }
 
     public func makeNSView(context: Context) -> NSSegmentedControl {
@@ -127,6 +135,71 @@ public struct SegmentedControl: NSViewRepresentable, Equatable {
         }
     }
 }
+#else
+extension SegmentedControl: UIViewRepresentable {
+    public func makeCoordinator() -> Coordinator { Coordinator(selection: selection) }
+
+    public func makeUIView(context: Context) -> UISegmentedControl {
+        let control = UISegmentedControl()
+        control.apportionsSegmentWidthsByContent = false
+        control.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
+        control.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        return control
+    }
+
+    public func updateUIView(_ control: UISegmentedControl, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.selection = selection
+        if coordinator.segments != segments {
+            coordinator.segments = segments
+            control.removeAllSegments()
+            for (i, segment) in segments.enumerated() {
+                switch segment {
+                case .title(let title, _, _):
+                    control.insertSegment(withTitle: title, at: i, animated: false)
+                case .symbol(let name, let label, _, _):
+                    let image = UIImage(systemName: name)
+                    image?.accessibilityLabel = label
+                    control.insertSegment(with: image, at: i, animated: false)
+                }
+                control.setEnabled(segment.isEnabled, forSegmentAt: i)
+            }
+            // The Mac's tooltips say why a segment is off; here the control's hint does.
+            control.accessibilityHint = SegmentedMapping.offHelp(segments)
+        }
+        control.accessibilityLabel = label
+        let enabled = context.environment.isEnabled
+        if control.isEnabled != enabled { control.isEnabled = enabled }
+        // -1 is UISegmentedControl.noSegment: a selection not among the items shows none.
+        let selected = segments.indices.contains(selection.wrappedValue) ? selection.wrappedValue : UISegmentedControl.noSegment
+        if control.selectedSegmentIndex != selected { control.selectedSegmentIndex = selected }
+    }
+
+    public func sizeThatFits(_ proposal: ProposedViewSize, uiView: UISegmentedControl, context: Context) -> CGSize? {
+        let own = uiView.intrinsicContentSize
+        return CGSize(width: proposal.width ?? own.width, height: max(own.height, Self.minimumHeight(context.environment.controlSize)))
+    }
+
+    /// The largest size is a full touch target (44 points); the others keep the system's own height.
+    nonisolated static func minimumHeight(_ size: ControlSize) -> CGFloat { size == .extraLarge ? 44 : 0 }
+
+    public final class Coordinator: NSObject {
+        var selection: Binding<Int>
+        var segments: [Segment] = []
+
+        init(selection: Binding<Int>) { self.selection = selection }
+
+        @objc func changed(_ sender: UISegmentedControl) {
+            let current = selection.wrappedValue
+            let next = SegmentedMapping.pick(sender.selectedSegmentIndex, among: segments, current: current)
+            if next != current { selection.wrappedValue = next }
+            // Show what the binding now holds: a setter that refused the value leaves the control where it was.
+            let shown = selection.wrappedValue
+            if sender.selectedSegmentIndex != shown { sender.selectedSegmentIndex = shown }
+        }
+    }
+}
+#endif
 
 /// A segmented control over any hashable value. A selection that is not among the items shows no segment selected.
 public struct SegmentedPicker<T: Hashable>: View {

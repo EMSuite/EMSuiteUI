@@ -154,7 +154,7 @@ public struct CentrePanel<Content: View, Controls: View, Readout: View>: View {
                 .allowsHitTesting(false)
                 .layoutPriority(-1)
             controls
-                .controlSize(.small)
+                .controlSize(LayoutPolicy.stripControlSize)
         }
         .frame(height: LayoutPolicy.paneHeaderHeight)
     }

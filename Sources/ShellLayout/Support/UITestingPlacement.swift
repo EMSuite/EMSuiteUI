@@ -6,6 +6,7 @@
 //        screen; named here, test launches only. Both apps install it at launch.
 //
 
+#if os(macOS)
 import AppKit
 
 public enum UITestingPlacement {
@@ -27,3 +28,4 @@ public enum UITestingPlacement {
         }
     }
 }
+#endif
