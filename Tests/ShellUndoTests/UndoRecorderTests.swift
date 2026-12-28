@@ -1,6 +1,6 @@
 //
 //  UndoRecorderTests.swift
-//  A drag is one step (plan 2.25), on a real `UndoManager`. A call outside `act` is one that must register nothing: without a group the
+//  A drag is one step (plan 2.25), on a real `UndoManager`. A call outside `act` or `event` is one that must register nothing: without a group the
 //  manager would stop the test.
 //
 
@@ -165,18 +165,18 @@ nonisolated final class UndoRecorderTests: XCTestCase {
         XCTAssertNil(picture.box, "nor does a cancel bring the other file's box here")
     }
 
-    // MARK: Arrow keys
+    // MARK: Arrow keys, with the groups the run loop makes: a press that joins is one with no group of its own
 
     @MainActor func testAHeldArrowKeyIsOneStepAndAPauseBeginsTheNext() {
-        let picture = Picture(), undo = makeManager(), recorder = boxRecorder(picture)
+        let picture = Picture(), undo = UndoManager(), recorder = boxRecorder(picture)
         var time = 100.0
         recorder.now = { time }
         func press() { recorder.nudge(.move(.fftBox), in: undo) { $0.box?.x += 1 } }
-        act(undo) { press() }
+        event(undo) { press() }
         for _ in 1..<30 { time += 0.05; press() }
         XCTAssertEqual(picture.box?.x, 40)
         time += 1
-        act(undo) { press() }
+        event(undo) { press() }
         undo.undo()
         XCTAssertEqual(picture.box?.x, 40)
         undo.undo()
@@ -187,11 +187,11 @@ nonisolated final class UndoRecorderTests: XCTestCase {
     }
 
     @MainActor func testArrowKeysDoNotJoinAcrossAnythingElse() {
-        let picture = Picture(), undo = makeManager(), recorder = boxRecorder(picture)
+        let picture = Picture(), undo = UndoManager(), recorder = boxRecorder(picture)
         recorder.now = { 100 }
-        func press() { act(undo) { recorder.nudge(.move(.fftBox), in: undo) { $0.box?.x += 1 } } }
+        func press() { event(undo) { recorder.nudge(.move(.fftBox), in: undo) { $0.box?.x += 1 } } }
         press()                                                                                                  // 11
-        act(undo) { recorder.perform(.change(.fftBox), in: undo) { $0.box?.side = 32 } }
+        event(undo) { recorder.perform(.change(.fftBox), in: undo) { $0.box?.side = 32 } }
         press()                                                                                                  // 12
         undo.undo()
         XCTAssertEqual(picture.box, Box(x: 11, y: 10, side: 32))
@@ -207,9 +207,9 @@ nonisolated final class UndoRecorderTests: XCTestCase {
 
     /// The state is the one the last press left in each case, but its step is no longer the last on the list.
     @MainActor func testArrowKeysDoNotJoinAStepThatIsNoLongerTheLast() {
-        let picture = Picture(), undo = makeManager(), recorder = boxRecorder(picture), marks = markRecorder(picture)
+        let picture = Picture(), undo = UndoManager(), recorder = boxRecorder(picture), marks = markRecorder(picture)
         recorder.now = { 100 }
-        func press() { act(undo) { recorder.nudge(.move(.fftBox), in: undo) { $0.box?.x += 1 } } }
+        func press() { event(undo) { recorder.nudge(.move(.fftBox), in: undo) { $0.box?.x += 1 } } }
         press()                                                                                                  // 11
         undo.undo()
         undo.redo()
@@ -218,14 +218,14 @@ nonisolated final class UndoRecorderTests: XCTestCase {
         XCTAssertEqual(picture.box?.x, 11, "after an undo and its redo")
 
         press()                                                                                                  // 12
-        for side in [32.0, 64] { act(undo) { recorder.perform(.change(.fftBox), in: undo) { $0.box?.side = side } } }
+        for side in [32.0, 64] { event(undo) { recorder.perform(.change(.fftBox), in: undo) { $0.box?.side = side } } }
         press()                                                                                                  // 13
         for _ in 1...3 { undo.undo() }
         XCTAssertEqual(picture.box, Box(x: 12, y: 10, side: 64), "after two changes that cancel out")
 
         undo.undo()
         press()                                                                                                  // 12
-        act(undo) { marks.perform(.add(.mark), in: undo) { $0.marks = [Mark(id: 1)] } }
+        event(undo) { marks.perform(.add(.mark), in: undo) { $0.marks = [Mark(id: 1)] } }
         undo.undo()
         XCTAssertTrue(undo.canRedo)
         press()                                                                                                  // 13
@@ -234,32 +234,43 @@ nonisolated final class UndoRecorderTests: XCTestCase {
         XCTAssertEqual(picture.box?.x, 12)
 
         press()                                                                                                  // 13
-        act(undo) { marks.perform(.add(.mark), in: undo) { $0.marks = [Mark(id: 1)] } }
+        event(undo) { marks.perform(.move(.fftBox), in: undo) { $0.marks = [Mark(id: 1)] } }
         press()                                                                                                  // 14
         undo.undo()
-        XCTAssertEqual(picture.box?.x, 13, "after a change of another thing")
+        XCTAssertEqual(picture.box?.x, 13, "after a change of another thing, even one with the same name")
         XCTAssertEqual(picture.marks.count, 1)
 
-        act(undo) {                                                                                              // a text field's own undo
-            undo.registerUndo(withTarget: picture) { _ in }
-            undo.setActionName("Typing")
+        press()                                                                                                  // 14
+        func type() {                                                                                            // a text field's own undo
+            event(undo) {
+                undo.registerUndo(withTarget: picture) { [weak undo] picture in undo?.registerUndo(withTarget: picture) { _ in } }
+                undo.setActionName("Typing")
+            }
         }
-        press()                                                                                                  // 14
-        undo.undo()
-        XCTAssertEqual(picture.box?.x, 13, "after a step no recorder made")
-
-        press()                                                                                                  // 14
-        undo.removeAllActions()
+        type()
         press()                                                                                                  // 15
         undo.undo()
-        XCTAssertEqual(picture.box?.x, 14, "after the list was cleared")
+        XCTAssertEqual(picture.box?.x, 14, "after a step no recorder made")
+
+        press()                                                                                                  // 15
+        type()
+        undo.undo()
+        press()                                                                                                  // 16
+        undo.undo()
+        XCTAssertEqual(picture.box?.x, 15, "nor after its undo")
+
+        press()                                                                                                  // 16
+        undo.removeAllActions()
+        press()                                                                                                  // 17
+        undo.undo()
+        XCTAssertEqual(picture.box?.x, 16, "after the list was cleared")
     }
 
     @MainActor func testArrowKeysThatEndWhereTheyBeganAreStillUndone() {
-        let picture = Picture(), undo = makeManager(), recorder = boxRecorder(picture)
+        let picture = Picture(), undo = UndoManager(), recorder = boxRecorder(picture)
         recorder.now = { 100 }
-        act(undo) { recorder.nudge(.move(.fftBox), in: undo) { $0.box?.x += 1 } }
-        act(undo) { recorder.nudge(.move(.fftBox), in: undo) { $0.box?.x -= 1 } }
+        event(undo) { recorder.nudge(.move(.fftBox), in: undo) { $0.box?.x += 1 } }
+        event(undo) { recorder.nudge(.move(.fftBox), in: undo) { $0.box?.x -= 1 } }
         undo.undo()
         XCTAssertEqual(picture.box?.x, 11, "an undo always shows a change")
         undo.undo()
@@ -335,14 +346,9 @@ nonisolated final class UndoRecorderTests: XCTestCase {
     /// As in the app: the manager makes a group of each pass of the run loop by itself.
     @MainActor func testStepsAreApartWhenTheRunLoopMakesTheGroups() {
         let picture = Picture(), undo = UndoManager(), recorder = boxRecorder(picture)
-        for x in 11...20 {
-            recorder.drag(.move(.fftBox), in: undo) { $0.box?.x = Double(x) }
-            turnRunLoop()
-        }
-        recorder.endDrag()
-        turnRunLoop()
-        recorder.perform(.clear(.fftBox), in: undo) { $0.box = nil }
-        turnRunLoop()
+        for x in 11...20 { event(undo) { recorder.drag(.move(.fftBox), in: undo) { $0.box?.x = Double(x) } } }
+        event(undo) { recorder.endDrag() }
+        event(undo) { recorder.perform(.clear(.fftBox), in: undo) { $0.box = nil } }
         undo.undo()
         XCTAssertEqual(picture.box?.x, 20)
         XCTAssertEqual(undo.undoActionName, "Move FFT Box")

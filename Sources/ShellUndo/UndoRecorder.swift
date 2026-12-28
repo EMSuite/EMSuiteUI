@@ -209,8 +209,8 @@ public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
         body(target)
         guard let after = snapshot() else { return }
         let time = now()
-        if let last = lastNudge, let step = last.step, step === UndoShared.lastStep, step.name == name, step.scope == after.scope,
-           time - last.time < Self.nudgeGap, let manager, manager === self.manager, manager.undoActionName == name.text,
+        if let last = lastNudge, let step = last.step, step === UndoShared.lastStep, step.scope == after.scope,
+           time - last.time < Self.nudgeGap, let manager, manager === self.manager, !manager.canRedo, manager.undoActionName == name.text,
            Change(from: last.after, to: before.state) == nil, let back = Change(from: after.state, to: last.before.state) {
             step.change = back
             lastNudge = Nudge(step: step, before: last.before, after: after.state, time: time)
