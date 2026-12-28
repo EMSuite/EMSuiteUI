@@ -160,9 +160,12 @@ nonisolated struct LibraryDoor: Sendable {
         if let beside = try? system.contents(folder) {
             let own = LibraryPath.plain(pick.url.path(percentEncoded: false))
             let groups = LibraryGrouping.picks(from: beside.filter { !$0.facts.isFolder }.map(\.url), sets: sets, inFolder: true)
-            // The measurement this file leads, before one it is only read with.
+            // The measurement this file leads, before one it is only read with; of those, the one of its own name (run.hdr is run.mib's first,
+            // and also run1.mib's).
+            let readWith = sets.contains { $0.alone.contains(ext) } ? [] : groups.filter { $0.partners.contains { LibraryPath.plain($0.path(percentEncoded: false)) == own } }
+            let name = pick.url.deletingPathExtension().lastPathComponent.lowercased()
             let whole = groups.first { LibraryPath.plain($0.url.path(percentEncoded: false)) == own }
-                ?? (sets.contains { $0.alone.contains(ext) } ? nil : groups).flatMap { $0.first { $0.partners.contains { LibraryPath.plain($0.path(percentEncoded: false)) == own } } }
+                ?? readWith.first { $0.url.deletingPathExtension().lastPathComponent.lowercased() == name } ?? readWith.first
             if let whole {
                 // The app is handed the URLs the person picked where there are any: those carry the access.
                 let picked = Dictionary(pick.all.map { (LibraryPath.plain($0.path(percentEncoded: false)), $0) }, uniquingKeysWith: { first, _ in first })
@@ -264,17 +267,11 @@ nonisolated struct LibraryDoor: Sendable {
         return (url, folder)
     }
 
-    /// Where a remembered file went, when it is no longer at its path and not in the Trash either; nil when it is there, or nobody knows.
-    @concurrent
-    func newPath(of file: LibraryFile) async -> String? {
-        guard let url = file.bookmark.flatMap({ try? system.resolve($0) })?.url, !LibraryPath.isInTrash(url.path(percentEncoded: false)) else { return nil }
-        return stored(url) == file.path ? nil : stored(url)
-    }
-
     /// The file's name as it is now: a bookmark follows a file that was renamed.
     @concurrent
     func name(of file: LibraryFile) async -> String {
-        await newPath(of: file).map(LibraryPath.name) ?? file.name
+        guard let url = file.bookmark.flatMap({ try? system.resolve($0) })?.url, !LibraryPath.isInTrash(url.path(percentEncoded: false)) else { return file.name }
+        return url.lastPathComponent
     }
 
     /// Whether `folder` holds a file of this name, in any case.

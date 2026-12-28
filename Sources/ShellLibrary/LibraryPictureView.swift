@@ -54,6 +54,8 @@ extension EnvironmentValues {
     @Entry public var libraryWindow: UUID?
     /// Set by the panel, which stays while its library has the file picker open.
     @Entry var libraryIsPicking: Binding<Bool>?
+    /// The panel the library stands in, which its close button sends away.
+    @Entry var libraryIsPresented: Binding<Bool>?
 }
 
 /// The picture on its dark ground, filling the frame it is given; a curve is shown whole.

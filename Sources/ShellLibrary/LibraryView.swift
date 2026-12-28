@@ -19,7 +19,7 @@ public struct LibraryView: View {
     /// The panel over a picture: names like "Nanofibre, high resolution" stay on one line.
     public nonisolated static let panelWidth: CGFloat = 348
 
-    /// `contentTypes`: what the file picker lets a person choose. `close` puts a close button beside the title (the panel over a picture).
+    /// `contentTypes`: what the file picker lets a person choose. `close` puts a close button beside the title; in `.libraryPanel` there is one anyway.
     public init(model: LibraryModel, contentTypes: [UTType] = [.item], close: (() -> Void)? = nil) {
         self.init(model: model, contentTypes: contentTypes, close: close, cache: LibraryPictureCache())
     }
@@ -57,6 +57,9 @@ private struct LibraryContent: View {
     @State private var page = UUID()
     @Environment(\.libraryWindow) private var panel
     @Environment(\.libraryIsPicking) private var panelIsPicking
+    @Environment(\.libraryIsPresented) private var isPresented
+
+    private var leave: (() -> Void)? { close ?? isPresented.map { panel in { panel.wrappedValue = false } } }
 
     /// The model, told which window is asking.
     private func chosen() -> LibraryModel { model.chosen(in: panel ?? page) }
@@ -76,7 +79,7 @@ private struct LibraryContent: View {
 
     var body: some View {
         Group {
-            if model.path.isEmpty { files } else { LibraryFolderView(model: model, isPage: isPage, open: { chosen().open($0) }, helpFor: help, chooseFolder: { pick(.folder) }) }
+            if model.path.isEmpty { files } else { LibraryFolderView(model: model, isPage: isPage, open: { chosen().open($0) }, helpFor: help, chooseFolder: { pick(.folder) }, close: leave) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .fileImporter(isPresented: $isPicking, allowedContentTypes: ask.wantsFolder ? [.folder] : contentTypes, allowsMultipleSelection: picksSeveral) { answer in
@@ -98,7 +101,7 @@ private struct LibraryContent: View {
                 }
                 if rows.isEmpty {
                     exampleSection(LibraryWords.firstExamples, isLarge: true)
-                    Text(LibraryWords.nothingYet).font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 8)
+                    Text(LibraryWords.nothingYet).font(.subheadline).foregroundStyle(LibraryMetrics.second).padding(.horizontal, isPage ? 0 : 8)
                 } else {
                     section(LibraryWords.recent) { recentFiles(rows) }
                 }
@@ -137,7 +140,7 @@ private struct LibraryContent: View {
 
     @ViewBuilder private func headerButtons(canEdit: Bool) -> some View {
         if canEdit { textButton(isEditing ? "Done" : "Edit") { isEditing.toggle() } }
-        if let close { LibraryIconButton(title: "Close Library", symbol: "xmark", action: close) }
+        if let leave { LibraryIconButton(title: "Close Library", symbol: "xmark", action: leave) }
     }
 
     /// The question stands at its button.
@@ -186,7 +189,7 @@ private struct LibraryContent: View {
         VStack(alignment: .leading, spacing: isPage ? 12 : 4) {
             Text(title)
                 .font(isPage ? .title3.weight(.semibold) : .subheadline.weight(.semibold))
-                .foregroundStyle(isPage ? .primary : .secondary)
+                .foregroundStyle(isPage ? Color.primary : LibraryMetrics.second)
                 .padding(.leading, isPage ? 0 : 8)
                 .accessibilityAddTraits(.isHeader)
             content()
@@ -307,8 +310,8 @@ struct LibraryFolderRow: View {
                 HStack(spacing: 13) {
                     Image(systemName: "folder").font(.title3).foregroundStyle(.tint).frame(width: 32)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(name).foregroundStyle(.primary).lineLimit(2)
-                        if let place { Text(place).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head) }
+                        Text(LibraryWords.breakable(name)).foregroundStyle(.primary).lineLimit(2)
+                        if let place { Text(place).font(.subheadline).foregroundStyle(LibraryMetrics.second).lineLimit(1).truncationMode(.head) }
                     }
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
@@ -319,7 +322,7 @@ struct LibraryFolderRow: View {
             }
             .buttonStyle(LibraryPressStyle(radius: 12))
             .disabled(isEditing)
-            .accessibilityElement(children: .combine)
+            .accessibilityLabel([name, place].compactMap(\.self).joined(separator: ", "))
         }
         .contextMenu {
             if let remove { Button("Remove from Library", systemImage: "minus.circle", role: .destructive, action: remove) }

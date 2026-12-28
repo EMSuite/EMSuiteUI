@@ -24,6 +24,8 @@ nonisolated final class World: @unchecked Sendable {   // everything under the l
     var downloadError: (any Error)?
     /// A download waits here until the test lets it go on.
     var gate: AsyncStream<Void>?
+    /// A folder is listed from Z to A.
+    var listsBackwards = false
     let device: LibraryPlace.Device
     let home: String
 
@@ -127,6 +129,7 @@ nonisolated final class World: @unchecked Sendable {   // everything under the l
                     guard items[path]?.facts.isFolder == true else { throw CocoaError(.fileReadNoSuchFile) }
                     guard reaches(path) else { throw CocoaError(.fileReadNoPermission) }
                     return items.filter { LibraryPath.folder(of: $0.key) == path && $0.key != path }
+                        .sorted { listsBackwards ? $0.key > $1.key : $0.key < $1.key }
                         .map { (URL(fileURLWithPath: $0.key, isDirectory: $0.value.facts.isFolder), $0.value.facts) }
                 }
             },

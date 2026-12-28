@@ -138,4 +138,21 @@ import Testing
         #expect(LibraryWords.noSpace(needs: 12_000_000_000, free: 3_000_000_000, device: .iPad, locale: locale)
             == "The download needs 12 GB, and 3 GB are free on this iPad.")
     }
+
+    /// No hyphen where a name breaks: "nick-el_600C.h5oina" is another file.
+    @Test(arguments: [("gold_standard_200kV.dm4", "gold_|standard_|200kV|.dm4"), ("Map 2-a.h5oina", "Map 2-|a|.h5oina"),
+                      ("s.mib is not there.", "s|.mib is not there."), ("superconductor", "superconductor")])
+    func aNameBreaksAtItsSigns(_ name: String, _ places: String) {
+        #expect(LibraryWords.breakable(name).replacingOccurrences(of: "\u{200B}", with: "|") == places)
+        #expect(LibraryWords.breakable(name).replacingOccurrences(of: "\u{200B}", with: "") == name)
+    }
+
+    @Test func aLongPartOfANameBreaksAnywhere() {
+        #expect(LibraryWords.breakable(String(repeating: "x", count: 17)).count == 33)
+    }
+
+    @Test func datesAreEnglishInEveryRegion() {
+        #expect(LibraryWords.dates.language.languageCode == .english)
+        #expect(LibraryWords.day(date("2024-03-01T12:00:00"), now: date("2026-12-28T16:30:00"), calendar: calendar) == "1 Mar 2024")
+    }
 }

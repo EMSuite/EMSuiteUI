@@ -32,6 +32,9 @@ private struct LibraryPanel: ViewModifier {
     @Environment(\.libraryWindow) private var root
     /// The file picker is over the panel and would go with it.
     @State private var isPicking = false
+    /// How far down from the window's top its own buttons reach, on an iPad in a window that does not fill the screen; and the safe area there.
+    @State private var windowButtons: CGFloat = 0
+    @State private var safeTop: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var window: UUID { root ?? own }
@@ -42,7 +45,7 @@ private struct LibraryPanel: ViewModifier {
             .overlay {
                 if isPresented {
                     // A tap beside the panel closes it and does nothing to the picture.
-                    Color.black.opacity(0.12)
+                    Color.black.opacity(0.22)
                         .ignoresSafeArea()
                         .contentShape(.rect)
                         .onTapGesture { isPresented = false }
@@ -53,10 +56,14 @@ private struct LibraryPanel: ViewModifier {
             .overlay(alignment: .leading) {
                 if isPresented {
                     library()
+                        // As wide as the window in a narrow one.
                         .frame(maxWidth: LibraryView.panelWidth)
-                        .glassEffect(.regular, in: .rect(cornerRadius: 32))
-                        .clipShape(.rect(cornerRadius: 32))
+                        .modifier(LibraryPanelGround())
                         .padding(12)
+                        .padding(.top, max(0, windowButtons - safeTop))
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel(LibraryWords.title)
+                        .accessibilityIdentifier("library.panel")
                         .accessibilityAddTraits(.isModal)
                         .accessibilityAction(.escape) { isPresented = false }
                         // Escape as a button's key: a panel nobody has clicked in has no focus, and gets no exit command.
@@ -72,11 +79,36 @@ private struct LibraryPanel: ViewModifier {
             .animation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.28), value: isPresented)
             .environment(\.libraryWindow, window)
             .environment(\.libraryIsPicking, $isPicking)
+            .environment(\.libraryIsPresented, $isPresented)
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { safeTop = $0 }
+            .background {
+                // Measured from the window's edge, under its buttons.
+                Color.clear
+                    .onGeometryChange(for: CGFloat.self) { $0.containerCornerInsets.topLeading.height } action: { windowButtons = $0 }
+                    .ignoresSafeArea()
+            }
             // The page that was here before the picture may have left something to say.
             .onAppear { if model.hasMoreToSay(in: window) { isPresented = true } }
             .onChange(of: model.panelWish(for: window)) { _, wish in
                 guard let wish else { return }
                 if wish.isShown { isPresented = true } else if !isPicking { isPresented = false }
             }
+    }
+}
+
+/// Glass, dense enough to read on over any picture, as the iPad frame's settings; no glass with Reduce Transparency.
+private struct LibraryPanelGround: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 32, style: .continuous)
+        let ground = scheme == .dark ? Color(red: 0.114, green: 0.114, blue: 0.125) : Color(red: 0.976, green: 0.976, blue: 0.984)
+        content
+            .clipShape(shape)
+            .background(ground.opacity(reduceTransparency ? 1 : 0.86), in: shape)
+            .glassEffect(reduceTransparency ? .identity : .regular, in: shape)
+            .overlay { shape.strokeBorder(Color.primary.opacity(contrast == .increased ? 0.5 : 0), lineWidth: 1).allowsHitTesting(false) }
     }
 }

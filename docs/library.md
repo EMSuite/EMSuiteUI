@@ -38,9 +38,13 @@ let library = LibraryModel(
 - An EMPAD `.xml` names its data itself: where the app can't read that file, throw `LibraryNeedsFolder` with both names.
 - A Mac app with several windows (`opensSeveral`) is asked to open a file it shows already; it brings that window to the front.
 - `PrivacyInfo.xcprivacy` needs `NSPrivacyAccessedAPICategoryDiskSpace` with the reasons `E174.1` (the room is checked before a download) and `85F4.1` (and
-  shown when it is too little), and `NSPrivacyAccessedAPICategoryFileTimestamp` with `DDA9.1` (a folder shows its files' dates).
+  shown when it is too little), and `NSPrivacyAccessedAPICategoryFileTimestamp` with `DDA9.1` (a folder shows its files' dates), `3B52.1` and `C617.1`
+  (the date of a file that was picked, or that lies in the app's own folder, says whether it was written over).
 - The Mac's Open Recent list is taken over once with `recents.adopt(_:)`.
 - An iPad app needs `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace` in its Info.plist, or files opened from Files are copies.
+
+The panel stands where the iPad frame puts the library: at the left, 348 pt wide or as wide as a narrow window, over the top row and below the window's
+own buttons. It has its close button by itself. For UI tests it is `library.panel`.
 
 ## How it behaves
 

@@ -1106,19 +1106,15 @@ import Testing
         await settle(world)
     }
 
-    /// x.dm4 was renamed, and a new x.dm4 saved: two files, two rows.
-    @Test func aNewFileDoesNotTakeTheRowOfTheOldOne() async {
+    /// run.hdr beside run.mib and run1.mib: the header picked by itself is run.mib's, however the folder is listed.
+    @Test(arguments: [false, true]) func aHeaderOpensTheScanOfItsOwnName(_ listsBackwards: Bool) async {
         let world = World(), app = App(world)
-        world.add(scans + "/x.dm4")
-        let model = model(world, app)
-        await model.open(world.pick(scans + "/x.dm4"))?.value
-        let old = model.recents.files[0].id
-        app.closeAll()
-        world.move(scans + "/x.dm4", to: scans + "/x_good.dm4")
-        world.add(scans + "/x.dm4")
-        await model.open(world.pick(scans + "/x.dm4"))?.value
-        #expect(model.recents.files.map(\.name) == ["x.dm4", "x_good.dm4"])
-        #expect(model.recents.files.last?.id == old && model.openFile != old)
+        world.listsBackwards = listsBackwards
+        for name in ["run1.mib", "run2.mib", "run.mib", "run.hdr"] { world.add(scans + "/" + name) }
+        let folder = LibraryFolder(path: scans, bookmark: Data(scans.utf8))
+        let model = model(world, app, recents: LibraryRecents(contents: .init(folders: [folder]), device: .iPad))
+        await model.open(world.pick(scans + "/run.hdr"))?.value
+        #expect(app.opened.map(\.url.lastPathComponent) == ["run.mib"])
         app.closeAll()
         await settle(world)
     }

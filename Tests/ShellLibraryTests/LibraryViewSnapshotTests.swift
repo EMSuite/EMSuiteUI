@@ -73,11 +73,11 @@ struct LibraryViewSnapshotTests {
             return file
         }
         let open = file("fibre_hires_0041.dm4", "TEM image", .lattice), cloud = file("gold_standard_200kV.dm4", "Diffraction pattern", .pattern)
-        let gone = file("nickel_600C.h5oina", "EBSD scan", .grains), half = file("scan_256x256.mib", "4D-STEM scan", nil, partners: ["scan_256x256.hdr"])
+        let gone = file("nickel_600C.h5oina", "EBSD scan", .grains), half = file("Merlin/scan_256x256.mib", "4D-STEM scan", nil, partners: ["Merlin/scan_256x256.hdr"])
         for one in [open, half] { world.add(one.path) }
         world.add(cloud.path, bytes: 2_400_000_000, elsewhere: true)
         world.gate = AsyncStream { _ in }
-        let folder = LibraryFolder(path: "/lab/2026", bookmark: Data("/lab/2026".utf8))
+        let folder = LibraryFolder(path: "/lab/2026/Tilt", bookmark: Data("/lab/2026/Tilt".utf8))
         let model = LibraryModel(recents: LibraryRecents(contents: .init(files: [open, cloud, gone, half, file("overview_12kx.dm4", "TEM image", .lattice)], folders: [folder])),
                                  extensions: ["dm4"], sets: LibraryFileSet.fourDSTEMStudio, system: world.system, ownFolder: URL(fileURLWithPath: "/own"),
                                  examples: examples(cache), host: LibraryHost { _ in LibraryOpened(kind: "") })

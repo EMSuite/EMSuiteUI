@@ -223,8 +223,7 @@ public final class LibraryModel {
     private func open(_ picks: [LibraryPick]) -> Task<Void, Never>? {
         guard let pick = picks.first else { return nil }
         return start { model, turn in
-            let first = await model.entry(for: pick)
-            guard model.turn == turn else { return }
+            let first = model.entry(for: pick)
             model.begin(first, .reaching)
             // The others stand in the library before the first one opens: Stop, or an app that refuses it, leaves them there.
             let others = await model.reachOthers(picks.dropFirst(), than: first, turn: turn)
@@ -252,7 +251,7 @@ public final class LibraryModel {
         let cleared = timesCleared
         for pick in picks {
             guard host.opensSeveral || files.count + failed.count < LibraryRecents.waitingLimit else { break }
-            let entry = await entry(for: pick)
+            let entry = entry(for: pick)
             guard !known.contains(entry.path) else { continue }
             do {
                 let reached = try await door.reach(pick, folders: recents.folders, id: entry.id, opened: entry.opened)
@@ -280,13 +279,9 @@ public final class LibraryModel {
     }
 
     /// The entry a picked file has already, or a new one.
-    private func entry(for pick: LibraryPick) async -> LibraryFile {
+    private func entry(for pick: LibraryPick) -> LibraryFile {
         let path = LibraryPath.stored(pick.url.path(percentEncoded: false), home: door.system.home)
-        guard let old = recents.files.first(where: { $0.path == path }) else { return LibraryFile(path: path, bookmark: nil) }
-        // The row's file was moved, and this is a new one under its old name: the row goes with its file.
-        guard let there = await door.newPath(of: old) else { return recents.file(old.id) ?? old }
-        recents.update(old.id) { $0.path = there }
-        return LibraryFile(path: path, bookmark: nil)
+        return recents.files.first { $0.path == path } ?? LibraryFile(path: path, bookmark: nil)
     }
 
     /// Opens a row of the library; the file the app shows already is not read again.

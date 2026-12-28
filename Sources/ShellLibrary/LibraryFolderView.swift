@@ -11,6 +11,7 @@ struct LibraryFolderView: View {
     let open: (LibraryListing.Item) -> Void
     let helpFor: (LibraryFile, LibraryProblem.Remedy) -> Void
     let chooseFolder: () -> Void
+    let close: (() -> Void)?
 
     var body: some View {
         if let browsing = model.path.last {
@@ -29,6 +30,7 @@ struct LibraryFolderView: View {
             Spacer(minLength: 8)
             LibraryIconButton(title: "Refresh", symbol: "arrow.clockwise") { model.refresh() }
                 .disabled(browsing.url == nil)
+            if let close { LibraryIconButton(title: "Close Library", symbol: "xmark", action: close) }
         }
         .padding(.horizontal, isPage ? 16 : 6)
         .padding(.vertical, 10)
@@ -53,7 +55,7 @@ struct LibraryFolderView: View {
                 LazyVStack(spacing: 2) {
                     ForEach(listing.items) { item in LibraryFolderItem(model: model, item: item, open: open, helpFor: helpFor) }
                     if listing.isCut {
-                        Text(LibraryWords.tooManyFiles(shown: listing.items.count)).font(.subheadline).foregroundStyle(.secondary).padding()
+                        Text(LibraryWords.tooManyFiles(shown: listing.items.count)).font(.subheadline).foregroundStyle(LibraryMetrics.second).padding()
                     }
                 }
                 .padding(isPage ? 16 : 8)

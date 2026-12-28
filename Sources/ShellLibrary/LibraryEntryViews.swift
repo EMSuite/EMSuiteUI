@@ -22,6 +22,8 @@ enum LibraryMetrics {
     static let rowPictureRadius: CGFloat = 12
     static let cardRadius: CGFloat = 10
     static let cardWidth: CGFloat = 200
+    /// The second colour of words, above 4.5 to 1 in light and dark, as in the iPad frame; the system's is about 3.5 to 1 on a panel.
+    static let second = Color.primary.opacity(0.68)
 }
 
 struct LibraryRow: View {
@@ -109,7 +111,7 @@ private struct LibraryEntryText: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(entry.name)
+            Text(LibraryWords.breakable(entry.name))
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.primary)
                 .lineLimit(2)
@@ -120,9 +122,9 @@ private struct LibraryEntryText: View {
                 Text(entry.line).lineLimit(2)
             }
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(LibraryMetrics.second)
             if let place = entry.place {
-                Text(place).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                Text(place).font(.subheadline).foregroundStyle(LibraryMetrics.second).lineLimit(1).truncationMode(.head)
             }
         }
         .multilineTextAlignment(.leading)
@@ -136,10 +138,11 @@ struct LibraryProblemView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(problem.sentence, systemImage: "exclamationmark.triangle")
+            Label(LibraryWords.breakable(problem.sentence), systemImage: "exclamationmark.triangle")
                 .font(.subheadline)
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(problem.sentence)
             // Beside each other where they fit, one under the other where the text is large.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { buttons }
@@ -158,12 +161,13 @@ struct LibraryProblemView: View {
     }
 }
 
+/// On its own grey: it stands on pictures, most of them black, and on both grounds of the panel.
 private struct LibraryStopButton: View {
     let name: String
     let stop: () -> Void
 
     var body: some View {
-        Button(action: stop) { LibrarySymbolLabel(symbol: "stop.circle.fill", ground: .black.opacity(0.6)) }
+        Button(action: stop) { LibrarySymbolLabel(symbol: "stop.circle.fill", ground: Color(white: 0.42)) }
             .buttonStyle(.plain)
             .accessibilityLabel("\(LibraryWords.stop) \(name)")
     }
