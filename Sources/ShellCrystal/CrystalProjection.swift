@@ -66,9 +66,11 @@ public nonisolated struct CrystalProjection: Sendable {
         return near.filter { $0.distance <= nearest + 0.5 }.max { $0.depth < $1.depth }?.index
     }
 
-    /// Where the name of a tapped atom goes, as the offset of its top left corner: centred above the finger and inside the view.
+    /// Where the name of a tapped atom goes, as the offset of its top left corner: centred above the finger, inside the view
+    /// and beside the menu button in the top left corner (`CrystalMenu`, 44 points and its margin).
     static func chipOffset(above point: CGPoint, chip: CGSize, width: CGFloat) -> CGSize {
-        CGSize(width: max(min(point.x - chip.width / 2, width - chip.width - 4), 4), height: max(point.y - 30 - chip.height, 4))
+        let top = max(point.y - 30 - chip.height, 4)
+        return CGSize(width: max(min(point.x - chip.width / 2, width - chip.width - 4), top < 54 ? 54 : 4), height: top)
     }
 
     /// The atoms whose centres face the viewer unhidden enough to carry a label: drawn back to front, and an atom is skipped when a

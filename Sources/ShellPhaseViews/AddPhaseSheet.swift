@@ -39,25 +39,38 @@ public struct AddPhaseSheet: View {
 
     public var body: some View {
         sized
-            .onAppear { searchFocused = page == .search }
-            .onChange(of: page) { searchFocused = page == .search }
+            .onAppear { searchFocused = page == .search && typesAtOnce }
+            .onChange(of: page) { searchFocused = page == .search && typesAtOnce }
             .task(id: model.searchKey) { await model.search() }
             .task(id: model.selection) { await model.loadPreview() }
     }
 
+    /// Whether the search field takes the keyboard by itself. Not at iPad's accessibility text sizes, where the keyboard on the screen would
+    /// leave no room for the matches and the buttons.
+    private var typesAtOnce: Bool {
+        #if os(macOS)
+        true
+        #else
+        !textSize.isAccessibilitySize
+        #endif
+    }
+
     @ViewBuilder private var sized: some View {
         #if os(macOS)
-        content(isNarrow: false)
+        content(isNarrow: false, searchInARow: true)
             .frame(minWidth: ListWidth.twoColumns, idealWidth: 720, maxWidth: .infinity, minHeight: 400, idealHeight: 500, maxHeight: .infinity)
         #else
-        GeometryReader { proxy in content(isNarrow: ListWidth.isNarrow(proxy.size.width, textSize: textSize)) }
+        GeometryReader { proxy in
+            content(isNarrow: ListWidth.isNarrow(proxy.size.width, textSize: textSize),
+                    searchInARow: ListWidth.searchFitsInARow(proxy.size.width, textSize: textSize))
+        }
             .presentationSizing(.page)   // the form size an iPad picks by itself is narrower than the two columns
         #endif
     }
 
-    private func content(isNarrow: Bool) -> some View {
+    private func content(isNarrow: Bool, searchInARow: Bool) -> some View {
         VStack(spacing: 0) {
-            searchBar(isNarrow: isNarrow)
+            searchBar(isNarrow: isNarrow, inARow: searchInARow)
             Divider()
             switch page {
             case .search:
@@ -77,9 +90,9 @@ public struct AddPhaseSheet: View {
         .onChange(of: model.searchKey) { if isNarrow { model.selection = nil } }
     }
 
-    private func searchBar(isNarrow: Bool) -> some View {
+    private func searchBar(isNarrow: Bool, inARow: Bool) -> some View {
         // One layout that changes its axis, so the search field keeps its focus and its text when the window is resized.
-        let layout = isNarrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+        let layout = inARow ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
         return layout {
             Picker("Page", selection: $page) {
                 ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }

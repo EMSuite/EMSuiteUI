@@ -89,12 +89,19 @@ private struct LabelledField<Field: View>: View {
 
     init(_ title: String, @ViewBuilder field: () -> Field) { self.title = title; self.field = field() }
 
+    #if !os(macOS)
+    @Environment(\.dynamicTypeSize) private var textSize
+    #endif
+
     var body: some View {
         #if os(macOS)
         field
         #else
         // Not LabeledContent, which sets the title beside the middle of a field of several lines, below the row's edge.
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        // The accessibility text sizes leave no room beside the name.
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        layout {
             Text(title).accessibilityHidden(true)   // the field says it
             field
         }

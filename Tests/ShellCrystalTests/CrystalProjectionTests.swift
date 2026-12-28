@@ -69,15 +69,16 @@ nonisolated final class CrystalProjectionTests: XCTestCase {
         XCTAssertEqual(p.labelledAtoms(in: scene, limit: 1).count, 1)
     }
 
-    /// Outside changes spin, or crossfade under Reduce Motion; drags and key steps are set at once.
     /// A long name at the edge stays inside the view. Red under: an offset that takes the chip for 140 points wide.
     func testTheTappedAtomsNameStaysInsideTheView() {
         let chip = CGSize(width: 220, height: 40)
         XCTAssertEqual(CrystalProjection.chipOffset(above: CGPoint(x: 180, y: 200), chip: chip, width: 375), CGSize(width: 70, height: 130))
         XCTAssertEqual(CrystalProjection.chipOffset(above: CGPoint(x: 370, y: 200), chip: chip, width: 375).width, 151)
-        XCTAssertEqual(CrystalProjection.chipOffset(above: CGPoint(x: 3, y: 20), chip: chip, width: 375), CGSize(width: 4, height: 4))
+        XCTAssertEqual(CrystalProjection.chipOffset(above: CGPoint(x: 3, y: 20), chip: chip, width: 375), CGSize(width: 54, height: 4), "beside the menu button")
+        XCTAssertEqual(CrystalProjection.chipOffset(above: CGPoint(x: 3, y: 200), chip: chip, width: 375).width, 4)
     }
 
+    /// Outside changes spin, or crossfade under Reduce Motion; drags and key steps are set at once.
     func testMotionRule() {
         let a = CrystalTurn.lookingDown([0, 0, 1], up: [0, 1, 0])
         let b = CrystalTurn.lookingDown([1, 1, 0], up: [0, 0, 1])

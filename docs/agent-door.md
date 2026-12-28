@@ -173,7 +173,8 @@ The app sets `door.runsAllowed` from its own preference and passes `runs:` and `
 ## The door of the iPad app, for tests
 
 A recipe replayed on the Mac and on the iPad has to give the same numbers, so the iPad app has the door too, in debug builds only. Settings
-has no Agents pane there to turn it on, and a release build has no listener at all.
+has no Agents pane there to turn it on (`AgentDoorSettingsSection` is in Mac builds only, so an app with an iPad target puts `#if os(macOS)`
+around it), and a release build has no listener at all.
 
 A test on the Mac launches the app in the Simulator, which shares the Mac's loopback address, with a key it made for this run:
 

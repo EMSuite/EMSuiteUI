@@ -96,6 +96,8 @@ nonisolated final class MyPhasesTests: XCTestCase {
         try check("my-phases-narrow-list", MyPhasesView(library: library), size: CGSize(width: 375, height: 640))
         try check("my-phases-narrow-phase", MyPhasesView(library: library, selection: "mp-134"), size: CGSize(width: 375, height: 640))
         let long = try self.library(edited: true, notes: "6xxx alloy matrix, solution treated at 550 °C, quenched in water and aged for ten hours at 180 °C")
+        try check("my-phases-narrow-largest-text", MyPhasesView(library: long, selection: "mp-134").dynamicTypeSize(.accessibility5),
+                  size: CGSize(width: 375, height: 900))
         try check("my-phases-narrow-long-notes", MyPhasesView(library: long, selection: "mp-134"), size: CGSize(width: 375, height: 640))
     }
     #endif

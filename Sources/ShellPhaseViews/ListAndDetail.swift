@@ -81,4 +81,10 @@ enum ListWidth {
     nonisolated static func isNarrow(_ width: CGFloat, textSize: DynamicTypeSize) -> Bool {
         width < twoColumns || textSize.isAccessibilitySize
     }
+
+    /// Whether iPad's page picker, search field and switch fit side by side with the field's prompt whole: the first and the last keep
+    /// their widths, so the field would be left with a few letters.
+    nonisolated static func searchFitsInARow(_ width: CGFloat, textSize: DynamicTypeSize) -> Bool {
+        !textSize.isAccessibilitySize && width >= (textSize > .large ? 860 : 720)
+    }
 }

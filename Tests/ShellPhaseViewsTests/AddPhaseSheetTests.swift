@@ -178,16 +178,23 @@ nonisolated final class AddPhaseSheetTests: XCTestCase {
         try check("add-phase-narrow-preview", model, width: 375)
     }
 
-    /// The largest text: one column at the full width, every word whole.
-    @MainActor func testSnapshotLargestText() async throws {
+    /// The largest text, and the least width of the two columns with the largest text that still has them. Every word whole.
+    @MainActor func testSnapshotLargeText() async throws {
         try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set (CI's macos-26 leg)")
-        let model = try makeModel()
-        model.text = "Al"
-        await model.search()
-        let view = AddPhaseSheet(model: model, onOpenCIF: {}).dynamicTypeSize(.accessibility5)
-        for appearance in SnapshotAppearance.allCases {
-            let result = Snapshot.verify(view, named: "add-phase-largest-text", size: CGSize(width: 720, height: 1000), appearance: appearance)
-            if let failure = result.failure { XCTFail(failure) }
+        let found = try makeModel(), empty = try makeModel()
+        found.text = "Al"
+        await found.search()
+        await empty.search()
+        let cases: [(name: String, model: AddPhaseModel, textSize: DynamicTypeSize, size: CGSize)] = [
+            ("add-phase-largest-text", found, .accessibility5, CGSize(width: 720, height: 1000)),
+            ("add-phase-large-text-least-width", empty, .xxxLarge, CGSize(width: ListWidth.twoColumns, height: 700)),
+        ]
+        for (name, model, textSize, size) in cases {
+            let view = AddPhaseSheet(model: model, onOpenCIF: {}).dynamicTypeSize(textSize)
+            for appearance in SnapshotAppearance.allCases {
+                let result = Snapshot.verify(view, named: name, size: size, appearance: appearance)
+                if let failure = result.failure { XCTFail(failure) }
+            }
         }
     }
     #endif
@@ -197,6 +204,14 @@ nonisolated final class AddPhaseSheetTests: XCTestCase {
         XCTAssertTrue(ListWidth.isNarrow(375, textSize: .large))
         XCTAssertFalse(ListWidth.isNarrow(ListWidth.twoColumns, textSize: .xxxLarge))
         XCTAssertTrue(ListWidth.isNarrow(1000, textSize: .accessibility1))
+    }
+
+    /// The search field needs more than the two columns do, and more again with larger text.
+    func testWhenTheSearchStandsInARow() {
+        XCTAssertFalse(ListWidth.searchFitsInARow(ListWidth.twoColumns, textSize: .large))
+        XCTAssertTrue(ListWidth.searchFitsInARow(720, textSize: .large))
+        XCTAssertFalse(ListWidth.searchFitsInARow(720, textSize: .xxxLarge))
+        XCTAssertFalse(ListWidth.searchFitsInARow(1000, textSize: .accessibility1))
     }
 
     #if !os(macOS)
