@@ -74,6 +74,19 @@ nonisolated final class RoomArrangementTests: XCTestCase {
         XCTAssertEqual(PeriodicTouchTable.blocks(width: 825).first?.columns, 8)
     }
 
+    /// In the accessibility text sizes the cells grow as far as ten in a row allow, the same in every block, and never leave the sheet.
+    func testTheLargeCellsAreOneSizeAndFit() {
+        for width in [CGFloat(408), 748, 1000, 1400] {
+            let blocks = PeriodicTouchTable.blocks(width: width, isLarge: true)
+            XCTAssertEqual(blocks.flatMap { $0.rows.joined().compactMap { $0 } }.sorted(), Array(1...118))
+            let cells = Set(blocks.map { PeriodicTouchTable.largeCellWidth(available: width, columns: $0.columns) })
+            XCTAssertEqual(cells.count, 1, "width \(width)")
+            for block in blocks { XCTAssertLessThanOrEqual(PeriodicTouchTable.width(columns: block.columns, cell: cells.first ?? 0), width) }
+        }
+        XCTAssertEqual(PeriodicTouchTable.largeCellWidth(available: 748, columns: 8), 72)
+        XCTAssertEqual(PeriodicTouchTable.blocks(width: 1000, isLarge: true).first?.columns, 8, "18 large cells need 1330 pt")
+    }
+
     func testTheChipsWrap() {
         let chip = CGSize(width: 50, height: 44)
         let placed = FlowLines.place([chip, chip, chip], width: 110, spacing: 8)

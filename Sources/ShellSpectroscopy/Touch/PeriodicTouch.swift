@@ -81,6 +81,8 @@ struct PeriodicTouchSheet: View {
     @State private var last: Int?
     @State private var width: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var isLarge: Bool { typeSize.isAccessibilitySize }
 
     private static let margin: CGFloat = 16
 
@@ -89,7 +91,7 @@ struct PeriodicTouchSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if width > 0 {
-                        ForEach(PeriodicTouchTable.blocks(width: width)) { block in table(block) }
+                        ForEach(PeriodicTouchTable.blocks(width: width, isLarge: isLarge)) { block in table(block) }
                     }
                 }
                 // The least width too: without it the frame is never narrower than the cells in it, and the table stays wide in a narrowed sheet.
@@ -116,20 +118,23 @@ struct PeriodicTouchSheet: View {
     }
 
     private func table(_ block: PeriodicTouchTable.Block) -> some View {
-        let side = PeriodicTouchTable.cellWidth(available: width, columns: block.columns)
+        let side = isLarge ? PeriodicTouchTable.largeCellWidth(available: width, columns: block.columns)
+            : PeriodicTouchTable.cellWidth(available: width, columns: block.columns)
         return VStack(alignment: .leading, spacing: 6) {
             if let title = block.title { Text(title).font(.subheadline).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader) }
             VStack(alignment: .leading, spacing: PeriodicTouchTable.gap) {
                 ForEach(Array(block.rows.enumerated()), id: \.offset) { _, row in
                     HStack(spacing: PeriodicTouchTable.gap) {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, z in
-                            if let z { cell(z, side) } else { Color.clear.frame(width: side, height: PeriodicTouchTable.cell) }
+                            if let z { cell(z, side) } else { Color.clear.frame(width: side, height: height(side)) }
                         }
                     }
                 }
             }
         }
     }
+
+    private func height(_ side: CGFloat) -> CGFloat { max(side, PeriodicTouchTable.cell) }
 
     private func cell(_ z: Int, _ side: CGFloat) -> some View {
         let state = actions.state(z), symbol = PeriodicTableGrid.symbol(z)
@@ -139,10 +144,10 @@ struct PeriodicTouchSheet: View {
             actions.click(z)
         } label: {
             Text(symbol)
-                .font(.body.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5)
-                // Two letters fill the cell at this size; larger, each symbol would shrink by its own width.
+                // In the accessibility sizes half the cell: two letters fill it, and larger each symbol would shrink by its own width.
+                .font(isLarge ? .system(size: side / 2, weight: .semibold) : .body.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5)
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                .frame(width: side, height: PeriodicTouchTable.cell)
+                .frame(width: side, height: height(side))
                 .modifier(PeriodicCellLook(state: state, corner: 6))
         }
         .buttonStyle(.plain)

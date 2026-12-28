@@ -74,9 +74,9 @@ nonisolated enum PeriodicTouchTable {
 
     /// The whole table where 18 cells fit; below that the main groups, the transition metals and the rare earths as blocks of their own,
     /// in the order of the table.
-    static func blocks(width available: CGFloat) -> [Block] {
+    static func blocks(width available: CGFloat, isLarge: Bool = false) -> [Block] {
         let heavy = Array(87...118)
-        if available >= width(columns: 18) {
+        if available >= width(columns: 18, cell: isLarge ? largeCell : cell) {
             return [Block(id: "table", title: nil, columns: 18, rows: PeriodicTableGrid.rows),
                     Block(id: "lanthanides", title: "Lanthanides", columns: 18, rows: chunks(Array(57...71), by: 18)),
                     Block(id: "heavy", title: "Period 7 and actinides", columns: 18, rows: chunks(heavy, by: 18))]
@@ -93,6 +93,13 @@ nonisolated enum PeriodicTouchTable {
     /// The cells' width: 44 pt, less only where not even ten of them fit; the height stays 44.
     static func cellWidth(available: CGFloat, columns: Int) -> CGFloat {
         min(cell, max((available - CGFloat(columns - 1) * gap) / CGFloat(columns), 24))
+    }
+
+    /// The cells in the accessibility text sizes: as large as ten in a row allow, the same in every block, for the symbols to grow with them.
+    static let largeCell: CGFloat = 72
+    static func largeCellWidth(available: CGFloat, columns: Int) -> CGFloat {
+        let most = CGFloat(max(columns, 10))
+        return min(largeCell, max((available - (most - 1) * gap) / most, 24)).rounded(.down)
     }
 
     private static func chunks(_ numbers: [Int], by columns: Int) -> [[Int?]] {

@@ -264,6 +264,7 @@ private struct EDXQuantificationSection: View {
                 Toggle("Absorption", isOn: unavailable == nil ? binding(\.absorptionCorrection) : .constant(false))
                     .labelsHidden().toggleStyle(.switch)
                     .disabled(unavailable != nil)
+                    .switchOnTheLine()
             }
             InspectorRow("Thickness") {
                 OptionalNumericField(title: "Thickness", value: method.thickness?.nanometres ?? 0,
@@ -312,6 +313,7 @@ private struct EDXQuantificationSection: View {
                                                          set: { on in session.changeMethod { $0.lockEnergyAxis = on ? true : nil } }))
                     .labelsHidden().listToggleStyle()
                     .accessibilityIdentifier("edx.lockAxis")
+                    .switchOnTheLine()
             }
             InspectorRow("Fit to", help: "Upper end of the fitted range. Empty: the default, the axis end or the beam energy but at most 20 keV") {
                 OptionalNumericField(title: "Fit to", value: method.fitToKeV,
@@ -387,10 +389,12 @@ private struct EDXExportSection: View {
                 Toggle("Scale bar", isOn: Binding(get: { state.exportScaleBar && hasPixelSize }, set: { state.exportScaleBar = $0 })).labelsHidden().toggleStyle(.switch)
                     .disabled(!hasPixelSize)
                     .accessibilityIdentifier("edx.export.scaleBar")
+                    .switchOnTheLine()
             }
             InspectorRow("Regions", help: "Draw the selected region on the exported maps") {
                 Toggle("Regions", isOn: Bindable(state).exportRegions).labelsHidden().toggleStyle(.switch)
                     .accessibilityIdentifier("edx.export.regions")
+                    .switchOnTheLine()
             }
             if !hasFit { InspectorNote("Results and method need Quantify first.") }
         }

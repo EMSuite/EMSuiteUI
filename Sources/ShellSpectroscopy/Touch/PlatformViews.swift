@@ -50,6 +50,30 @@ extension View {
     }
 }
 
+extension View {
+    /// Sets a switch without words of its own on the line of the row's words. iPad's switch has no text baseline, so it would stand on that
+    /// line and hang into the next row; a Mac's needs nothing.
+    func switchOnTheLine() -> some View {
+        #if os(macOS)
+        self
+        #else
+        modifier(SwitchOnTheLine())
+        #endif
+    }
+}
+
+#if !os(macOS)
+/// As `InspectorSwitchRow` does it, for a row whose switch alone can be disabled while its help stays open.
+private struct SwitchOnTheLine: ViewModifier {
+    /// Half the height of a capital letter of the row's words.
+    @ScaledMetric(relativeTo: .body) private var halfCapital: CGFloat = 6
+
+    func body(content: Content) -> some View {
+        content.alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + halfCapital }
+    }
+}
+#endif
+
 /// The frame of a sheet that types factors: the Mac's fixed width; on iPad the sheet's own, scrolling where the keyboard leaves less
 /// than the rows need.
 struct FactorSheetFrame: ViewModifier {

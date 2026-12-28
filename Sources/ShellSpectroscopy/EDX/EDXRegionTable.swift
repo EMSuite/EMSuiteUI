@@ -52,6 +52,8 @@ struct EDXRegionStack: View {
 
 struct EDXRegionTable: View {
     let rows: [EDXPins.Row]
+    /// Sideways only where the panel around it scrolls up and down.
+    var axes: Axis.Set = [.horizontal, .vertical]
     @Environment(\.roomyControls) private var isRoomy
 
     var body: some View {
@@ -62,7 +64,7 @@ struct EDXRegionTable: View {
         } else {
             let elements = rows.first?.elements ?? []
             let hasComposition = rows.contains { $0.atomicPercent != nil }
-            ScrollView([.horizontal, .vertical]) {
+            ScrollView(axes) {
                 Grid(alignment: .trailing, horizontalSpacing: 14, verticalSpacing: isRoomy ? 10 : 4) {
                     GridRow {
                         Text("Region").gridColumnAlignment(.leading)
@@ -113,6 +115,7 @@ struct EDXRegionTable: View {
                 }
                 .padding(10)
             }
+            .scrollBounceBehavior(.basedOnSize, axes: axes)
             .accessibilityIdentifier("edx.regionTable")
         }
     }

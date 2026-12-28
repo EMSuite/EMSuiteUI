@@ -60,12 +60,18 @@ struct EDXResultGrid: View {
     let rows: [EDXResultRow]
     let identifier: String
     var footer: String?
+    /// False where the panel around it scrolls.
+    var scrolls = true
     @ScaledMetric(relativeTo: .body) private var touchRow: CGFloat = 52
     @Environment(\.roomyControls) private var isRoomy
     private var rowHeight: CGFloat { isRoomy ? touchRow : 36 }
 
     var body: some View {
-        ScrollView {
+        if scrolls { ScrollView { content }.scrollBounceBehavior(.basedOnSize) } else { content }
+    }
+
+    private var content: some View {
+        VStack(spacing: 0) {
             // Sideways only in a pane dragged very narrow.
             ViewThatFits(in: .horizontal) {
                 grid
@@ -77,7 +83,6 @@ struct EDXResultGrid: View {
                     .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, 8)
             }
         }
-        .scrollBounceBehavior(.basedOnSize)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifier)
     }

@@ -51,7 +51,7 @@ struct EDXResultsPanel: View {
     @Environment(\.roomyControls) private var isRoomy
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .callout) private var regionRow: CGFloat = 32
-    /// In the accessibility text sizes the numbers stand under their names and the panel scrolls as one (iPad).
+    /// In the accessibility text sizes the numbers stand under their names (iPad).
     private var isStacked: Bool { isRoomy && typeSize.isAccessibilitySize }
 
     var body: some View {
@@ -69,26 +69,21 @@ struct EDXResultsPanel: View {
             Divider()
             // The table keeps the room: whatever the fit says about itself is one line below it, opening a popover.
             Group {
-                if isStacked, fit != nil || !rows.isEmpty {
-                    ScrollView { stacked(fit: fit, rows: rows) }
+                if isRoomy, fit != nil || !rows.isEmpty {
+                    // One scroll for the results and the regions: with two, each cut the other's rows in half.
+                    ScrollView { if isStacked { stacked(fit: fit, rows: rows) } else { listed(fit: fit, rows: rows) } }
+                        .scrollBounceBehavior(.basedOnSize)
                 } else if let fit {
-                    if isRoomy {
-                        EDXResultGrid(titles: ["Net", "at%", "wt%"], rows: EDXResultRow.rows(of: EDXRoomFormat.fitRows(fit)), identifier: "edx.compositionTable")
-                    } else {
-                        MacFitTable(fit: fit)
-                    }
+                    MacFitTable(fit: fit)
                 } else if rows.isEmpty {
                     ContentUnavailableView("No results yet", systemImage: "list.bullet.rectangle",
                                            description: Text(EDXRoomFormat.noElementsDetail))
-                } else if isRoomy {
-                    EDXResultGrid(titles: ["Net counts"], rows: EDXResultRow.rows(of: rows), identifier: "edx.results.table",
-                                  footer: Self.sigmaNote)
                 } else {
                     WindowTable(rows: rows)
                 }
             }
             .frame(maxHeight: .infinity)
-            if !session.pinRows.isEmpty, !isStacked || (fit == nil && rows.isEmpty) {
+            if !session.pinRows.isEmpty, !isRoomy || (fit == nil && rows.isEmpty) {
                 // The regions, one row each: a result of the same standing as the composition (it was a tab of its own).
                 Divider()
                 regionsTitle(fit: fit)
@@ -152,7 +147,7 @@ struct EDXResultsPanel: View {
                     .accessibilityLabel(fit.abundanceRefusal.map { "at% not computed: \($0)" } ?? "at% not computed")
                     .accessibilityIdentifier("edx.atPercentRefused")
             }
-            if isRoomy, let reason = Self.reason(fit: fit, intensitiesOnly: session.intensitiesOnly) { ReasonButton(reason, about: "the composition", symbol: "info.circle") }
+            if isRoomy, let reason = Self.reason(fit: fit, intensitiesOnly: session.intensitiesOnly) { ReasonButton(reason, about: "the composition", symbol: "info.circle").dynamicTypeSize(...SpectrumType.symbols) }
             if isFitting { ProgressView().controlSize(.small).accessibilityLabel("Fitting the spectrum") }
         }
     }
@@ -168,6 +163,21 @@ struct EDXResultsPanel: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.top, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func listed(fit: PooledQuantification?, rows: [EDXWindowRow]) -> some View {
+        VStack(spacing: 0) {
+            if let fit {
+                EDXResultGrid(titles: ["Net", "at%", "wt%"], rows: EDXResultRow.rows(of: EDXRoomFormat.fitRows(fit)), identifier: "edx.compositionTable", scrolls: false)
+            } else {
+                EDXResultGrid(titles: ["Net counts"], rows: EDXResultRow.rows(of: rows), identifier: "edx.results.table", footer: Self.sigmaNote, scrolls: false)
+            }
+            if !session.pinRows.isEmpty {
+                Divider()
+                regionsTitle(fit: fit)
+                EDXRegionTable(rows: session.pinRows, axes: .horizontal)
+            }
+        }
     }
 
     private func stacked(fit: PooledQuantification?, rows: [EDXWindowRow]) -> some View {

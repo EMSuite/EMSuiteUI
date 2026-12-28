@@ -45,6 +45,8 @@ struct EDXElementChips: View {
             .accessibilityLabel(state.showsEachMap ? "Show One Picture" : "Show Each Map")
             .accessibilityIdentifier("edx.eachMap")
         }
+        // Larger, two chips would fill the row; every value stands on the maps and in the results too.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .padding(.vertical, 4)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("edx.elementChips")
