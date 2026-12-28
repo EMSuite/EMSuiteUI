@@ -24,11 +24,15 @@ nonisolated struct CrystalBall: Equatable, Sendable {
     /// The wedges, the largest element first and the vacancy last; the fractions sum to 1.
     var shares: [Share]
 
+    /// How much of the ball is atoms: 1 without a vacancy.
+    var filled: Double { shares.reduce(0) { $0 + ($1.atomicNumber == nil ? 0 : $1.fraction) } }
+
     /// "Al · Aluminium", or for a shared site "Al 80 %, Mg 20 %": the hover chip's words.
     var words: String {
         if shares.count == 1, let z = shares[0].atomicNumber { return "\(CrystalElements.symbol(z: z)) · \(CrystalElements.name(z: z))" }
         return shares.map { share in
-            let percent = Int((share.fraction * 100).rounded())
+            let whole = Int((share.fraction * 100).rounded())
+            let percent = whole == 0 ? "<1" : whole == 100 ? ">99" : "\(whole)"     // a trace is not nothing
             return "\(share.atomicNumber.map(CrystalElements.symbol(z:)) ?? "vacant") \(percent) %"
         }.joined(separator: ", ")
     }
@@ -128,9 +132,8 @@ nonisolated struct CrystalLayout: Equatable, Sendable {
     /// An occupancy this close to 1 is full.
     static let full = 0.995
 
-    /// The atoms of each ball. Only a structure with a partly occupied site is searched; each other atom is its own ball.
+    /// The atoms of each ball.
     static func sharedSites(_ scene: CrystalScene) -> [[Int]] {
-        guard scene.atoms.contains(where: { $0.occupancy < full }) else { return scene.atoms.indices.map { [$0] } }
         let grid = CrystalNeighbourGrid(scene.atoms.map(\.position), edge: 1)
         var taken = [Bool](repeating: false, count: scene.atoms.count)
         var out: [[Int]] = []
@@ -164,8 +167,9 @@ nonisolated struct CrystalLayout: Equatable, Sendable {
         return weight > 0 ? sum / weight : CrystalElements.ballRadius(z: 0)
     }
 
-    /// The factor on the covalent radii at which the first two neighbours touch, so no two balls overlap. Pairs closer than half the
-    /// sum of their radii are the two halves of a split site, never both there, and do not count.
+    /// The factor on the covalent radii at which the first two neighbours touch, so no two balls overlap. Two partly
+    /// filled places that hold one atom at most between them (a split site, Li hopping between two) are never both there and do not count;
+    /// nor do pairs closer than half the sum of their radii.
     static func touchingScale(_ balls: [CrystalBall]) -> Double {
         guard balls.count > 1, let largest = balls.map(\.radius).max() else { return 1 }
         let reach = 2 * largest * touchingLimits.upperBound
@@ -175,7 +179,9 @@ nonisolated struct CrystalLayout: Equatable, Sendable {
             grid.forEach(near: ball.position, within: reach) { j, d in
                 guard j > i else { return }
                 let ratio = d / (ball.radius + balls[j].radius)
-                if ratio > 0.5 { scale = min(scale, ratio) }
+                let filled = ball.filled + balls[j].filled
+                let exclusive = ball.filled < full && balls[j].filled < full && filled < 2 - full
+                if ratio > 0.5, !exclusive { scale = min(scale, ratio) }
             }
         }
         return min(max(scale, touchingLimits.lowerBound), touchingLimits.upperBound)

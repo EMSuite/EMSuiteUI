@@ -49,6 +49,9 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
     /// polyhedron (an element, flat squares, or no bonds) `polyhedra` is empty: the app then offers the style disabled.
     public static func unitCell(cell: simd_double3x3, sites: [CrystalSite], bonds: [CrystalBondInput],
                                 repeats: SIMD3<Int> = .one) -> CrystalCoordination {
+        guard sites.allSatisfy(hasPosition) else { return CrystalCoordination(.empty) }
+        // Sites a hair apart would else part company at the cell's faces, where only the one at 0 is drawn again at 1.
+        let sites = Places(cell: cell, sites: sites).aligned(sites)
         let plain = CrystalScene.unitCell(cell: cell, sites: sites, bonds: bonds, repeats: repeats)
         let shells = Shells(cell: cell, sites: sites, bonds: bonds)
         guard !shells.solids.isEmpty, abs(cell.determinant) > 1e-9 else { return CrystalCoordination(plain) }
@@ -81,8 +84,12 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
         }
 
         var polyhedra: [CrystalPolyhedron] = []
-        func isLarge(_ atom: Int) -> Bool { shells.large.contains(places.of[scene.atoms[atom].site]) }
-        var lines = Set(scene.bonds.filter { !isLarge($0.a) && !isLarge($0.b) })
+        // A stick to the centre of a solid, but not to its corner, would pierce a face: Ca-P in apatite.
+        func standsAlone(_ atom: Int) -> Bool {
+            let place = places.of[scene.atoms[atom].site]
+            return shells.large.contains(place) || shells.solids[place] != nil
+        }
+        var lines = Set(scene.bonds.filter { !standsAlone($0.a) && !standsAlone($0.b) })
         for centre in shifts.indices {
             let place = places.of[scene.atoms[centre].site]
             // One solid per place, however many sites share it.
@@ -95,9 +102,15 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
         return CrystalCoordination(scene: plain, completed: scene, polyhedra: polyhedra)
     }
 
-    /// Whether the structure has any polyhedron to draw, without laying it out: whether the app offers the style.
+    /// Whether the structure has any polyhedron to draw, without laying it out: whether the app offers the style. Work for the moment
+    /// a structure arrives, not for a view's `body`.
     public static func hasPolyhedra(cell: simd_double3x3, sites: [CrystalSite], bonds: [CrystalBondInput]) -> Bool {
-        abs(cell.determinant) > 1e-9 && !Shells(cell: cell, sites: sites, bonds: bonds).solids.isEmpty
+        abs(cell.determinant) > 1e-9 && sites.allSatisfy(hasPosition) && !Shells(cell: cell, sites: sites, bonds: bonds).solids.isEmpty
+    }
+
+    /// Whether the coordinates are numbers that can be counted in whole cells.
+    private static func hasPosition(_ site: CrystalSite) -> Bool {
+        (0..<3).allSatisfy { abs(site.fractional[$0]) < 1e6 }     // false for NaN too
     }
 
     /// The places of a cell: a solid solution is written as several sites with the same coordinates, which are one place for an atom.
@@ -127,6 +140,16 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
                 }
             }
         }
+
+        /// The sites with the coordinates of their place's first site, each in the cell it was written in, so bonds stay true.
+        func aligned(_ sites: [CrystalSite]) -> [CrystalSite] {
+            sites.indices.map { s in
+                var site = sites[s]
+                let first = sites[members[of[s]][0]].fractional
+                site.fractional = first + (site.fractional - first).rounded(.toNearestOrAwayFromZero)
+                return site
+            }
+        }
     }
 
     struct Neighbour: Hashable { let place: Int; let shift: SIMD3<Int> }
@@ -143,9 +166,10 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
 
         init(cell: simd_double3x3, sites: [CrystalSite], bonds: [CrystalBondInput]) {
             let places = Places(cell: cell, sites: sites)
-            let neighbours = CrystalCoordination.neighbours(sites: sites, bonds: bonds, places: places)
             let wrapped = places.members.map { CrystalScene.wrapped(sites[$0[0]].fractional) }
             let elements = places.members.map { $0.map { sites[$0].atomicNumber } }
+            let neighbours = CrystalCoordination.withoutCationPairs(CrystalCoordination.neighbours(sites: sites, bonds: bonds, places: places),
+                                                                    elements: elements)
             var solids: [Int: [[Int]]] = [:]
             for place in places.members.indices
             where CrystalCoordination.isCation(elements[place], among: neighbours[place].map { elements[$0.place] }) {
@@ -178,13 +202,25 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
         return out
     }
 
+    /// The shells without bonds between two cations that share an anion. A table of cut-off lengths also joins Ca to P in a phosphate and
+    /// Ba to S in a sulphate; those are no corners. Two places are such a pair when each has a neighbour more electronegative than both.
+    static func withoutCationPairs(_ neighbours: [[Neighbour]], elements: [[Int]]) -> [[Neighbour]] {
+        let values = elements.map { $0.map { electronegativity(z: $0) ?? 0 } }
+        let highest = values.map { $0.max() ?? 0 }, lowest = values.map { $0.min() ?? 0 }
+        let strongest = neighbours.map { $0.map { lowest[$0.place] }.max() ?? 0 }
+        return neighbours.indices.map { place in
+            neighbours[place].filter { n in min(strongest[place], strongest[n.place]) <= max(highest[place], highest[n.place]) }
+        }
+    }
+
     /// Whether a place with these elements is a cation among its neighbours: four or more, each element there more electronegative than
-    /// each here. Pauling's scale puts some metals above phosphorus or tellurium (Pt, W, Pb), so an element of the nitrogen, oxygen or
-    /// fluorine group is a centre only among its own kind, as P is in a phosphate.
+    /// each here. Pauling's scale puts some metals above phosphorus or tellurium (Pt, W, Mo, Pb), so against the elements of the nitrogen,
+    /// oxygen and fluorine groups any other is the cation, and one of these is a centre only among its own kind, as P in a phosphate.
     static func isCation(_ own: [Int], among shell: [[Int]]) -> Bool {
         guard shell.count >= fewestCorners, let highest = own.map({ electronegativity(z: $0) ?? .infinity }).max() else { return false }
         let others = shell.joined()
-        if own.contains(where: formsAnions), !others.allSatisfy(formsAnions) { return false }
+        let anions = others.allSatisfy(formsAnions)
+        if own.contains(where: formsAnions) { if !anions { return false } } else if anions { return true }
         return others.allSatisfy { (electronegativity(z: $0) ?? 0) > highest }
     }
 

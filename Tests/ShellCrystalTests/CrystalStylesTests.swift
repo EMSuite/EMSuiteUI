@@ -510,8 +510,10 @@ nonisolated final class CrystalStylesTests: XCTestCase {
 
     /// The words and the saved form.
     func testAppearanceIsPlainData() throws {
-        XCTAssertEqual(CrystalAppearance().spoken, "")
-        XCTAssertEqual(CrystalAppearance(style: .spaceFilling, perspective: true).spoken, "space filling, perspective")
+        XCTAssertEqual(CrystalAppearance().spoken(hasPolyhedra: true), "")
+        XCTAssertEqual(CrystalAppearance(style: .spaceFilling, perspective: true).spoken(hasPolyhedra: true), "space filling, perspective")
+        XCTAssertEqual(CrystalAppearance(style: .polyhedra).spoken(hasPolyhedra: true), "polyhedra")
+        XCTAssertEqual(CrystalAppearance(style: .polyhedra).spoken(hasPolyhedra: false), "")
         let saved = try JSONEncoder().encode(CrystalAppearance(style: .polyhedra, perspective: true))
         XCTAssertEqual(try JSONDecoder().decode(CrystalAppearance.self, from: saved), CrystalAppearance(style: .polyhedra, perspective: true))
         XCTAssertEqual(CrystalStyle.allCases.map(\.title), ["Ball and Stick", "Space Filling", "Polyhedra"])
@@ -627,5 +629,73 @@ nonisolated final class CrystalStylesTests: XCTestCase {
         }
         XCTAssertEqual(CrystalChipPlace.origin(of: CGSize(width: 90, height: 30), beside: .zero, underFinger: true, in: CGSize(width: 40, height: 20)), CGPoint(x: 6, y: 6))
         XCTAssertEqual(CrystalChipPlace.widest(in: CGSize(width: 120, height: 90)), 108)
+    }
+
+    /// Fluorapatite, P6_3/m, a = 9.367 Å, c = 6.884 Å (Hughes, Cameron and Crowley 1989), with every bond the kit's table of cut-offs
+    /// gives, Ca-P among them: the phosphate groups are tetrahedra, no P is a corner, and no stick runs to a P from outside.
+    func testApatiteShowsItsPhosphates() {
+        let sixfold: (Double, Double) -> [SIMD2<Double>] = { x, y in [[x, y], [-y, x - y], [y - x, -x]] }
+        /// x, y, 1/4 and its images under the screw axis, on the mirror.
+        func mirror(_ x: Double, _ y: Double) -> [SIMD3<Double>] {
+            sixfold(x, y).flatMap { [SIMD3($0.x, $0.y, 0.25), SIMD3(-$0.x, -$0.y, 0.75)] }
+        }
+        func general(_ x: Double, _ y: Double, _ z: Double) -> [SIMD3<Double>] {
+            sixfold(x, y).flatMap { [SIMD3($0.x, $0.y, z), SIMD3(-$0.x, -$0.y, z + 0.5), SIMD3(-$0.x, -$0.y, -z), SIMD3($0.x, $0.y, 0.5 - z)] }
+        }
+        let parts: [(Int, [SIMD3<Double>])] = [
+            (20, [[1.0 / 3, 2.0 / 3, 0.0011], [2.0 / 3, 1.0 / 3, 0.5011], [2.0 / 3, 1.0 / 3, -0.0011], [1.0 / 3, 2.0 / 3, 0.4989]]),
+            (20, mirror(-0.00712, 0.24227)), (15, mirror(0.36895, 0.3985)), (8, mirror(0.4849, 0.3273)), (8, mirror(0.4667, 0.5875)),
+            (8, general(0.2575, 0.3421, 0.0705)), (9, [[0, 0, 0.25], [0, 0, 0.75]]),
+        ]
+        let sites = parts.flatMap { part in part.1.map { CrystalSite(fractional: $0, atomicNumber: part.0) } }
+        XCTAssertEqual(sites.count, 42, "Ca10 (PO4)6 F2")
+        let a = 9.367, cell = simd_double3x3(columns: ([a, 0, 0], [-a / 2, a * 3.0.squareRoot() / 2, 0], [0, 0, 6.884]))
+        let bonds = [(20, 8, 2.8), (20, 9, 2.6), (20, 15, 3.41), (15, 8, 1.8)].flatMap { Self.bonds(sites, cell: cell, ($0.0, $0.1), cutoff: $0.2) }
+        XCTAssertTrue(bonds.contains { sites[$0.from].atomicNumber == 20 && sites[$0.to].atomicNumber == 15 }, "the table joins Ca and P")
+        let c = CrystalCoordination.unitCell(cell: cell, sites: sites, bonds: bonds)
+        func z(_ atom: Int) -> Int { c.completed.atoms[atom].atomicNumber }
+        let phosphates = c.polyhedra.filter { z($0.centre) == 15 }
+        XCTAssertGreaterThanOrEqual(phosphates.count, 6)
+        for p in phosphates { XCTAssertEqual(p.corners.map(z), [8, 8, 8, 8]); XCTAssertEqual(p.faces.count, 4) }
+        XCTAssertFalse(c.polyhedra.contains { $0.corners.contains { z($0) == 15 } })
+        XCTAssertFalse(c.completed.bonds.contains { Set([z($0.a), z($0.b)]) == [20, 15] })
+        XCTAssertTrue(c.scene.bonds.contains { Set([z($0.a), z($0.b)]) == [20, 15] }, "ball and stick shows the bonds it was given")
+    }
+
+    /// Mo and W are cations beside Te, though Pauling puts them above it.
+    func testAMetalIsTheCationBesideTellurium() {
+        XCTAssertTrue(CrystalCoordination.isCation([42], among: Array(repeating: [52], count: 6)))
+        XCTAssertTrue(CrystalCoordination.isCation([74], among: Array(repeating: [52, 34], count: 6)))
+        XCTAssertFalse(CrystalCoordination.isCation([8], among: Array(repeating: [15], count: 4)), "O among P")
+    }
+
+    /// A site split into two halves 0.9 Å apart does not shrink the crystal around it; two full atoms that close would.
+    func testASplitSiteDoesNotShrinkTheCrystal() {
+        func scale(_ occupancy: Double) -> Double {
+            let scene = CrystalScene(atoms: [CrystalAtom(position: .zero, atomicNumber: 14), CrystalAtom(position: [2.35, 0, 0], atomicNumber: 14),
+                                             CrystalAtom(position: [0, 6, 0], atomicNumber: 8, occupancy: occupancy), CrystalAtom(position: [0, 6.9, 0], atomicNumber: 8, occupancy: occupancy)])
+            return CrystalLayout(scene: scene, appearance: CrystalAppearance(style: .spaceFilling)).balls[0].radius / 1.11
+        }
+        XCTAssertEqual(scale(0.5), 2.35 / 2.22, accuracy: 1e-9)
+        XCTAssertEqual(scale(0.8), 0.9 / 1.32, accuracy: 1e-9)
+    }
+
+    /// Two sites a hair apart on a cell face are one full ball on both faces; two written as full share it; a trace is named.
+    func testSharedPlacesOnTheCellsFaces() {
+        let sites = [CrystalSite(fractional: [0, 0.5, 0.5], atomicNumber: 13, occupancy: 0.5), CrystalSite(fractional: [1.0004, 0.5, -0.5], atomicNumber: 12, occupancy: 0.5)]
+        let balls = Self.layout(.unitCell(cell: Self.cubic(4), sites: sites, bonds: []), .ballAndStick).balls
+        XCTAssertEqual(balls.map(\.words), ["Mg 50 %, Al 50 %", "Mg 50 %, Al 50 %"])
+        let full = CrystalScene(atoms: [CrystalAtom(position: .zero, atomicNumber: 13), CrystalAtom(position: .zero, atomicNumber: 12)])
+        XCTAssertEqual(CrystalLayout(scene: full).balls.map(\.shares.count), [2])
+        let doped = CrystalScene(atoms: [CrystalAtom(position: .zero, atomicNumber: 14, occupancy: 0.998), CrystalAtom(position: .zero, atomicNumber: 5, occupancy: 0.002)])
+        XCTAssertEqual(CrystalLayout(scene: doped).balls[0].words, "Si >99 %, B <1 %")
+    }
+
+    func testDamagedSitesDoNotCrash() {
+        for damaged in [Double.nan, .infinity, 1e300] {
+            let sites = [CrystalSite(fractional: [damaged, 0, 0], atomicNumber: 14), CrystalSite(fractional: .zero, atomicNumber: 8)]
+            XCTAssertFalse(CrystalCoordination.hasPolyhedra(cell: Self.cubic(4), sites: sites, bonds: [CrystalBondInput(from: 0, to: 1)]))
+            XCTAssertEqual(CrystalCoordination.unitCell(cell: Self.cubic(4), sites: sites, bonds: []), CrystalCoordination(.empty))
+        }
     }
 }

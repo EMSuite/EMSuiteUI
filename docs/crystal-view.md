@@ -67,11 +67,12 @@ connected to `CrystalView`, which draws ball and stick in parallel projection as
 
 - **Ball and stick**: the radii of the view as it was, every bond.
 - **Space filling**: covalent radii (Cordero 2008) times one factor per structure, so that the closest pair of neighbours just
-  touches. The factor stays between 0.5 and 1.7. Positions closer than half the sum of their radii are the halves of a split site
-  and do not count; those balls overlap. The sizes are drawing data, not ionic or metallic radii.
+  touches. The factor stays between 0.5 and 1.7. Two partly filled places that hold one atom at most between them (a split site)
+  do not count, nor do positions closer than half the sum of their radii; those balls overlap. The sizes are drawing data, not ionic or metallic radii.
 - **Polyhedra**: the hull of the neighbours the app's bonds name. A place is a centre when it has at least four neighbours, they span a
   solid (the flat squares in CuO or PdO do not) and each is more electronegative (Pauling's scale, as pymatgen's periodic table
-  carries it). An element of groups 15 to 17 is a centre only among its own kind, as P in a phosphate. Places with more than eight
+  carries it). Against groups 15 to 17 any other element is the cation (Mo in MoTe2), and one of them is a centre only among its own
+  kind, as P in a phosphate. A bond between two cations that share an anion (Ca-P in apatite) makes no corner. Places with more than eight
   neighbours (Sr in SrTiO3) stay balls without sticks unless the structure has no smaller polyhedron. This style alone draws
   `CrystalCoordination.completed`, the cell with the corners that lie outside it. Without any polyhedron (`hasPolyhedra`) the
   control says so and ball and stick is drawn. Up to 160 polyhedra are glass, more are opaque.
