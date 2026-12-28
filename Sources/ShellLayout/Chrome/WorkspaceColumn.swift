@@ -56,6 +56,11 @@ public nonisolated enum ProcessAreaStyle: Sendable {
 /// under `LayoutPolicy.processAreaMinimumHeight` (owner card Q6 a). The
 /// process area's height depends on nothing but that fraction and the column,
 /// so switching its panes can never move the bar.
+///
+/// **What moves the picture.** The canvas gets its height from the column and the process area's fraction alone; no text, run or tab enters.
+/// The rest is a rule for the apps: only a person opens or drags the area, so an app that has something new to show calls
+/// `PanelNavigation.offerProcessPane`; words above the panes go in a `SteadyRow`; a fitted picture hangs from the top of its pane
+/// (`LayoutPolicy.pictureAlignment`).
 public struct WorkspaceColumn<Canvas: View, Run: View, Glance: View>: View {
     private let navigation: PanelNavigation
     private let tabs: [ProcessTab]
@@ -124,9 +129,11 @@ public struct WorkspaceColumn<Canvas: View, Run: View, Glance: View>: View {
             let effectiveFraction = showsProcessArea ? navigation.processFraction : 0
             let heights = ProcessAreaLayout.heights(fraction: effectiveFraction, available: usable)
 
+            // Each of the three takes the column's width, whatever its content needs: a minimum of 0 stops content that is too wide from
+            // widening the stack, and with it the other two. It is cut instead.
             VStack(spacing: 0) {
                 canvas
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                     .frame(height: heights.canvas)
                     .clipped()
 
@@ -135,6 +142,7 @@ public struct WorkspaceColumn<Canvas: View, Run: View, Glance: View>: View {
 
                 if heights.process > 0 {
                     processArea
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                         .frame(height: heights.process)
                         .clipped()
                 }
@@ -309,6 +317,16 @@ struct Infobar<Run: View, Glance: View>: View {
         )
     }
 
+    /// The title of the tab that waits in the shut area; nil without one, or when the room that offered it has gone.
+    private var waitingTitle: String? {
+        tabs.first { $0.id == navigation.waitingProcessPane }?.title
+    }
+
+    private var areaToggleHelp: String {
+        if navigation.showProcessArea { return "Hide the bottom pane" }
+        return waitingTitle.map { "Show the bottom pane: \($0) is new" } ?? "Show the bottom pane"
+    }
+
     /// One per pane, each toggling its pane and, through
     /// `toggleProcessPane`, the area itself when it is the last pane out or
     /// the first pane in.
@@ -387,10 +405,13 @@ struct Infobar<Run: View, Glance: View>: View {
                     Toggle(isOn: processAreaToggleBinding) {
                         Image(systemName: "rectangle.bottomthird.inset.filled")
                             .frame(minHeight: LayoutPolicy.stripToggleLabelHeight)
+                            // Over the icon, so the mark takes no width and the strip stays as it is.
+                            .overlay(alignment: .topTrailing) {
+                                if waitingTitle != nil { WaitingMark() }
+                            }
                     }
                     .toggleStyle(.button)
-                    .help(navigation.showProcessArea
-                          ? "Hide the bottom pane" : "Show the bottom pane")
+                    .help(areaToggleHelp)
                     .accessibilityLabel("Toggle bottom pane")
                     .accessibilityIdentifier("status.footer.toggleLog")
                 }
@@ -440,6 +461,17 @@ struct Infobar<Run: View, Glance: View>: View {
         navigation.processFraction = DividerNudge.processFraction(
             from: navigation.processFraction, taller: taller,
             last: navigation.lastProcessFraction, available: availableHeight)
+    }
+}
+
+/// The dot on the area's toggle while a tab waits in the shut area.
+private struct WaitingMark: View {
+    var body: some View {
+        Circle()
+            .fill(Color.accentColor)
+            .frame(width: 6, height: 6)
+            .offset(x: 3, y: -1)
+            .accessibilityHidden(true)
     }
 }
 

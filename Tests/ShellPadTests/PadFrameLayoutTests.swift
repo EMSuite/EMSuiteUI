@@ -1,0 +1,307 @@
+//
+//  PadFrameLayoutTests.swift
+//  The iPad frame at the windows it meets: full screen in both orientations, split view, a small window. Rectangles, no screen.
+//
+
+import CoreGraphics
+import XCTest
+@testable import ShellPad
+
+nonisolated final class PadFrameLayoutTests: XCTestCase {
+    /// Full screen and shared windows of the 13, 11 and 8.3 inch iPads, and windows of iPadOS 26 at sizes in between.
+    static let windows: [CGSize] = [
+        CGSize(width: 1376, height: 1032), CGSize(width: 1032, height: 1376), CGSize(width: 1210, height: 834), CGSize(width: 834, height: 1210),
+        CGSize(width: 1133, height: 744), CGSize(width: 744, height: 1133), CGSize(width: 683, height: 1032), CGSize(width: 507, height: 1032),
+        CGSize(width: 375, height: 1032), CGSize(width: 1000, height: 700), CGSize(width: 999, height: 700), CGSize(width: 700, height: 600),
+        CGSize(width: 699, height: 600), CGSize(width: 600, height: 500),
+    ]
+
+    private func input(_ window: CGSize, _ change: (inout PadFrameLayout.Input) -> Void = { _ in }) -> PadFrameLayout.Input {
+        var input = PadFrameLayout.Input(window: window)
+        input.safeArea = PadInsets(top: 78, bottom: 20)
+        input.toolCount = 5
+        change(&input)
+        return input
+    }
+
+    /// Every combination a person can reach at every window.
+    private func everyInput() -> [PadFrameLayout.Input] {
+        Self.windows.flatMap { window in
+            [false, true].flatMap { tray in
+                [false, true].flatMap { panel in
+                    [false, true].flatMap { key in
+                        [0, 2, 7].flatMap { tools in
+                            [PadMetrics.lineHeight, 132].map { line in
+                                input(window) {
+                                    $0.isTrayOpen = tray; $0.isSettingsPanelOpen = panel; $0.hasKey = key; $0.toolCount = tools
+                                    $0.lineHeight = line; $0.restingLineHeight = line
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: What must hold everywhere
+
+    func testNoPartCoversAnotherAndAllStayInTheSafeArea() {
+        for input in everyInput() {
+            let layout = PadFrameLayout(input)
+            let parts = [("strip", layout.strip), ("tray", layout.tray), ("settings", layout.settings), ("free", layout.free), ("key", layout.key)]
+                .compactMap { name, rect in rect.map { (name, $0) } }
+            let safe = CGRect(x: 0, y: 78, width: input.window.width, height: input.window.height - 78 - 20)
+            for (index, (name, rect)) in parts.enumerated() {
+                XCTAssertTrue(safe.holds(rect), "\(name) \(rect) leaves the safe area of \(input)")
+                for (other, second) in parts[(index + 1)...] {
+                    let shared = rect.intersection(second)
+                    XCTAssertTrue(shared.isNull || shared.width < 0.01 || shared.height < 0.01, "\(name) covers \(other): \(input)")
+                }
+            }
+        }
+    }
+
+    func testThePictureAlwaysHasRoom() {
+        for input in everyInput() {
+            let free = PadFrameLayout(input).free
+            XCTAssertGreaterThanOrEqual(free.width, 340, "\(input)")
+            // Under a high line the open tray of the lowest window takes some of it.
+            XCTAssertGreaterThanOrEqual(free.height, input.isTrayOpen && input.window.height <= 500 ? 46 : 100, "\(input)")
+        }
+    }
+
+    // MARK: Settings
+
+    func testSettingsAreAPanelOnlyInAWideWindowThatLiesDown() {
+        XCTAssertEqual(PadSettingsPlacement(window: CGSize(width: 1376, height: 1032)), .panel)
+        XCTAssertEqual(PadSettingsPlacement(window: CGSize(width: 1000, height: 700)), .panel)
+        XCTAssertEqual(PadSettingsPlacement(window: CGSize(width: 999, height: 700)), .tray)
+        // The 13 inch iPad held upright is wide enough, but a column would take a third of its picture.
+        XCTAssertEqual(PadSettingsPlacement(window: CGSize(width: 1032, height: 1376)), .tray)
+        XCTAssertEqual(PadSettingsPlacement(window: CGSize(width: 1100, height: 1100)), .tray)
+    }
+
+    func testThePanelStandsBesideThePictureAndGivesItsRoomBack() throws {
+        let window = CGSize(width: 1376, height: 1032)
+        let open = PadFrameLayout(input(window))
+        XCTAssertEqual(try XCTUnwrap(open.settings), CGRect(x: 1376 - 16 - 320, y: 86, width: 320, height: 1032 - 20 - 86))
+        XCTAssertEqual(open.free.maxX, 1376 - 16 - 320 - 16)
+        let closed = PadFrameLayout(input(window) { $0.isSettingsPanelOpen = false })
+        XCTAssertNil(closed.settings)
+        XCTAssertEqual(closed.free.maxX, 1376 - 16)
+    }
+
+    func testInALowWindowThePanelMakesRoomForTheTray() {
+        let low = CGSize(width: 1210, height: 834), high = CGSize(width: 1376, height: 1032)
+        XCTAssertNil(PadFrameLayout(input(low) { $0.isTrayOpen = true }).settings)
+        XCTAssertNotNil(PadFrameLayout(input(low)).settings)
+        XCTAssertNotNil(PadFrameLayout(input(high) { $0.isTrayOpen = true }).settings)
+    }
+
+    func testTheSettingsAreWiderWithLargerTextAndNoColumnAtTheAccessibilitySizes() {
+        for window in [CGSize(width: 1376, height: 1032), CGSize(width: 1000, height: 700)] {
+            func layout(_ text: PadTextClass) -> PadFrameLayout { PadFrameLayout(input(window) { $0.text = text }) }
+            XCTAssertEqual(layout(.standard).settings?.width, 320)
+            XCTAssertEqual(layout(.large).settings?.width, 392)
+            XCTAssertEqual(layout(.large).free.maxX, window.width - 392 - 32)
+            XCTAssertNil(layout(.accessibility).settings)
+            XCTAssertEqual(layout(.accessibility).settingsPlacement, .tray)
+            XCTAssertTrue(PadSituation(window: window, hasResults: true, text: .accessibility).hasTabs)
+            XCTAssertTrue(PadSituation(window: window, hasResults: false, text: .accessibility).canOpenTray)
+        }
+    }
+
+    // MARK: The line and the tray
+
+    func testTheTrayIsAsHighAsItsContentUpToItsShareOfTheWindow() {
+        let wide = CGSize(width: 1210, height: 834), upright = CGSize(width: 834, height: 1210)
+        func height(_ window: CGSize, natural: CGFloat?) -> CGFloat {
+            PadFrameLayout(input(window) { $0.isTrayOpen = true; $0.trayBodyHeight = natural.map { $0 - 60 } }).tray.height
+        }
+        XCTAssertEqual(height(wide, natural: 200), 200)
+        XCTAssertEqual(height(wide, natural: 2000), 834 * 0.34, accuracy: 1e-9)
+        XCTAssertEqual(height(wide, natural: nil), 834 * 0.34, accuracy: 1e-9)
+        XCTAssertEqual(height(CGSize(width: 1376, height: 1032), natural: nil), 300)
+        XCTAssertEqual(height(upright, natural: nil), 420)
+        XCTAssertEqual(height(CGSize(width: 834, height: 1000), natural: nil), 400, accuracy: 1e-9)
+        // Never lower than its own line.
+        XCTAssertEqual(height(wide, natural: 10), 60)
+    }
+
+    func testTheLineGrowsWithTheTextAndTheTrayKeepsItsBody() {
+        let layout = PadFrameLayout(input(CGSize(width: 1376, height: 1032)) { $0.lineHeight = 220; $0.isTrayOpen = true })
+        XCTAssertEqual(layout.closedTrayHeight, 220)
+        XCTAssertEqual(layout.openTrayHeight, 340)
+        XCTAssertEqual(PadFrameLayout(input(CGSize(width: 1376, height: 1032)) { $0.lineHeight = 0 }).tray.height, 60)
+    }
+
+    /// Only opening or closing the tray moves the picture: no sentence, verb or run does, and no table that grows.
+    func testNoWordsMoveThePicture() {
+        for window in Self.windows {
+            for tray in [false, true] {
+                for tools in [0, 5] {
+                    let resting = PadFrameLayout(input(window) { $0.isTrayOpen = tray; $0.toolCount = tools; $0.trayBodyHeight = 180 })
+                    for line in stride(from: 40, through: 200, by: 7) as StrideThrough<CGFloat> {
+                        let layout = PadFrameLayout(input(window) {
+                            $0.isTrayOpen = tray; $0.toolCount = tools; $0.trayBodyHeight = 180; $0.lineHeight = line
+                        })
+                        XCTAssertEqual(layout.free, resting.free, "\(window), line \(line)")
+                        // The line reaches up over the picture, and a row of tools goes with it.
+                        XCTAssertGreaterThanOrEqual(layout.tray.height, line)
+                        XCTAssertLessThanOrEqual(layout.glassBottom, layout.tray.minY - 12 + 1e-9)
+                        XCTAssertLessThanOrEqual(layout.glassBottom, layout.free.maxY)
+                        if let strip = layout.strip {
+                            XCTAssertLessThanOrEqual(strip.maxY, layout.tray.minY - 12 + 1e-9, "\(window), line \(line)")
+                            if layout.toolAxis == .column, let rest = resting.strip, rest.maxY <= layout.tray.minY - 12 { XCTAssertEqual(strip, rest) }
+                        }
+                        if let strip = layout.strip, layout.toolAxis == .row { XCTAssertEqual(strip.maxY, layout.tray.minY - 12, accuracy: 1e-9) }
+                    }
+                }
+            }
+        }
+    }
+
+    func testTheRestingLineIsTwoRowsOfWordsAndTheVerbsRow() {
+        XCTAssertEqual(PadTrayHeights.restingLine(words: 43, isLarge: false, hasVerbRow: false), 60)
+        XCTAssertEqual(PadTrayHeights.restingLine(words: 43, isLarge: false, hasVerbRow: true), 119)
+        XCTAssertEqual(PadTrayHeights.restingLine(words: 120, isLarge: true, hasVerbRow: true), 200)
+        let layout = PadFrameLayout(input(CGSize(width: 375, height: 1032)) { $0.restingLineHeight = 119 })
+        XCTAssertEqual(layout.free.maxY, PadFrameLayout(input(CGSize(width: 375, height: 1032))).free.maxY - 59, accuracy: 1e-9)
+    }
+
+    private func moment(_ step: String = "Measure", _ document: String = "a", width: CGFloat = 800, textSize: Int = 3,
+                        isOpen: Bool = true) -> PadTrayHeights.Moment {
+        PadTrayHeights.Moment(step: step, document: document, width: width, textSize: textSize, isOpen: isOpen)
+    }
+
+    func testAnOpenTrayKeepsTheHeightItOpenedWith() {
+        var heights = PadTrayHeights()
+        func body() -> CGFloat? { heights.body(tab: .results, results: .fitting, hasTabs: false) }
+        XCTAssertNil(body(), "not measured yet: all it may have")
+        heights.measure(150, of: .results, at: moment())
+        XCTAssertEqual(body(), 166)
+        // The table grows, and scrolls.
+        heights.measure(400, of: .results, at: moment())
+        XCTAssertEqual(body(), 166)
+        // Closed and opened again, it is as high as the table is now.
+        heights.trayClosed()
+        heights.measure(400, of: .results, at: moment())
+        XCTAssertEqual(body(), 416)
+        // So it is in another step, at another width and in another text size.
+        for (index, other) in [moment("FFT"), moment(width: 700), moment(textSize: 9), moment("Measure", "b")].enumerated() {
+            heights.measure(200 + CGFloat(index), of: .results, at: other)
+            XCTAssertEqual(body(), 216 + CGFloat(index))
+        }
+        // An empty table opens with room for two rows, and a plot takes all there is.
+        heights.trayClosed()
+        heights.measure(0, of: .results, at: moment())
+        XCTAssertEqual(body(), 104)
+        XCTAssertNil(heights.body(tab: .results, results: .filling, hasTabs: false))
+    }
+
+    func testTheLineGrowsWithItsWordsAndShrinksOnlyInAnotherStep() {
+        var heights = PadTrayHeights()
+        for (measured, line) in [(60, 60), (82, 82), (60, 82), (70, 82)] as [(CGFloat, CGFloat)] {
+            heights.measure(line: measured, at: moment())
+            XCTAssertEqual(heights.line, line)
+        }
+        // Opening the tray is the same moment; another step begins again, also at the same height as before.
+        heights.measure(line: 82, at: moment(isOpen: false))
+        heights.measure(line: 70, at: moment("FFT"))
+        XCTAssertEqual(heights.line, 70)
+        heights.measure(line: 60, at: moment("FFT", isOpen: false))
+        XCTAssertEqual(heights.line, 70)
+        heights.measure(line: 60, at: moment("FFT", width: 700))
+        XCTAssertEqual(heights.line, 60)
+    }
+
+    /// A quarter of an 11 and of an 8.3 inch iPad: the settings are only in the tray there, so its tabs and a row or two come before the tools
+    /// and the picture's size.
+    func testTheOpenTrayCanBeUsedInALowWindow() {
+        for window in [CGSize(width: 605, height: 417), CGSize(width: 566, height: 372), CGSize(width: 600, height: 500), CGSize(width: 688, height: 516)] {
+            for hasKey in [false, true] {
+                for body in [nil, 160, 500] as [CGFloat?] {
+                    let open = PadFrameLayout(input(window) { $0.isTrayOpen = true; $0.hasKey = hasKey; $0.trayBodyHeight = body })
+                    XCTAssertGreaterThanOrEqual(open.tray.height - 60, 160 - 1e-6, "\(window), key \(hasKey)")
+                    XCTAssertGreaterThanOrEqual(open.free.minY, 86)
+                    XCTAssertLessThanOrEqual(open.free.maxY, max(open.free.minY, open.tray.minY - 12) + 1e-6)
+                    XCTAssertLessThanOrEqual(open.free.minY, open.tray.minY)
+                    if window.height > 400 { XCTAssertGreaterThanOrEqual(open.free.height, 35, "\(window), key \(hasKey)") }
+                    // Closed, everything is back.
+                    XCTAssertNotNil(PadFrameLayout(input(window) { $0.hasKey = hasKey }).strip)
+                }
+            }
+        }
+        // A window with room for all keeps its tools.
+        XCTAssertNotNil(PadFrameLayout(input(CGSize(width: 507, height: 1032)) { $0.isTrayOpen = true; $0.hasKey = true }).strip)
+    }
+
+    func testTheClosedLineKnowsTheOpenHeight() {
+        for window in Self.windows {
+            let closed = PadFrameLayout(input(window)), open = PadFrameLayout(input(window) { $0.isTrayOpen = true })
+            XCTAssertEqual(closed.openTrayHeight, open.tray.height, "\(window)")
+            XCTAssertEqual(open.closedTrayHeight, closed.tray.height, "\(window)")
+        }
+    }
+
+    // MARK: Tools
+
+    func testToolsAreAColumnFrom700PointsAndARowBelow() throws {
+        let column = PadFrameLayout(input(CGSize(width: 700, height: 900)))
+        XCTAssertEqual(column.toolAxis, .column)
+        XCTAssertEqual(try XCTUnwrap(column.strip).size, CGSize(width: 74, height: 5 * 58 + 4 * 2 + 10))
+        let row = PadFrameLayout(input(CGSize(width: 699, height: 900)))
+        XCTAssertEqual(row.toolAxis, .row)
+        XCTAssertEqual(try XCTUnwrap(row.strip), CGRect(x: 12, y: row.tray.minY - 12 - 62, width: 699 - 24, height: 62))
+    }
+
+    func testWithoutToolsThePictureTakesTheirPlace() {
+        let layout = PadFrameLayout(input(CGSize(width: 834, height: 1210)) { $0.toolCount = 0 })
+        XCTAssertNil(layout.strip)
+        XCTAssertEqual(layout.free.minX, 16)
+    }
+
+    func testAStripTooHighForTheWindowIsAsHighAsTheRoom() throws {
+        let layout = PadFrameLayout(input(CGSize(width: 900, height: 500)) { $0.toolCount = 7 })
+        XCTAssertEqual(try XCTUnwrap(layout.strip).height, layout.tray.minY - 12 - 86, accuracy: 1e-9)
+    }
+
+    // MARK: The keyboard
+
+    func testSettingsInTheTrayRiseAboveTheKeyboardAndThePictureKeepsItsSize() {
+        // In the low window the tray gets lower to stay above the keyboard; the picture must not grow for it.
+        for window in [CGSize(width: 834, height: 1210), CGSize(width: 834, height: 700)] {
+            let resting = PadFrameLayout(input(window) { $0.isTrayOpen = true; $0.trayShowsSettings = true })
+            let typing = PadFrameLayout(input(window) { $0.isTrayOpen = true; $0.trayShowsSettings = true; $0.keyboard = 400 })
+            XCTAssertEqual(typing.tray.maxY, window.height - 400 - 16)
+            XCTAssertGreaterThanOrEqual(typing.tray.minY, 78)
+            XCTAssertEqual(typing.free, resting.free)
+            XCTAssertEqual(typing.strip, resting.strip)
+            // Results have no fields: a keyboard does not move them.
+            XCTAssertEqual(PadFrameLayout(input(window) { $0.isTrayOpen = true; $0.keyboard = 400 }).tray, resting.tray)
+        }
+    }
+
+    func testTheSettingsPanelEndsAboveTheKeyboard() {
+        let layout = PadFrameLayout(input(CGSize(width: 1376, height: 1032)) { $0.keyboard = 420 })
+        XCTAssertEqual(layout.settings?.maxY, 1032 - 420 - 16)
+    }
+
+    // MARK: The key
+
+    func testTheColourKeyStandsAboveTheMapNotOnIt() throws {
+        let layout = PadFrameLayout(input(CGSize(width: 834, height: 1210)) { $0.hasKey = true })
+        let key = try XCTUnwrap(layout.key)
+        XCTAssertEqual(key.maxY, layout.free.minY)
+        XCTAssertEqual(key.height, 44)
+        let slot = PadPictureLayout.slots([PadPicture(id: "map", name: "Map", size: CGSize(width: 75, height: 55))], in: layout)[0]
+        XCTAssertEqual(slot.cell.minY, key.maxY, "a zoomed map ends under its key")
+        for zoom in [0.5, 1, 1.4, 2, 30] {
+            let visible = slot.visible(zoom: max(1, zoom)), place = PadPictureLayout.key(above: slot, zoom: zoom, in: layout)
+            XCTAssertEqual(place.maxY, visible.minY, accuracy: 1e-9)
+            XCTAssertEqual(place.maxX, visible.maxX, accuracy: 1e-9)
+            XCTAssertGreaterThanOrEqual(place.minY, key.minY - 1e-9)
+        }
+    }
+}
