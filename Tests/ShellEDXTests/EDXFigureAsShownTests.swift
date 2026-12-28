@@ -6,6 +6,7 @@
 
 import XCTest
 import SpectroCore
+import SpectroEDX
 @testable import ShellEDXModel
 @testable import ShellSpectroscopy
 
@@ -31,6 +32,30 @@ nonisolated final class EDXFigureAsShownTests: XCTestCase {
         XCTAssertNotNil(plain[tile.symbol])
         XCTAssertNotEqual(plain[tile.symbol], windowed[tile.symbol], "the person's window changes the exported map")
         XCTAssertNotNil(windowed[EDXFigureContent.mixKey], "the colour mix as the room draws it")
+    }
+
+    /// A composition tile and the colour mix are drawn from the counts, the readout and the figure's words tell that from the pixel's own number
+    /// (EMSuiteUI#357). Red under: a pixel where aluminium was counted alone drawn black.
+    @MainActor func testACompositionIsDrawnFromTheCounts() throws {
+        let setup = EDXQuantificationSetup(elements: ["Al", "Cu"], method: .cliffLorimer(kFactors: [1, 1], thicknessNm: nil))
+        let drawn = EDXDrawnComposition(netCounts: [[200, 5], [0, 5]], width: 2, height: 1, setup: setup)
+        var tile = EDXMapTile(symbol: "Al", width: 2, height: 1, values: [.nan, 50], version: 1, line: "Al K\u{03B1}", note: nil, mode: .weight,
+                              footer: "1 failed px")
+        tile.drawing = EDXTileDrawing(composition: drawn, element: 0, mode: .weight)
+        for item in [EDXGridItem(id: "Al", kind: .map(tile)), EDXGridItem(id: EDXGridItem.mixID, kind: .mix([EDXMixMember(id: "Al", tile: tile, scan: nil)]))] {
+            let raster = EDXMapTileHost.spec(for: item, appearance: MapAppearance(), filter: .off, width: 2).raster()
+            let brightness = [0, 4].map { i in raster[i..<(i + 3)].map(Int.init).reduce(0, +) }
+            XCTAssertGreaterThan(brightness[0], brightness[1], "all aluminium is brighter than half: \(item.id)")
+        }
+        let spec = EDXMapTileHost.spec(for: EDXGridItem(id: "Al", kind: .map(tile)), appearance: MapAppearance(), filter: .off, width: 2)
+        XCTAssertEqual(spec.valueText(0, 0), "Al no wt% in this pixel alone")
+        XCTAssertEqual(spec.valueText(1, 0)?.hasSuffix("wt%"), true)
+
+        var content = EDXFigureContent(title: "t", subtitle: "", tiles: [tile], region: .wholeMap, nx: 2, ny: 1, bar: nil)
+        XCTAssertEqual(content.footer(of: tile), "1 failed px", "without the room's pictures the figure draws the numbers")
+        content.rasters = ["Al": spec.raster()]
+        content.pictureNotes = ["Al": try XCTUnwrap(tile.drawing?.note(.off))]
+        XCTAssertEqual(content.footer(of: tile), "picture from each pixel's counts, negative ones as 0 \u{00B7} the numbers: 1 failed px")
     }
 
     /// The app's finishing step gets the bytes made, the kind and the session, and what it returns is what is written. Red before:
