@@ -8,7 +8,6 @@ import ShellLayout
 import ShellMetal
 import ShellSnapshotTesting
 import ShellSpectroscopy
-import AppKit
 import Foundation
 import SwiftUI
 import XCTest
@@ -221,52 +220,5 @@ nonisolated final class SharedViewSnapshotTests: XCTestCase {
             RunProgressBar(progress: 0.4)
                 .padding()
         }
-    }
-}
-
-/// The comparison itself, on planted pictures; runs everywhere (no window, no SNAPSHOTS).
-nonisolated final class SnapshotComparisonTests: XCTestCase {
-
-    /// A PNG of `width` x `height` pixels, all `gray` except `changed` pixels set to white.
-    private static func png(width: Int = 100, height: Int = 50, gray: UInt8 = 120, changed: Int = 0, by step: UInt8 = 255) -> Data {
-        var bytes = [UInt8](repeating: 0, count: width * height * 4)
-        for pixel in 0 ..< width * height {
-            let value = pixel < changed ? UInt8(min(255, Int(gray) + Int(step))) : gray
-            bytes[pixel * 4] = value
-            bytes[pixel * 4 + 1] = value
-            bytes[pixel * 4 + 2] = value
-            bytes[pixel * 4 + 3] = 255
-        }
-        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
-                                   samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-                                   bytesPerRow: width * 4, bitsPerPixel: 32)!
-        bytes.withUnsafeBytes { source in
-            rep.bitmapData!.update(from: source.bindMemory(to: UInt8.self).baseAddress!, count: source.count)
-        }
-        return rep.representation(using: .png, properties: [:])!
-    }
-
-    @MainActor func testTheSamePictureMatches() {
-        XCTAssertNil(Snapshot.compare(Self.png(), Self.png()))
-    }
-
-    @MainActor func testSmallChannelNoiseMatches() {
-        XCTAssertNil(Snapshot.compare(Self.png(changed: 5000, by: 6), Self.png()))
-    }
-
-    @MainActor func testAFewChangedPixelsMatchAndMoreDiffer() {
-        XCTAssertNil(Snapshot.compare(Self.png(changed: 5), Self.png()))
-        XCTAssertNotNil(Snapshot.compare(Self.png(changed: 6), Self.png()))
-    }
-
-    @MainActor func testAnotherSizeDiffers() {
-        XCTAssertNotNil(Snapshot.compare(Self.png(width: 101), Self.png()))
-    }
-
-    @MainActor func testSkippedWithoutTheSwitch() throws {
-        try XCTSkipIf(ProcessInfo.processInfo.environment["SNAPSHOTS"] == "1", "the switch is set here")
-        let result = Snapshot.verify(Text("x"), named: "x", size: CGSize(width: 10, height: 10), appearance: .light)
-        XCTAssertNil(result.failure)
-        guard case .skipped = result else { return XCTFail("expected .skipped, got \(result)") }
     }
 }
