@@ -11,7 +11,7 @@ import SwiftUI
 import XCTest
 
 nonisolated final class CrystalStyleControlsTests: XCTestCase {
-    @MainActor private func check(_ name: String, style: CrystalStyle, hasPolyhedra: Bool, perspective: Bool) throws {
+    @MainActor private func check(_ name: String, style: CrystalStyle, hasPolyhedra: Bool, perspective: Bool, width: CGFloat = 320) throws {
         try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set (CI's macos-26 leg)")
         let view = Form {
             Section("Crystal") {
@@ -21,12 +21,17 @@ nonisolated final class CrystalStyleControlsTests: XCTestCase {
         }
         .formStyle(.grouped)
         for appearance in SnapshotAppearance.allCases {
-            let result = Snapshot.verify(view, named: name, size: CGSize(width: 320, height: 200), appearance: appearance)
+            let result = Snapshot.verify(view, named: name, size: CGSize(width: width, height: 280), appearance: appearance)
             if let failure = result.failure { XCTFail(failure) }
         }
     }
 
     @MainActor func testSnapshotWithPolyhedra() throws { try check("crystal-style", style: .polyhedra, hasPolyhedra: true, perspective: true) }
+
+    /// The narrowest inspector shows the longest name whole.
+    @MainActor func testSnapshotInTheNarrowestInspector() throws {
+        try check("crystal-style-narrow", style: .ballAndStick, hasPolyhedra: false, perspective: false, width: 280)
+    }
 
     @MainActor func testSnapshotWithoutPolyhedra() throws { try check("crystal-style-no-polyhedra", style: .ballAndStick, hasPolyhedra: false, perspective: false) }
 }
