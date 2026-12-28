@@ -150,6 +150,17 @@ public final class EDXRoomState {
         return true
     }
 
+    @ObservationIgnored private weak var lastSource: AnyObject?
+    @ObservationIgnored private var hadSource = false
+
+    /// Starts over when `source` is another image than the last one the room showed, whatever its name, or the image is closed. The first one
+    /// finds the state as the app made it. An app that brings back a room's colours does so after this has seen the new image.
+    func follow(_ source: AnyObject?) {
+        if hadSource, source == nil || source !== lastSource { resetForNewFile() }
+        lastSource = source
+        if source != nil { hadSource = true }
+    }
+
     /// What a new file starts with: nothing of the last one's pixels, energies and colours.
     func resetForNewFile() {
         window = nil; soloTile = nil; appearance = MapAppearance()

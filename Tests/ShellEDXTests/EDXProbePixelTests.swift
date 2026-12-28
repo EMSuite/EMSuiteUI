@@ -63,6 +63,25 @@ nonisolated final class EDXProbePixelTests: XCTestCase {
         XCTAssertEqual(state.appearance.mix.members, ["O", "Cr", "Ni"])
     }
 
+    /// Another image starts the room over, seen or not while it opened; the same one, and the first, leave what the app and the person set.
+    @MainActor func testAnotherImageStartsTheRoomOver() {
+        final class Image {}
+        let first = Image(), second = Image(), state = EDXRoomState()
+        state.energyCursor = 1
+        state.follow(nil)
+        state.follow(first)
+        state.follow(first)
+        XCTAssertEqual(state.energyCursor, 1)
+        state.follow(second)
+        XCTAssertNil(state.energyCursor)
+        state.energyCursor = 2
+        state.follow(nil)
+        XCTAssertNil(state.energyCursor, "closed")
+        state.energyCursor = 3
+        state.follow(first)
+        XCTAssertNil(state.energyCursor)
+    }
+
     /// A tap beside the regions or in the selected one reads the pixel; on another region it selects.
     func testATapInTheSelectedRegionReadsThePixel() {
         let selected = UUID(), other = UUID()

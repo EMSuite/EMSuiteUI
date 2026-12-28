@@ -86,6 +86,11 @@ public nonisolated enum EDXRoomFormat {
         return "\(Num.fixed(value, places, locale: locale)) \u{00B1} \(Num.fixed(sigma, places, locale: locale))"
     }
 
+    /// Where the regions' numbers come from: a region's at% is made from its window counts, without the fit's absorption correction.
+    static func regionsSource(hasComposition: Bool) -> String {
+        hasComposition ? "Net and at% here are from the line windows, not the fit." : "Net here is from the line windows, not the fit."
+    }
+
     /// "Whole map" or "Region · x 10–40, y 5–30 (900 px)".
     public static func region(_ r: EDXRegion, pixels: Int) -> String {
         switch r {

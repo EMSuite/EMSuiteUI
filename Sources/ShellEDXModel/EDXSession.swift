@@ -151,6 +151,10 @@ public final class EDXSession {
     public private(set) var plot = EDXPlot(energyStart: 0, energyStep: 0.01, data: [])
     /// The region's summed spectrum as the file stores it (the plot holds the same numbers as Doubles).
     public private(set) var spectrumCounts: [UInt64] = []
+    /// The region `spectrumCounts` were summed over; nil before a file's first sum.
+    @ObservationIgnored private var summedRegion: EDXRegion?
+    /// Whether the plot is the selected region's: not while another shape is dragged, nor after a Stop before the region was summed.
+    package var isPlotOfRegion: Bool { !isPreviewing && summedRegion == region }
     public private(set) var totalCounts: UInt64 = 0
     public private(set) var regionPixels = 0
     public private(set) var tiles: [EDXMapTile] = []
@@ -390,6 +394,7 @@ public final class EDXSession {
             return Double(lo)...Double(hi)
         }
         cache = EDXComputeCache()
+        summedRegion = nil
         picks = []; dismissed = []; region = .wholeMap; pins = []; lines = []; selectedLineID = nil; pinSpectra = [:]; pinRows = []; colorsIssued = 0; linesIssued = 0; pinDataTask?.cancel()
         quantifyActive = false; fit = nil; fitFailure = nil; isFitting = false; isChecking = false; intensitiesOnly = reason
         tiles = []; windowRows = []; markers = []; lineBands = []; autoID = .idle; isAutoIDDue = true
@@ -655,7 +660,7 @@ public final class EDXSession {
         unreadWork = nil; unreadMethod = nil; workLeftOut = nil
         clearQuantMaps(); lastWindows = nil
         plot = EDXPlot(energyStart: 0, energyStep: 0.01, data: [])
-        totalCounts = 0; regionPixels = 0; spectrumCounts = []
+        totalCounts = 0; regionPixels = 0; spectrumCounts = []; summedRegion = nil
         openTask?.cancel(); openTask = nil; isOpening = false
         // The closed file's maps and spectra go with it (EMSuiteUI#125: the cache, nx · ny · 8 B a map, stayed for the window's life).
         cache = EDXComputeCache()
@@ -1236,6 +1241,7 @@ public final class EDXSession {
         isPreviewing = false
         let axis = source.energyAxis
         spectrumCounts = spectrum
+        summedRegion = usedRegion
         totalCounts = spectrum.reduce(UInt64(0), &+)
         regionPixels = usedRegion.pixelCount(nx: source.nx, ny: source.ny)
         plot = EDXPlot(energyStart: axis.offset, energyStep: axis.scale, data: spectrum.map { Double($0) })

@@ -326,7 +326,7 @@ private struct EDXQuantificationSection: View {
             }
             if let fitToRefusal {
                 InspectorNote(fitToRefusal).accessibilityIdentifier("edx.fitTo.refused")
-                    .onChange(of: session.fileName) { self.fitToRefusal = nil }   // a new file starts with the default range
+                    .onChange(of: session.source.map { ObjectIdentifier($0) }) { self.fitToRefusal = nil }   // a new file starts with the default range
             }
         }
         // Choosing Typed opens the k-factors sheet. The picker's binding only writes the source; the presentation follows the change here, not

@@ -149,7 +149,7 @@ public enum EDXDisplayAgentTools {
                 case .success(let found): r = found
                 }
                 let s = r.session, state = r.state, a = call.arguments
-                guard !s.isOpening, !s.isRefreshing else {
+                guard !s.isOpening, !s.isRefreshing, s.mapsState != .running else {
                     return .refusal(status: 409, message: "The spectrum and the maps are being computed; wait until get_eds says not busy.")
                 }
                 let x = a["x"].flatMap { Int($0) }, y = a["y"].flatMap { Int($0) }, energy = a["energy_kev"].flatMap { Double($0) }
@@ -157,6 +157,10 @@ public enum EDXDisplayAgentTools {
                 if let x, let y {
                     let nx = s.source?.nx ?? 0, ny = s.source?.ny ?? 0
                     guard x < nx, y < ny else { return .refusal(status: 400, message: "The scan is \(nx) by \(ny) pixels; (\(x), \(y)) is outside.") }
+                }
+                // An energy marked before is read again too.
+                guard s.isPlotOfRegion || (energy == nil && (state.energyCursor == nil || a["clear"] == "true")) else {
+                    return .refusal(status: 409, message: "The plotted spectrum is not the one of \(s.regionName): a shape is being drawn, or the sum was stopped. Select a region again.")
                 }
                 if let energy, !EDXRoomState.isInSpectrum(energy, of: s) {
                     return .refusal(status: 400, message: "\(energy) keV is outside the spectrum.")

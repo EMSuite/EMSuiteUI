@@ -160,9 +160,11 @@ struct EDXResultsPanel: View {
         Text("Results · \(session.regionName)").font(.callout.weight(.semibold)).lineLimit(1).dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
-    /// The regions' net counts are of each line's window and the results' of the fit: two numbers for one element, so the title says why.
+    private var hasRegionComposition: Bool { session.pinRows.contains { $0.atomicPercent != nil } }
+
+    /// The regions' numbers are of each line's window and the results' of the fit: two numbers for one element, so the title says why.
     private func regionsTitle(fit: PooledQuantification?) -> some View {
-        Text(fit != nil ? "Regions · net counts from the line windows, not from the fit" : "Regions")
+        Text(fit != nil ? "Regions. " + EDXRoomFormat.regionsSource(hasComposition: hasRegionComposition) : "Regions")
             .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.top, 4)
@@ -171,7 +173,7 @@ struct EDXResultsPanel: View {
 
     /// As `regionsTitle`, under a table whose first column names it.
     private var regionsNote: some View {
-        Text("Net here is from the line windows, not the fit.")
+        Text(EDXRoomFormat.regionsSource(hasComposition: hasRegionComposition))
             .font(.caption).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.bottom, isRoomy ? 8 : 4)
@@ -370,7 +372,7 @@ private struct FitFooter: View {
             }
             .frame(width: 360, height: 280)   // science: a popover's text
         }
-        .help("What the fit and Auto ID say about their own numbers")
+        .help(caveat ?? "What the fit and Auto ID say about their own numbers")
         .accessibilityLabel(caveat.map { "Fit notes. \($0)" } ?? "Fit notes")
         .accessibilityIdentifier("edx.notes")
     }

@@ -88,8 +88,12 @@ public struct EDXRoom: View {
             }
         }
         .onChange(of: state.importRequest) { showImporter = true }
-        // The image, not its name: two folders hold files of one name.
-        .onChange(of: session.source.map { ObjectIdentifier($0) }) { state.resetForNewFile() }
+        // The image, not its name: two folders hold files of one name. At the start too: an app opens images while the room is not on screen.
+        .onChange(of: session.source.map { ObjectIdentifier($0) }, initial: true) {
+            state.follow(session.source)
+            // Maps that were there before this ran: their elements do not change again.
+            if isRoomy { state.startMix(with: EDXMapsComposition.strongest(session.tiles, among: session.shownTiles.map(\.symbol))) }
+        }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: Self.importTypes(for: openExtensions), allowsMultipleSelection: false) { result in
             switch result {
             case .success(let urls): if let url = urls.first { actions.openPicked(url, in: session) }

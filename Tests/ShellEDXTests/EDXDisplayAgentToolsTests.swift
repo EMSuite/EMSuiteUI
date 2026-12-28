@@ -153,7 +153,12 @@ nonisolated final class EDXDisplayAgentToolsTests: XCTestCase {
         // The region's name changes at once, its spectrum when it is summed: no counts of the one under the name of the other.
         XCTAssertFalse(try call(door, "set_eds", ["region": "rectangle", "x0": 0, "y0": 0, "x1": 1, "y1": 1]).refused)
         XCTAssertTrue(try call(door, "read_eds_point", ["energy_kev": 1.487]).refused, "still the last region's spectrum")
+        session.stop()
+        XCTAssertFalse(session.isRefreshing, "precondition: stopped before the region was summed")
+        XCTAssertTrue(try call(door, "read_eds_point", ["energy_kev": 1.487]).refused, "and it stays the last region's")
+        XCTAssertFalse(try call(door, "set_eds", ["region": "whole"]).refused)
         await session.settled()
+        XCTAssertFalse(try call(door, "read_eds_point").refused)
 
         let cleared = try call(door, "read_eds_point", ["clear": true])
         XCTAssertFalse(cleared.refused, cleared.text)
