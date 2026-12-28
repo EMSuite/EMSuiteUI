@@ -29,6 +29,12 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   Under the region tools stand Zoom In, Fit and Zoom Out for all maps at once; an app's own room gets them by handing in `zoom`.
   An app whose own menu lists the EDS room's files sets `EDXRoomState.showsExportSection` to false (default true), and the inspector
   has no Export section.
+- The iPad frame (`ShellPad`, unreleased, iPad only on screen): one window for both iPad apps. `PadFrame` takes values and views and puts the
+  picture edge to edge under the system toolbar (library, name, steps or a steps menu, Undo, Redo, Export, Settings), the tool strip, the
+  bottom line with its sentence, verb and tray, the settings (a panel, or the tray's second tab) and the zoom buttons; one
+  picture, or a main one with an equal, a small one in its corner, a strip under it or a spectrum (`PadPane`,
+  `PadPictureView`, `padPictureCorner`). The picture moves only when the tray or the settings open or close, the window or the text size changes, another
+  step or file is opened or the app changes the step's parts (`PadStage`), never because words or a table change. `PadFrameLayout` holds every place as arithmetic on the window's size; `PadFrameState` holds what is open; `PadIdentifiers` names the controls for UI tests.
 - One undo for every change (`ShellUndo`): `UndoRecorder` puts what a person changes by hand (marks, the FFT box, a detector, a
   calibration ring) on the window's own `UndoManager`, for the Edit menu, ⌘Z and iPad's three fingers. A drag is one step, and so is a
   held arrow key; a cancelled drag is none. A step runs only where the state is as it left it, on the same file, and
