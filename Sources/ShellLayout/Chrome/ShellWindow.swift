@@ -158,7 +158,16 @@ public struct ShellWindow<Sidebar: View, Canvas: View, Inspector: View, ToolbarI
                 // them. Declared here they take the trailing edge — over
                 // the inspector when it is open, at the window's edge when
                 // it is not — and the toggle stays reachable either way.
+                #if os(macOS)
                 .toolbar { toolbar }
+                #else
+                .toolbar {
+                    toolbar
+                    ToolbarItem(placement: .primaryAction) { InspectorToggleButton(navigation: navigation) }
+                }
+                // The title is not drawn, so it keeps no large-title room above the panes.
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
         }
         // `.inspector` sits on the split, off the detail view, so the column
         // runs from the toolbar to the window's bottom edge exactly the way

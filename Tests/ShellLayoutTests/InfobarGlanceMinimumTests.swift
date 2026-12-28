@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 import XCTest
 @testable import ShellLayout
@@ -7,14 +6,15 @@ import XCTest
 /// floor under the icon put the icon beneath the run's Cancel at a narrow window.
 nonisolated final class InfobarGlanceMinimumTests: XCTestCase {
     @MainActor private func width<V: View>(_ view: V, proposed: CGFloat) -> CGFloat {
-        NSHostingController(rootView: view).sizeThatFits(in: CGSize(width: proposed, height: 100)).width
+        PlatformHostingController(rootView: view).sizeThatFits(in: CGSize(width: proposed, height: 100)).width
     }
 
     /// Mutation: the glance's `minWidth` back to `compressibleSlotMinimum` -> red (it reports 0 at a zero proposal).
     @MainActor func testTheGlanceKeepsRoomForItsIcon() {
-        let icon = width(Image(systemName: "memorychip").font(.callout).fixedSize(), proposed: 10_000)
+        // On iPad at the largest text size the strip takes, which is where the icon is widest; the Mac has one size.
+        let icon = width(Image(systemName: "memorychip").font(.callout).fixedSize().dynamicTypeSize(.xxLarge), proposed: 10_000)
         XCTAssertGreaterThan(icon, 0)
-        let squeezed = width(InfobarGlance { "Apple M5 Pro · 120 MB · streaming" }, proposed: 0)
+        let squeezed = width(InfobarGlance { "Apple M5 Pro · 120 MB · streaming" }.dynamicTypeSize(.xxLarge), proposed: 0)
         XCTAssertGreaterThanOrEqual(squeezed, icon)
         XCTAssertGreaterThanOrEqual(LayoutPolicy.statusGlanceMinimumWidth, icon)
     }

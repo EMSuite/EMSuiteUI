@@ -25,7 +25,7 @@ let modelSettings: [SwiftSetting] = [
 
 let package = Package(
     name: "MacEMUI",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS(.v26), .iOS(.v26)],   // iPadOS: declared first, the targets follow one by one (#293)
     products: [
         .library(name: "ShellMetal", targets: ["ShellMetal"]),
         .library(name: "ShellControls", targets: ["ShellControls"]),
@@ -43,16 +43,25 @@ let package = Package(
         .library(name: "ShellPhaseLibrary", targets: ["ShellPhaseLibrary"]),
         .library(name: "ShellPhaseViews", targets: ["ShellPhaseViews"]),
         .library(name: "ShellQuickLook", targets: ["ShellQuickLook"]),
+        .library(name: "ShellPad", targets: ["ShellPad"]),
+        .library(name: "ShellLibrary", targets: ["ShellLibrary"]),
+        .library(name: "ShellStates", targets: ["ShellStates"]),
+        .library(name: "ShellOrientation", targets: ["ShellOrientation"]),
+        .library(name: "ShellMemory", targets: ["ShellMemory"]),
+        .library(name: "ShellUndo", targets: ["ShellUndo"]),
+        .library(name: "ShellCanvas", targets: ["ShellCanvas"]),
     ],
     dependencies: [
-        // ScaleBarMath (PaneFooter/ScaleBar). The apps pin exact tags.
-        .package(url: "https://github.com/EMSuite/ImagoKit", from: "0.7.0"),
+        // On the branch `integration` every kit comes from its own branch of that name. A release takes them
+        // by version again: ImagoKit from 0.7.0, SpectroKit from 0.18.1, FormatoKit from 0.11.0, DiffractoKit from 0.26.0, or newer where needed.
+        // ScaleBarMath (PaneFooter/ScaleBar).
+        .package(url: "https://github.com/EMSuite/ImagoKit", branch: "integration"),
         // The shared EDS room (ShellEDXModel, ShellSpectroscopy/EDX): SpectroKit holds its numerics, FormatoKit the MSA writer and the
-        // provenance. The two move together (one HDF5 lock); the apps pin exact tags.
-        .package(url: "https://github.com/EMSuite/SpectroKit", from: "0.18.1"),
-        .package(url: "https://github.com/EMSuite/FormatoKit", from: "0.11.0"),
-        // The phase library's structures (CrystalStructure.Snapshot). The apps pin exact tags.
-        .package(url: "https://github.com/EMSuite/DiffractoKit", from: "0.26.0"),
+        // provenance. The two move together (one HDF5 lock).
+        .package(url: "https://github.com/EMSuite/SpectroKit", branch: "integration"),
+        .package(url: "https://github.com/EMSuite/FormatoKit", branch: "integration"),
+        // The phase library's structures (CrystalStructure.Snapshot).
+        .package(url: "https://github.com/EMSuite/DiffractoKit", branch: "integration"),
     ],
     targets: [
         .target(name: "ShellMetal",
@@ -114,6 +123,30 @@ let package = Package(
         .target(name: "ShellQuickLook",
                 dependencies: [.product(name: "FormatoPeek", package: "FormatoKit"), .product(name: "ImagoCore", package: "ImagoKit")],
                 swiftSettings: modelSettings),
+        // The iPad frame of both apps: the tool strip, the bottom line with its tray, the settings by window size, two linked pictures (plan 2.5).
+        .target(name: "ShellPad",
+                dependencies: ["ShellControls", "ShellInspector", "ShellLayout", "ShellMetal"],
+                swiftSettings: shellSettings),
+        // What both apps open with: recent files with pictures, Open from Files, folders and paired files, demo data (plan 2.21).
+        .target(name: "ShellLibrary",
+                dependencies: ["ShellControls", "ShellQuickLook", .product(name: "FormatoPeek", package: "FormatoKit")],
+                swiftSettings: shellSettings),
+        // Loading, empty and error screens for Mac and iPad (plan 2.22).
+        .target(name: "ShellStates",
+                dependencies: ["ShellControls"],
+                swiftSettings: shellSettings),
+        // Colour keys of the Laue groups, pole figures, inverse pole figures and the misorientation chart (plan 2.23).
+        .target(name: "ShellOrientation",
+                dependencies: ["ShellControls", "ShellExport", "ShellMetal", .product(name: "DiffractoCore", package: "DiffractoKit"),
+                               .product(name: "DiffractoGeometry", package: "DiffractoKit"),
+                               .product(name: "DiffractoOrientation", package: "DiffractoKit")],
+                swiftSettings: shellSettings),
+        // The memory budget the apps give the kits, and a simulated limit for tests (plan 2.16). No SwiftUI.
+        .target(name: "ShellMemory", swiftSettings: modelSettings),
+        // One undo for every change a room makes; a drag is one step (plan 2.25).
+        .target(name: "ShellUndo", swiftSettings: shellSettings),
+        // Touch, Pencil and pointer on a picture: one gesture owner for pan, zoom and drawing.
+        .target(name: "ShellCanvas", dependencies: ["ShellControls"], swiftSettings: shellSettings),
         .testTarget(name: "ShellMetalTests", dependencies: ["ShellMetal"], swiftSettings: shellSettings),
         .testTarget(name: "ShellControlsTests", dependencies: ["ShellControls"], swiftSettings: shellSettings),
         .testTarget(name: "ShellInspectorTests", dependencies: ["ShellInspector", "ShellLayout"], swiftSettings: shellSettings),
@@ -148,5 +181,17 @@ let package = Package(
                                    .product(name: "SpectroEDX", package: "SpectroKit")],
                     exclude: ["Fixtures"],
                     swiftSettings: shellSettings),
+        .testTarget(name: "ShellPadTests", dependencies: ["ShellPad", "ShellSnapshotTesting"], exclude: ["__Snapshots__"], swiftSettings: shellSettings),
+        .testTarget(name: "ShellLibraryTests", dependencies: ["ShellLibrary", "ShellSnapshotTesting"], exclude: ["__Snapshots__"], swiftSettings: shellSettings),
+        .testTarget(name: "ShellStatesTests", dependencies: ["ShellStates", "ShellSnapshotTesting"], exclude: ["__Snapshots__"], swiftSettings: shellSettings),
+        .testTarget(name: "ShellOrientationTests",
+                    dependencies: ["ShellOrientation", "ShellSnapshotTesting", "ShellMetal", "ShellExport",
+                                   .product(name: "DiffractoCore", package: "DiffractoKit"),
+                                   .product(name: "DiffractoGeometry", package: "DiffractoKit"),
+                                   .product(name: "DiffractoOrientation", package: "DiffractoKit")],
+                    exclude: ["__Snapshots__", "Fixtures"], swiftSettings: shellSettings),
+        .testTarget(name: "ShellMemoryTests", dependencies: ["ShellMemory"], swiftSettings: modelSettings),
+        .testTarget(name: "ShellUndoTests", dependencies: ["ShellUndo"], swiftSettings: shellSettings),
+        .testTarget(name: "ShellCanvasTests", dependencies: ["ShellCanvas", "ShellControls"], swiftSettings: shellSettings),
     ]
 )
