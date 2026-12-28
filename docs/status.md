@@ -21,10 +21,12 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   Under the region tools stand Zoom In, Fit and Zoom Out for all maps at once; an app's own room gets them by handing in `zoom`.
   An app whose own menu lists the EDS room's files sets `EDXRoomState.showsExportSection` to false (default true), and the inspector
   has no Export section.
-- The picture look (`PictureLook` in `ShellControls`, unreleased): what stands on a picture has one dark plate and one type size, readable on a
+- The picture look (`PictureLook` in `ShellControls`, unreleased): what stands on a picture has one dark plate and one family of type, readable on a
   white map and on a dark pattern, in light and in dark windows (`picturePlate()`, `pictureLabelPlate()`, `PictureZoomBadge`, `PictureKey`; the
-  scale bar and the colour bar use it), and a mark drawn on a picture has a dark edge and its own width at any zoom (`strokeOnPicture`,
-  `strokedOnPicture`, `labelsOnPicture`). `ReadingNumber` writes a number as a paper does ("8.75 × 10⁻⁴", a real minus sign), for the screen and for figures.
+  scale bar and the colour bar use it), and a mark drawn on a picture has a dark edge, its own width at any zoom and one colour in both
+  appearances (`strokeOnPicture`, `strokedOnPicture`, `labelsOnPicture`, `pictureMarks()`). A spot has one of three marks (`SpotMark`): a ring
+  where it was found, a dashed one where nothing explains it, a dot where a phase puts it. `PictureStage` is the quiet ground behind the
+  pictures. `ReadingNumber` writes a number on screen as a paper does ("8.75 × 10⁻⁴", a real minus sign); a file keeps its decimal point.
 - The Metal image view (`ShellMetal`): `MetalEngine`, `MetalImageView` (raw pixels at their own bit depth, a linear or log
   display transfer drawn in the shader; `sampling: .linear` draws a coarse simulated scan smooth, its values blended
   bilinearly in the shader, while recorded data stay `.nearest`, the default; RGBA and figure exports stay nearest), `MetalDisplayTransform`, the shared colormaps and their shader (compiled from source
@@ -72,9 +74,10 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   Named accesses (unreleased): a key per agent that looks only or looks and runs, expires and is revoked by itself, with the MCP
   configuration written to a file; an app shows them with `AgentDoorSettingsSection(accessList: true)`. The one token stays good.
 - Snapshot tests (`ShellSnapshotTesting`, test support for this package and the apps): a view drawn in light and dark and
-  compared with its committed PNG on CI's macos-26 leg; new and changed pictures are attached to the pull request.
+  compared with its committed PNG on CI's macos-26 leg; new and changed pictures are attached to the pull request. In the
+  iPad Simulator a view has a picture of its own, `<name>.ipad.<light|dark>.png` (run by hand, no CI leg yet).
 - The Help menu (`ShellHelp`, since 0.14.0; the crash and hang reports since 0.15.0): `HelpCommands` puts the support page, the documentation and Report a Problem… in place of the
-  missing help book; `FeedbackWindow` shows the person's report with a diagnostics summary (version, channel, macOS, Mac model,
+  missing help book; `FeedbackWindow` shows the person's report with a diagnostics summary (version, channel, macOS or iPadOS, model,
   memory) and opens it as an email or a GitHub issue draft in their own apps; `DiagnosticReportCollector` keeps the system's
   crash and hang reports in the app's own folder, which the window shows. The app sends nothing.
 - Quick Look (`ShellQuickLook`, unreleased): 4DSTEM Studio's thumbnail pixels and preview card moved here for both apps'

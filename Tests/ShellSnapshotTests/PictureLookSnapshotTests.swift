@@ -49,7 +49,7 @@ nonisolated final class PictureLookSnapshotTests: XCTestCase {
 
     private static let size = CGSize(width: 520, height: 340)
 
-    /// Everything of the look at once: a name, the zoom badge, a key, the scale bar, a colour bar, marks and both kinds of label.
+    /// Everything of the look at once: a name, the zoom badge, a key, the scale bar, a colour bar, every mark and both kinds of label.
     @MainActor private static func picture(_ ground: Ground) throws -> some View {
         let image = try ground.image(width: Int(size.width), height: Int(size.height))
         return Image(decorative: image, scale: 1)
@@ -59,13 +59,17 @@ nonisolated final class PictureLookSnapshotTests: XCTestCase {
                     func circle(_ x: CGFloat, _ y: CGFloat, _ radius: CGFloat) -> Path {
                         Path(ellipseIn: CGRect(x: centre.x + x - radius, y: centre.y + y - radius, width: 2 * radius, height: 2 * radius))
                     }
-                    context.strokeOnPicture(circle(48, 0, 16), with: .cyan)
-                    context.strokeOnPicture(circle(0, -48, 16), with: .yellow, width: PictureLook.selectedMarkWidth)
-                    context.strokeOnPicture(circle(0, 0, 80), with: .orange, dash: [6, 4])
-                    var cross = Path()
-                    cross.move(to: CGPoint(x: centre.x - 7, y: centre.y)); cross.addLine(to: CGPoint(x: centre.x + 7, y: centre.y))
-                    cross.move(to: CGPoint(x: centre.x, y: centre.y - 7)); cross.addLine(to: CGPoint(x: centre.x, y: centre.y + 7))
-                    context.strokeOnPicture(cross, with: .red)
+                    func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: centre.x + x, y: centre.y + y) }
+                    context.stroke(circle(0, 0, 80), with: .color(MarkInk.guide.color), lineWidth: 1)
+                    context.strokeOnPicture(circle(0, -48, 16), with: MarkInk.measure.color, width: PictureLook.selectedMarkWidth)
+                    context.strokeOnPicture(Path(CGRect(x: centre.x - 132, y: centre.y + 58, width: 70, height: 44)), with: MarkInk.region.color, width: 2)
+                    // Spots at the probe's size and at the marks' own; a dot inside its ring where found and predicted lie apart.
+                    context.drawSpots(.found, at: [at(48, 0), at(-48, 0), at(0, 48)], radius: 16)
+                    context.drawSpots(.found, at: [at(96, 48), at(96, -48)])
+                    context.drawSpots(.unexplained, at: [at(48, 48), at(72, 26)])
+                    context.drawSpots(.predicted, at: [at(51, -2), at(-96, 0), at(-96, -48), at(96, 0)])
+                    context.drawPoint(at: at(0, 0))
+                    context.drawPoint(at: at(130, 40), color: .white, reach: 11, width: 2)
                     // A label on its plate, beside its mark.
                     let word = context.resolve(Text("2.35 Å").font(PictureLook.labelFont).foregroundStyle(.white))
                     let box = word.measure(in: size)
@@ -87,7 +91,9 @@ nonisolated final class PictureLookSnapshotTests: XCTestCase {
                     PictureKey("Indexed as") {
                         PictureKeyRow("Al") { PictureSwatch(.blue) }
                         PictureKeyRow("Mg₂Si") { PictureSwatch(.orange) }
-                        PictureKeyRow("Measured disk") { Circle().strokedOnPicture(.cyan) }
+                        PictureKeyRow("Found") { SpotMarkSample(.found) }
+                        PictureKeyRow("Not explained") { SpotMarkSample(.unexplained) }
+                        PictureKeyRow("Predicted") { SpotMarkSample(.predicted) }
                     }
                 }
                 .padding(8)
@@ -119,6 +125,27 @@ nonisolated final class PictureLookSnapshotTests: XCTestCase {
         let light = try XCTUnwrap(Snapshot.render(view, size: Self.size, appearance: .light))
         let dark = try XCTUnwrap(Snapshot.render(view, size: Self.size, appearance: .dark))
         XCTAssertNil(Snapshot.compare(light, dark), "the window's appearance changed something on the picture", file: file, line: line)
+    }
+
+    /// The ground beside a white map and a dark pattern, with the marks' key as a pane's header shows it.
+    @MainActor func testTheStage() throws {
+        try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set (CI's macos-26 leg)")
+        let pictures = try [Ground.pattern, .strain].map { try $0.image(width: 160, height: 120) }
+        let view = VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Text("Pattern").font(.headline)
+                ForEach([SpotMark.found, .unexplained, .predicted], id: \.self) { mark in
+                    HStack(spacing: 4) { SpotMarkSample(mark); Text(["53 of 66 explained", "unexplained", "predicted"][mark == .found ? 0 : mark == .unexplained ? 1 : 2]) }
+                }
+            }
+            HStack(spacing: 12) { ForEach(pictures.indices, id: \.self) { Image(decorative: pictures[$0], scale: 1) } }
+        }
+        .padding(12)
+        .background(PictureStage())
+        for appearance in SnapshotAppearance.allCases {
+            let result = Snapshot.verify(view, named: "picture-stage", size: CGSize(width: 420, height: 180), appearance: appearance)
+            if let failure = result.failure { XCTFail(failure) }
+        }
     }
 
     @MainActor func testOnADarkPattern() throws { try check(.pattern) }

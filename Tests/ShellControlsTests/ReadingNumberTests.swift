@@ -81,6 +81,22 @@ nonisolated final class ReadingNumberTests: XCTestCase {
         XCTAssertFalse(ColorbarWords(low: 0, high: 87500, unit: "counts").sharesPower)
     }
 
+    /// The bar itself in a German region: a decimal comma in both ends and in what VoiceOver says.
+    func testTheBarsWordsUseTheReadersDecimalMark() {
+        let words = ColorbarWords(low: -0.00853, high: 0.0147, unit: "strain", locale: Locale(identifier: "de_DE"))
+        XCTAssertEqual([words.low, words.high], ["\u{2212}0,00853", "0,0147"])
+        XCTAssertEqual(words.spokenRange, "\u{2212}0,00853 to 0,0147")
+    }
+
+    /// VoiceOver says the digits on screen, each end with its own power of ten.
+    func testTheRangeIsSaidWithThePowerAtEachEnd() {
+        XCTAssertEqual(ColorbarWords(low: -1.23456e-5, high: 1.23456e-5, unit: "strain", locale: en).spokenRange,
+                       "\u{2212}1.235 × 10⁻⁵ to 1.235 × 10⁻⁵")
+        XCTAssertEqual(ColorbarWords(low: 0, high: 1.25e7, unit: "", locale: en).spokenRange, "0 to 1.25 × 10⁷")
+        XCTAssertEqual(ColorbarWords(low: 50, high: 1e8, unit: "counts", locale: en).spokenRange, "50 to 1 × 10⁸")
+        XCTAssertEqual(ColorbarWords(low: 0.88, high: 11600, unit: "counts", locale: en).spokenRange, "0.88 to 11600")
+    }
+
     func testAnEmptyOrBrokenRangeStillHasWords() {
         XCTAssertEqual(words(0, 0, "counts"), ["0", "0", "counts"])
         XCTAssertEqual(words(5, 5), ["5", "5", ""])
