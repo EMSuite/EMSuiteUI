@@ -71,7 +71,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   from the net counts pooled by the display filter, so few counts do not turn a map around, and too few stay dark; the readout and the exported
   tables keep each pixel's own value (#357). The specimen's density can be typed for the absorption correction (#380); without one it is
   the weight mean of the elements, which is wrong for oxides and nitrides, and the line under the results says that none is typed. Another file
-  starts without the last one's thickness and density. An app can mark a spectrum
+  starts without the last one's thickness and density. The absorption switch is off and disabled exactly where the kit refuses the file's
+  geometry, so a GMS file that states its tilt and detector has it. An app can mark a spectrum
   intensities-only (`setIntensitiesOnly`, an SEM spectrum as exSpy treats it): the fit shows net counts and no at%.
   `EDXSession.work` is what a person did on a file (elements, regions, lines, settings; no results) as a Codable value, and
   `open(url:restoring:)` or `restore(_:on:)` starts the room on it; `onBind` tells the app of each image the room begins on, whichever

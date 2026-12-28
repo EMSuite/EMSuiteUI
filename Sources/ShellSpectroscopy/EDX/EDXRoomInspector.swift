@@ -274,15 +274,20 @@ private struct EDXQuantificationSection: View {
                     .disabled(unavailable != nil)
                     .switchOnTheLine()
             }
+            if unavailable == nil, method.absorptionCorrection, method.thickness == nil {
+                InspectorNote("Not corrected yet: type the thickness.").accessibilityIdentifier("edx.absorption.needsThickness")
+            }
             InspectorRow("Thickness") {
-                OptionalNumericField(title: "Thickness", value: method.thickness?.nanometres ?? 0,
-                                     format: FloatingPointFormatStyle<Double>.number.precision(.significantDigits(1...6)), unit: "nm", prompt: "Not set") { v in
+                OptionalNumericField(title: "Thickness", value: method.thickness?.nanometres,
+                                     format: FloatingPointFormatStyle<Double>.number.precision(.significantDigits(1...6)), unit: "nm", prompt: "Not set",
+                                     onClear: { session.changeMethod { $0.thickness = nil } }) { v in
                     session.changeMethod { $0.thickness = v > 0 ? .init(nanometres: v, sigmaNanometres: $0.thickness?.sigmaNanometres ?? 0) : nil }
                 }
             }
             InspectorRow("Thickness ±") {
-                OptionalNumericField(title: "Thickness uncertainty", value: method.thickness?.sigmaNanometres ?? 0,
-                                     format: FloatingPointFormatStyle<Double>.number.precision(.significantDigits(1...6)), unit: "nm", prompt: "0") { v in
+                OptionalNumericField(title: "Thickness uncertainty", value: method.thickness.flatMap { $0.sigmaNanometres > 0 ? $0.sigmaNanometres : nil },
+                                     format: FloatingPointFormatStyle<Double>.number.precision(.significantDigits(1...6)), unit: "nm", prompt: "Not set",
+                                     onClear: { session.changeMethod { if let t = $0.thickness { $0.thickness = .init(nanometres: t.nanometres, sigmaNanometres: 0) } } }) { v in
                     session.changeMethod { if let t = $0.thickness { $0.thickness = .init(nanometres: t.nanometres, sigmaNanometres: max(v, 0)) } }
                 }
                 .disabled(method.thickness == nil)
@@ -304,8 +309,9 @@ private struct EDXQuantificationSection: View {
             }
             if let fit {
                 InspectorValueRow("Fit quality", EDXRoomFormat.fitQuality(fit))
-                // With the switch disabled for this file its help says why; the fit's own sentence would say it a second time.
-                if case .refused(let why) = fit.absorption, session.absorptionUnavailableReason == nil {
+                // With the switch disabled for this file its help says why, and without a thickness the note above the field does; the fit's own
+                // sentence would say it a second time.
+                if case .refused(let why) = fit.absorption, unavailable == nil, method.thickness != nil {
                     InspectorNote("Absorption not applied: \(why)")
                 }
             }
