@@ -171,6 +171,7 @@ public struct RegionDrawingLayer: View {
                     }
                 }
             }
+            .pictureMarks()
             .onContinuousHover(coordinateSpace: .named(tileSpace)) { phase in
                 switch phase {
                 case .active(let p): onHover(RegionDrawing.pixel(at: local(p, size), in: size, scanWidth: scanWidth, scanHeight: scanHeight))

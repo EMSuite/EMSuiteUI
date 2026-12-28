@@ -3,9 +3,9 @@
 //  Role: the outline overlay a map tile draws over its image, read from a `SpectralRegionSet`; the drawing tools that make the shapes stay with the tile.
 //
 
-import SwiftUI
 import ShellControls
 import ShellInspector
+import SwiftUI
 
 /// The visible regions' outlines over a map tile, in their colours (the selected one drawn heavier), with an optional marker for the pixel under the
 /// pointer. The view is as large as the image it covers: `scanWidth` x `scanHeight` pixels map to its frame.

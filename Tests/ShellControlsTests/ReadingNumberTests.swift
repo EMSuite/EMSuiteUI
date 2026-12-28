@@ -53,22 +53,38 @@ nonisolated final class ReadingNumberTests: XCTestCase {
         XCTAssertEqual(words(-180, 180, "°"), ["\u{2212}180", "180", "°"])
     }
 
-    /// A small end beside a large one keeps its own value: 0.88 is not 1, and a ten-thousandth is not 0.
+    /// A small end beside a large one keeps its own value: 0.88 is not 1, and a ten-millionth is not 0.
     func testASmallEndIsNotRoundedAway() {
         XCTAssertEqual(words(0.88, 11600, "counts"), ["0.88", "11600", "counts"])
-        XCTAssertEqual(words(0.0001, 1), ["0.0001", "1", ""])
+        XCTAssertEqual(words(0.0123, 11600), ["0.012", "11600", ""])
+        XCTAssertEqual(words(1.234e-7, 1), ["1.2 × 10⁻⁷", "1", ""])
         XCTAssertEqual(words(1e-17, 1), ["0", "1", ""], "the arithmetic's dust is zero")
+    }
+
+    /// A pattern on a log scale runs over many powers of ten: under the large end's power the small one was "0" or "0.0001".
+    func testEndsFarApartKeepTheirOwnPowers() {
+        XCTAssertEqual(words(50, 1e8, "counts"), ["50", "1 × 10⁸", "counts"])
+        XCTAssertEqual(words(5, 1e7), ["5", "1 × 10⁷", ""])
+        XCTAssertEqual(words(100, 5e6), ["100", "5 × 10⁶", ""])
+        XCTAssertEqual(words(3.4, 3e6), ["3.4", "3 × 10⁶", ""])
+        XCTAssertEqual(words(2e-9, 4e-4), ["2 × 10⁻⁹", "4 × 10⁻⁴", ""])
+        XCTAssertFalse(ColorbarWords(low: 50, high: 1e8, unit: "counts").sharesPower)
     }
 
     /// Both ends share one power of ten, said once with the unit.
     func testASharedPowerOfTenStandsWithTheUnit() {
         XCTAssertEqual(words(-1.23456e-5, 1.23456e-5, "strain"), ["\u{2212}1.235", "1.235", "× 10⁻⁵ strain"])
         XCTAssertEqual(words(0, 1.25e7), ["0", "1.25", "× 10⁷"])
+        XCTAssertEqual(words(1.2e6, 3.4e6, "counts"), ["1.2", "3.4", "× 10⁶ counts"])
+        XCTAssertEqual(words(0, 9.99996e-4), ["0", "1", "× 10⁻³"], "rounding carries into the power")
+        XCTAssertTrue(ColorbarWords(low: 1.2e6, high: 3.4e6, unit: "counts").sharesPower)
+        XCTAssertFalse(ColorbarWords(low: 0, high: 87500, unit: "counts").sharesPower)
     }
 
     func testAnEmptyOrBrokenRangeStillHasWords() {
         XCTAssertEqual(words(0, 0, "counts"), ["0", "0", "counts"])
         XCTAssertEqual(words(5, 5), ["5", "5", ""])
         XCTAssertEqual(words(.nan, 1, "nm"), ["—", "1", "nm"])
+        XCTAssertEqual(words(0, .leastNonzeroMagnitude, "nm"), ["0", "4.941 × 10⁻³²⁴", "nm"], "smaller than a power of ten can divide")
     }
 }

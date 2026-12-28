@@ -87,12 +87,21 @@ extension View {
 
 // MARK: - Marks
 
+extension View {
+    /// For the layer of marks over a picture, a `Canvas` above all: a picture is dark ground in both appearances, so a system colour
+    /// (`.cyan`, `.yellow`) takes its dark form in both, and a mark has one colour on every screen. Not for a view that opens a popover:
+    /// its content would turn dark too.
+    public func pictureMarks() -> some View {
+        environment(\.colorScheme, .dark)
+    }
+}
+
 extension GraphicsContext {
     /// Strokes a mark on a picture: `color` over a dark edge, so it reads on bright and on dark pixels alike.
     ///
     /// - Parameters:
     ///   - width: The mark's width in screen points; the edge adds `PictureLook.edge` on each side.
-    ///   - dash: The mark's dash in screen points. The edge under it is dashed alike, so the gaps show the picture.
+    ///   - dash: The mark's dash in screen points. The edge under it is solid, so a dashed line is still one line on a busy picture.
     ///   - zoom: The zoom of the layer this context is drawn in, so the mark keeps its width on screen; 1 where the canvas is laid out
     ///     in screen points.
     public nonisolated func strokeOnPicture(_ path: Path, with color: Color, width: CGFloat = PictureLook.markWidth, dash: [CGFloat] = [],
@@ -100,20 +109,19 @@ extension GraphicsContext {
         let line = PictureLook.onScreen(width, zoom: zoom)
         let under = PictureLook.onScreen(width + 2 * PictureLook.edge, zoom: zoom)
         let pattern = dash.map { PictureLook.onScreen($0, zoom: zoom) }
-        stroke(path, with: .color(.black.opacity(PictureLook.edgeOpacity)),
-               style: StrokeStyle(lineWidth: under, lineCap: cap, lineJoin: join, dash: pattern))
+        stroke(path, with: .color(.black.opacity(PictureLook.edgeOpacity)), style: StrokeStyle(lineWidth: under, lineCap: cap, lineJoin: join))
         stroke(path, with: .color(color), style: StrokeStyle(lineWidth: line, lineCap: cap, lineJoin: join, dash: pattern))
     }
 
     /// Draws labels straight on the picture, without a plate, for many small ones (the hkl of a pattern): everything `draw` puts into the
     /// layer it is handed gets a tight dark outline. One layer for all of them, not one each.
     public nonisolated func labelsOnPicture(_ draw: (inout GraphicsContext) -> Void) {
-        drawLayer { layer in
-            // Twice: one blurred shadow is too faint to carry a thin letter over a white disk.
-            layer.addFilter(.shadow(color: .black, radius: 1))
-            layer.addFilter(.shadow(color: .black.opacity(0.8), radius: 1))
-            draw(&layer)
-        }
+        // The filters are the context's, not the layer's: they run once over all the labels together, not once for each. Two of them, because
+        // one blurred shadow is too faint to carry a thin letter over a white disk.
+        var outlined = self
+        outlined.addFilter(.shadow(color: .black, radius: 1))
+        outlined.addFilter(.shadow(color: .black.opacity(0.8), radius: 1))
+        outlined.drawLayer { draw(&$0) }
     }
 
     /// Fills the plate of one label (`PictureLook.labelRadius`); draw the word on it in white.
@@ -123,12 +131,12 @@ extension GraphicsContext {
 }
 
 extension Shape {
-    /// The same mark as a view, where a shape is drawn without a canvas.
+    /// The same mark as a view, where a shape is drawn without a canvas: `color` over a solid dark edge.
     public func strokedOnPicture(_ color: Color, width: CGFloat = PictureLook.markWidth, dash: [CGFloat] = [], zoom: CGFloat = 1) -> some View {
         let pattern = dash.map { PictureLook.onScreen($0, zoom: zoom) }
         return ZStack {
             stroke(Color.black.opacity(PictureLook.edgeOpacity),
-                   style: StrokeStyle(lineWidth: PictureLook.onScreen(width + 2 * PictureLook.edge, zoom: zoom), lineJoin: .round, dash: pattern))
+                   style: StrokeStyle(lineWidth: PictureLook.onScreen(width + 2 * PictureLook.edge, zoom: zoom), lineJoin: .round))
             stroke(color, style: StrokeStyle(lineWidth: PictureLook.onScreen(width, zoom: zoom), lineJoin: .round, dash: pattern))
         }
     }

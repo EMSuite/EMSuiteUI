@@ -31,7 +31,7 @@ public struct Colorbar: View {
         let words = ColorbarWords(low: low, high: high, unit: unitLabel)
         let zero = marksZero && low < 0 && high > 0 ? CGFloat(-low / (high - low)) : nil
         VStack(alignment: .leading, spacing: 4) {
-            ColorbarLayout(zero: zero) {
+            ColorbarLayout(zero: zero, unitStandsAlone: words.sharesPower) {
                 strip(zero: zero)
                 Text(words.low).lineLimit(1)
                 Text(words.high).lineLimit(1)
@@ -53,7 +53,8 @@ public struct Colorbar: View {
         // transparent to real clicks, though AXPress would still open the
         // popover. Plain (non-button) uses opt out at their call site instead.
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Color scale from \(words.low) to \(words.high)" + (words.unit.isEmpty ? "" : " \(words.unit)")
+        // Each end in full: a power of ten said once, under the bar, is for the eye.
+        .accessibilityLabel("Color scale from \(Self.format(low)) to \(Self.format(high))" + (unitLabel.isEmpty ? "" : " \(unitLabel)")
                             + (showsMasked ? ", gray marks masked pixels with no fit" : ""))
     }
 
@@ -112,8 +113,8 @@ public struct Colorbar: View {
 // MARK: - Its layout
 
 /// The strip over its words. The two ends stand under the strip's two ends and "0" under its own tick; the unit goes between the ends
-/// where there is room, else on a line of its own, so the usual key is two lines high and covers little of the picture. The bar grows
-/// where the words need it (a wide range never wraps, MacEMUI#160).
+/// where there is room, else on a line of its own, so the usual key is two lines high and covers little of the picture. A unit with a power
+/// of ten both ends share always has its own line. The bar grows where the words need it (a wide range never wraps, MacEMUI#160).
 ///
 /// Subviews, in this order: the strip, the low end, the high end, the unit, "0" (the last two empty where there is none).
 struct ColorbarLayout: Layout {
@@ -124,6 +125,8 @@ struct ColorbarLayout: Layout {
 
     /// Where zero lies along the strip (0...1); nil without a zero mark.
     var zero: CGFloat?
+    /// The unit never goes between the ends (`ColorbarWords.sharesPower`).
+    var unitStandsAlone = false
 
     /// Where each word goes, from the bar's top-left corner. Pure, so a test holds it.
     struct Placement: Equatable {
@@ -137,7 +140,7 @@ struct ColorbarLayout: Layout {
     /// "0" is written where its tick is far enough from both ends; nearer to one the tick stands alone, or the bar would grow without end.
     static func writesZero(at zero: CGFloat?) -> Bool { zero.map { (0.25...0.75).contains($0) } ?? false }
 
-    static func placement(low l: CGSize, high h: CGSize, unit u: CGSize, zeroWord z: CGSize, zero: CGFloat?) -> Placement {
+    static func placement(low l: CGSize, high h: CGSize, unit u: CGSize, zeroWord z: CGSize, zero: CGFloat?, unitStandsAlone: Bool = false) -> Placement {
         var width = max(minimumWidth, l.width + gap + h.width)
         let at = writesZero(at: zero) ? zero : nil
         if let at {
@@ -146,7 +149,7 @@ struct ColorbarLayout: Layout {
         // A tick takes the place of the space under the strip.
         let row = stripHeight + tickHeight + (zero == nil ? 0 : 1)
         let line = max(l.height, h.height)
-        let sitsBetween = at == nil && u.width > 0 && l.width + gap + u.width + gap + h.width <= width
+        let sitsBetween = !unitStandsAlone && at == nil && u.width > 0 && l.width + gap + u.width + gap + h.width <= width
         if !sitsBetween { width = max(width, u.width) }
         // Between the ends the unit stays in the middle of the bar, or as near to it as a long end lets it.
         let middle = min(max((width - u.width) / 2, l.width + gap), width - h.width - gap - u.width)
@@ -161,7 +164,8 @@ struct ColorbarLayout: Layout {
     }
 
     private func placement(of subviews: Subviews) -> Placement {
-        Self.placement(low: ideal(subviews, 1), high: ideal(subviews, 2), unit: ideal(subviews, 3), zeroWord: ideal(subviews, 4), zero: zero)
+        Self.placement(low: ideal(subviews, 1), high: ideal(subviews, 2), unit: ideal(subviews, 3), zeroWord: ideal(subviews, 4), zero: zero,
+                       unitStandsAlone: unitStandsAlone)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

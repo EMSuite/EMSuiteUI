@@ -79,6 +79,7 @@ nonisolated final class PictureLookSnapshotTests: XCTestCase {
                         }
                     }
                 }
+                .pictureMarks()
             }
             .overlay(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 8) {

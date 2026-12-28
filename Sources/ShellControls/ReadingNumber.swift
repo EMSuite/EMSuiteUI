@@ -20,14 +20,19 @@ public nonisolated enum ReadingNumber {
         guard value.isFinite else { return "—" }
         if value == 0 { return "0" }
         let digits = max(digits, 1)
-        // The C format rounds first and names the exponent after: 9.9996e-4 becomes 1.000e-03, not "10 × 10⁻⁴".
-        let parts = String(format: "%.*e", digits - 1, abs(value)).split(separator: "e")
-        guard parts.count == 2, let exponent = Int(parts[1]) else { return "—" }
+        guard let (mantissa, exponent) = scientific(value, digits: digits) else { return "—" }
         if isPlain(value) {
             return plain(value, places: max(abs(value) >= 1000 ? 0 : digits - 1 - exponent, 0), locale: locale)
         }
-        let mantissa = localised(trimmed(String(parts[0])), locale: locale)
-        return (value < 0 ? minus : "") + mantissa + " × " + powerOfTen(exponent)
+        return (value < 0 ? minus : "") + localised(trimmed(mantissa), locale: locale) + " × " + powerOfTen(exponent)
+    }
+
+    /// The size of `value` at `digits` significant digits as "1.250" and 6. The C format rounds first and names the power after:
+    /// 9.9996e-4 is 1.000 and -3, never "10 × 10⁻⁴".
+    static func scientific(_ value: Double, digits: Int) -> (mantissa: String, exponent: Int)? {
+        let parts = String(format: "%.*e", max(digits, 1) - 1, abs(value)).split(separator: "e")
+        guard parts.count == 2, let exponent = Int(parts[1]) else { return nil }
+        return (String(parts[0]), exponent)
     }
 
     /// `value` with at most `places` decimals, trailing zeros dropped, never "−0".
@@ -63,16 +68,21 @@ public nonisolated struct ColorbarWords: Equatable, Sendable {
     public var high: String
     /// The shared power of ten and the unit; empty where there is neither.
     public var unit: String
+    /// `unit` begins with a power of ten that belongs to both ends. It then stands on a line of its own: between the ends,
+    /// "1.2 × 10⁶ counts 3.4" reads as the low end's own power.
+    public var sharesPower = false
 
     public init(low: Double, high: Double, unit: String, locale: Locale = .autoupdatingCurrent) {
-        let largest = max(abs(low), abs(high))
-        guard low.isFinite, high.isFinite, largest > 0 else {
-            self.low = ReadingNumber.text(low, locale: locale)
-            self.high = ReadingNumber.text(high, locale: locale)
-            self.unit = unit
-            return
-        }
-        let exponent = ReadingNumber.isPlain(largest) ? 0 : Int(floor(log10(largest)))
+        self.low = ReadingNumber.text(low, locale: locale)
+        self.high = ReadingNumber.text(high, locale: locale)
+        self.unit = unit
+        let largest = max(abs(low), abs(high)), smallest = min(abs(low), abs(high))
+        // Under the smallest normal number a power of ten is no longer there to divide by.
+        guard low.isFinite, high.isFinite, largest >= .leastNormalMagnitude,
+              let exponent = ReadingNumber.isPlain(largest) ? 0 : ReadingNumber.scientific(largest, digits: 4)?.exponent else { return }
+        // A small end beside a large one (50 to 10⁸, a pattern on a log scale) would become a long fraction or nothing under the large
+        // end's power, so each keeps the number it is.
+        if exponent != 0, smallest < largest / 100, !Self.isDust(smallest, besides: largest) { return }
         let factor = pow(10, Double(exponent))
         let (from, to) = (low / factor, high / factor)
         // Four digits of the range, so both ends are as fine as a step on the bar the eye can tell.
@@ -80,16 +90,21 @@ public nonisolated struct ColorbarWords: Equatable, Sendable {
         let places = 3 - Int(floor(log10(span)))
         self.low = Self.end(from, span: span, places: places, locale: locale)
         self.high = Self.end(to, span: span, places: places, locale: locale)
-        self.unit = [exponent == 0 ? nil : "× " + ReadingNumber.powerOfTen(exponent), unit.isEmpty ? nil : unit].compactMap { $0 }.joined(separator: " ")
+        guard exponent != 0 else { return }
+        self.unit = "× " + ReadingNumber.powerOfTen(exponent) + (unit.isEmpty ? "" : " " + unit)
+        sharesPower = true
     }
 
-    /// One end with the decimals of the range, or more where they would change it by over 5 % ("0.88" beside "11600" is not "1").
-    /// What is a millionth of the range is zero: the arithmetic's dust, not a value.
+    /// What the arithmetic leaves of a zero, not a value.
+    private static func isDust(_ value: Double, besides span: Double) -> Bool { abs(value) < span * 1e-12 }
+
+    /// One end with the decimals of the range, or as the number it is where they would change it by over 5 % ("0.88" beside "11600" is not "1").
     private static func end(_ value: Double, span: Double, places: Int, locale: Locale) -> String {
-        guard abs(value) >= span * 1e-6 else { return "0" }
-        let step = pow(10, Double(-max(places, 0)))
+        if isDust(value, besides: span) { return "0" }
+        let places = min(max(places, 0), 12)
+        let step = pow(10, Double(-places))
         let shown = (value / step).rounded() * step
-        let own = abs(shown - value) > 0.05 * abs(value) ? max(places, 1 - Int(floor(log10(abs(value))))) : places
-        return ReadingNumber.plain(value, places: min(max(own, 0), 12), locale: locale)
+        return abs(shown - value) > 0.05 * abs(value) ? ReadingNumber.text(value, digits: 2, locale: locale)
+            : ReadingNumber.plain(value, places: places, locale: locale)
     }
 }

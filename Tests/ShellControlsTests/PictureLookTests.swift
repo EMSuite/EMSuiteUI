@@ -44,6 +44,13 @@ nonisolated final class PictureLookTests: XCTestCase {
         XCTAssertEqual(p.size, CGSize(width: 140, height: 41))
     }
 
+    /// Between the ends a shared power of ten would read as the low end's own: "1.2 × 10⁶ counts 3.4".
+    @MainActor func testASharedPowerOfTenNeverStandsBetweenTheEnds() {
+        let p = ColorbarLayout.placement(low: size(16), high: size(16), unit: size(60), zeroWord: .zero, zero: nil, unitStandsAlone: true)
+        XCTAssertEqual(p.unit, CGPoint(x: 40, y: 27))
+        XCTAssertEqual(p.size, CGSize(width: 140, height: 41))
+    }
+
     @MainActor func testNoUnitTakesNoLine() {
         XCTAssertEqual(ColorbarLayout.placement(low: size(7), high: size(28), unit: .zero, zeroWord: .zero, zero: nil).size.height, 27)
     }
