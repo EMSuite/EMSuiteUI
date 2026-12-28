@@ -169,6 +169,7 @@ public struct AddPhaseSheet: View {
                     Text("More matches than shown. Add an element or type a formula to narrow the search.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .dynamicTypeSize(...Self.largestBarText)
                         .padding(8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -250,19 +251,17 @@ public struct AddPhaseSheet: View {
                 }
                 .buttonSizing(.flexible)
             }
-            .dynamicTypeSize(...Self.largestBarText)
         }
         .buttonStyle(.bordered)
         .controlSize(.large)   // 44 points or more to press
+        .dynamicTypeSize(...Self.largestBarText)
         .padding(12)
         #endif
     }
 
-    #if !os(macOS)
-    /// The bars above and below stop growing here, as the system's own do: at the largest sizes they would leave a small window no room for
-    /// the matches, which grow on.
+    /// The bars above and below, and the line under the matches, stop growing here, as the system's own bars do: at iPad's largest sizes
+    /// they would leave a small window no room for the matches, which grow on. A Mac has no such sizes.
     private static let largestBarText = DynamicTypeSize.accessibility1
-    #endif
 
     private var openCIFButton: some View {
         Button("Open CIF…") { Self.openCIF(dismiss: { dismiss() }, open: onOpenCIF) }
