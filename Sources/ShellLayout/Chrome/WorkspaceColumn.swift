@@ -349,8 +349,8 @@ struct Infobar<Run: View, Glance: View>: View {
     private var priorities: (status: Double, run: Double, glance: Double) { LayoutPolicy.infobarPriorities(isRunning: isRunning) }
 
     /// What stands in the strip. Offered the strip's width it takes no more, down to the parts that cannot shrink: the toggles, the glance's
-    /// icon, the gaps, and the "Last run" line's floor or the run's bar and Cancel. Apart from `body` so that a test can measure it before the
-    /// strip cuts it.
+    /// icon, the gaps, and the run slot at its narrowest (the "Last run" line's floor, an app's buttons, the run's bar and Cancel). Apart from
+    /// `body` so that a test can measure it before the strip cuts it.
     var row: some View {
         HStack(spacing: LayoutPolicy.infobarItemSpacing) {
             // One line, truncating — the message never dictates the bar's
@@ -374,7 +374,6 @@ struct Infobar<Run: View, Glance: View>: View {
             // done / total, elapsed · ETA and Stop while a run is in
             // flight; the last run while idle.
             run
-                .frame(minWidth: isRunning ? nil : LayoutPolicy.infobarIdleRunMinimumWidth, alignment: .leading)
                 .layoutPriority(priorities.run)
 
             glance
@@ -541,7 +540,7 @@ public struct InfobarLastRun: View {
             .foregroundStyle(.secondary)
             .lineLimit(1)
             .truncationMode(.tail)
-            .frame(minWidth: LayoutPolicy.compressibleSlotMinimum, alignment: .leading)
+            .frame(minWidth: LayoutPolicy.infobarLastRunMinimumWidth, alignment: .leading)
             .accessibilityIdentifier("status.footer.lastRun")
     }
 }

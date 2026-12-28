@@ -31,7 +31,7 @@ nonisolated final class InfobarGiveWayTests: XCTestCase {
         let idle = LayoutPolicy.infobarPriorities(isRunning: false)
         XCTAssertGreaterThan(idle.status, idle.run)
         XCTAssertEqual(idle.run, idle.glance)
-        XCTAssertGreaterThanOrEqual(LayoutPolicy.infobarIdleRunMinimumWidth, LayoutPolicy.statusGlanceMinimumWidth, "equal shares, so equal floors (#330)")
+        XCTAssertGreaterThanOrEqual(LayoutPolicy.infobarLastRunMinimumWidth, LayoutPolicy.statusGlanceMinimumWidth, "equal shares, so equal floors (#330)")
     }
 }
 
@@ -64,7 +64,7 @@ nonisolated final class InfobarWidthTests: XCTestCase {
         PlatformHostingController(rootView: view).sizeThatFits(in: CGSize(width: offered, height: 100)).width
     }
 
-    /// Mutation: the idle run slot without its floor -> red with a long status line and the short "Last run" line.
+    /// Mutation: the "Last run" line with `compressibleSlotMinimum` as its floor -> red with a long status line and the short line.
     @MainActor func testTheRowTakesNoMoreThanItIsOfferedDownToItsFixedParts() {
         for slot in Slot.allCases {
             for text in Self.texts {
@@ -77,6 +77,18 @@ nonisolated final class InfobarWidthTests: XCTestCase {
                 }
             }
         }
+    }
+
+    /// An app's own buttons in the idle slot cannot shrink, so the row keeps their width free. Mutation: a floor around the slot itself -> red, and
+    /// the buttons would lie over the memory icon.
+    @MainActor func testTheIdleSlotKeepsTheWidthOfWhatCannotShrink() {
+        func narrowest(_ buttons: CGFloat) -> CGFloat {
+            let strip = Infobar(navigation: PanelNavigation(), tabs: [.output { EmptyView() }], processAreaStyle: .tabs, hasDocument: true,
+                                availableHeight: 600, statusText: Self.texts[2], isRunning: false,
+                                run: Color.clear.frame(width: buttons, height: 10), glance: InfobarGlance { "1.4 GB · resident" })
+            return width(strip.row, offered: 0)
+        }
+        XCTAssertEqual(narrowest(90) - narrowest(40), 50, accuracy: 0.5)
     }
 
     /// Down to a column in which even the fixed parts do not fit. Mutation: the strip's frame without `minWidth: 0` -> red.
