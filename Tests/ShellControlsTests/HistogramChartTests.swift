@@ -38,6 +38,26 @@ nonisolated final class HistogramWindowRulesTests: XCTestCase {
         XCTAssertEqual(value(HistogramWindowRules.moved(to: 1.0 / 226, other: low, isLow: false, gap: gap)), 300.3, accuracy: 0.5)
     }
 
+    /// The same scan on its full range, as a picture stands after Reset Range: both numbers are taken as typed, whichever comes first. Red
+    /// before: the edges stayed a hundredth of the window apart that was shown while typing, so 352 after 146 became 744, and typed first 635.
+    func testTheFirstNumberTypedIntoAWideWindowIsTakenAsItIs() {
+        let range: (Float, Float) = (35, 60000)
+        for lowFirst in [true, false] {
+            var (low, high) = (Float(0), Float(1))
+            func type(_ number: Float, isLow: Bool) {
+                let edge = HistogramWindowRules.commit(typed: number, scale: 1, other: isLow ? high : low, isLow: isLow, dataMin: range.0, dataMax: range.1,
+                                                       gap: HistogramWindowRules.leastGap(low: low, high: high))
+                if isLow { low = edge } else { high = edge }
+            }
+            for isLow in [lowFirst, !lowFirst] { type(isLow ? 146 : 352, isLow: isLow) }
+            XCTAssertEqual(HistogramWindowRules.edge(fraction: low, dataMin: range.0, dataMax: range.1), 146, accuracy: 0.1, "low first: \(lowFirst)")
+            XCTAssertEqual(HistogramWindowRules.edge(fraction: high, dataMin: range.0, dataMax: range.1), 352, accuracy: 0.1, "low first: \(lowFirst)")
+        }
+        // The other edge's own value is no window: it stops short of it.
+        XCTAssertEqual(HistogramWindowRules.commit(typed: 0.5, scale: 1, other: 0.5, isLow: true, gap: 0.01), 0.49, accuracy: 1e-6)
+        XCTAssertGreaterThan(HistogramWindowRules.commit(typed: Float(0.5).nextUp, scale: 1, other: 0.5, isLow: false, gap: 0.01), 0.5, "a hair beside it: still two edges")
+    }
+
     func testTheLeastGapIsAHundredthOfTheWindowAndNeverZero() {
         XCTAssertEqual(HistogramWindowRules.leastGap(low: 0, high: 1), 0.01)
         XCTAssertEqual(HistogramWindowRules.leastGap(low: 0.2, high: 0.4), 0.002, accuracy: 1e-7)

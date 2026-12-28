@@ -368,13 +368,15 @@ public nonisolated enum HistogramWindowRules {
         isLow ? 0...max(min(other, 1) - gap, 1e-6) : min(max(other, 0) + gap, 1 - 1e-6)...1
     }
 
-    /// The window fraction a typed value (in `scale` units) stands for, clamped
-    /// to 0...1 and kept `gap` clear of the other edge (`leastGap` of the window shown). `dataMin`/`dataMax`
-    /// default to 0...1 (pixels already normalised to the scale).
+    /// The window fraction a typed value (in `scale` units) stands for, clamped to 0...1. On its own side of the other edge it is taken as
+    /// typed, however wide the window is that it is typed into; one that is past the other edge stops `gap` short of it (`leastGap` of the
+    /// window shown). `dataMin`/`dataMax` default to 0...1 (pixels already normalised to the scale).
     public static func commit(typed: Float, scale: Float, other: Float, isLow: Bool,
                               dataMin: Float = 0, dataMax: Float = 1, gap: Float = 0.01) -> Float {
         let span = dataMax - dataMin
         guard span > 0 else { return isLow ? 0 : 1 }
-        return moved(to: (typed / safeScale(scale) - dataMin) / span, other: other, isLow: isLow, gap: gap)
+        let fraction = (typed / safeScale(scale) - dataMin) / span
+        let isOnItsSide = isLow ? fraction < other : fraction > other
+        return moved(to: fraction, other: other, isLow: isLow, gap: isOnItsSide ? min(gap, 1e-6) : gap)
     }
 }
