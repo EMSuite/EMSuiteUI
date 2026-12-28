@@ -46,6 +46,27 @@ nonisolated final class MetalEngineDisplayTests: XCTestCase {
         XCTAssertEqual(bgra[11], 255)
     }
 
+    /// The gray for no data belongs to the map (Cividis has a lighter one): the shader takes it with the transfer, and the colour bar's key
+    /// shows the same.
+    @MainActor func testTheShaderDrawsEachMapsOwnNoDataGray() throws {
+        let engine = MetalEngine.shared
+        let data = try XCTUnwrap(engine.device.makeImageBuffer(pixels: [-1, 0.3], width: 2, height: 1))
+        for kind in ColormapKind.allCases {
+            let lut = try XCTUnwrap(engine.device.makeLUTTexture(rgba: Colormaps.lutRGBA(kind, count: 256)))
+            let bgra = try Self.render(engine.displayPSO, width: 2, height: 1) { encoder in
+                var display = SIMD4<Float>(0, 1, 1, 0)
+                encoder.setFragmentBytes(&display, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+                Self.bind(DisplayImage(buffer: data, width: 2, height: 1, encoding: .normalizedFloat, low: 0, span: 1), encoder,
+                          transfer: SIMD4<Float>(0, 0, 1, kind.noDataGray))
+                encoder.setFragmentTexture(lut, index: 1)
+            }
+            let none = kind.noDataRGB * 255
+            for (channel, want) in zip(bgra[0..<3], [none.z, none.y, none.x]) {
+                XCTAssertLessThanOrEqual(abs(Float(channel) - want), 1, "\(kind): \(Array(bgra[0..<4]))")
+            }
+        }
+    }
+
     /// A 1 × 2 image, row 0 black and row 1 white: the target's first row (Metal's texture origin is the top-left)
     /// must be black. The shader's flipped v is what puts it there; unflipped, the image is drawn upside down.
     @MainActor func testRowZeroOfTheImageIsDrawnAtTheTop() throws {

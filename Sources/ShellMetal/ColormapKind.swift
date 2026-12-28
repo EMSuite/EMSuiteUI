@@ -37,6 +37,17 @@ public nonisolated enum ColormapKind: String, CaseIterable, Identifiable, Sendab
     /// apart, and a linear read blends −π and +π into a false zero.
     public var isCyclic: Bool { self == .twilight }
 
+    /// The colour of a point with no data (masked, no fit) on this map: a neutral gray no value of the map has. `MetalImageView` draws it and
+    /// `Colorbar`'s key shows it; a picture written on the CPU takes it from here too.
+    ///
+    /// Cividis passes through the dark gray of the others in its lower half (entry 88 of 256, a CIEDE2000 difference of 6.7), so its gray is
+    /// light: 21 from its nearest entry, for a reader with red-green colour blindness as well. The gray map holds every gray there is: no data
+    /// looks like a value a third of the way up, so give a picture with missing points another map.
+    public var noDataRGB: SIMD3<Float> { SIMD3(noDataGray, noDataGray, noDataGray + 0.02) }
+
+    /// `noDataRGB` as the shader takes it: one level, its blue a touch over it.
+    var noDataGray: Float { self == .cividis ? 0.78 : 0.32 }
+
     /// What a picker offers for a value that does not come back to its start: every map but the cyclic ones, which would draw the smallest
     /// and the largest value alike.
     public static let nonCyclic = allCases.filter { !$0.isCyclic }

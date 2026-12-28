@@ -102,3 +102,63 @@ nonisolated final class ColormapLUTCacheTests: XCTestCase {
         }
     }
 }
+
+/// No data must not look like a value of the map. Red before: every map had the one dark gray, which lies 6.7 (CIEDE2000) from an entry in
+/// the lower half of Cividis.
+nonisolated final class ColormapNoDataTests: XCTestCase {
+    private typealias Lab = (l: Double, a: Double, b: Double)
+
+    /// CIE L*a*b* under D65 of an sRGB colour, 0 to 1.
+    private func lab(_ red: Double, _ green: Double, _ blue: Double) -> Lab {
+        func linear(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        func f(_ t: Double) -> Double { t > 216.0 / 24389 ? cbrt(t) : (24389.0 / 27 * t + 16) / 116 }
+        let (r, g, b) = (linear(red), linear(green), linear(blue))
+        let x = f((0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047)
+        let y = f(0.2126729 * r + 0.7151522 * g + 0.0721750 * b)
+        let z = f((0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883)
+        return (116 * y - 16, 500 * (x - y), 200 * (y - z))
+    }
+
+    /// CIEDE2000 (Sharma, Wu and Dalal 2005, doi:10.1002/col.20070).
+    private func difference(_ one: Lab, _ two: Lab) -> Double {
+        func rad(_ degrees: Double) -> Double { degrees * .pi / 180 }
+        func hue(_ a: Double, _ b: Double) -> Double { a == 0 && b == 0 ? 0 : (atan2(b, a) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360) }
+        let mean = (hypot(one.a, one.b) + hypot(two.a, two.b)) / 2, stretch = 1.5 - 0.5 * sqrt(pow(mean, 7) / (pow(mean, 7) + pow(25, 7)))
+        let (a1, a2) = (stretch * one.a, stretch * two.a), (c1, c2) = (hypot(stretch * one.a, one.b), hypot(stretch * two.a, two.b))
+        let (h1, h2) = (hue(a1, one.b), hue(a2, two.b)), gray = c1 * c2 == 0
+        var turn = gray ? 0 : h2 - h1
+        if turn > 180 { turn -= 360 } else if turn < -180 { turn += 360 }
+        let hMean = gray ? h1 + h2 : abs(h1 - h2) <= 180 ? (h1 + h2) / 2 : (h1 + h2 + (h1 + h2 < 360 ? 360 : -360)) / 2
+        let (l, c) = ((one.l + two.l) / 2, (c1 + c2) / 2)
+        let t = 1 - 0.17 * cos(rad(hMean - 30)) + 0.24 * cos(rad(2 * hMean)) + 0.32 * cos(rad(3 * hMean + 6)) - 0.2 * cos(rad(4 * hMean - 63))
+        let dl = (two.l - one.l) / (1 + 0.015 * pow(l - 50, 2) / sqrt(20 + pow(l - 50, 2))), dc = (c2 - c1) / (1 + 0.045 * c)
+        let dh = 2 * sqrt(c1 * c2) * sin(rad(turn / 2)) / (1 + 0.015 * c * t)
+        let blue = -2 * sqrt(pow(c, 7) / (pow(c, 7) + pow(25, 7))) * sin(rad(60 * exp(-pow((hMean - 275) / 25, 2))))
+        return sqrt(dl * dl + dc * dc + dh * dh + blue * dc * dh)
+    }
+
+    /// Three pairs of the paper's table.
+    func testTheFormulaGivesThePublishedDifferences() {
+        XCTAssertEqual(difference((50, 2.6772, -79.7751), (50, 0, -82.7485)), 2.0425, accuracy: 1e-4)
+        XCTAssertEqual(difference((50, 2.5, 0), (73, 25, -18)), 27.1492, accuracy: 1e-4)
+        XCTAssertEqual(difference((60.2574, -34.0099, 36.2677), (60.4626, -34.1751, 39.4387)), 1.2644, accuracy: 1e-4)
+    }
+
+    /// Every map but gray, which holds every gray there is.
+    func testNoDataIsFarFromEveryValueOfTheMap() throws {
+        for kind in ColormapKind.allCases where kind != .gray {
+            let none = kind.noDataRGB, lut = Colormaps.lutRGBA(kind, count: 256).map { Double($0) / 255 }
+            let here = lab(Double(none.x), Double(none.y), Double(none.z))
+            let nearest = try XCTUnwrap((0..<256).map { difference(here, lab(lut[$0 * 4], lut[$0 * 4 + 1], lut[$0 * 4 + 2])) }.min())
+            XCTAssertGreaterThan(nearest, 12, "\(kind)")
+            XCTAssertLessThan(abs(none.x - none.z), 0.03, "\(kind): a gray, as the key calls it")
+        }
+    }
+
+    /// The other maps keep the gray a reader of both apps knows.
+    func testOnlyCividisHasALighterGray() {
+        for kind in ColormapKind.allCases {
+            XCTAssertEqual(kind.noDataRGB.x, kind == .cividis ? 0.78 : 0.32, "\(kind)")
+        }
+    }
+}

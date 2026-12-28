@@ -543,7 +543,7 @@ public struct MetalImageView {
         }
 
         /// The shader's transfer parameters (kind, rangeLow, rangeSpan, 0): the log transfer needs the raw range, so it applies
-        /// to raw pixels with a finite range only; everything else draws linear.
+        /// to raw pixels with a finite range only; everything else draws linear. `draw` puts the map's gray for no data in the last.
         nonisolated static func transferParameters(_ transfer: DisplayTransfer, scale: PixelScale) -> SIMD4<Float> {
             guard transfer == .log, case .raw(let range?) = scale else { return SIMD4<Float>(0, 0, 1, 0) }
             return SIMD4<Float>(1, range.lowerBound, range.upperBound - range.lowerBound, 0)
@@ -614,6 +614,7 @@ public struct MetalImageView {
                     encoder.setFragmentBytes(&parameters, length: MemoryLayout<SIMD4<Float>>.stride, index: 3)
                 }
                 var transferParameters = Self.transferParameters(transfer, scale: scale)
+                transferParameters.w = colormap.noDataGray
                 encoder.setFragmentBytes(&transferParameters, length: MemoryLayout<SIMD4<Float>>.stride, index: 4)
                 encoder.setFragmentTexture(lutTexture, index: 1)
             }
