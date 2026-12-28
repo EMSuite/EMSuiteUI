@@ -178,7 +178,8 @@ nonisolated final class AddPhaseSheetTests: XCTestCase {
         try check("add-phase-narrow-preview", model, width: 375)
     }
 
-    /// The largest text, and the least width of the two columns with the largest text that still has them. Every word whole.
+    /// The largest text, wide and narrow, and the least width of the two columns with the largest text that still has them. To look at: every
+    /// word whole, and room for the matches.
     @MainActor func testSnapshotLargeText() async throws {
         try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set (CI's macos-26 leg)")
         let found = try makeModel(), empty = try makeModel()
@@ -187,6 +188,8 @@ nonisolated final class AddPhaseSheetTests: XCTestCase {
         await empty.search()
         let cases: [(name: String, model: AddPhaseModel, textSize: DynamicTypeSize, size: CGSize)] = [
             ("add-phase-largest-text", found, .accessibility5, CGSize(width: 720, height: 1000)),
+            ("add-phase-narrow-largest-text", found, .accessibility5, CGSize(width: 375, height: 700)),
+            ("add-phase-narrow-largest-text-empty", empty, .accessibility5, CGSize(width: 375, height: 700)),
             ("add-phase-large-text-least-width", empty, .xxxLarge, CGSize(width: ListWidth.twoColumns, height: 700)),
         ]
         for (name, model, textSize, size) in cases {

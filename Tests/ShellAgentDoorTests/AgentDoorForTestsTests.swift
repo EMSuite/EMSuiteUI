@@ -1,6 +1,6 @@
 //
 //  AgentDoorForTestsTests.swift
-//  The door of the iPad app, which only a test that launched the app can open, and only in a debug build. Runs in the iPad Simulator.
+//  The door of the iPad app, which a test that launched the app opens with its own key, in a debug build only. Runs in the iPad Simulator.
 //
 
 #if DEBUG && !os(macOS)

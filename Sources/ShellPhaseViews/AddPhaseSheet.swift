@@ -110,6 +110,7 @@ public struct AddPhaseSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         #if !os(macOS)
         .controlSize(.large)
+        .dynamicTypeSize(...Self.largestBarText)
         #endif
         .padding(12)
     }
@@ -251,9 +252,16 @@ public struct AddPhaseSheet: View {
         }
         .buttonStyle(.bordered)
         .controlSize(.large)   // 44 points or more to press
+        .dynamicTypeSize(...Self.largestBarText)
         .padding(12)
         #endif
     }
+
+    #if !os(macOS)
+    /// The bars above and below stop growing here, as the system's own do: at the largest sizes they would leave a small window no room for
+    /// the matches, which grow on.
+    private static let largestBarText = DynamicTypeSize.accessibility1
+    #endif
 
     private var openCIFButton: some View {
         Button("Open CIF…") { Self.openCIF(dismiss: { dismiss() }, open: onOpenCIF) }

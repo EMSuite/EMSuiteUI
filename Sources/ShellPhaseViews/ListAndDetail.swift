@@ -5,7 +5,6 @@
 //        On the Mac the sheet has a least width that holds both, so there it is the two columns.
 //
 
-import Accessibility
 import SwiftUI
 
 struct ListAndDetail<ListContent: View, DetailContent: View>: View {
@@ -23,6 +22,10 @@ struct ListAndDetail<ListContent: View, DetailContent: View>: View {
     @ViewBuilder let detail: DetailContent
 
     @Environment(\.dynamicTypeSize) private var textSize
+    #if !os(macOS)
+    /// VoiceOver on the way back, the first thing in the entry's column.
+    @AccessibilityFocusState private var isBackSpoken: Bool
+    #endif
 
     var body: some View {
         #if os(macOS)
@@ -58,6 +61,8 @@ struct ListAndDetail<ListContent: View, DetailContent: View>: View {
                 }
             }
         }
+        // The chosen row is covered now, so VoiceOver goes on in the entry. Not on a resize, which would take it out of a field.
+        .onChange(of: hasChoice) { if isNarrow && hasChoice { isBackSpoken = true } }
     }
 
     private var back: some View {
@@ -68,7 +73,7 @@ struct ListAndDetail<ListContent: View, DetailContent: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityLabel("Back to \(listName)")
         .accessibilityIdentifier("listAndDetail.back")
-        .onAppear { AccessibilityNotification.ScreenChanged().post() }   // VoiceOver goes on in the entry, not in the covered list
+        .accessibilityFocused($isBackSpoken)
     }
     #endif
 }

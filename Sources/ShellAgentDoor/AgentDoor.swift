@@ -29,7 +29,8 @@
 //  On iPad the door is for tests alone: a debug build that a test on the Mac launched in the Simulator, with a key in the app's
 //  environment, answers on a port of its own (`openForTest`), so the same recipe can be replayed on both and the numbers compared. The
 //  Simulator shares the Mac's loopback address. A release build for iPad has no listener and makes no key: the tools compile, and
-//  nothing can reach them.
+//  nothing can reach them. In a debug build `setEnabled` opens the door too, with the app's own token as on the Mac; the iPad apps have no
+//  switch that calls it.
 //
 
 #if os(macOS)
