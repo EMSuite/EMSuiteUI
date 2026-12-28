@@ -83,7 +83,11 @@ public struct AddPhaseSheet: View {
             .accessibilityLabel("Search the Materials Project")
             .accessibilityIdentifier("addPhase.search")
         Toggle("Only These Elements", isOn: $model.onlyTheseElements)
+            #if os(macOS)
             .toggleStyle(.checkbox)
+            #else
+            .toggleStyle(.button)
+            #endif
             .help("Find entries with these elements and no other")
             .accessibilityIdentifier("addPhase.onlyTheseElements")
     }
@@ -147,7 +151,7 @@ public struct AddPhaseSheet: View {
     private var footer: some View {
         HStack {
             Button("Open CIF…") { Self.openCIF(dismiss: { dismiss() }, open: onOpenCIF) }
-                .help("Close this sheet and choose a CIF file on your Mac")
+                .help("Close this sheet and choose a CIF file on your \(PhaseWords.device)")
                 .accessibilityIdentifier("addPhase.openCIF")
             if let addError {
                 SheetWarning(addError).lineLimit(2)

@@ -54,6 +54,7 @@ a key light from the upper left with a shadow and a fill from the lower right, b
 - `generateSphere` has 8 064 triangles; atoms use an icosphere of 1 280.
 - `simd_quatf()` is the zero quaternion, not the identity.
 - `OrthographicCameraComponent.scale` is the half-height of the view volume.
+- On iPadOS a `RealityView` shows the device's own camera behind the scene unless its content's camera is `.virtual`; the view sets it.
 - `RealityRenderer` has no default light; the view carries its own lights, so window and snapshot match.
 - The camera stands 2 r + 0.1 from the centre (at least 2) with its far plane 2 r + 1 beyond (at least 10), r the scene's radius,
   so a long block or a slab is never clipped (#232). A slab's outline is drawn in place of the cell.

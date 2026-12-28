@@ -5,10 +5,15 @@
 //        app that asks for it (`AgentDoorSettingsSection(accessList:)`).
 //
 //  AppKit: `NSSavePanel`, because SwiftUI's `fileExporter` writes the file itself and cannot keep other accounts from reading it; and
-//  `NSPasteboard`, which SwiftUI cannot write on macOS.
+//  `NSPasteboard`, which SwiftUI cannot write on macOS. On iPad, where the door serves tests only, the command is copied (UIKit's
+//  `UIPasteboard`) and no file is saved.
 //
 
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -126,14 +131,15 @@ struct NewAgentAccessSheet: View {
 
     @ViewBuilder private func handOver(_ secret: String) -> some View {
         Text("Hand Over \u{201C}\(trimmedName)\u{201D}").font(.headline)
-        Text("Both connect Claude Code: the file with --mcp-config or as a project's .mcp.json, the command pasted into Terminal. "
-            + "Both hold this access's key, so never commit the file, and "
+        Text(Self.waysToConnect
             + "\(door.appName) does not show the key again: whoever reads it can use the access until it expires or you revoke it.")
             .fixedSize(horizontal: false, vertical: true)
         HStack {
+            #if os(macOS)
             Button("Save Configuration\u{2026}") { save(secret) }
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("settings.agents.access.saveConfiguration")
+            #endif
             Button("Copy Connection Command") {
                 guard let command = door.connectionCommand(secret: secret) else { return }
                 AgentClipboard.copy(command)
@@ -157,6 +163,10 @@ struct NewAgentAccessSheet: View {
         }
     }
 
+    #if os(macOS)
+    private static let waysToConnect = "Both connect Claude Code: the file with --mcp-config or as a project's .mcp.json, the command pasted "
+        + "into Terminal. Both hold this access's key, so never commit the file, and "
+
     private func save(_ secret: String) {
         guard let configuration = door.mcpConfiguration(secret: secret) else { return }
         let panel = NSSavePanel()
@@ -173,16 +183,27 @@ struct NewAgentAccessSheet: View {
             outcome = "The file could not be saved: \(error.localizedDescription)"
         }
     }
+    #else
+    private static let waysToConnect = "The command, pasted into Terminal on the Mac that runs this simulator, connects Claude Code. "
+        + "It holds this access's key, and "
+    #endif
 }
 
 enum AgentClipboard {
     /// The mark clipboard managers look for: a password or a key, not to be shown or kept.
-    static let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+    static let concealedType = "org.nspasteboard.ConcealedType"
 
+    #if os(macOS)
     /// Copies a text that holds a key: marked as concealed, and kept off Universal Clipboard, since only this Mac reaches the door.
     static func copy(_ text: String, to pasteboard: NSPasteboard = .general) {
         pasteboard.prepareForNewContents(with: .currentHostOnly)
         pasteboard.setString(text, forType: .string)
-        pasteboard.setString("", forType: concealed)
+        pasteboard.setString("", forType: NSPasteboard.PasteboardType(concealedType))
     }
+    #else
+    /// Copies a text that holds a key: marked as concealed, and kept off Universal Clipboard, since only this device reaches the door.
+    static func copy(_ text: String, to pasteboard: UIPasteboard = .general) {
+        pasteboard.setItems([[UTType.utf8PlainText.identifier: text, concealedType: ""]], options: [.localOnly: true])
+    }
+    #endif
 }
