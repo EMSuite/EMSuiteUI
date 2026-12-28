@@ -7,7 +7,7 @@ import SpectroCore
 import SpectroEDX
 
 /// A colour a person picked for a region or line, as sRGB numbers 0...1. nil on the pin means "the palette's colour for its number" (the app's).
-public nonisolated struct EDXPinColor: Equatable, Sendable {
+public nonisolated struct EDXPinColor: Codable, Equatable, Sendable {
     public var red: Double, green: Double, blue: Double
     public init(red: Double, green: Double, blue: Double) { self.red = red; self.green = green; self.blue = blue }
 }

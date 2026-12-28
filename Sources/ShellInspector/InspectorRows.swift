@@ -32,8 +32,8 @@ enum InspectorMetrics {
 /// How much room the inspector's rows take (EMSuiteUI#295). `.regular` is the Mac's own control size, as the rows
 /// always were; `.roomy` is the touch size, for an iPad and a Mac with a touchscreen: every row at least 44 pt high
 /// (HIG, Layout: a 44 by 44 pt target), large controls, the rows of a section on one grouped ground with hairlines
-/// between them. A host sets it once at its root (`.environment(\.inspectorDensity, .roomy)`); the default is `.regular`,
-/// so an app that sets nothing looks as it did.
+/// between them. A host sets it once at its root (`.environment(\.inspectorDensity, .roomy)`); the default on the Mac is `.regular`,
+/// so an app that sets nothing looks as it did, and on iPad `.roomy`.
 public nonisolated enum InspectorDensity: Sendable, Hashable, CaseIterable {
     case regular
     case roomy
@@ -55,11 +55,15 @@ public nonisolated enum InspectorDensity: Sendable, Hashable, CaseIterable {
 }
 
 private struct InspectorDensityKey: EnvironmentKey {
+    #if os(macOS)
     static let defaultValue: InspectorDensity = .regular
+    #else
+    static let defaultValue: InspectorDensity = .roomy
+    #endif
 }
 
 extension EnvironmentValues {
-    /// The inspector rows' density; `.regular` unless a host sets it.
+    /// The inspector rows' density; `.regular` on the Mac and `.roomy` on iPad unless a host sets it.
     public var inspectorDensity: InspectorDensity {
         get { self[InspectorDensityKey.self] }
         set {
@@ -333,16 +337,20 @@ public struct InspectorGroup<Content: View>: View {
 /// (Pixelmator: "label left, control right, value at the edge"). The label
 /// is one line at its own width, never compressed; the control takes what
 /// is left and adapts. No fixed label column. Hiding a control's own label is the caller's
-/// job. `emphasized` sets the label semibold (a ranked list's top row).
+/// job. `emphasized` sets the label semibold (a ranked list's top row). `help` says what the setting means: on hover, and in the
+/// roomy density by a press on the label (`InspectorHelp`); one that comes and goes is an empty string in between, not nil.
 public struct InspectorRow<Content: View>: View {
     private let label: String
+    private let help: String?
     private let emphasized: Bool
     private let content: Content
     /// Pairs the label with the control, so VoiceOver reads the control by the row's label (EMSuiteUI#126).
     @Namespace private var pair
+    @State private var isHelpOpen = false
 
-    public init(_ label: String, emphasized: Bool = false, @ViewBuilder content: () -> Content) {
+    public init(_ label: String, help: String? = nil, emphasized: Bool = false, @ViewBuilder content: () -> Content) {
         self.label = label
+        self.help = help
         self.emphasized = emphasized
         self.content = content()
     }
@@ -354,15 +362,19 @@ public struct InspectorRow<Content: View>: View {
             // when this shared a fixed width with the control. Labels are
             // short by design; the control adapts instead (`ViewThatFits`,
             // compressing pickers).
-            Text(label)
-                .fontWeight(emphasized ? .semibold : .regular)
-                .fixedSize()
-                .accessibilityLabeledPair(role: .label, id: "row", in: pair)
+            InspectorRowLabel(name: label, help: help, isOpen: $isHelpOpen) {
+                Text(label)
+                    .fontWeight(emphasized ? .semibold : .regular)
+                    .fixedSize()
+                    .accessibilityLabeledPair(role: .label, id: "row", in: pair)
+            }
             Spacer(minLength: 0)
             content
                 .accessibilityLabeledPair(role: .content, id: "row", in: pair)
         }
         .modifier(InspectorRowDensity(regularControlSize: .regular))
+        .inspectorHelpPopover(help, isOpen: $isHelpOpen)
+        .inspectorHelp(help)
     }
 }
 
@@ -372,23 +384,34 @@ public struct InspectorRow<Content: View>: View {
 public struct InspectorSwitchRow: View {
     /// The row's words: drawn once, at the leading edge, and the switch's spoken name.
     public let title: String
+    private let help: String?
     private let isOn: Binding<Bool>
     @Environment(\.inspectorDensity) private var density
     @Environment(\.isEnabled) private var isEnabled
+    #if !os(macOS)
+    /// Half the height of a capital letter of the row's words.
+    @ScaledMetric(relativeTo: .body) private var halfCapital: CGFloat = 6
+    #endif
 
-    public init(_ title: String, isOn: Binding<Bool>) {
+    public init(_ title: String, help: String? = nil, isOn: Binding<Bool>) {
         self.title = title
+        self.help = help
         self.isOn = isOn
     }
 
     public var body: some View {
-        InspectorRow(title) {
+        InspectorRow(title, help: help) {
             Toggle(title, isOn: isOn)
                 .toggleStyle(.switch)
                 .labelsHidden()
                 .accessibilityLabel(title)
+                #if !os(macOS)
+                // iPad's switch has no text baseline, so it would stand on the words' line and make the row higher: its middle meets theirs.
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + halfCapital }
+                #endif
         }
-        // Roomy: the whole row is the switch's target (a finger lands on the words as often as on the switch).
+        // Roomy: the whole row is the switch's target (a finger lands on the words as often as on the switch),
+        // but for a label that opens its help text.
         .gesture(TapGesture().onEnded { isOn.wrappedValue.toggle() }, isEnabled: density == .roomy && isEnabled)
     }
 }
@@ -412,10 +435,14 @@ public struct InspectorSwitchRow: View {
 public struct InspectorValueRow: View {
     private let label: String
     private let value: String
+    private let help: String?
     private let mono: Bool
+    @State private var isHelpOpen = false
+    @Environment(\.inspectorDensity) private var density
 
-    public init(_ label: String, _ value: String, mono: Bool = false) {
+    public init(_ label: String, _ value: String, help: String? = nil, mono: Bool = false) {
         self.label = label
+        self.help = help
         self.value = value
         self.mono = mono
     }
@@ -423,7 +450,7 @@ public struct InspectorValueRow: View {
     public var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(label)
+                InspectorRowLabel(name: label, help: help, isOpen: $isHelpOpen) { Text(label) }
                     .fixedSize()
                 Spacer(minLength: 0)
                 // Ahead of the spacer, or the row splits evenly and a value
@@ -432,15 +459,21 @@ public struct InspectorValueRow: View {
                     .layoutPriority(1)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(label)
+                InspectorRowLabel(name: label, help: help, isOpen: $isHelpOpen) { Text(label) }
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .help(label)
+                    .help(InspectorHelp.text(help).map { "\(label): \($0)" } ?? label)
                 valueText
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
+            // Two lines fill a roomy row, so they keep clear of the hairlines themselves. A label that opens a text is 44 pt high and has
+            // its room above the words already.
+            .padding(.top, InspectorHelp.opens(help, density: density) ? 0 : density.notePadding)
+            .padding(.bottom, density.notePadding)
         }
         .modifier(InspectorRowDensity(regularControlSize: nil))
+        .inspectorHelpPopover(help, isOpen: $isHelpOpen)
+        .inspectorHelp(help)
     }
 
     private var valueText: some View {
@@ -448,7 +481,7 @@ public struct InspectorValueRow: View {
         // exact text on hover.
         let shown = mono ? ProvenanceValueText.display(value) : value
         return Text(shown)
-            .help(mono ? value : "")
+            .hoverText(mono ? value : nil)
             // Identifiers and provenance values stay on one line (middle
             // truncation keeps both ends); the full text is on hover.
             .lineLimit(mono ? 1 : nil)
@@ -472,19 +505,23 @@ public struct InspectorValueRow: View {
 /// not fought over. The clamp itself is `AdjustmentSlider.clamp(_:to:)`, a
 /// pure static function so it can be unit-tested without hosting a view.
 /// Double-clicking the label resets `value` to `defaultValue` (also
-/// clamped) when one was given; with no `defaultValue` the label is inert.
+/// clamped) when one was given; with no `defaultValue` the label is inert. Where the label opens the `help` text (roomy), the reset is
+/// a button under that text.
 public struct AdjustmentSlider: View {
     private let label: String
+    private let help: String?
     @Binding private var value: Double
     private let range: ClosedRange<Double>
     private let step: Double?
     private let format: FloatingPointFormatStyle<Double>
     private let unit: String?
     private let defaultValue: Double?
+    @State private var isHelpOpen = false
     @Environment(\.inspectorDensity) private var density
 
     public init(
         _ label: String,
+        help: String? = nil,
         value: Binding<Double>,
         in range: ClosedRange<Double>,
         step: Double? = nil,
@@ -493,6 +530,7 @@ public struct AdjustmentSlider: View {
         defaultValue: Double? = nil
     ) {
         self.label = label
+        self.help = help
         self._value = value
         self.range = range
         self.step = step
@@ -530,9 +568,14 @@ public struct AdjustmentSlider: View {
             }
         }
         .modifier(InspectorRowDensity(regularControlSize: nil))
+        .inspectorHelpPopover(help, isOpen: $isHelpOpen, reset: offeredReset)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(label)
         .accessibilityValue(Text(value, format: format))
+        .inspectorHelp(help)
+        .modifier(NamedActionModifier(name: InspectorHelp.buttonName(label), isOffered: InspectorHelp.opens(help, density: density)) {
+            isHelpOpen = true
+        })
         // The combined element is not the slider: it takes the slider's increment and decrement
         // itself (VoiceOver's VO-Up/Down, the Accessibility Keyboard), one step or a tenth of
         // the range at a time (EMSuiteUI#126).
@@ -546,7 +589,7 @@ public struct AdjustmentSlider: View {
         // Double-clicking the label was the only way to reset; this is the
         // same reset for VoiceOver and the keyboard. Present only when there
         // is a default to reset to.
-        .modifier(ResetActionModifier(isOffered: defaultValue != nil, reset: resetToDefault))
+        .modifier(NamedActionModifier(name: "Reset to default", isOffered: defaultValue != nil, action: resetToDefault))
     }
 
     /// One accessibility increment or decrement: by `step` when the slider has one, else by a
@@ -575,13 +618,18 @@ public struct AdjustmentSlider: View {
 
     @ViewBuilder
     private var labelView: some View {
-        let text = Text(label)
-            .fixedSize()
-            .onTapGesture(count: 2, perform: resetToDefault)
-        if defaultValue != nil {
-            text.help("Double-click to reset")
+        if InspectorHelp.opens(help, density: density) {
+            InspectorRowLabel(name: label, help: help, isOpen: $isHelpOpen) { Text(label).fixedSize() }
+                .accessibilityHidden(true)   // the combined slider element has the name, and "About …" as an action
         } else {
-            text
+            let text = Text(label)
+                .fixedSize()
+                .onTapGesture(count: 2, perform: resetToDefault)
+            if defaultValue != nil {
+                text.help(resetHoverText)
+            } else {
+                text
+            }
         }
     }
 
@@ -592,6 +640,19 @@ public struct AdjustmentSlider: View {
         } else {
             Slider(value: $value, in: range)
         }
+    }
+
+    /// The label's hover text where a double click resets it. Typed here: as one expression in the view, with literals that could
+    /// be a `String`, a `LocalizedStringKey` or a `Text`, the compiler gave up on it.
+    private var resetHoverText: String {
+        guard let text = InspectorHelp.text(help) else { return "Double-click to reset" }
+        return "\(text)\nDouble-click to reset"
+    }
+
+    /// The reset, where there is a default to reset to.
+    private var offeredReset: (() -> Void)? {
+        guard defaultValue != nil else { return nil }
+        return { resetToDefault() }
     }
 
     private func resetToDefault() {
@@ -607,17 +668,15 @@ public struct AdjustmentSlider: View {
     }
 }
 
-/// "Reset to default" as an accessibility action, attached only when offered.
-private struct ResetActionModifier: ViewModifier {
+/// A named accessibility action, there only while it is offered; the view around it stays the same one.
+private struct NamedActionModifier: ViewModifier {
+    let name: String
     let isOffered: Bool
-    let reset: () -> Void
+    let action: () -> Void
 
-    @ViewBuilder
     func body(content: Content) -> some View {
-        if isOffered {
-            content.accessibilityAction(named: "Reset to default", reset)
-        } else {
-            content
+        content.accessibilityActions {
+            if isOffered { Button(name, action: action) }
         }
     }
 }
@@ -685,14 +744,20 @@ private struct RoomyButtons: ViewModifier {
 /// grows with its label.
 private struct RoomyBorderedButtonStyle: PrimitiveButtonStyle {
     /// With the bordered style's own padding above and below, a 44-pt button.
+    #if os(macOS)
     static let labelHeight: CGFloat = 32
+    static let size = ControlSize.large   // also for a button that asks for a small one: the target is the point of the density
+    #else
+    static let labelHeight: CGFloat = 30
+    static let size = ControlSize.regular   // iPad's large size pads by 15 pt, which makes the button 62 pt high
+    #endif
 
     func makeBody(configuration: Configuration) -> some View {
         Button(role: configuration.role, action: configuration.trigger) {
             configuration.label.frame(maxWidth: .infinity, minHeight: Self.labelHeight)
         }
         .buttonStyle(.bordered)
-        .controlSize(.large)   // also for a button that asks for a small one: the target is the point of the density
+        .controlSize(Self.size)
     }
 }
 

@@ -1,3 +1,4 @@
+import Combine
 import ShellControls
 import SwiftUI
 import XCTest
@@ -102,7 +103,7 @@ nonisolated final class InspectorSwitchRowTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let rows = try String(contentsOf: root.appendingPathComponent("Sources/ShellInspector/InspectorRows.swift"), encoding: .utf8)
         let expected = [
-            "        InspectorRow(title) {",
+            "        InspectorRow(title, help: help) {",
             "            Toggle(title, isOn: isOn)",
             "                .toggleStyle(.switch)",
             "                .labelsHidden()",
@@ -112,15 +113,16 @@ nonisolated final class InspectorSwitchRowTests: XCTestCase {
     }
 }
 
-/// The inspector's density (EMSuiteUI#295): `.roomy` rows are at least 44 pt high, measured on the hosted rows; the default is
-/// `.regular`, whose rows keep the height of their content. Red under: a row that does not read the density, or a default of `.roomy`.
+/// The inspector's density (EMSuiteUI#295): `.roomy` rows are at least 44 pt high, measured on the hosted rows; the default on
+/// the Mac is `.regular`, whose rows keep the height of their content, and on iPad `.roomy` (EMSuiteUI#293). Red under: a row that does
+/// not read the density, or the other default.
 nonisolated final class InspectorDensityTests: XCTestCase {
     @MainActor private func height(_ row: some View, _ density: InspectorDensity?) -> CGFloat {
         let sized = row.frame(width: 320)
         if let density {
-            return NSHostingView(rootView: sized.environment(\.inspectorDensity, density)).fittingSize.height
+            return ownSize(sized.environment(\.inspectorDensity, density)).height
         }
-        return NSHostingView(rootView: sized).fittingSize.height
+        return ownSize(sized).height
     }
 
     @MainActor private func rows() -> [(String, AnyView)] {
@@ -139,6 +141,7 @@ nonisolated final class InspectorDensityTests: XCTestCase {
         }
     }
 
+    #if os(macOS)
     @MainActor func testTheDefaultIsRegularAndLeavesARowAtItsOwnHeight() {
         XCTAssertEqual(EnvironmentValues().inspectorDensity, .regular)
         for (name, row) in rows() {
@@ -148,6 +151,15 @@ nonisolated final class InspectorDensityTests: XCTestCase {
             if name != "slider" { XCTAssertLessThan(plain, 44, name) }
         }
     }
+    #else
+    @MainActor func testTheDefaultIsRoomy() {
+        XCTAssertEqual(EnvironmentValues().inspectorDensity, .roomy)
+        XCTAssertTrue(EnvironmentValues().roomyControls)
+        for (name, row) in rows() {
+            XCTAssertEqual(height(row, nil), height(row, .roomy), name)
+        }
+    }
+    #endif
 
     @MainActor func testARoomySectionsTitleRowIsATarget() {
         let section = InspectorSection("Display", expanded: .constant(false)) { InspectorValueRow("A", "1") }
@@ -166,11 +178,80 @@ nonisolated final class InspectorDensityTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(height(picker, .roomy), 44)
         XCTAssertLessThan(height(picker, .regular), 36)
         var environment = EnvironmentValues()
-        XCTAssertFalse(environment.roomyControls)
         environment.inspectorDensity = .roomy
         XCTAssertTrue(environment.roomyControls)
         environment.inspectorDensity = .regular
         XCTAssertFalse(environment.roomyControls)
+    }
+
+    /// A row's help text (EMSuiteUI#322): in `.roomy` the label opens it and shows so; without a text, and in `.regular` with one, the
+    /// row is what it was. Measured on the hosted rows' ideal widths: the mark is what makes a row wider.
+    /// Red under: a mark in `.regular`, a mark without a text, or a row that does not hand its text to its label.
+    @MainActor func testOnlyARoomyRowWithAHelpTextHasTheMark() {
+        func width(_ row: some View, _ density: InspectorDensity) -> CGFloat {
+            ownSize(row.environment(\.inspectorDensity, density).fixedSize()).width
+        }
+        let rows: [(String, (String?) -> AnyView)] = [
+            ("row", { AnyView(InspectorRow("Mode", help: $0) { Text("Fast") }) }),
+            ("switch", { AnyView(InspectorSwitchRow("Aperture", help: $0, isOn: .constant(true))) }),
+            ("value", { AnyView(InspectorValueRow("Pixel size", "0.135 nm", help: $0)) }),
+            ("slider", { AnyView(AdjustmentSlider("Gamma", help: $0, value: .constant(1), in: 0.2...3, defaultValue: 1)) }),
+        ]
+        for (name, row) in rows {
+            XCTAssertGreaterThan(width(row("What it means."), .roomy), width(row(nil), .roomy) + 8, name)
+            XCTAssertEqual(width(row(" "), .roomy), width(row(nil), .roomy), name)
+            XCTAssertEqual(width(row("What it means."), .regular), width(row(nil), .regular), name)
+            XCTAssertEqual(height(row("What it means."), .regular), height(row(nil), .regular), name)
+            XCTAssertEqual(height(row("What it means."), .roomy), height(row(nil), .roomy), accuracy: 2, name)
+        }
+        XCTAssertTrue(InspectorHelp.opens("What it means.", density: .roomy))
+        XCTAssertFalse(InspectorHelp.opens("What it means.", density: .regular))
+        XCTAssertEqual(InspectorHelp.buttonName("Gamma"), "About Gamma")
+    }
+
+    /// The label that opens a text is 44 pt high itself, so its press target stays inside the row: over a stacked value, and beside a
+    /// control taller than that (EMSuiteUI#322). Red under: a target that only lies over the label.
+    @MainActor func testAStackedValueRowHoldsItsTarget() {
+        let long = String(repeating: "relative reference ", count: 4)
+        let row = InspectorValueRow(long, long, help: "What it means.")
+        XCTAssertGreaterThanOrEqual(height(row, .roomy), 44 + 14)
+        XCTAssertEqual(height(row, .regular), height(InspectorValueRow(long, long), .regular))
+        // One line of value under the label, and the row still keeps clear of the hairline below it.
+        XCTAssertGreaterThanOrEqual(height(InspectorValueRow(long, "3.92 px", help: "What it means."), .roomy), 44 + 14 + 8)
+        XCTAssertGreaterThan(height(InspectorValueRow(long, "3.92 px"), .roomy), 44)
+        func tall(_ help: String?) -> some View { InspectorRow("Mode", help: help) { VStack { Text("Fast"); Color.clear.frame(width: 40, height: 80) } } }
+        XCTAssertGreaterThan(height(tall("What it means."), .roomy), height(tall(nil), .roomy) + 6)
+    }
+
+    /// A help text that changes, comes or goes leaves the row's own state alone: a field keeps its focus, a slider its drag. A probe in the
+    /// row draws its own identity, which is new when SwiftUI builds the row anew.
+    /// Red under: a branch on the text around the row, on hover, in the popover or among the VoiceOver actions.
+    @MainActor func testAChangingHelpTextKeepsTheRow() {
+        final class Help: ObservableObject { @Published var text = "" }
+        final class Seen { var ids: Set<UUID> = []; var texts: [String] = [] }
+        struct Probe: View {
+            let seen: Seen
+            @State private var id = UUID()
+            var body: some View { seen.ids.insert(id); return Text("Fast") }
+        }
+        struct Host: View {
+            @ObservedObject var help: Help
+            let seen: Seen
+            var body: some View { seen.texts.append(help.text); return InspectorRow("Mode", help: help.text) { Probe(seen: seen) } }
+        }
+        for density in InspectorDensity.allCases {
+            let help = Help(), seen = Seen()
+            let host = LiveHost(Host(help: help, seen: seen).environment(\.inspectorDensity, density))
+            host.layOut()
+            let texts = ["Short: what it means.", String(repeating: "A long first phrase with no end ", count: 5), "", "Again."]
+            for text in texts {
+                help.text = text
+                RunLoop.main.run(until: .now + 0.05)
+                host.layOut()
+            }
+            XCTAssertTrue(Set(seen.texts).isSuperset(of: texts), "every text reached the hosted row, \(density)")
+            XCTAssertEqual(seen.ids.count, 1, "\(density)")
+        }
     }
 
     @MainActor func testTheDensitysNumbers() {

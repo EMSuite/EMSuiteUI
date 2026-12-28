@@ -4,22 +4,35 @@
 //        transparent NSView behind the content with ONE local event monitor. SwiftUI content above the view (an Image with gestures) wins the hit test, so the view's own scrollWheel never fires; the monitor sees
 //        the event first. It is bounded: it consumes only a scroll whose window is this view's window and whose pointer is inside this view's bounds (and the view is visible), so it can never swallow the app's
 //        scrolls as the old application-wide monitor in `ZoomPan`'s history did. Where SwiftUI cannot do the job, named here as the rules ask.
+//        On iPad (no NSEvent) the same events come from a pan recogniser that takes a trackpad's or mouse's scroll and no touch.
 //
 
-import AppKit
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 /// What one scroll event says: the vertical delta (positive scrolls the content up, as the wheel's own sign), whether it came from a trackpad (precise, many small events) and where the pointer was, in the view's
 /// coordinates with the origin at the top left.
 public struct ScrollWheelEvent: Sendable {
+    /// The keys held during the scroll; `.option` is there on both platforms.
+    #if os(macOS)
+    public typealias Modifiers = NSEvent.ModifierFlags
+    #else
+    public typealias Modifiers = EventModifiers
+    #endif
+
     public var delta: CGFloat
     /// The horizontal delta, same sign convention (an ⌥-scroll pans with both).
     public var deltaX: CGFloat = 0
     public var isPrecise: Bool
     public var location: CGPoint
-    public var modifiers: NSEvent.ModifierFlags
+    public var modifiers: Modifiers
 }
 
+#if os(macOS)
 private struct ScrollWheelBackground: NSViewRepresentable {
     let handler: (ScrollWheelEvent) -> Void
 
@@ -58,6 +71,29 @@ private struct ScrollWheelBackground: NSViewRepresentable {
         deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
     }
 }
+#else
+/// UIKit: SwiftUI has no scroll hook on iPad either. A pan recogniser with no touch types reports only indirect scrolls (a trackpad's two
+/// fingers, a mouse wheel) and leaves every touch to the pane's own gestures. UIKit gives both in points, so every event is `isPrecise`.
+private struct IndirectScrollGesture: UIGestureRecognizerRepresentable {
+    let handler: (ScrollWheelEvent) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let recognizer = UIPanGestureRecognizer()
+        recognizer.allowedScrollTypesMask = .all
+        recognizer.allowedTouchTypes = []
+        return recognizer
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        guard recognizer.state == .began || recognizer.state == .changed else { return }
+        let move = recognizer.translation(in: recognizer.view)
+        recognizer.setTranslation(.zero, in: recognizer.view)
+        guard move != .zero else { return }
+        handler(ScrollWheelEvent(delta: move.y, deltaX: move.x, isPrecise: true, location: context.converter.localLocation,
+                                 modifiers: recognizer.modifierFlags.contains(.alternate) ? .option : []))
+    }
+}
+#endif
 
 /// Whether a scroll at `point` (in the view's coordinates) belongs to a view with `bounds`; the edge counts as inside.
 public nonisolated enum ScrollWheelRouting {
@@ -69,7 +105,11 @@ public nonisolated enum ScrollWheelRouting {
 extension View {
     /// Calls `perform` for the scroll events of the pointer over this view (not over a view above it that takes them itself).
     public func onScrollWheel(perform handler: @escaping (ScrollWheelEvent) -> Void) -> some View {
+        #if os(macOS)
         background(ScrollWheelBackground(handler: handler))
+        #else
+        gesture(IndirectScrollGesture(handler: handler))
+        #endif
     }
 }
 

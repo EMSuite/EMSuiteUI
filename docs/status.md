@@ -9,10 +9,18 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   The centre column's bottom area (`WorkspaceColumn`) shows its panes side by side with a toggle each (`ProcessAreaStyle.panes`, the
   default, 4DSTEM Studio) or as tabs, one at full width under a segmented header with one toggle for the area (`.tabs`, Electron
   Microscopy Studio; the selection is `PanelNavigation.selectedProcessPane`, `selectProcessPane` opens a shut area).
+  The picture keeps its place: a `SteadyRow` holds words that come and go above the panes in a constant height, `offerProcessPane` (`.tabs`) brings a
+  tab forward without opening a shut area (its toggle gets a dot), and a fitted picture hangs from the top of its pane
+  (`LayoutPolicy.pictureAlignment`, `pictureFrame`). An app has to use them; neither does yet.
 - The controls (`ShellControls`, `ShellInspector`): zoom and pan (the wheel zooms or pans by Settings, `ScrollWheelMode`; View > Pan Left, Right, Up, Down with ⌃⌘ and an arrow), `NumericField` (typing the shown text over a finer stored
   value sets it), `PaneFooter`, `ScaleBar`, colorbar, `HistogramChart` (the data's min · mean · max under fixed captions, the window's
   edges beneath them, the Log y-axis switch in its footer), `SegmentedControl` and `SegmentedPicker` (a segment can be
-  disabled, with its reason), the inspector row kit (on/off rows are `InspectorSwitchRow`; a host sets `inspectorDensity` to `.roomy` for 44-pt rows, buttons and segmented controls on one grouped ground and a larger histogram readout, the default `.regular` is the Mac size).
+  disabled, with its reason), the inspector row kit (on/off rows are `InspectorSwitchRow`; a host sets `inspectorDensity` to `.roomy` for 44-pt rows, buttons and segmented controls on one grouped ground and a larger histogram readout, the default `.regular` is the Mac size; a row's `help` text is its hover help, and in `.roomy` a press on its label opens it).
+- `zoomKeepsScale(_:box:)` (`ShellControls`, opt-in per pane): a zoomed picture keeps its size on screen, and its place
+  under the pane's top centre, when its pane changes size, within the limits of zoom and pan.
+- Words for units and code names (`ShellControls`, unreleased; no room uses them yet): `UnitWords` gives a stored unit its label, its name and what
+  VoiceOver says ("detector_px" is "detector px", "nm^-1" is "nm⁻¹"); `CodeNames` turns a stored key into a row title; `CodeNameCheck` finds code
+  names, workshop terms, program numbers and foreign decimal marks in a text, for tests and UI journeys. Stored names and files do not change.
 - Picture tools (`ShellControls`, opt-in per pane; 4DSTEM Studio uses none): `pictureTools(_:selection:)` puts the app's tools beside the
   picture as a strip of icons with words, targets of at least 44 pt, one in hand; `pictureZoomControl(_:)` puts Zoom Out, Fit and Zoom In
   in its trailing bottom corner, and `PaneFooter` keeps the scale bar and the colour key clear of them; `PictureToolLine` names the tool in
@@ -21,10 +29,18 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   Under the region tools stand Zoom In, Fit and Zoom Out for all maps at once; an app's own room gets them by handing in `zoom`.
   An app whose own menu lists the EDS room's files sets `EDXRoomState.showsExportSection` to false (default true), and the inspector
   has no Export section.
+- One undo for every change (`ShellUndo`): `UndoRecorder` puts what a person changes by hand (marks, the FFT box, a detector, a
+  calibration ring) on the window's own `UndoManager`, for the Edit menu, ⌘Z and iPad's three fingers. A drag is one step, and so is a
+  held arrow key; a cancelled drag is none. A step runs only where the state is as it left it, on the same file, and
+  tells the app when it can't. `UndoName` words the steps ("Move FFT Box", "Remove All Spots"); `UndoButtons` with `UndoAvailability` are the toolbar's pair.
+  The rooms do not call it yet.
 - The Metal image view (`ShellMetal`): `MetalEngine`, `MetalImageView` (raw pixels at their own bit depth, a linear or log
   display transfer drawn in the shader; `sampling: .linear` draws a coarse simulated scan smooth, its values blended
   bilinearly in the shader, while recorded data stay `.nearest`, the default; RGBA and figure exports stay nearest), `MetalDisplayTransform`, the shared colormaps and their shader (compiled from source
   when the bundle has no metallib); `ImageViewport`, one zoomable container for every room picture.
+- On iPad (`ShellMetal`, `ShellControls`, `ShellInspector`, `ShellLayout`, `ShellHelp`; seen in the Simulator, not on a real iPad): two fingers
+  zoom and move a picture together and one drags it (`TouchZoomPan`), a trackpad and a mouse work as on the Mac, controls and inspector
+  rows are 44 pt high by default, the divider between two panels has a handle. The Mac's code stands beside it unchanged.
 - The spectroscopy room (`ShellSpectroscopy`): map tiles (with an overlay slot) and the fitted map grid, the colour mix, regions
   (draw, edit, list, a keyboard route; Esc returns to the arrow tool), spectrum and profile panes, the periodic table, the map display popover.
 - The shared EDS room (`ShellEDXModel` and `EDXRoom` in `ShellSpectroscopy`, 0.4.0): the model and session (`EDXSession`, regions,
@@ -32,6 +48,10 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   extensions. Results name the kept region, carry the whole value and its sigma, and say no "unvalidated"; the typed-k and
   factors sheets read either decimal separator and keep their accessibility identifiers. An app can mark a spectrum
   intensities-only (`setIntensitiesOnly`, an SEM spectrum as exSpy treats it): the fit shows net counts and no at%.
+  `EDXSession.work` is what a person did on a file (elements, regions, lines, settings; no results) as a Codable value, and
+  `open(url:restoring:)` or `restore(_:on:)` starts the room on it; `onBind` tells the app of each image the room begins on, whichever
+  button opened it, `onWillReplace` is called before it goes, `startOver()` clears it, `workLeftOut` says what a
+  restore could not use, and work of a newer version comes back unchanged (#325).
 - The crystal view (`ShellCrystal`, `docs/crystal-view.md`): a phase's unit cell in 3D with RealityKit, seen down the beam in
   parallel projection, turned by drag, ⌥ drag, the arrow keys and VoiceOver actions; plain atoms, a cell and an orientation
   in, orientation changes out; its own element colours in one file; a still mode and an offscreen snapshot. Space filling,
@@ -60,14 +80,20 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   Named accesses (unreleased): a key per agent that looks only or looks and runs, expires and is revoked by itself, with the MCP
   configuration written to a file; an app shows them with `AgentDoorSettingsSection(accessList: true)`. The one token stays good.
 - Snapshot tests (`ShellSnapshotTesting`, test support for this package and the apps): a view drawn in light and dark and
-  compared with its committed PNG on CI's macos-26 leg; new and changed pictures are attached to the pull request.
+  compared with its committed PNG on CI's macos-26 leg; new and changed pictures are attached to the pull request. In the
+  iPad Simulator a view has a picture of its own, `<name>.ipad.<light|dark>.png` (run by hand, no CI leg yet).
 - The Help menu (`ShellHelp`, since 0.14.0; the crash and hang reports since 0.15.0): `HelpCommands` puts the support page, the documentation and Report a Problem… in place of the
-  missing help book; `FeedbackWindow` shows the person's report with a diagnostics summary (version, channel, macOS, Mac model,
+  missing help book; `FeedbackWindow` shows the person's report with a diagnostics summary (version, channel, macOS or iPadOS, model,
   memory) and opens it as an email or a GitHub issue draft in their own apps; `DiagnosticReportCollector` keeps the system's
   crash and hang reports in the app's own folder, which the window shows. The app sends nothing.
 - Quick Look (`ShellQuickLook`, unreleased): 4DSTEM Studio's thumbnail pixels and preview card moved here for both apps'
   extensions, the card now with a scale bar from the file's pixel size (the detector step for a pattern) times the frame's
   decimation, through ImagoKit's `ScaleBarMath`. 4DSTEM Studio still builds its own copy until it switches.
+- The library (`ShellLibrary`, unreleased, `docs/library.md`): the view both apps open with on the Mac and the iPad, cards on a page or rows in a
+  panel by its width (`LibraryView`, `.libraryPanel`): the recent files with pictures, Open, folders looked through in place, the app's examples.
+  `LibraryModel` reaches a file again after a restart, after it was moved and after an update of an iPad app, downloads one that is in
+  iCloud, opens files that belong together (`.mib` with `.hdr`) as one, and says in the file's own row what is the matter and what helps.
+  The logic is tested against a stand-in for the system; access after a restart on an iPad is not proven on one yet.
 - The phase library (`ShellPhaseLibrary`, since 0.15.0): a `Phase` (name, notes, source, the structure as DiffractoKit's
   snapshot and the fingerprint it came with, so an edit shows), kept one folder per phase in Application Support with the
   downloaded file beside it; `MaterialsProjectClient` searches and downloads politely (one search at a time, a pause while

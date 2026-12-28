@@ -1,5 +1,8 @@
 import SwiftUI
 import MetalKit
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// The one SwiftUI to Metal bridge in UI: a single-channel image already
 /// normalised to [0, 1], drawn through `MetalEngine`'s display pipeline
@@ -33,7 +36,7 @@ import MetalKit
 /// vertex shader draws the image through one `MetalDisplayTransform` that
 /// inverts the same zoom, offset, rotation and mirroring SwiftUI applies to
 /// the overlays. `nil` means the whole image over the view's own bounds.
-// AppKit: an NSViewRepresentable over MTKView, because no SwiftUI view samples a float texture through a LUT with window and gamma in the fragment shader (see Why above).
+// AppKit (UIKit on iPad): a representable over MTKView, because no SwiftUI view samples a float texture through a LUT with window and gamma in the fragment shader (see Why above).
 public struct MetalImageView {
     /// A version derived from the pixel VALUES and the dimensions. O(n)
     /// FNV-1a — call it where the pixels are produced, once per image, never
@@ -262,7 +265,9 @@ public struct MetalImageView {
         view.colorPixelFormat = .bgra8Unorm            // must match displayPSO
         view.clearColor = MTLClearColor(red: 0.06, green: 0.06, blue: 0.07, alpha: 1)
         view.framebufferOnly = true
-        view.layer?.isOpaque = false                    // outside the image the fragment is transparent
+        // Optional on both platforms here, so the lines below are one text (a UIView's layer is never nil).
+        let layer: CALayer? = view.layer
+        layer?.isOpaque = false                         // outside the image the fragment is transparent
         view.isPaused = true                            // redraw only on demand
         view.enableSetNeedsDisplay = true
         view.delegate = coordinator
@@ -270,8 +275,8 @@ public struct MetalImageView {
         // The shader samples the data texture nearest, so zoomed data pixels
         // stay crisp; this keeps the layer itself from interpolating either.
         // `.linear` sampling blends in the shader, on a drawable the pane's size, so the layer stays nearest for it too.
-        view.layer?.magnificationFilter = .nearest
-        Self.tagColorSpace(view.layer as? CAMetalLayer)
+        layer?.magnificationFilter = .nearest
+        Self.tagColorSpace(layer as? CAMetalLayer)
         return view
     }
 
@@ -301,9 +306,10 @@ public struct MetalImageView {
         let state = appliedState
         guard coordinator.lastApplied != state else { return }
         coordinator.lastApplied = state
-        view.needsDisplay = true
+        view.requestRedraw()
     }
 
+    #if os(macOS)
     /// An `MTKView` that keeps its layer's `contentsScale` in step with the
     /// window it is in.
     ///
@@ -362,6 +368,51 @@ public struct MetalImageView {
             setAccessibilityLabel(failure?.text)
         }
     }
+    #else
+    /// The iPad's `MTKView`: it draws when it enters a window, at that window's scale, and says why it cannot draw.
+    final class ScaleAwareMTKView: MTKView {
+        private func matchWindowScale() {
+            guard let scale = window?.screen.scale, scale > 0, contentScaleFactor != scale else { return }
+            contentScaleFactor = scale
+            requestRedraw()
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            matchWindowScale()
+            // An update that arrived before the view had a window drew nothing, so draw on entry.
+            if window != nil { requestRedraw() }
+        }
+
+        /// True once the failure line exists (it is made the first time there is something to say).
+        private var hasFailureLabel = false
+        private lazy var failureLabel: UILabel = {
+            hasFailureLabel = true
+            let label = UILabel()
+            label.numberOfLines = 0
+            label.textAlignment = .center
+            label.textColor = .secondaryLabel
+            label.font = .preferredFont(forTextStyle: .callout)
+            label.adjustsFontForContentSizeCategory = true
+            label.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(label)
+            NSLayoutConstraint.activate([
+                label.centerXAnchor.constraint(equalTo: centerXAnchor),
+                label.centerYAnchor.constraint(equalTo: centerYAnchor),
+                label.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, multiplier: 0.8),
+            ])
+            return label
+        }()
+
+        /// Shows why the pane is empty, or hides the line (nil).
+        func show(_ failure: MetalImageFailure?) {
+            guard failure != nil || hasFailureLabel else { return }
+            failureLabel.text = failure?.text
+            failureLabel.isHidden = failure == nil
+            accessibilityLabel = failure?.text
+        }
+    }
+    #endif
 
     // MARK: - Coordinator (the MTKView delegate / renderer)
 
@@ -461,7 +512,7 @@ public struct MetalImageView {
                 if image == nil { self.failure = failed }
                 self.build = nil
                 self.lastApplied = nil   // the next update redraws too, whatever it carries
-                self.view?.needsDisplay = true
+                self.view?.requestRedraw()
             }
         }
 
@@ -513,7 +564,7 @@ public struct MetalImageView {
         public func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
             // `updateMetalView` no longer redraws on every update, so a resize
             // or a backing-scale change asks for its own frame.
-            view.needsDisplay = true
+            view.requestRedraw()
         }
 
         public func draw(in view: MTKView) {
@@ -574,6 +625,18 @@ public struct MetalImageView {
     }
 }
 
+extension MTKView {
+    /// Asks for one frame (the view is paused and draws on demand only).
+    fileprivate func requestRedraw() {
+        #if os(macOS)
+        needsDisplay = true
+        #else
+        setNeedsDisplay()
+        #endif
+    }
+}
+
+#if os(macOS)
 extension MetalImageView: NSViewRepresentable {
     public func makeCoordinator() -> Coordinator { Coordinator() }
     public func makeNSView(context: Context) -> MTKView { makeMetalView(context.coordinator) }
@@ -581,3 +644,12 @@ extension MetalImageView: NSViewRepresentable {
         updateMetalView(view, context.coordinator)
     }
 }
+#else
+extension MetalImageView: UIViewRepresentable {
+    public func makeCoordinator() -> Coordinator { Coordinator() }
+    public func makeUIView(context: Context) -> MTKView { makeMetalView(context.coordinator) }
+    public func updateUIView(_ view: MTKView, context: Context) {
+        updateMetalView(view, context.coordinator)
+    }
+}
+#endif

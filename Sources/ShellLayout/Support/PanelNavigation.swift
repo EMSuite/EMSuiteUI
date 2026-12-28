@@ -34,7 +34,10 @@ public final class PanelNavigation {
     /// against a reset-to-default, here against a reset-to-hidden.
     public var processFraction: Double = 0 {
         didSet {
-            if processFraction > 0 { lastProcessFraction = processFraction }
+            if processFraction > 0 {
+                lastProcessFraction = processFraction
+                if waitingProcessPane != nil { waitingProcessPane = nil }
+            }
         }
     }
 
@@ -89,6 +92,18 @@ public final class PanelNavigation {
     public func selectProcessPane(_ id: ProcessPaneID) {
         selectedProcessPane = id
         if !showProcessArea { showProcessArea = true }
+    }
+
+    /// The tab a shut area has something new in (`offerProcessPane`), until the area opens; the infobar marks its toggle with it.
+    public private(set) var waitingProcessPane: ProcessPaneID?
+
+    /// The app has something to show in a tab: the tab comes to the front of the area. For what the person did not ask for (a table that
+    /// filled, a run that ended); `selectProcessPane` is for what they pressed. A shut area stays shut, because opening it takes height
+    /// from the picture they are working on, and the infobar's toggle says that something waits. For the `.tabs` style only: `.panes` does not
+    /// read the selection.
+    public func offerProcessPane(_ id: ProcessPaneID) {
+        if selectedProcessPane != id { selectedProcessPane = id }
+        if !showProcessArea, waitingProcessPane != id { waitingProcessPane = id }
     }
 
     /// The user's INTENT for each side panel — what the toggles, the menu
