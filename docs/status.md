@@ -9,10 +9,15 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   The centre column's bottom area (`WorkspaceColumn`) shows its panes side by side with a toggle each (`ProcessAreaStyle.panes`, the
   default, 4DSTEM Studio) or as tabs, one at full width under a segmented header with one toggle for the area (`.tabs`, Electron
   Microscopy Studio; the selection is `PanelNavigation.selectedProcessPane`, `selectProcessPane` opens a shut area).
+  The picture keeps its place: a `SteadyRow` holds words that come and go above the panes in a constant height, `offerProcessPane` (`.tabs`) brings a
+  tab forward without opening a shut area (its toggle gets a dot), and a fitted picture hangs from the top of its pane
+  (`LayoutPolicy.pictureAlignment`, `pictureFrame`). An app has to use them; neither does yet.
 - The controls (`ShellControls`, `ShellInspector`): zoom and pan (the wheel zooms or pans by Settings, `ScrollWheelMode`; View > Pan Left, Right, Up, Down with ⌃⌘ and an arrow), `NumericField` (typing the shown text over a finer stored
   value sets it), `PaneFooter`, `ScaleBar`, colorbar, `HistogramChart` (the data's min · mean · max under fixed captions, the window's
   edges beneath them, the Log y-axis switch in its footer), `SegmentedControl` and `SegmentedPicker` (a segment can be
   disabled, with its reason), the inspector row kit (on/off rows are `InspectorSwitchRow`; a host sets `inspectorDensity` to `.roomy` for 44-pt rows, buttons and segmented controls on one grouped ground and a larger histogram readout, the default `.regular` is the Mac size; a row's `help` text is its hover help, and in `.roomy` a press on its label opens it).
+- `zoomKeepsScale(_:box:)` (`ShellControls`, opt-in per pane): a zoomed picture keeps its size on screen, and its place
+  under the pane's top centre, when its pane changes size, within the limits of zoom and pan.
 - Words for units and code names (`ShellControls`, unreleased; no room uses them yet): `UnitWords` gives a stored unit its label, its name and what
   VoiceOver says ("detector_px" is "detector px", "nm^-1" is "nm⁻¹"); `CodeNames` turns a stored key into a row title; `CodeNameCheck` finds code
   names, workshop terms, program numbers and foreign decimal marks in a text, for tests and UI journeys. Stored names and files do not change.
