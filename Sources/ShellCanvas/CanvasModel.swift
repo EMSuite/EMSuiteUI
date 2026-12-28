@@ -123,12 +123,12 @@ public final class CanvasModel {
     }
 
     func began(_ contact: CanvasContact) {
-        if contact.source == .finger { fingers.land(contact, whilePencilDraws: touch.contact?.source == .pencil) }
+        if contact.source == .finger { fingers.land(contact, whilePenDraws: touch.contact.map { $0.source != .finger } ?? false) }
         if contact.source != .finger { fingers.penLands() }
         // A hand beside a Pencil that moves the picture is no first finger: it takes no mark and draws none.
-        if contact.source == .finger, fingers.hasPen { return moveFingers() }
+        if contact.source == .finger, fingers.hasPen { touch.rests(contact); return moveFingers() }
         let takes = touch.began(contact, in: geometry)
-        if !takes, contact.source != .finger { fingers.land(contact, whilePencilDraws: false) }
+        if !takes, contact.source != .finger { fingers.land(contact, whilePenDraws: false) }
         moveFingers()
     }
 
@@ -201,9 +201,9 @@ nonisolated struct CanvasFingers {
         var hasMoved = false
     }
 
-    mutating func land(_ contact: CanvasContact, whilePencilDraws: Bool) {
+    mutating func land(_ contact: CanvasContact, whilePenDraws: Bool) {
         locations[contact.id] = contact.location
-        if contact.source != .finger { pens.insert(contact.id) } else if whilePencilDraws || !pens.isEmpty { resting.insert(contact.id) }
+        if contact.source != .finger { pens.insert(contact.id) } else if whilePenDraws || !pens.isEmpty { resting.insert(contact.id) }
     }
 
     /// Every finger already there is a hand at rest, but for two that are zooming: they go on.

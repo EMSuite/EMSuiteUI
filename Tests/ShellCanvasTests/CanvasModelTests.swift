@@ -398,6 +398,64 @@ nonisolated final class CanvasModelTests: XCTestCase {
         }
     }
 
+    /// Red under: a hand beside the Pencil that `CanvasTouch` does not count; a finger set down again to go on zooming then took the mark.
+    @MainActor
+    func testAFingerSetDownAgainAfterThePencilLiftedTakesNoMark() {
+        let box = CanvasMark(shape: .rectangle, points: [CGPoint(x: 1900, y: 1400), CGPoint(x: 2100, y: 1600)])
+        for tool in [nil, CanvasShape.line] {
+            let model = canvas(tool, marks: [box])
+            model.selection = box.id
+            model.began(pencil(400, 10))
+            model.moved(pencil(400, 20))
+            model.began(finger(1, 200, 400))
+            model.began(finger(2, 300, 400))
+            model.ended(pencil(400, 20))
+            model.ended(finger(2, 300, 400))
+            let corner = model.geometry.point(ofPixel: box.points[0])
+            model.began(finger(3, corner.x, corner.y))
+            model.moved(finger(3, corner.x + 30, corner.y + 20))
+            model.ended(finger(3, corner.x + 30, corner.y + 20))
+            model.ended(finger(1, 200, 400))
+            XCTAssertEqual(model.marks, [box], "tool \(String(describing: tool))")
+        }
+    }
+
+    /// Red under: a finger that rests beside the Pencil's stroke only; it moved the picture under a mouse's line.
+    @MainActor
+    func testAFingerThatLandsWhileAMouseDrawsDoesNothing() {
+        let model = canvas(.line, zoom: 4)
+        func mouse(_ x: CGFloat) -> CanvasContact { CanvasContact(id: 50, source: .pointer, location: CGPoint(x: x, y: 300)) }
+        let before = model.geometry
+        model.began(mouse(300))
+        model.moved(mouse(320))
+        model.began(finger(1, 500, 600))
+        for step in 1...8 {
+            model.moved(finger(1, 500 + 5 * CGFloat(step), 600))
+            model.moved(mouse(320 + 10 * CGFloat(step)))
+        }
+        model.ended(mouse(400))
+        model.ended(finger(1, 540, 600))
+        XCTAssertEqual(model.geometry, before)
+        XCTAssertEqual(model.marks.count, 1)
+        assertNear(model.marks.first?.points.last, before.pixel(at: CGPoint(x: 400, y: 300)), 0.5)
+    }
+
+    /// Red under: `penLands()` that lets every pair rest, or none: two contacts that had moved 4 pt count as fingers that zoom.
+    @MainActor
+    func testTwoContactsGoOnBesideThePencilOnlyIfTheyHadMoved() {
+        for (before, zooms) in [(CGFloat(3), false), (5, true)] {
+            let model = canvas(.line, zoom: 4)
+            model.began(finger(1, 200, 400))
+            model.began(finger(2, 300, 400))
+            model.moved(finger(2, 300 + before, 400))
+            let zoom = model.geometry.zoom
+            model.began(pencil(500, 200))
+            model.moved(finger(2, 340, 400))
+            XCTAssertEqual(model.geometry.zoom > zoom * 1.1, zooms, "moved \(before) pt before the Pencil landed")
+            model.ended(pencil(500, 200))
+        }
+    }
+
     /// Red under: `penLands()` for the Pencil alone; the finger went on moving the picture under a mouse's line.
     @MainActor
     func testAMouseThatLandsWhileAFingerDrawsIsNotDisturbedByIt() {
