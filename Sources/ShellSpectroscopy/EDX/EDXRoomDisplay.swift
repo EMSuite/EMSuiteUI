@@ -60,9 +60,16 @@ extension EDXRoomState {
         appearance.adjustments[map.id] = adjustment == map.fallback ? nil : adjustment
     }
 
-    /// What Maps as PNG… draws (the person's colours, contrast, gamma and display filter, the regions and scale bar by the export's
-    /// switches), made now on the main actor: 4DSTEM Studio's figure takes it as one panel. `maps`: only these element maps, in this
-    /// order (nil: every shown map); `mix`: whether the colour mix is drawn first. nil when the room shows no map.
+    /// The maps figure as Maps as PNG… draws it (the person's colours, contrast, gamma and display filter, the regions and scale bar by the
+    /// export's switches), made now on the main actor: the agent door answers at once.
+    @MainActor package func mapsPNGNow(of session: EDXSession, maps: [String]? = nil, mix: Bool = true) -> Data? {
+        mapsContentNow(of: session, maps: maps, mix: mix).flatMap { EDXMapsFigure.png($0) }
+    }
+
+    /// The maps figure's content with the pictures the tiles draw, made now, for an app that lays the figure into one of its own: a content
+    /// without them is drawn from each pixel's own numbers, which at low counts is another picture than the room's (EMSuiteUI#357).
+    /// `maps`: only these element maps, in this order (nil: every shown map); `mix`: whether the colour mix is drawn first. nil when the
+    /// room shows no map.
     @MainActor public func mapsContentNow(of session: EDXSession, maps: [String]? = nil, mix: Bool = true) -> EDXFigureContent? {
         let mixIDs = Set(EDXMapsComposition.selection(appearance.mix, scan: session.source?.scanImage, tiles: session.shownTiles))
         let mixTiles = mix ? session.shownTiles.filter { mixIDs.contains($0.symbol) } : []
@@ -72,16 +79,13 @@ extension EDXRoomState {
         if let maps { content.keepTiles(maps) }
         guard !content.tiles.isEmpty || !content.mix.isEmpty else { return nil }
         var rasters: [String: [UInt8]] = [:]
-        for job in Self.figureRasterJobs(of: session, appearance: appearance, filter: mapFilter) where rasters[job.key] == nil {
+        // Only the pictures this figure draws: they are made on the main actor.
+        let drawn = Set(content.tiles.map(\.symbol) + (content.mix.isEmpty ? [] : [EDXFigureContent.mixKey]))
+        for job in Self.figureRasterJobs(of: session, appearance: appearance, filter: mapFilter) where drawn.contains(job.key) && rasters[job.key] == nil {
             rasters[job.key] = job.raster()
         }
         content.rasters = rasters
         content.pictureNotes = Self.drawings(of: content.tiles).compactMapValues { $0.note(mapFilter) }
         return content
-    }
-
-    /// The same as a PNG: the agent door answers at once.
-    @MainActor package func mapsPNGNow(of session: EDXSession, maps: [String]? = nil, mix: Bool = true) -> Data? {
-        mapsContentNow(of: session, maps: maps, mix: mix).flatMap(EDXMapsFigure.png)
     }
 }
