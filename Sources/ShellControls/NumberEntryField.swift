@@ -145,7 +145,7 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
             .onSubmit(commit)
             .onChange(of: isFocused) { _, focused in if !focused { commit() } }
             // Escape abandons the edit, as in any Mac text field.
-            .onExitCommand { PendingEdits.forget(editID); refresh(); onFinish?() }
+            .onEscape { PendingEdits.forget(editID); refresh(); onFinish?() }
             .onAppear {
                 refresh()
                 // After the field is in the window: a focus set in the same pass is dropped.

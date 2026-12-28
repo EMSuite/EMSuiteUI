@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 import XCTest
 @testable import ShellInspector
@@ -9,7 +8,7 @@ import XCTest
 /// `InspectorWidthBudgetTests` measures a room.
 nonisolated final class InspectorKitGapsTests: XCTestCase {
     @MainActor private func size<V: View>(_ view: V, width: CGFloat?) -> CGSize {
-        let host = NSHostingController(rootView: view)
+        let host = PlatformHostingController(rootView: view)
         let proposed = CGSize(width: width ?? 10_000, height: 10_000)
         return host.sizeThatFits(in: proposed)
     }
@@ -28,7 +27,7 @@ nonisolated final class InspectorKitGapsTests: XCTestCase {
 
     @MainActor func testAWarningMatchesTheHandRolledLabelItReplaces() {
         let text = "From an earlier run — the settings above have changed."
-        let kit = size(InspectorWarning(text, systemImage: "nosign"), width: 248)
+        let kit = size(InspectorWarning(text, systemImage: "nosign").environment(\.inspectorDensity, .regular), width: 248)
         let handRolled = size(
             Label { Text(text) } icon: { Image(systemName: "nosign").foregroundStyle(.orange) }.font(.caption),
             width: 248)
@@ -71,10 +70,10 @@ nonisolated final class InspectorKitGapsTests: XCTestCase {
     /// appear over the sentence, far to the right of the symbol).
     @MainActor func testAWarningColoursOnlyItsSymbol() throws {
         let text = "This sentence must stay in the label colour, not orange."
-        let columns = try orangeColumns(of: InspectorWarning(text), width: 320)
+        let columns = try orangeColumns(of: InspectorWarning(text).environment(\.inspectorDensity, .regular), width: 320)
         XCTAssertFalse(columns.isEmpty, "the symbol must carry the warning colour")
-        // The symbol is ~10 pt wide at the leading edge; the sentence runs ~270 pt after it.
-        XCTAssertLessThan((columns.last ?? 0) - (columns.first ?? 0), 16,
+        // The symbol is ~10 pt wide at the leading edge (~16 on iPad); the sentence runs ~270 pt after it.
+        XCTAssertLessThan((columns.last ?? 0) - (columns.first ?? 0), 20,
                           "orange belongs to the symbol, not the sentence: \(columns)")
         // The control: the hand-rolled form this replaced paints the sentence too.
         let old = try orangeColumns(of: Label(text, systemImage: "exclamationmark.triangle.fill")
@@ -108,7 +107,7 @@ nonisolated final class InspectorKitGapsTests: XCTestCase {
 /// own, so no stored `@SceneStorage` value decides it.
 nonisolated final class InspectorSectionOptionsTests: XCTestCase {
     @MainActor private func height<V: View>(_ view: V) -> CGFloat {
-        NSHostingController(rootView: view.frame(width: 248)).sizeThatFits(in: CGSize(width: 248, height: 10_000)).height
+        PlatformHostingController(rootView: view.frame(width: 248)).sizeThatFits(in: CGSize(width: 248, height: 10_000)).height
     }
 
     @MainActor private func section(scope: String, startsExpanded: Bool) -> some View {
@@ -135,7 +134,7 @@ nonisolated final class InspectorSectionOptionsTests: XCTestCase {
     /// Mutation: the glyph not drawn -> red (the title row is no wider).
     @MainActor func testTheGlyphIsDrawnOnTheTitleRow() {
         func ideal(_ glyph: Image?) -> CGFloat {
-            NSHostingController(rootView: InspectorSection("Stage", statusGlyph: glyph, expanded: .constant(false)) { EmptyView() }.fixedSize())
+            PlatformHostingController(rootView: InspectorSection("Stage", statusGlyph: glyph, expanded: .constant(false)) { EmptyView() }.fixedSize())
                 .sizeThatFits(in: CGSize(width: 10_000, height: 10_000)).width
         }
         XCTAssertGreaterThan(ideal(Image(systemName: "checkmark.circle.fill")), ideal(nil) + 8)

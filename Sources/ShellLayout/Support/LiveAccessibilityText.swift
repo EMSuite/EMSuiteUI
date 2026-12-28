@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import SwiftUI
 
 extension View {
@@ -17,12 +21,25 @@ extension View {
     }
 }
 
-/// The AppKit element behind `liveAccessibilityText`. Draws nothing and takes no clicks.
-struct LiveAccessibilityText: NSViewRepresentable {
+/// The AppKit (on the iPad, UIKit) element behind `liveAccessibilityText`. Draws nothing and takes no clicks.
+struct LiveAccessibilityText {
     let label: String
     let value: String
     let identifier: String
 
+    private func update(_ view: LiveAccessibilityTextView) {
+        view.label = label
+        view.value = value
+        #if os(macOS)
+        view.setAccessibilityIdentifier(identifier)
+        #else
+        view.accessibilityIdentifier = identifier
+        #endif
+    }
+}
+
+#if os(macOS)
+extension LiveAccessibilityText: NSViewRepresentable {
     func makeNSView(context: Context) -> LiveAccessibilityTextView {
         let view = LiveAccessibilityTextView()
         update(view)
@@ -31,12 +48,6 @@ struct LiveAccessibilityText: NSViewRepresentable {
 
     func updateNSView(_ view: LiveAccessibilityTextView, context: Context) {
         update(view)
-    }
-
-    private func update(_ view: LiveAccessibilityTextView) {
-        view.label = label
-        view.value = value
-        view.setAccessibilityIdentifier(identifier)
     }
 }
 
@@ -63,3 +74,29 @@ final class LiveAccessibilityTextView: NSView {
     // Clicks go to whatever is under the text.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
+#else
+extension LiveAccessibilityText: UIViewRepresentable {
+    func makeUIView(context: Context) -> LiveAccessibilityTextView {
+        let view = LiveAccessibilityTextView()
+        view.isUserInteractionEnabled = false   // touches go to whatever is under the text
+        update(view)
+        return view
+    }
+
+    func updateUIView(_ view: LiveAccessibilityTextView, context: Context) {
+        update(view)
+    }
+}
+
+/// A static-text accessibility element whose label and value are read from stored properties on every query. `updatesFrequently` has
+/// VoiceOver ask again by itself, so nothing is posted.
+final class LiveAccessibilityTextView: UIView {
+    var label = ""
+    var value = ""
+
+    override var isAccessibilityElement: Bool { get { true } set {} }
+    override var accessibilityTraits: UIAccessibilityTraits { get { [.staticText, .updatesFrequently] } set {} }
+    override var accessibilityLabel: String? { get { label } set {} }
+    override var accessibilityValue: String? { get { value } set {} }
+}
+#endif
