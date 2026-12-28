@@ -11,12 +11,15 @@ public nonisolated enum CanvasShape: String, CaseIterable, Sendable, Codable {
     case spot, line, rectangle, ellipse
     /// A closed outline, drawn freehand.
     case outline
+    /// Two arms from one vertex.
+    case angle
 }
 
 public nonisolated struct CanvasMark: Identifiable, Equatable, Sendable, Codable {
     public var id: UUID
     public var shape: CanvasShape
-    /// Image pixels: a spot's one point, a line's two ends, two opposite corners of a rectangle or of an ellipse's frame, an outline's vertices.
+    /// Image pixels: a spot's one point, a line's two ends, two opposite corners of a rectangle or of an ellipse's frame, an outline's vertices,
+    /// an angle's first end, its vertex and its second end. An angle still being drawn has only the first two.
     public var points: [CGPoint]
 
     public init(id: UUID = UUID(), shape: CanvasShape, points: [CGPoint]) {
@@ -70,7 +73,7 @@ public nonisolated struct CanvasMark: Identifiable, Equatable, Sendable, Codable
         guard let first = points.first else { return .infinity }
         switch shape {
         case .spot: return hypot(pixel.x - first.x, pixel.y - first.y)
-        case .line: return Self.distance(pixel, along: points)
+        case .line, .angle: return Self.distance(pixel, along: points)
         case .rectangle, .outline: return Self.distance(pixel, along: handles + [handles[0]])
         case .ellipse:
             let frame = bounds

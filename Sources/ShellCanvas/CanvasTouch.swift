@@ -5,6 +5,7 @@
 //  - One finger draws with the tool in hand, or takes hold of a mark's handle or outline. A second finger drops that and zooms.
 //  - The Pencil draws whatever the fingers do. While two fingers zoom, its point stays under its tip and the rest of the mark stays on the picture.
 //  - A Pencil that lands while a finger draws takes over: the finger was the hand.
+//  - An angle takes two touches: a drag draws the first arm from its end to the vertex, a tap or a second drag sets the other end.
 //  - Once `fingersDraw` is off (iPad's "Only Draw with Apple Pencil"), a finger moves the picture and still moves the selected mark's handles.
 //
 
@@ -22,11 +23,13 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
     public private(set) var marks: [CanvasMark] = []
     public private(set) var selection: CanvasMark.ID?
     /// What a touch draws; nil: it moves the picture, and marks can still be selected and moved.
-    public var tool: CanvasShape?
+    public var tool: CanvasShape? { didSet { if tool != oldValue { unfinished = nil } } }
     public var fingersDraw = true
 
     /// The mark being drawn or changed, as it stands under the finger.
     public private(set) var live: CanvasMark?
+    /// An angle with one arm, waiting for its second end.
+    public private(set) var unfinished: CanvasMark?
     private var active: Active?
     private var fingers: Set<Int> = []
     /// From the second finger until all have lifted, fingers only zoom.
@@ -72,7 +75,7 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
     public var isActive: Bool { active != nil }
     /// The marks as they are drawn now, the live one in its place.
     var shown: [CanvasMark] {
-        guard let live else { return marks }
+        guard let live = live ?? unfinished else { return marks }
         return marks.contains { $0.id == live.id } ? marks.map { $0.id == live.id ? live : $0 } : marks + [live]
     }
 
@@ -106,7 +109,12 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
         if case .draw = action.action, let shape = tool {
             let start = geometry.clamped(pixel)
             active?.path = [Step(pixel: start, contact: contact, pointsPerPixel: geometry.pointsPerPixel)]
-            live = CanvasMark(shape: shape, points: shape == .spot || shape == .outline ? [start] : [start, start])
+            if var angle = unfinished {
+                angle.points.append(start)
+                live = angle
+            } else {
+                live = CanvasMark(shape: shape, points: shape == .spot || shape == .outline ? [start] : [start, start])
+            }
         } else {
             live = action.original
         }
@@ -154,15 +162,30 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
             marks[index] = mark
             return .changed(from: original, to: mark)
         }
+        if mark.shape == .angle, mark.points.count == 3 {
+            // An end on the vertex is no angle: the first arm waits on.
+            guard hypot(mark.points[2].x - mark.points[1].x, mark.points[2].y - mark.points[1].y) * geometry.pointsPerPixel >= Self.slop else { return nil }
+            unfinished = nil
+            return add(mark)
+        }
         guard active.isDrag || mark.shape == .spot else {
             // A tap with a drawing tool selects the mark under it, or nothing.
             selection = geometry.pixel(at: contact.location).flatMap { nearest(to: $0, reach: Self.reach(contact.source), geometry)?.id }
             return nil
         }
-        guard let finished = Self.finished(mark, in: geometry) else { return nil }
-        marks.append(finished)
-        selection = finished.id
-        return .added(finished)
+        if mark.shape == .angle {
+            guard mark.points[0] != mark.points[1] else { return nil }
+            unfinished = mark
+            selection = nil   // or its handles would catch the second end
+            return nil
+        }
+        return Self.finished(mark, in: geometry).map { add($0) }
+    }
+
+    private mutating func add(_ mark: CanvasMark) -> CanvasChange {
+        marks.append(mark)
+        selection = mark.id
+        return .added(mark)
     }
 
     /// The system took the touch away: nothing it did stays.
@@ -177,12 +200,21 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
     public mutating func setMarks(_ marks: [CanvasMark]) {
         guard marks != self.marks else { return }
         self.marks = marks
+        dropUnfinished()
         if let original = active?.original, !marks.contains(original) { drop() }
         if let selection, !marks.contains(where: { $0.id == selection }) { self.selection = nil }
     }
 
     public mutating func select(_ id: CanvasMark.ID?) {
         selection = marks.contains { $0.id == id } ? id : nil
+        if selection != nil { dropUnfinished() }
+    }
+
+    /// Gives up an angle that has only one arm.
+    public mutating func dropUnfinished() {
+        guard unfinished != nil else { return }
+        unfinished = nil
+        if live?.shape == .angle, active?.original == nil { drop() }
     }
 
     public mutating func removeSelection() -> CanvasChange? {
@@ -263,7 +295,7 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
         case .draw:
             switch mark.shape {
             case .spot: mark.points = [inside]
-            case .line, .rectangle, .ellipse: mark.points[1] = inside
+            case .line, .rectangle, .ellipse, .angle: mark.points[mark.points.count - 1] = inside
             case .outline:
                 guard extends else { return }
                 if active.path.last?.pixel != inside {

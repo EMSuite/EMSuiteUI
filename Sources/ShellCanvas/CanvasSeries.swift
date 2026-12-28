@@ -22,6 +22,14 @@ public nonisolated enum CanvasSeries: String, CaseIterable, Sendable {
     case cancelledFinger
     /// Two fingers zoom while the Pencil rests, then it goes on.
     case zoomUnderPencil
+    /// The first arm of an angle in one stroke, then a tap for its other end.
+    case angle
+    /// Two fingers zoom while the Pencil goes on drawing: every step of one falls between two of the other.
+    case zoomWhileDrawing
+    /// A double tap puts the tool down, a second takes it up again, and the Pencil draws.
+    case doubleTap
+    /// A squeeze asks for the tools beside the Pencil; the squeezes of the hand while it draws ask for nothing.
+    case squeeze
     /// The first point was estimated and is corrected 20 points away.
     case correction
     /// The Pencil comes near and leaves without touching.
@@ -32,7 +40,7 @@ public nonisolated enum CanvasSeries: String, CaseIterable, Sendable {
     case cancelledPencil
 
     /// The tool the series is drawn with.
-    public static let tool = CanvasShape.line
+    public var tool: CanvasShape { self == .angle ? .angle : .line }
 
     /// How many marks it leaves.
     public var marks: Int { self == .hover || self == .cancelledPencil ? 0 : 1 }
@@ -71,6 +79,25 @@ public nonisolated enum CanvasSeries: String, CaseIterable, Sendable {
             events = [.began(path[0])] + strokes.prefix(half) + [.began(a), .began(b)] + spread
                 + [.ended(Self.finger(1, 0.49, 0.6, pane)), .ended(Self.finger(2, 0.71, 0.6, pane))]
                 + strokes.suffix(from: strokes.startIndex + half) + [.ended(last)]
+        case .angle:
+            let tap = CanvasContact(id: 100, source: .pencil, location: Self.tap(in: pane), pressure: 0.3)
+            events = [.began(path[0])] + strokes + [.ended(last), .began(tap), .ended(tap)]
+        case .zoomWhileDrawing:
+            // The fingers land after the first sixth of the way and lift before the last.
+            let steps = Array(strokes)
+            let moves = (4..<20).flatMap { step -> [CanvasEvent] in
+                let t = CGFloat(step - 3) / 16
+                return [.moved(Self.finger(1, 0.55 - 0.06 * t, 0.6, pane)), steps[step], .moved(Self.finger(2, 0.65 + 0.06 * t, 0.6, pane))]
+            }
+            events = [.began(path[0])] + steps[..<4] + [.began(Self.finger(1, 0.55, 0.6, pane)), .began(Self.finger(2, 0.65, 0.6, pane))] + moves
+                + [.ended(Self.finger(1, 0.49, 0.6, pane)), .ended(Self.finger(2, 0.71, 0.6, pane))] + steps[20...] + [.ended(last)]
+        case .doubleTap:
+            let press = CanvasEvent.pressed(CanvasPencilPress(.doubleTap, wish: .eraser))
+            events = [press, press, .began(path[0])] + strokes + [.ended(last)]
+        case .squeeze:
+            let press = CanvasEvent.pressed(CanvasPencilPress(.squeeze, wish: .palette, location: path[0].location))
+            let toolPress = CanvasEvent.pressed(CanvasPencilPress(.squeeze, wish: .eraser))
+            events = [press, .began(path[0])] + strokes.prefix(half) + [press, toolPress] + strokes.suffix(from: strokes.startIndex + half) + [.ended(last)]
         case .correction:
             var first = path[0]
             first.location.x -= 20
@@ -95,6 +122,9 @@ public nonisolated enum CanvasSeries: String, CaseIterable, Sendable {
         (CGPoint(x: pane.width * 0.3, y: pane.height * 0.35), CGPoint(x: pane.width * 0.6, y: pane.height * 0.45))
     }
 
+    /// Where the angle's other end is set.
+    static func tap(in pane: CGSize) -> CGPoint { CGPoint(x: pane.width * 0.45, y: pane.height * 0.62) }
+
     /// The Pencil's way: pressure from nothing to full, from lying almost flat to upright.
     private static func path(in pane: CGSize) -> [CanvasContact] {
         let (start, end) = ends(in: pane)
@@ -118,7 +148,7 @@ extension View {
         task {
             guard let name = UserDefaults.standard.string(forKey: "canvas.play"), let series = CanvasSeries(rawValue: name) else { return }
             try? await Task.sleep(for: .seconds(1))
-            model.tool = CanvasSeries.tool
+            model.tool = series.tool
             let events = series.events(in: model.pane)
             let share = UserDefaults.standard.object(forKey: "canvas.playUntil") == nil ? 1 : UserDefaults.standard.double(forKey: "canvas.playUntil")
             for step in events.prefix(Int((Double(events.count) * share).rounded())) {

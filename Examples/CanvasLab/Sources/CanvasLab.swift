@@ -21,6 +21,8 @@ private enum LabTool: Hashable {
 
 private struct LabRoom: View {
     @State private var model = CanvasModel(image: CGSize(width: Lattice.width, height: Lattice.height))
+    /// Where a squeeze of the Pencil asked for the tools.
+    @State private var palette: UnitPoint?
     @Environment(\.undoManager) private var undo
 
     private let tools: [PictureTool<LabTool>] = [
@@ -29,6 +31,7 @@ private struct LabRoom: View {
         PictureTool(id: .draw(.line), title: "Line", systemImage: "line.diagonal", instruction: "Drag from one end to the other."),
         PictureTool(id: .draw(.rectangle), title: "Box", systemImage: "rectangle.dashed", instruction: "Drag from corner to corner."),
         PictureTool(id: .draw(.ellipse), title: "Ellipse", systemImage: "circle.dashed", instruction: "Drag from corner to corner of its frame."),
+        PictureTool(id: .draw(.angle), title: "Angle", systemImage: "angle", instruction: "Drag to the vertex, then tap the other end."),
         PictureTool(id: .draw(.outline), title: "Outline", systemImage: "lasso", instruction: "Draw round a region."),
     ]
 
@@ -50,22 +53,46 @@ private struct LabRoom: View {
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button("Undo", systemImage: "arrow.uturn.backward") { undo?.undo() }.disabled(undo?.canUndo != true)
-                    Button("Delete", systemImage: "trash") { model.removeSelection() }.disabled(model.selection == nil)
+                    Button("Delete", systemImage: "trash") { model.removeSelection() }.disabled(!model.canRemove)
                 }
             }
         }
-        .onAppear { model.onChange = { register($0) } }
+        .onAppear {
+            model.onChange = { register($0) }
+            model.onPalette = { place in
+                let pane = model.pane
+                palette = place.map { UnitPoint(x: $0.x / max(pane.width, 1), y: $0.y / max(pane.height, 1)) } ?? .center
+            }
+        }
         #if DEBUG
         .playsCanvasSeries(on: model)
         #endif
     }
 
     private var canvas: some View {
-        PictureCanvas(model, label: Self.name) { geometry in
+        PictureCanvas(model, label: Self.name, value: Self.value) { geometry in
             Image(decorative: Lattice.picture, scale: 1).resizable().interpolation(.none).canvasPlacement(geometry)
+        } actions: { mark in
+            HStack(spacing: 0) {
+                Button("Copy Value", systemImage: "doc.on.doc") { UIPasteboard.general.string = Self.name(mark) }.frame(minWidth: 44, minHeight: 44)
+                Button("Delete Mark", systemImage: "trash", role: .destructive) { model.removeSelection() }.frame(minWidth: 44, minHeight: 44)
+            }
+            .labelStyle(.iconOnly)
+            .padding(.horizontal, 4)
+            .background(.regularMaterial, in: .capsule)
         }
         .background(.black)
         .clipShape(RoundedRectangle(cornerRadius: 8))
+        .popover(isPresented: Binding { palette != nil } set: { if !$0 { palette = nil } }, attachmentAnchor: .point(palette ?? .center)) {
+            HStack {
+                ForEach(tools) { item in
+                    Button(item.title, systemImage: item.systemImage) { tool.wrappedValue = item.id; palette = nil }
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+            }
+            .padding(8)
+        }
         .overlay { Color.clear.accessibilityElement().accessibilityIdentifier("lab.pane").allowsHitTesting(false) }
     }
 
@@ -98,7 +125,27 @@ private struct LabRoom: View {
         case .rectangle: "Box, \(number(mark.bounds.width)) by \(number(mark.bounds.height)) px"
         case .ellipse: "Ellipse, \(number(mark.bounds.width)) by \(number(mark.bounds.height)) px"
         case .outline: "Outline, \(mark.points.count) points"
+        case .angle: "Angle, \(degrees(mark) ?? "one arm")"
         }
+    }
+
+    /// The text beside a mark, at 0.05 nm a pixel.
+    private static func value(_ mark: CanvasMark) -> String? {
+        switch mark.shape {
+        case .line: "\(nm(hypot(mark.points[1].x - mark.points[0].x, mark.points[1].y - mark.points[0].y))) nm"
+        case .rectangle, .ellipse: "\(nm(mark.bounds.width)) × \(nm(mark.bounds.height)) nm"
+        case .angle: degrees(mark)
+        case .spot, .outline: nil
+        }
+    }
+
+    private static func nm(_ pixels: CGFloat) -> String { (Double(pixels) * 0.05).formatted(.number.precision(.fractionLength(2))) }
+
+    private static func degrees(_ mark: CanvasMark) -> String? {
+        guard mark.points.count == 3 else { return nil }
+        let (a, v, b) = (mark.points[0], mark.points[1], mark.points[2])
+        let turn = atan2(b.y - v.y, b.x - v.x) - atan2(a.y - v.y, a.x - v.x)
+        return "\(number(abs(remainder(turn, 2 * .pi)) * 180 / .pi))°"
     }
 
     private func register(_ change: CanvasChange) {

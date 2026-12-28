@@ -23,7 +23,12 @@ public final class CanvasModel {
     /// Called when a gesture, a key or an action has changed the marks: the place for undo and saving.
     @ObservationIgnored public var onChange: ((CanvasChange) -> Void)?
 
+    /// Called when a press of the Pencil asks for the tools, with the Pencil's place in the pane's points where it is known.
+    @ObservationIgnored public var onPalette: ((CGPoint?) -> Void)?
+
     @ObservationIgnored private var fingers = CanvasFingers()
+    /// The tool before the one in hand; the outer nil until there was one.
+    @ObservationIgnored private var previousTool: CanvasShape??
 
     public init(image: CGSize, marks: [CanvasMark] = [], tool: CanvasShape? = nil, zoom: PaneZoomModel? = nil) {
         self.image = image
@@ -40,7 +45,11 @@ public final class CanvasModel {
 
     public var tool: CanvasShape? {
         get { touch.tool }
-        set { touch.tool = newValue }
+        set {
+            guard newValue != touch.tool else { return }
+            previousTool = .some(touch.tool)
+            touch.tool = newValue
+        }
     }
 
     public var selection: CanvasMark.ID? {
@@ -71,7 +80,13 @@ public final class CanvasModel {
 
     // MARK: Changes without a touch
 
-    public func removeSelection() { report(touch.removeSelection()) }
+    /// Deletes the selected mark, or gives up an angle that has only one arm.
+    public func removeSelection() {
+        if touch.unfinished != nil { touch.dropUnfinished() } else { report(touch.removeSelection()) }
+    }
+
+    /// Whether `removeSelection()` has something to remove.
+    public var canRemove: Bool { selection != nil || touch.unfinished != nil }
 
     /// Moves the selected mark, or one of its handles, by whole or part pixels.
     public func nudge(by delta: CGSize, handle: Int? = nil) { report(touch.nudge(by: delta, handle: handle, in: image)) }
@@ -86,6 +101,19 @@ public final class CanvasModel {
         case .cancelled(let contact): cancelled(contact)
         case .corrected(let contact): touch.corrected(contact, in: geometry)
         case .hovered(let hover): hovered(hover)
+        case .pressed(let press): pressed(press)
+        }
+    }
+
+    /// While a mark is being drawn a press does nothing: a hand that draws also squeezes.
+    private func pressed(_ press: CanvasPencilPress) {
+        guard !touch.isActive else { return }
+        switch press.wish {
+        case .nothing: break
+        case .palette: onPalette?(press.location ?? hover?.location)
+        // There is no eraser: a mark is taken in hand and deleted. So this puts the tool down and takes it up again.
+        case .eraser where tool != nil: tool = nil
+        case .eraser, .previousTool: if let previousTool { tool = previousTool }
         }
     }
 
@@ -115,7 +143,7 @@ public final class CanvasModel {
         fingers.lift(contact.id)
         moveFingers()
         report(change)
-        return change != nil || touch.selection != selected || touch.selection != nil
+        return change != nil || touch.selection != selected || touch.selection != nil || touch.unfinished != nil
     }
 
     func cancelled(_ contact: CanvasContact) {

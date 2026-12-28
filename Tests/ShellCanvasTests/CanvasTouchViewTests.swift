@@ -34,9 +34,8 @@ private final class StandInTouch: UITouch {
     }
 }
 
-@MainActor
-final class CanvasTouchViewTests: XCTestCase {
-    private func canvas(_ tool: CanvasShape?) -> (CanvasModel, CanvasTouchView) {
+nonisolated final class CanvasTouchViewTests: XCTestCase {
+    @MainActor private func canvas(_ tool: CanvasShape?) -> (CanvasModel, CanvasTouchView) {
         let model = CanvasModel(image: CGSize(width: 1600, height: 1400), tool: tool)
         model.setPane(CGSize(width: 800, height: 700))
         let view = CanvasTouchView(model: model)
@@ -44,7 +43,7 @@ final class CanvasTouchViewTests: XCTestCase {
         return (model, view)
     }
 
-    func testAPencilsTouchCarriesItsPressureTiltAndEstimate() {
+    @MainActor func testAPencilsTouchCarriesItsPressureTiltAndEstimate() {
         let (model, view) = canvas(.line)
         let pencil = StandInTouch(.pencil, 100, 200)
         pencil.push = 1
@@ -68,7 +67,7 @@ final class CanvasTouchViewTests: XCTestCase {
         XCTAssertEqual(model.marks.first?.points, [CGPoint(x: 220, y: 400), CGPoint(x: 600, y: 400)])
     }
 
-    func testTwoFingersZoomAndAFingerIsNotThePencil() {
+    @MainActor func testTwoFingersZoomAndAFingerIsNotThePencil() {
         let (model, view) = canvas(.line)
         let (a, b) = (StandInTouch(.direct, 350, 350), StandInTouch(.direct, 450, 350))
         view.touchesBegan([a], with: nil)
@@ -83,7 +82,7 @@ final class CanvasTouchViewTests: XCTestCase {
         XCTAssertEqual(model.marks, [])
     }
 
-    func testACancelledPencilLeavesNothing() {
+    @MainActor func testACancelledPencilLeavesNothing() {
         let (model, view) = canvas(.line)
         let pencil = StandInTouch(.pencil, 100, 200)
         view.touchesBegan([pencil], with: nil)
@@ -94,7 +93,24 @@ final class CanvasTouchViewTests: XCTestCase {
         XCTAssertFalse(model.touch.isActive)
     }
 
-    func testADoubleTapFitsThePicture() {
+    /// The system makes no taps or squeezes for a test; what follows from the person's setting is checked from there on.
+    @MainActor func testAPressFollowsThePersonsSetting() {
+        let (model, view) = canvas(.line)
+        XCTAssertTrue(view.interactions.contains { ($0 as? UIPencilInteraction)?.delegate === view })
+        var places: [CGPoint?] = []
+        model.onPalette = { places.append($0) }
+        view.pressed(.doubleTap, .switchEraser, at: nil)
+        XCTAssertNil(model.tool)
+        view.pressed(.doubleTap, .switchPrevious, at: nil)
+        XCTAssertEqual(model.tool, .line)
+        view.pressed(.squeeze, .ignore, at: nil)
+        view.pressed(.squeeze, .runSystemShortcut, at: nil)
+        XCTAssertEqual(model.tool, .line)
+        view.pressed(.squeeze, .showContextualPalette, at: CGPoint(x: 10, y: 20))
+        XCTAssertEqual(places, [CGPoint(x: 10, y: 20)])
+    }
+
+    @MainActor func testADoubleTapFitsThePicture() {
         let (model, view) = canvas(nil)
         model.zoom.zoomIn()
         let finger = StandInTouch(.direct, 400, 300)

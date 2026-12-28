@@ -108,14 +108,32 @@ final class CanvasLabTests: XCTestCase {
         XCTAssertEqual(state.count, 2)
     }
 
+    func testAnAngleTakesADragAndATapAndItsButtonsWork() {
+        launch()
+        let size = pane.frame.size
+        app.buttons["Angle tool"].firstMatch.tap()
+        let (a, vertex, b) = (CGPoint(x: (size.width * 0.3).rounded(), y: (size.height * 0.4).rounded()), CGPoint(x: (size.width * 0.5).rounded(), y: (size.height * 0.6).rounded()),
+                              CGPoint(x: (size.width * 0.7).rounded(), y: (size.height * 0.5).rounded()))
+        at(a).press(forDuration: 0.05, thenDragTo: at(vertex), withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertEqual(state.count, 0, "one arm is not an angle yet")
+        shot("5-angle-first-arm")
+        at(b).tap()
+        let now = state
+        XCTAssertEqual(now.count, 1)
+        for (point, place) in zip(now.points, [a, vertex, b]) { near(point, now.pixel(at: place, in: size), "angle") }
+        shot("5-angle")
+        app.buttons["Delete Mark"].firstMatch.tap()
+        XCTAssertEqual(state.count, 0)
+    }
+
     func testTheSimulatedPencil() {
-        for (name, until, marks) in [("zoomUnderPencil", "0.6", 0), ("handBefore", "0.8", 0), ("hover", "0.7", 0), ("finger", "0.9", 0), ("stroke", "1", 1), ("cancelledFinger", "1", 1), ("liftOutside", "1", 1)] {
+        for (name, until, marks) in [("angle", "1", 1), ("angle", "0.9", 0), ("zoomWhileDrawing", "0.7", 0), ("doubleTap", "1", 1), ("squeeze", "0.02", 0), ("zoomUnderPencil", "0.6", 0), ("handBefore", "0.8", 0), ("hover", "0.7", 0), ("finger", "0.9", 0), ("stroke", "1", 1), ("cancelledFinger", "1", 1), ("liftOutside", "1", 1)] {
             launch(["-canvas.play", name, "-canvas.playUntil", until])
             let done = expectation(description: name)
             DispatchQueue.main.asyncAfter(deadline: .now() + 4) { done.fulfill() }
             wait(for: [done])
             XCTAssertEqual(state.count, marks, name)
-            shot("4-pencil-\(name)")
+            shot("4-pencil-\(name)-\(until)")
         }
     }
 }

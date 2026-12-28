@@ -1,7 +1,8 @@
 //
 //  CanvasGeometry.swift
 //  Role: where a picture's pixels are on screen, and back. Image coordinates are in pixels, x to the right and y down, with (0, 0) at the
-//        top left corner of the first pixel, so its centre is (0.5, 0.5). Screen points count from the pane's top left corner.
+//        top left corner of the first pixel, so its centre is (0.5, 0.5). An app that counts from pixel centres, so that (0, 0) is the middle
+//        of the first pixel, subtracts 0.5 from both on the way out and adds it on the way in. Lengths and angles are the same. Screen points count from the pane's top left corner.
 //
 
 import ShellControls

@@ -49,6 +49,30 @@ public nonisolated struct CanvasHover: Equatable, Sendable {
     }
 }
 
+/// A double tap on the Pencil or a squeeze of it, with what the person chose for it in Settings > Apple Pencil.
+public nonisolated struct CanvasPencilPress: Equatable, Sendable {
+    public enum Kind: Sendable { case doubleTap, squeeze }
+    public enum Wish: Sendable {
+        /// Nothing, or a shortcut the system runs itself.
+        case nothing
+        case previousTool
+        case eraser
+        /// A palette of tools or colours.
+        case palette
+    }
+
+    public var kind: Kind
+    public var wish: Wish
+    /// The Pencil's place over the pane in points, where the iPad feels it.
+    public var location: CGPoint?
+
+    public init(_ kind: Kind, wish: Wish, location: CGPoint? = nil) {
+        self.kind = kind
+        self.wish = wish
+        self.location = location
+    }
+}
+
 public nonisolated enum CanvasEvent: Equatable, Sendable {
     case began(CanvasContact)
     case moved(CanvasContact)
@@ -59,4 +83,5 @@ public nonisolated enum CanvasEvent: Equatable, Sendable {
     case corrected(CanvasContact)
     /// Nil when the pointer or the Pencil has left.
     case hovered(CanvasHover?)
+    case pressed(CanvasPencilPress)
 }

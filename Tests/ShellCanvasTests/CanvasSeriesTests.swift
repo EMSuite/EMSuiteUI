@@ -12,8 +12,8 @@ nonisolated final class CanvasSeriesTests: XCTestCase {
     private static let pane = CGSize(width: 800, height: 700)
 
     @MainActor
-    private func canvas(zoom: CGFloat) -> CanvasModel {
-        let model = CanvasModel(image: CGSize(width: 4096, height: 3072), tool: CanvasSeries.tool)
+    private func canvas(zoom: CGFloat, tool: CanvasShape = .line) -> CanvasModel {
+        let model = CanvasModel(image: CGSize(width: 4096, height: 3072), tool: tool)
         model.setPane(Self.pane)
         if zoom != 1 { model.zoom.update { $0.step(by: zoom, in: model.geometry.box) } }
         return model
@@ -30,15 +30,18 @@ nonisolated final class CanvasSeriesTests: XCTestCase {
         for series in CanvasSeries.allCases {
             for zoom in [1, 3] as [CGFloat] {
                 let name = "\(series) at zoom \(zoom)"
-                let model = canvas(zoom: zoom)
+                let model = canvas(zoom: zoom, tool: series.tool)
                 let before = model.geometry
-                var changes = 0
+                var changes = 0, palettes = 0
+                model.onPalette = { _ in palettes += 1 }
                 model.onChange = { _ in changes += 1 }
                 for step in series.events(in: Self.pane) { model.handle(step.event) }
                 XCTAssertEqual(model.marks.count, series.marks, name)
                 XCTAssertEqual(changes, series.marks, name)
                 XCTAssertFalse(model.touch.isActive, name)
-                if series == .zoomUnderPencil {
+                XCTAssertEqual(palettes, series == .squeeze ? 1 : 0, name)
+                XCTAssertEqual(model.tool, series.tool, name)
+                if series == .zoomUnderPencil || series == .zoomWhileDrawing {
                     XCTAssertGreaterThan(model.geometry.zoom, before.zoom * 1.5, name)
                 } else {
                     XCTAssertEqual(model.geometry, before, "\(name): the hand moved the picture")
@@ -48,11 +51,62 @@ nonisolated final class CanvasSeriesTests: XCTestCase {
                 assertNear(model.marks.first?.points.first, before.pixel(at: start), name)
                 if series == .liftOutside {
                     XCTAssertEqual(model.marks.first?.points.last?.x ?? 0, min(before.pixel(at: CGPoint(x: 960, y: 315))?.x ?? 0, 4096), accuracy: 0.5, name)
+                } else if series == .angle {
+                    assertNear(model.marks.first?.points[1], before.pixel(at: end), name)
+                    assertNear(model.marks.first?.points.last, before.pixel(at: CanvasSeries.tap(in: Self.pane)), name)
                 } else {
                     assertNear(model.marks.first?.points.last, model.geometry.pixel(at: end), name)
                 }
             }
         }
+    }
+
+    /// Every freehand point drawn during the zoom lies on the pixel that was under the tip at that moment.
+    @MainActor
+    func testAFreehandPathDrawnDuringTheZoomLiesUnderTheTip() {
+        let model = canvas(zoom: 1)
+        model.tool = .outline
+        var expected: [CGPoint] = []
+        for step in CanvasSeries.zoomWhileDrawing.events(in: Self.pane) {
+            if case .ended(let contact) = step.event, contact.source == .pencil { break }
+            model.handle(step.event)
+            switch step.event {
+            case .began(let contact) where contact.source == .pencil, .moved(let contact) where contact.source == .pencil:
+                expected.append(model.geometry.pixel(at: contact.location) ?? .zero)
+            default: break
+            }
+        }
+        let path = model.touch.live?.points ?? []
+        XCTAssertEqual(path.count, expected.count)
+        for (point, pixel) in zip(path, expected) { assertNear(point, pixel, "path") }
+    }
+
+    @MainActor
+    func testAPressDoesWhatThePersonChose() {
+        let model = canvas(zoom: 1)
+        var places: [CGPoint?] = []
+        model.onPalette = { places.append($0) }
+        func press(_ wish: CanvasPencilPress.Wish, at place: CGPoint? = nil) {
+            model.handle(.pressed(CanvasPencilPress(.doubleTap, wish: wish, location: place)))
+        }
+        press(.previousTool)
+        XCTAssertEqual(model.tool, .line, "there was none before")
+        model.tool = .spot
+        press(.previousTool)
+        XCTAssertEqual(model.tool, .line)
+        press(.previousTool)
+        XCTAssertEqual(model.tool, .spot)
+        press(.eraser)
+        XCTAssertNil(model.tool, "the tool is put down")
+        press(.eraser)
+        XCTAssertEqual(model.tool, .spot, "and taken up again")
+        press(.nothing)
+        XCTAssertEqual(model.tool, .spot)
+        press(.palette, at: CGPoint(x: 5, y: 6))
+        model.handle(.hovered(CanvasHover(source: .pencil, location: CGPoint(x: 400, y: 300), height: 0.5)))
+        press(.palette)
+        XCTAssertEqual(places, [CGPoint(x: 5, y: 6), CGPoint(x: 400, y: 300)])
+        XCTAssertEqual(model.marks, [])
     }
 
     @MainActor

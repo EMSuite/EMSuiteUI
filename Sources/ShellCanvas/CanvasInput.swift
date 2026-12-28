@@ -80,7 +80,7 @@ struct CanvasInput: UIViewRepresentable {
 }
 
 /// The one place that reads the system's touches: it numbers them and hands them on as plain values.
-final class CanvasTouchView: UIView {
+final class CanvasTouchView: UIView, UIPencilInteractionDelegate {
     var model: CanvasModel
     var fit: () -> Void = {}
     private var ids: [ObjectIdentifier: Int] = [:]
@@ -99,8 +99,9 @@ final class CanvasTouchView: UIView {
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinch))
         pinch.allowedTouchTypes = []
         addGestureRecognizer(pinch)
-        NotificationCenter.default.addObserver(self, selector: #selector(readPencilSetting),
-                                               name: UIPencilInteraction.prefersPencilOnlyDrawingDidChangeNotification, object: nil)
+        addInteraction(UIPencilInteraction(delegate: self))
+        // The system announces no change of it; it changes in Settings, so it is read again when the app comes back.
+        NotificationCenter.default.addObserver(self, selector: #selector(readPencilSetting), name: UIApplication.didBecomeActiveNotification, object: nil)
         readPencilSetting()
     }
 
@@ -174,6 +175,26 @@ final class CanvasTouchView: UIView {
         return CanvasContact(id: id, source: source, location: touch.preciseLocation(in: self), time: touch.timestamp,
                              pressure: full > 0 ? min(touch.force / full, 1) : 0, altitude: source == .pencil ? touch.altitudeAngle : .pi / 2,
                              estimate: estimate)
+    }
+
+    // MARK: Double tap and squeeze
+
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
+        pressed(.doubleTap, UIPencilInteraction.preferredTapAction, at: tap.hoverPose?.location)
+    }
+
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
+        if squeeze.phase == .ended { pressed(.squeeze, UIPencilInteraction.preferredSqueezeAction, at: squeeze.hoverPose?.location) }
+    }
+
+    func pressed(_ kind: CanvasPencilPress.Kind, _ action: UIPencilPreferredAction, at location: CGPoint?) {
+        let wish: CanvasPencilPress.Wish = switch action {
+        case .switchPrevious: .previousTool
+        case .switchEraser: .eraser
+        case .showColorPalette, .showInkAttributes, .showContextualPalette: .palette
+        default: .nothing
+        }
+        model.handle(.pressed(CanvasPencilPress(kind, wish: wish, location: location)))
     }
 
     // MARK: Pointer and trackpad

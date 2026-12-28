@@ -83,7 +83,7 @@ nonisolated final class CanvasModelTests: XCTestCase {
         let model = canvas(.spot, zoom: 8)
         model.began(finger(1, 333, 222))
         model.ended(finger(1, 333, 222))
-        XCTAssertEqual(model.marks.first?.points, [model.geometry.pixel(at: CGPoint(x: 333, y: 222))])
+        XCTAssertEqual(model.marks.first?.points.first, model.geometry.pixel(at: CGPoint(x: 333, y: 222)))
     }
 
     @MainActor
@@ -408,5 +408,103 @@ nonisolated final class CanvasModelTests: XCTestCase {
                 XCTAssertGreaterThan(hypot(center.x - x, center.y - y), 60 + 22, "the finger covers it at \(x), \(y)")
             }
         }
+    }
+
+    // MARK: Angles
+
+    @MainActor
+    private func angleCanvas() -> (CanvasModel, (Int, CanvasContact.Source, CGPoint, CGPoint?) -> Void) {
+        let model = CanvasModel(image: CGSize(width: 1600, height: 1400), tool: .angle)
+        model.setPane(CGSize(width: 800, height: 700))   // two pixels to a point
+        return (model, { id, source, from, to in
+            model.began(CanvasContact(id: id, source: source, location: from))
+            if let to { model.moved(CanvasContact(id: id, source: source, location: to)) }
+            model.ended(CanvasContact(id: id, source: source, location: to ?? from))
+        })
+    }
+
+    @MainActor
+    func testAnAngleTakesADragThenATapOrADrag() {
+        for second in [CGPoint(x: 500, y: 300), nil] {
+            let (model, touch) = angleCanvas()
+            var changes: [CanvasChange] = []
+            model.onChange = { changes.append($0) }
+            touch(1, .finger, CGPoint(x: 100, y: 300), CGPoint(x: 300, y: 300))
+            XCTAssertEqual(model.marks, [])
+            XCTAssertEqual(changes, [], "half an angle is nothing to undo")
+            XCTAssertEqual(model.touch.unfinished?.points, [CGPoint(x: 200, y: 600), CGPoint(x: 600, y: 600)])
+            XCTAssertEqual(model.touch.shown.count, 1, "its arm stays in sight")
+            if let second { touch(2, .finger, CGPoint(x: 450, y: 250), second) } else { touch(2, .finger, CGPoint(x: 500, y: 300), nil) }
+            XCTAssertEqual(model.marks.map(\.points), [[CGPoint(x: 200, y: 600), CGPoint(x: 600, y: 600), CGPoint(x: 1000, y: 600)]])
+            XCTAssertEqual(changes, model.marks.map { .added($0) })
+            XCTAssertNil(model.touch.unfinished)
+            XCTAssertEqual(model.marks.first?.handles.count, 3)
+            // Its vertex is a handle.
+            touch(3, .finger, CGPoint(x: 300, y: 300), CGPoint(x: 300, y: 350))
+            XCTAssertEqual(model.marks.first?.points[1], CGPoint(x: 600, y: 700))
+        }
+    }
+
+    @MainActor
+    func testHalfAnAngleSurvivesAZoomAndATapOnItsVertex() {
+        let (model, touch) = angleCanvas()
+        touch(1, .finger, CGPoint(x: 100, y: 300), CGPoint(x: 300, y: 300))
+        let arm = model.touch.unfinished
+        touch(2, .finger, CGPoint(x: 301, y: 300), nil)
+        XCTAssertEqual(model.touch.unfinished, arm)
+        let (a, b) = (CanvasContact(id: 3, source: .finger, location: CGPoint(x: 350, y: 350)), CanvasContact(id: 4, source: .finger, location: CGPoint(x: 450, y: 350)))
+        model.began(a); model.began(b)
+        model.moved(CanvasContact(id: 4, source: .finger, location: CGPoint(x: 550, y: 350)))
+        model.ended(CanvasContact(id: 4, source: .finger, location: CGPoint(x: 550, y: 350)))
+        model.cancelled(a)
+        XCTAssertEqual(model.touch.unfinished, arm)
+        XCTAssertEqual(model.marks, [])
+        XCTAssertGreaterThan(model.geometry.zoom, 1.5)
+    }
+
+    @MainActor
+    func testHalfAnAngleGoesWithItsToolOnDeleteAndOnUndo() {
+        let ways: [(CanvasModel) -> Void] = [{ $0.tool = .line }, { $0.removeSelection() }, { $0.marks = [CanvasMark(shape: .spot, points: [.zero])] }]
+        for (index, way) in ways.enumerated() {
+            let (model, touch) = angleCanvas()
+            touch(1, .pencil, CGPoint(x: 100, y: 300), CGPoint(x: 300, y: 300))
+            XCTAssertTrue(model.canRemove)
+            way(model)
+            XCTAssertNil(model.touch.unfinished, "way \(index)")
+            XCTAssertFalse(model.touch.isActive)
+        }
+    }
+
+    // MARK: What stands beside a mark
+
+    func testValueAndButtonsStandBesideTheMarkInsideThePane() {
+        let geometry = CanvasGeometry(image: CGSize(width: 800, height: 700), pane: CGSize(width: 800, height: 700))
+        let pane = CGRect(x: 0, y: 0, width: 800, height: 700)
+        let (text, buttons) = (CGSize(width: 60, height: 20), CGSize(width: 96, height: 44))
+        func rect(_ center: CGPoint, _ size: CGSize) -> CGRect { CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height) }
+        let places = [CGPoint(x: 3, y: 3), CGPoint(x: 400, y: 350), CGPoint(x: 797, y: 3), CGPoint(x: 3, y: 697), CGPoint(x: 797, y: 697)]
+        for shape in CanvasShape.allCases {
+            for place in places {
+                func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { geometry.clamped(CGPoint(x: place.x + x, y: place.y + y)) }
+                let points = switch shape {
+                case .spot: [p(0, 0)]
+                case .line, .rectangle, .ellipse: [p(-80, -40), p(80, 40)]
+                case .outline: [p(-80, -40), p(80, -40), p(0, 60)]
+                case .angle: [p(-80, -40), p(0, 40), p(80, -40)]
+                }
+                let mark = CanvasMark(shape: shape, points: points)
+                guard let frame = CanvasPlace.frame(of: mark, in: geometry), let center = CanvasPlace.value(of: text, beside: mark, in: geometry) else {
+                    XCTFail("\(shape) at \(place)"); continue
+                }
+                let word = rect(center, text), row = rect(CanvasPlace.actions(of: buttons, beside: frame, in: geometry.pane), buttons)
+                XCTAssertTrue(pane.contains(word), "\(shape) at \(place)")
+                XCTAssertTrue(pane.contains(row), "\(shape) at \(place)")
+                guard place == places[1] else { continue }
+                XCTAssertFalse(row.intersects(word), "\(shape)")
+                XCTAssertFalse(row.intersects(frame), "\(shape)")
+                for handle in mark.handles { XCTAssertFalse(word.contains(geometry.point(ofPixel: handle)), "\(shape)") }
+            }
+        }
+        XCTAssertNil(CanvasPlace.value(of: text, beside: CanvasMark(shape: .spot, points: [CGPoint(x: -50, y: 0)]), in: geometry), "out of sight")
     }
 }
