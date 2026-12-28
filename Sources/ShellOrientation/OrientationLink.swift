@@ -204,7 +204,8 @@ nonisolated struct RingHandle: Equatable {
         let way: CGFloat = probe.x > ((across.min() ?? 0) + (across.max() ?? 0)) / 2 ? -1 : 1
         func distance(_ point: CGPoint) -> CGFloat { hypot(point.x - probe.x, point.y - probe.y) }
         func level(_ point: CGPoint) -> CGFloat { way * (point.x - probe.x) / max(distance(point), 0.01) }
-        let places = ring.isEmpty ? outline : Array(ring.joined()), on = places.max { level($0) < level($1) } ?? probe
+        // Round the whole figure the ring was last seen at the farthest place of the outline, so the handle stays there.
+        let shown = ring.joined().max { level($0) < level($1) }, on = shown ?? outline.max { distance($0) < distance($1) } ?? probe
         from = ring.isEmpty ? probe : on
         let reach = distance(on)
         hidesMiddle = !ring.isEmpty && reach < 10

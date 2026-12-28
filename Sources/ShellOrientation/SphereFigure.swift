@@ -268,7 +268,7 @@ private struct SphereProbe: View {
                     middle(frame, isShown: handle?.hidesMiddle != true).position(frame.point(probe))
                     if let radius, let handle {
                         leader(handle)
-                        grip(radius, frame).position(handle.place)
+                        grip(radius, handle, frame).position(handle.place)
                     }
                 }
             }
@@ -291,7 +291,7 @@ private struct SphereProbe: View {
             .pictureMarks()
     }
 
-    /// The ring and the handle lie over the ground, so a tap beside the mark but on its target counts too.
+    /// The ring lies over the ground, so a tap beside the mark but on its target counts too.
     private func tapThrough(_ frame: SphereFrame) -> some Gesture {
         SpatialTapGesture(coordinateSpace: .named(Self.space)).onEnded { tap in probe = inside(tap.location, frame) }
     }
@@ -327,17 +327,21 @@ private struct SphereProbe: View {
     }
 
     /// The handle that widens the circle.
-    private func grip(_ radius: Binding<Double>, _ frame: SphereFrame) -> some View {
-        Circle()
+    private func grip(_ radius: Binding<Double>, _ handle: RingHandle, _ frame: SphereFrame) -> some View {
+        let drag = DragGesture(minimumDistance: 1, coordinateSpace: .named(Self.space))
+            .onChanged { drag in widen(radius, from: drag.startLocation, to: drag.location, frame) }
+            .onEnded { _ in held = nil }
+        // One touch does one thing: a short drag is no tap, and a tap on the handle itself does not take the probe there.
+        let tap = SpatialTapGesture(coordinateSpace: .named(Self.space)).onEnded { tap in
+            if hypot(tap.location.x - handle.place.x, tap.location.y - handle.place.y) > 12 { probe = inside(tap.location, frame) }
+        }
+        return Circle()
             .fill(.yellow)
             .frame(width: 10, height: 10)
             .overlay { Circle().stroke(Color.black.opacity(PictureLook.edgeOpacity), lineWidth: PictureLook.edge) }
             .frame(width: 44, height: 44)
             .contentShape(Circle())
-            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named(Self.space))
-                .onChanged { drag in widen(radius, from: drag.startLocation, to: drag.location, frame) }
-                .onEnded { _ in held = nil })
-            .simultaneousGesture(tapThrough(frame))
+            .gesture(drag.exclusively(before: tap))
             .pictureMarks()
     }
 
