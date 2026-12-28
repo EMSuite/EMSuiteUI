@@ -4,6 +4,7 @@
 //        open tray and the settings.
 //
 
+import ShellControls
 import SwiftUI
 
 /// The frame's colours, by appearance.
@@ -17,11 +18,6 @@ nonisolated enum PadLook {
     /// The headline stops growing at 40 pt, the verb at 33 pt: words as large as those are not read better, and leave no picture.
     static let largestTitle = DynamicTypeSize.accessibility3
     static let largestVerb = DynamicTypeSize.accessibility2
-
-    /// Behind the pictures: near black, or a light grey a white picture stands out from.
-    static func ground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.071, green: 0.071, blue: 0.078) : Color(red: 0.894, green: 0.894, blue: 0.910)
-    }
 
     /// Under the open tray and the settings, where people read.
     static func panel(_ scheme: ColorScheme) -> Color {
@@ -96,7 +92,7 @@ struct PadGround: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let ground = PadLook.ground(scheme)
+        let ground = PictureStage.color(in: scheme)
         LinearGradient(stops: [.init(color: ground, location: 0), .init(color: ground.opacity(0.62), location: 0.3), .init(color: ground.opacity(0), location: 1)],
                        startPoint: .top, endPoint: .bottom)
             .frame(height: topFade)

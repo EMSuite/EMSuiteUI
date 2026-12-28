@@ -166,7 +166,7 @@ private struct PadPictures<Picture: View>: View {
     var body: some View {
         let isLinked = slots.count > 1
         ZStack(alignment: .topLeading) {
-            PadLook.ground(scheme).accessibilityHidden(true)
+            PictureStage.color(in: scheme).accessibilityHidden(true)
             // By identity, not by place: pictures that change places keep their views.
             ForEach(slots) { slot in
                 if let pane = panes.first(where: { $0.id == slot.id }) {
