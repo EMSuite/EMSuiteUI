@@ -7,6 +7,7 @@
 //
 
 import Observation
+import os
 import XCTest
 import SpectroCore
 import SpectroEDX
@@ -18,6 +19,7 @@ nonisolated final class EDXWorkTests: XCTestCase {
 
     @MainActor private func openRoom(restoring work: EDXWork? = nil) async -> EDXSession {
         let session = EDXSession(host: .test)
+        session.quickLimit = .seconds(3600)                       // a busy test machine is not a slow fit
         await session.bind(EDXSessionTests.source(), restoring: work).value
         await session.settled()
         return session
@@ -89,12 +91,50 @@ nonisolated final class EDXWorkTests: XCTestCase {
         XCTAssertEqual(second.mapMode, .weight); XCTAssertEqual(second.mapMethod, .zeta)
         XCTAssertEqual(second.spectrumCounts, first.spectrumCounts)
         XCTAssertNotNil(second.fit)
-        XCTAssertEqual(second.fit?.rows.map(\.intensity), first.fit?.rows.map(\.intensity), "the same fit, run again")
+        XCTAssertEqual(second.fit?.rows.map(\.net), first.fit?.rows.map(\.net), "the same fit, run again")
 
         second.removePin(second.pins[1].id)
         second.drawEllipse(Self.left)
         XCTAssertEqual(second.pins.last?.number, 6, "two regions deleted and two lines drawn: no number is used twice")
         XCTAssertEqual(second.drawLine(from: PixelPoint(x: 0, y: 0), to: PixelPoint(x: 2, y: 1))?.name, "Line 3")
+    }
+
+    /// Only quick work runs by itself on a file opened again: after a slow fit and slow composition maps the room comes back with every
+    /// choice and neither of them, and Quantify offered; a fit that is run again keeps its word until it is done, and Stop takes it back.
+    /// Mutation: the limit not read for the fit, or for the maps; the word given only once a fit has landed; Stop leaving it.
+    @MainActor func testOnlyQuickWorkRunsByItself() async throws {
+        let slow = await openRoom()
+        slow.quickLimit = .zero
+        slow.setMapMode(.weight)
+        await slow.quantify()?.value
+        await slow.settled()
+        XCTAssertNotNil(slow.fit)
+        let left = try XCTUnwrap(slow.work)
+        XCTAssertFalse(left.isQuantified)
+        XCTAssertEqual(left.mapMode, EDXMapMode.net.rawValue)
+        let waiting = await openRoom(restoring: try stored(left))
+        XCTAssertNil(waiting.fit)
+        XCTAssertEqual(waiting.mapMode, .net)
+        XCTAssertTrue(waiting.canQuantify)
+        XCTAssertEqual(waiting.picks, slow.picks)
+
+        let quick = await openRoom()
+        quick.setMapMode(.weight)
+        XCTAssertFalse(try XCTUnwrap(quick.work).isQuantified)
+        quick.quantify()
+        XCTAssertFalse(try XCTUnwrap(quick.work).isQuantified, "nobody knows yet how long it takes")
+        await quick.settled()
+        let work = try XCTUnwrap(quick.work)
+        XCTAssertTrue(work.isQuantified)
+        XCTAssertEqual(work.mapMode, EDXMapMode.weight.rawValue)
+
+        let again = EDXSession(host: .test)
+        again.bind(EDXSessionTests.source(), restoring: work)
+        XCTAssertTrue(again.isBusy)
+        XCTAssertEqual(again.work, work, "closed before the fit is back, nothing is lost")
+        again.stop()
+        XCTAssertFalse(try XCTUnwrap(again.work).isQuantified)
+        await again.settled()
     }
 
     /// A file given work that was all taken back is still that file's work, or its owner would lose what was kept.
@@ -204,10 +244,10 @@ nonisolated final class EDXWorkTests: XCTestCase {
             ("quantify", { $0.quantify() }),
         ]
         for (name, change) in changes {
-            let heard = expectation(description: name)
-            withObservationTracking { _ = session.work } onChange: { heard.fulfill() }
+            let heard = OSAllocatedUnfairLock(initialState: false)
+            withObservationTracking { _ = session.work } onChange: { heard.withLock { $0 = true } }
             change(session)
-            await fulfillment(of: [heard], timeout: 5)
+            XCTAssertTrue(heard.withLock { $0 }, name)
         }
         await session.settled()
     }

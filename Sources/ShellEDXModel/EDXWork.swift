@@ -52,9 +52,11 @@ public nonisolated struct EDXWork: Codable, Equatable, Sendable {
     package var selectedLine: Int?
     /// `QuantificationMethod.canonicalJSON`, whose reader refuses a method newer than it knows.
     package var method: String
+    /// The net counts where the composition maps were slow (`isQuantified`): the person asks for them again.
     package var mapMode: String
     package var mapMethod: String
     package var dose: EDXDoseInputs
+    /// Quantify had run, and quickly enough to run by itself when the file opens again (`EDXSession.quickLimit`).
     package var isQuantified: Bool
     /// How many colours (regions and lines) and lines were ever given out, so that a deleted one's number is not used again.
     package var colorsIssued: Int

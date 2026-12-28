@@ -236,6 +236,13 @@ public final class EDXSession {
     private struct Settings: Equatable {
         var method: QuantificationMethod, mapMode: EDXMapMode, mapMethod: EDXMapMethod, dose: EDXDoseInputs
     }
+    /// What the last fit with its check, and the last composition maps, took on this image decides whether its work asks for them again: up
+    /// to this long they run by themselves when the file opens again, above it they wait for the person (Electron-Microscopy-Studio#1350).
+    @ObservationIgnored package var quickLimit: Duration = .seconds(10)
+    private var isFitQuick = false
+    private var isMapsPassQuick = false
+    @ObservationIgnored private var fitStart = ContinuousClock.now
+    @ObservationIgnored private var mapsStart = ContinuousClock.now
     private var settings: Settings { Settings(method: method, mapMode: mapMode, mapMethod: mapMethod, dose: dose) }
     @ObservationIgnored private var pinDataTask: Task<Void, Never>?
     @ObservationIgnored private var pinDataRun = 0
@@ -329,7 +336,8 @@ public final class EDXSession {
     /// Starts the room over on `source`: no elements, the whole map, the method kept (it is the person's choice, not a
     /// property of the file). Auto ID runs on open and its picks are applied (mac4DSTEM ADR 057 item 4); nothing is
     /// quantified until the Quantify verb. With `work` (this file's, from `EDXSession.work`) the room starts on that instead: its elements,
-    /// regions and settings, those that do not fit the image left out; Auto ID does not run, and Quantify runs again where it had run.
+    /// regions and settings, those that do not fit the image left out; Auto ID does not run, and Quantify and the composition maps run again
+    /// where they had run and were quick (`quickLimit`).
     @discardableResult
     public func bind(_ source: any SpectrumImageSource, restoring work: EDXWork? = nil) -> Task<Void, Never> {
         if self.source != nil { onWillReplace?() }
@@ -359,6 +367,7 @@ public final class EDXSession {
         method.beamEnergyKeV = nil
         method.elements = []
         boundSettings = settings
+        isFitQuick = false; isMapsPassQuick = false
         let isRestored = work.map { apply($0, on: source) } ?? false
         let meta = source.metadata
         onEvent?(Self.openedLine(fileName: meta.fileName, width: meta.scanWidth, height: meta.scanHeight, channels: meta.channelCount))
@@ -376,7 +385,8 @@ public final class EDXSession {
 
     /// What the person did on this image, for the app to keep with the file and give back to `open(url:restoring:)`; nil with no image,
     /// and while nothing was done (Auto ID's own picks, the whole map, the settings it was opened with). It holds choices, not results,
-    /// and leaves out a pool of a 4D scan. It reads observed state only, so observation tracking follows it.
+    /// and leaves out a pool of a 4D scan. It reads observed state only, so observation tracking follows it. A fit or a composition map that
+    /// was slow, was stopped or has not finished once is not asked for again; one that is run again keeps its word until it is done.
     public var work: EDXWork? {
         guard source != nil else { return nil }
         let isTouched = picks.contains(where: \.manual) || !dismissed.isEmpty || region != .wholeMap || !pins.isEmpty || !lines.isEmpty
@@ -395,8 +405,8 @@ public final class EDXSession {
             },
             selectedRegion: EDXWork.Shape(region) ?? EDXWork.Shape(kind: EDXRegion.wholeMap.shapeName, numbers: []),
             selectedLine: selectedLineID.flatMap { id in lines.firstIndex { $0.id == id } },
-            method: method.canonicalJSON, mapMode: mapMode.rawValue, mapMethod: mapMethod.rawValue, dose: dose,
-            isQuantified: quantifyActive, colorsIssued: colorsIssued, linesIssued: linesIssued)
+            method: method.canonicalJSON, mapMode: (isMapsPassQuick ? mapMode : .net).rawValue, mapMethod: mapMethod.rawValue, dose: dose,
+            isQuantified: quantifyActive && isFitQuick, colorsIssued: colorsIssued, linesIssued: linesIssued)
     }
 
     /// Puts `work` in place of the empty start `start` has just made. false, and nothing changed, for a version this build does not know.
@@ -422,6 +432,7 @@ public final class EDXSession {
         colorsIssued = min(max(work.colorsIssued, 0), 1 << 30)
         linesIssued = min(max(work.linesIssued, 0), 1 << 30)
         mapMode = EDXMapMode(rawValue: work.mapMode) ?? .net
+        isMapsPassQuick = true
         mapMethod = EDXMapMethod(rawValue: work.mapMethod) ?? .cliffLorimer
         dose = work.dose
         // A method this build cannot read is not replaced by another one's numbers: the room keeps its own and waits for the verb.
@@ -429,6 +440,7 @@ public final class EDXSession {
             method = read
             method.elements = []
             quantifyActive = work.isQuantified
+            isFitQuick = work.isQuantified
         }
         boundSettings = nil
         return true
@@ -481,8 +493,8 @@ public final class EDXSession {
         cancelWork()
         isFitting = false; isChecking = false
         if autoID == .running { autoID = .idle }
-        if mapsState == .running { mapsState = .idle }
-        if fitWasRunning { fit = nil; fitFailure = "Stopped." }
+        if mapsState == .running { mapsState = .idle; isMapsPassQuick = false }
+        if fitWasRunning { fit = nil; fitFailure = "Stopped."; isFitQuick = false }
         onEvent?(wasOpening ? "Stopped opening." : "Stopped.")
     }
 
@@ -992,6 +1004,7 @@ public final class EDXSession {
             m.elements = picks.map { QuantificationMethod.ElementState(symbol: $0.symbol, role: $0.role == .quantify ? .quantify : .fitOnly, isManual: $0.manual) }
                 + dismissed.sorted().map { QuantificationMethod.ElementState(symbol: $0, role: .off, isManual: true) }
             request = m
+            fitStart = .now
             isFitting = true
             isChecking = false
         } else if quantifyActive {
@@ -1066,6 +1079,7 @@ public final class EDXSession {
                 startCheck(q, region: usedRegion, generation: gen)
             } else {
                 fit = nil
+                isFitQuick = .now - fitStart <= quickLimit
             }
         }
         // The composition maps read the windows and, for a computed k, the fit: asked once both have landed.
@@ -1097,6 +1111,7 @@ public final class EDXSession {
     private func landCheck(_ shown: PooledQuantification?, generation gen: Int) {
         guard gen == generation else { return }
         isChecking = false
+        isFitQuick = .now - fitStart <= quickLimit
         guard let shown else { return }
         fit = Self.shown(shown, intensitiesOnly: intensitiesOnly)
         plot = Self.plot(spectrum: spectrumCounts, fit: shown)
@@ -1169,9 +1184,10 @@ public final class EDXSession {
     private func startMaps() -> Task<Void, Never>? {
         mapsTask?.cancel(); mapsRun += 1
         guard mapMode != .net, let source, let windows = lastWindows else { return nil }
+        mapsStart = .now
         if let why = intensitiesOnly {
             quantTiles = [:]; quantMaps = nil
-            mapsState = .blocked(Self.mapsRefusal(why))
+            mapsState = .blocked(Self.mapsRefusal(why)); isMapsPassQuick = true
             return nil
         }
         let inputs = EDXQuantMaps.inputs(quantified: picks.filter { $0.role == .quantify }.map(\.symbol), windows: windows)
@@ -1183,7 +1199,7 @@ public final class EDXSession {
             if mapMode == .massThickness, mapMethod == .cliffLorimer, prepared.setup.absorption == nil { throw EDXQuantMaps.Refusal.noMassThickness }
         } catch {
             quantTiles = [:]; quantMaps = nil
-            mapsState = .blocked((error as? LocalizedError)?.errorDescription ?? "\(error)")
+            mapsState = .blocked((error as? LocalizedError)?.errorDescription ?? "\(error)"); isMapsPassQuick = true
             return nil
         }
         mapsState = .running
@@ -1205,6 +1221,7 @@ public final class EDXSession {
     private func landMaps(_ result: EDXQuantificationMaps?, failure: String?, prepared: EDXQuantMaps.Prepared,
                           dose usedDose: EDXDoseInputs, run: Int) {
         guard run == mapsRun, let source else { return }
+        isMapsPassQuick = .now - mapsStart <= quickLimit
         guard let result else {
             quantTiles = [:]; quantMaps = nil
             mapsState = .failed(failure ?? "The composition maps failed.")
