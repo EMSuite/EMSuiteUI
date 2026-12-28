@@ -17,7 +17,7 @@ nonisolated struct CrystalSurface: Equatable, Sendable {
         case solid
         /// Lit, seen through: a polyhedron's faces.
         case glass(opacity: Double)
-        /// One flat opaque colour, no light: the cell and the polyhedra's edges.
+        /// One opaque colour without light, darker with depth: the cell and the polyhedra's edges.
         case line
     }
 

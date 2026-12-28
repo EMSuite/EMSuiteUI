@@ -133,7 +133,7 @@ nonisolated struct CrystalViewpoint: Sendable {
     }
 
     /// Whether the letters on ball `index` are black or white: whichever stands out more from the ball's colour as darkened by its depth.
-    /// The better of the two is always at 4.5 to 1 or more.
+    /// On a ball of one colour the better of the two is always at 4.5 to 1 or more.
     func takesBlackLetters(_ index: Int) -> Bool { Self.contrast(ofBlackOn: luminance(index)) >= Self.contrast(ofWhiteOn: luminance(index)) }
 
     /// The relative luminance (WCAG) of the middle of ball `index` in even light.

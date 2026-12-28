@@ -1,8 +1,8 @@
 //
 //  CrystalDrawnEntities.swift
-//  Role: a CrystalDrawing as RealityKit entities: one mesh per surface, lit by the studio's picture of the surroundings and one
-//        lamp that casts the shadow. Each vertex carries where it reads the shade table (how open, how far back), in a buffer of its
-//        own that is written again for every turn, so depth and contact shade need no shader of ours. Scene units: 1 Å = 1 cm, as
+//  Role: a CrystalDrawing as RealityKit entities: one mesh per surface, lit by the studio's picture of the surroundings and by a lamp
+//        for the bright spot on each ball. Each vertex carries where it reads the shade table (how open, how far back), in a buffer of
+//        its own that is written again for every turn, so depth and contact shade need no shader of ours. Scene units: 1 Å = 1 cm, as
 //        `CrystalEntities`. Lights hang on the root, not on the pivot: they stay with the camera while the crystal turns.
 //
 
@@ -86,7 +86,7 @@ final class CrystalDrawnEntities {
         // The picture is stored divided by its peak (bytes end at 1); the exponent, a power of two, gives the strength back.
         light.components.set(ImageBasedLightComponent(source: .single(studio.surroundings), intensityExponent: Float(log2(CrystalStudio.peak))))
         root.addChild(light)
-        root.addChild(Self.lamp(radius: Float(radius) * Self.unit))
+        root.addChild(Self.lamp())
 
         for surface in drawing.surfaces {
             // Glass is sorted back to front by where each entity stands, so each stands in its own middle.
@@ -97,7 +97,6 @@ final class CrystalDrawnEntities {
             entity.name = surface.name
             entity.position = middle * Self.unit
             entity.components.set(ImageBasedLightReceiverComponent(imageBasedLight: light))
-            if surface.finish != .solid { entity.components.set(DynamicLightShadowComponent(castsShadow: false)) }
             pivot.addChild(entity)
             drawn.append((mesh, surface))
         }
@@ -188,17 +187,13 @@ final class CrystalDrawnEntities {
         #endif
     }
 
-    /// The lamp that casts the shadow, from the side of the studio's key but nearer to the reader, so a shadow falls on the next ball and
-    /// not on the whole crystal. Its shadow map spans the crystal's sphere, whatever its size.
-    private static func lamp(radius: Float) -> Entity {
+    /// The lamp from the side of the studio's key: the small bright spot on each ball. It casts no shadow: a hard edge across a ball in
+    /// the second row read as if the ball before it were glass. How closely the balls stand is in the shade each vertex carries.
+    private static func lamp() -> Entity {
         let lamp = DirectionalLight()
         lamp.name = "lamp"
         lamp.light.intensity = 900
-        let distance = 3 * radius
-        lamp.shadow = DirectionalLightComponent.Shadow(
-            shadowProjection: .fixed(zNear: distance - 1.2 * radius, zFar: distance + 1.2 * radius, orthographicScale: 1.1 * radius),
-            depthBias: 2)
-        lamp.look(at: .zero, from: simd_normalize([-0.55, 0.66, 0.75]) * distance, relativeTo: nil)
+        lamp.look(at: .zero, from: [-0.55, 0.66, 0.75], relativeTo: nil)
         return lamp
     }
 

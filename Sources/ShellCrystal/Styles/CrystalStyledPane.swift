@@ -211,16 +211,25 @@ struct CrystalBallChip: View {
     }
 }
 
-/// Element symbols on the visible balls, under Differentiate Without Color.
+/// Element symbols on the visible balls, under Differentiate Without Color. On a shared ball the letters lie across wedges of several
+/// colours, so they get a dark ground of their own.
 struct CrystalBallSymbols: View {
     let viewpoint: CrystalViewpoint
 
     var body: some View {
         Canvas { context, _ in
             for label in viewpoint.labelledBalls() {
-                let symbols = viewpoint.layout.balls[label.index].shares.compactMap(\.atomicNumber).map(CrystalElements.symbol(z:))
-                context.draw(Text(symbols.joined(separator: "/")).font(.caption.weight(.semibold))
-                    .foregroundStyle(viewpoint.takesBlackLetters(label.index) ? Color.black : Color.white), at: label.point)
+                let shares = viewpoint.layout.balls[label.index].shares
+                let symbols = shares.compactMap(\.atomicNumber).map(CrystalElements.symbol(z:)).joined(separator: "/")
+                let isShared = shares.count > 1
+                let text = context.resolve(Text(symbols).font(.caption.weight(.semibold))
+                    .foregroundStyle(!isShared && viewpoint.takesBlackLetters(label.index) ? Color.black : Color.white))
+                if isShared {
+                    let size = text.measure(in: CGSize(width: 200, height: 50))
+                    let ground = CGRect(x: label.point.x - size.width / 2 - 4, y: label.point.y - size.height / 2 - 1, width: size.width + 8, height: size.height + 2)
+                    context.fill(Path(roundedRect: ground, cornerRadius: 4), with: .color(.black.opacity(0.75)))
+                }
+                context.draw(text, at: label.point)
             }
         }
         .allowsHitTesting(false)

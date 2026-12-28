@@ -18,25 +18,28 @@ public struct CrystalStylePicker: View {
     }
 
     public var body: some View {
-        Picker(selection: $style) {
+        picker
+        // A row of its own, as every note in the inspectors: beside the menu it left too little room for the style's name.
+        if !hasPolyhedra {
+            Text(CrystalStyle.noPolyhedra(chosen: style == .polyhedra)).font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var picker: some View {
+        Picker("Style", selection: $style) {
             ForEach(CrystalStyle.allCases) { choice in
                 Label(choice.title, systemImage: choice.symbol)
                     .tag(choice)
                     // The style that is on stays in the list: a phase without polyhedra may arrive while it is chosen.
                     .selectionDisabled(choice == .polyhedra && !hasPolyhedra && style != .polyhedra)
             }
-        } label: {
-            Text("Style")
-            if let note { Text(note) }
         }
         .pickerStyle(.menu)
         .help(style.help)
         .accessibilityHint(style.help)
         .accessibilityIdentifier("crystal-style")
     }
-
-    /// Why Polyhedra is not offered, or not drawn.
-    private var note: String? { hasPolyhedra ? nil : CrystalStyle.noPolyhedra(chosen: style == .polyhedra) }
 }
 
 /// The Perspective switch: a row in an inspector, a menu item with a tick in the View menu.
