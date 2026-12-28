@@ -56,7 +56,7 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   44-pt cells there. An app's own map tiles take part by passing `MapTileProbe`. The EDS room is one large
   picture there with a chip per element over it (`EDXElementChips`), the three strongest in colour at the start, and the spectrum shows
   in the same colours what each map is summed over; the maps side by side are a press away. The spectrum and the results share one
-  place where the window is too narrow for both. Not yet seen on a screen.
+  place where the window is too narrow for both. Seen in test pictures from the Simulator, not yet in an app.
 - The shared EDS room (`ShellEDXModel` and `EDXRoom` in `ShellSpectroscopy`, 0.4.0): the model and session (`EDXSession`, regions,
   pins, maps, exports) that both apps showed as copies; each app passes `EDXRoomHost`, `EDXRoomActions` and its Open panel
   extensions. Results name the kept region, carry the whole value and its sigma, and say no "unvalidated"; the typed-k and
