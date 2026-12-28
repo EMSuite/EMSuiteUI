@@ -13,10 +13,9 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   value sets it), `PaneFooter`, `ScaleBar`, colorbar, `HistogramChart` (the data's min · mean · max under fixed captions, the window's
   edges beneath them, the Log y-axis switch in its footer), `SegmentedControl` and `SegmentedPicker` (a segment can be
   disabled, with its reason), the inspector row kit (on/off rows are `InspectorSwitchRow`; a host sets `inspectorDensity` to `.roomy` for 44-pt rows, buttons and segmented controls on one grouped ground and a larger histogram readout, the default `.regular` is the Mac size; a row's `help` text is its hover help, and in `.roomy` a press on its label opens it).
-- Words for units, numbers and code names (`ShellControls`, unreleased; no room uses them yet): `UnitWords` gives a stored unit its label, its name and
-  what VoiceOver says ("detector_px" is "detector px", "nm^-1" is "nm⁻¹"); `UnitReading` writes a number with its unit, a length in the unit that suits it
-  (0.00257 µm is "2.57 nm"), in the reader's decimal mark; `CodeNames` turns a stored key into a row title; `CodeNameCheck` finds code names, workshop
-  terms, program numbers and foreign decimal marks in a text, for tests and UI journeys. Stored names and files do not change.
+- Words for units and code names (`ShellControls`, unreleased; no room uses them yet): `UnitWords` gives a stored unit its label, its name and what
+  VoiceOver says ("detector_px" is "detector px", "nm^-1" is "nm⁻¹"); `CodeNames` turns a stored key into a row title; `CodeNameCheck` finds code
+  names, workshop terms, program numbers and foreign decimal marks in a text, for tests and UI journeys. Stored names and files do not change.
 - Picture tools (`ShellControls`, opt-in per pane; 4DSTEM Studio uses none): `pictureTools(_:selection:)` puts the app's tools beside the
   picture as a strip of icons with words, targets of at least 44 pt, one in hand; `pictureZoomControl(_:)` puts Zoom Out, Fit and Zoom In
   in its trailing bottom corner, and `PaneFooter` keeps the scale bar and the colour key clear of them; `PictureToolLine` names the tool in
@@ -25,10 +24,6 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   Under the region tools stand Zoom In, Fit and Zoom Out for all maps at once; an app's own room gets them by handing in `zoom`.
   An app whose own menu lists the EDS room's files sets `EDXRoomState.showsExportSection` to false (default true), and the inspector
   has no Export section.
-- The picture look (`PictureLook` in `ShellControls`, unreleased): what stands on a picture has one dark plate and one type size, readable on a
-  white map and on a dark pattern, in light and in dark windows (`picturePlate()`, `pictureLabelPlate()`, `PictureZoomBadge`, `PictureKey`; the
-  scale bar and the colour bar use it), and a mark drawn on a picture has a dark edge and its own width at any zoom (`strokeOnPicture`,
-  `strokedOnPicture`, `labelsOnPicture`). `ReadingNumber` writes a number as a paper does ("8.75 × 10⁻⁴", a real minus sign), for the screen and for figures.
 - The Metal image view (`ShellMetal`): `MetalEngine`, `MetalImageView` (raw pixels at their own bit depth, a linear or log
   display transfer drawn in the shader; `sampling: .linear` draws a coarse simulated scan smooth, its values blended
   bilinearly in the shader, while recorded data stay `.nearest`, the default; RGBA and figure exports stay nearest), `MetalDisplayTransform`, the shared colormaps and their shader (compiled from source

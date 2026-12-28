@@ -76,7 +76,6 @@ nonisolated final class CodeNameCheckTests: XCTestCase {
         XCTAssertEqual(found("RMS 8.75e-05 px"), ["8.75e-05"])
         XCTAssertEqual(found("mean nan, max inf"), ["nan", "inf"])
         XCTAssertEqual(found("NaN% at 8.75e-05px, \u{2212}1e-5, x=1e3"), ["NaN", "8.75e-05", "\u{2212}1e-5", "1e3"])
-        XCTAssertEqual(found("\(UnitReading(8.75e-5, unit: "detector_px", locale: en).text)"), [])
     }
 
     func testItFindsTheDecimalMarkOfAnotherRegion() {

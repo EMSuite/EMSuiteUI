@@ -16,32 +16,24 @@ nonisolated final class ColorbarLabelTests: XCTestCase {
     }
 
     @MainActor func testTheWalksStrainRangeStaysOnOneLine() throws {
-        let short = try size(Colorbar(colormap: .viridis, low: -1, high: 1, unitLabel: "strain", marksZero: true))
+        let narrow = try size(Colorbar(colormap: .viridis, low: 0, high: 1, unitLabel: "strain"))
         let strain = try size(Colorbar(colormap: .viridis, low: -0.005681, high: 0.005681,
                                        unitLabel: "strain", marksZero: true))
-        XCTAssertEqual(strain.height, short.height, "a wrapped number makes the plate taller")
-        XCTAssertGreaterThanOrEqual(strain.width, short.width, "the plate never narrows below the strip")
+        XCTAssertEqual(strain.height, narrow.height, "a wrapped number makes the plate taller")
+        XCTAssertGreaterThanOrEqual(strain.width, narrow.width, "the plate never narrows below the strip")
     }
 
     @MainActor func testWideNumbersStayOnOneLine() throws {
-        let short = try size(Colorbar(colormap: .viridis, low: -1, high: 1, unitLabel: "strain", marksZero: true))
+        let narrow = try size(Colorbar(colormap: .viridis, low: 0, high: 1, unitLabel: "strain"))
         let wide = try size(Colorbar(colormap: .viridis, low: -1.23456e-5, high: 1.23456e-5,
                                      unitLabel: "strain", marksZero: true))
-        XCTAssertEqual(wide.height, short.height, "a wrapped number makes the plate taller")
+        XCTAssertEqual(wide.height, narrow.height, "a wrapped number makes the plate taller")
     }
 
-    /// A long unit has a line of its own under the ends, and only one.
     @MainActor func testALongUnitStaysOnOneLine() throws {
-        let long = try size(Colorbar(colormap: .viridis, low: 0, high: 1, unitLabel: "rotation about the axis"))
-        let longer = try size(Colorbar(colormap: .viridis, low: 0, high: 1,
-                                       unitLabel: "rotation about the beam axis, degrees"))
-        XCTAssertEqual(longer.height, long.height, "a wrapped unit makes the plate taller")
-    }
-
-    /// The usual key covers as little of the picture as it can: the unit stands between the ends.
-    @MainActor func testAShortUnitTakesNoLineOfItsOwn() throws {
-        let none = try size(Colorbar(colormap: .viridis, low: 0, high: 1, unitLabel: ""))
         let short = try size(Colorbar(colormap: .viridis, low: 0, high: 1, unitLabel: "nm"))
-        XCTAssertEqual(short, none)
+        let long = try size(Colorbar(colormap: .viridis, low: 0, high: 1,
+                                     unitLabel: "rotation about the beam axis, degrees"))
+        XCTAssertEqual(long.height, short.height, "a wrapped unit makes the plate taller")
     }
 }

@@ -27,66 +27,93 @@ public struct Colorbar: View {
         self.showsMasked = showsMasked
     }
 
+    /// Drawing geometry: the width of the colour strip and of the numeric row
+    /// under it, which must agree so the end labels sit at the strip's ends.
+    private static let stripWidth: CGFloat = 132
+    private static let stripHeight: CGFloat = 9
+
     public var body: some View {
-        let words = ColorbarWords(low: low, high: high, unit: unitLabel)
-        let zero = marksZero && low < 0 && high > 0 ? CGFloat(-low / (high - low)) : nil
-        VStack(alignment: .leading, spacing: 4) {
-            ColorbarLayout(zero: zero, unitStandsAlone: words.sharesPower) {
-                strip(zero: zero)
-                Text(words.low).lineLimit(1)
-                Text(words.high).lineLimit(1)
-                Text(words.unit).lineLimit(1).foregroundStyle(.white.opacity(PictureLook.secondaryOpacity))
-                Text(zero == nil ? "" : "0").lineLimit(1)
+        // Read here, on the main actor, so the Canvas closure captures plain values; built once per colormap (`Colormaps.lut256`), not per body.
+        // The image's own LUT (`MetalImageView` uploads 256 entries), sampled as its shader samples it.
+        let lut = Colormaps.lutRGBA(colormap, count: 256)
+        let barGamma = gamma, barLow = low, barHigh = high, barMarksZero = marksZero
+        VStack(alignment: .leading, spacing: 3) {
+            Canvas { context, size in
+                // One column per point, at least the old 128, so no step is wider than a point.
+                let columns = max(128, Int(size.width.rounded(.up)))
+                let stripWidth = size.width / CGFloat(columns)
+                for index in 0..<columns {
+                    let fraction = Float(index) / Float(columns - 1)
+                    let mapped = pow(fraction, 1 / max(barGamma, 0.05))
+                    let rgb = Self.stripRGB(lut, at: mapped)
+                    let color = Color(red: rgb.x, green: rgb.y, blue: rgb.z)
+                    context.fill(Path(CGRect(x: CGFloat(index) * stripWidth, y: 0,
+                                             width: stripWidth + 0.5, height: size.height)),
+                                 with: .color(color))
+                }
+                if barMarksZero, barLow < 0, barHigh > 0 {
+                    let fraction = CGFloat(-barLow / (barHigh - barLow))
+                    let x = fraction * size.width
+                    context.stroke(Path { path in
+                        path.move(to: CGPoint(x: x, y: 0))
+                        path.addLine(to: CGPoint(x: x, y: size.height))
+                    }, with: .color(.white), lineWidth: 1)
+                }
+            }
+            // At least the design width, wider when the numbers under it need it, so the strip's ends stay
+            // under the end labels (MacEMUI#160).
+            .frame(minWidth: Self.stripWidth, maxWidth: .infinity, minHeight: Self.stripHeight,
+                   maxHeight: Self.stripHeight)
+            .overlay(RoundedRectangle(cornerRadius: 1)
+                .stroke(Color.white.opacity(0.45), lineWidth: 0.5))
+
+            // Each number on one line, never wrapped (a strain range such as -1.23e-05 … 1.23e-05 is wider
+            // than the design width): the row and the strip above it grow instead.
+            HStack(spacing: 4) {
+                Text(Self.format(low)).lineLimit(1).fixedSize()
+                Spacer(minLength: 4)
+                if marksZero, low < 0, high > 0 { Text("0").lineLimit(1).fixedSize() }
+                Spacer(minLength: 4)
+                Text(Self.format(high)).lineLimit(1).fixedSize()
+            }
+            .frame(minWidth: Self.stripWidth, maxWidth: .infinity)
+            if !unitLabel.isEmpty {
+                Text(unitLabel)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .foregroundStyle(.white.opacity(0.75))
             }
             if showsMasked {
-                HStack(spacing: 6) {
-                    // The exact neutral gray the renderer writes for a masked (no-fit) pixel — a scientific key, not a tint.
-                    PictureSwatch(Color(red: 0.32, green: 0.32, blue: 0.34))
-                    Text("masked, no fit").lineLimit(1).fixedSize()
-                        .foregroundStyle(.white.opacity(PictureLook.secondaryOpacity))
+                HStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 1)
+                        // The exact neutral gray the renderer writes for a
+                        // masked (no-fit) pixel — a scientific key, not a tint.
+                        .fill(Color(red: 0.32, green: 0.32, blue: 0.34))
+                        .frame(width: 10, height: 7)
+                        .overlay(RoundedRectangle(cornerRadius: 1)
+                            .stroke(Color.white.opacity(0.45), lineWidth: 0.5))
+                    Text("masked · no fit")
+                        .lineLimit(1)
+                        .fixedSize()
+                        .foregroundStyle(.white.opacity(0.75))
                 }
             }
         }
-        .picturePlate()
+        // The plate takes its content's own width: the strip and the number row share it.
+        .fixedSize(horizontal: true, vertical: false)
+        .font(.caption2.monospacedDigit())
+        .foregroundStyle(.white)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5)
+        // Legibility plate over the image, as on the scale bar.
+        .background(Color.black.opacity(0.48), in: RoundedRectangle(cornerRadius: 4))
         // This view is the LABEL of `ColormapChip`'s button (R23):
         // `.allowsHitTesting(false)` here would make the button's whole area
         // transparent to real clicks, though AXPress would still open the
         // popover. Plain (non-button) uses opt out at their call site instead.
         .accessibilityElement(children: .ignore)
-        // Each end in full: a power of ten said once, under the bar, is for the eye.
-        .accessibilityLabel("Color scale from \(Self.format(low)) to \(Self.format(high))" + (unitLabel.isEmpty ? "" : " \(unitLabel)")
+        .accessibilityLabel("Color scale from \(Self.format(low)) to \(Self.format(high)) \(unitLabel)"
                             + (showsMasked ? ", gray marks masked pixels with no fit" : ""))
-    }
-
-    /// The colours, with a tick under zero where the scale diverges: a line inside the strip was white on RdBu's white.
-    private func strip(zero: CGFloat?) -> some View {
-        // Read here, on the main actor, so the Canvas closure captures plain values; built once per colormap (`Colormaps.lut256`), not per body.
-        // The image's own LUT (`MetalImageView` uploads 256 entries), sampled as its shader samples it.
-        let lut = Colormaps.lutRGBA(colormap, count: 256)
-        let barGamma = gamma
-        return Canvas { context, size in
-            let bar = CGRect(x: 0, y: 0, width: size.width, height: ColorbarLayout.stripHeight)
-            let shape = Path(roundedRect: bar, cornerRadius: 2)
-            context.drawLayer { layer in
-                layer.clip(to: shape)
-                // One column per point, at least the old 128, so no step is wider than a point.
-                let columns = max(128, Int(size.width.rounded(.up)))
-                let columnWidth = size.width / CGFloat(columns)
-                for index in 0..<columns {
-                    let fraction = Float(index) / Float(columns - 1)
-                    let mapped = pow(fraction, 1 / max(barGamma, 0.05))
-                    let rgb = Self.stripRGB(lut, at: mapped)
-                    layer.fill(Path(CGRect(x: CGFloat(index) * columnWidth, y: 0, width: columnWidth + 0.5, height: bar.height)),
-                               with: .color(Color(red: rgb.x, green: rgb.y, blue: rgb.z)))
-                }
-            }
-            // A black end would run into the plate without it.
-            context.stroke(Path(roundedRect: bar.insetBy(dx: 0.25, dy: 0.25), cornerRadius: 2), with: .color(.white.opacity(0.45)), lineWidth: 0.5)
-            if let zero {
-                let x = min(max(zero * size.width, 0.5), size.width - 0.5)
-                context.fill(Path(CGRect(x: x - 0.5, y: bar.maxY, width: 1, height: ColorbarLayout.tickHeight)), with: .color(.white))
-            }
-        }
     }
 
     /// The strip colour at `v` (0...1, after gamma), as the Metal view samples its LUT texture: a linear filter
@@ -104,86 +131,15 @@ public struct Colorbar: View {
         return (entry(lower) * (1 - weight) + entry(upper) * weight) / 255
     }
 
-    /// One end of the range as the bar writes it, in the reader's locale: "11600", "−0,02908", "1.25 × 10⁶".
+    /// The range ends in the reader's locale, the same decimal mark as the scale bar beside them.
     public nonisolated static func format(_ value: Double, locale: Locale = .autoupdatingCurrent) -> String {
-        ReadingNumber.text(value, locale: locale)
-    }
-}
-
-// MARK: - Its layout
-
-/// The strip over its words. The two ends stand under the strip's two ends and "0" under its own tick; the unit goes between the ends
-/// where there is room, else on a line of its own, so the usual key is two lines high and covers little of the picture. A unit with a power
-/// of ten both ends share always has its own line. The bar grows where the words need it (a wide range never wraps, MacEMUI#160).
-///
-/// Subviews, in this order: the strip, the low end, the high end, the unit, "0" (the last two empty where there is none).
-struct ColorbarLayout: Layout {
-    static let minimumWidth: CGFloat = 140
-    nonisolated static let stripHeight: CGFloat = 10
-    nonisolated static let tickHeight: CGFloat = 3
-    static let gap: CGFloat = 8
-
-    /// Where zero lies along the strip (0...1); nil without a zero mark.
-    var zero: CGFloat?
-    /// The unit never goes between the ends (`ColorbarWords.sharesPower`).
-    var unitStandsAlone = false
-
-    /// Where each word goes, from the bar's top-left corner. Pure, so a test holds it.
-    struct Placement: Equatable {
-        var size: CGSize
-        var low: CGPoint
-        var high: CGPoint
-        var unit: CGPoint
-        var zero: CGPoint
-    }
-
-    /// "0" is written where its tick is far enough from both ends; nearer to one the tick stands alone, or the bar would grow without end.
-    static func writesZero(at zero: CGFloat?) -> Bool { zero.map { (0.25...0.75).contains($0) } ?? false }
-
-    static func placement(low l: CGSize, high h: CGSize, unit u: CGSize, zeroWord z: CGSize, zero: CGFloat?, unitStandsAlone: Bool = false) -> Placement {
-        var width = max(minimumWidth, l.width + gap + h.width)
-        let at = writesZero(at: zero) ? zero : nil
-        if let at {
-            width = max(width, (l.width + gap + z.width / 2) / at, (h.width + gap + z.width / 2) / (1 - at))
-        }
-        // A tick takes the place of the space under the strip.
-        let row = stripHeight + tickHeight + (zero == nil ? 0 : 1)
-        let line = max(l.height, h.height)
-        let sitsBetween = !unitStandsAlone && at == nil && u.width > 0 && l.width + gap + u.width + gap + h.width <= width
-        if !sitsBetween { width = max(width, u.width) }
-        // Between the ends the unit stays in the middle of the bar, or as near to it as a long end lets it.
-        let middle = min(max((width - u.width) / 2, l.width + gap), width - h.width - gap - u.width)
-        let unit = sitsBetween ? CGPoint(x: middle, y: row) : CGPoint(x: (width - u.width) / 2, y: row + line)
-        let height = row + line + (sitsBetween || u.width == 0 ? 0 : u.height)
-        return Placement(size: CGSize(width: width, height: height), low: CGPoint(x: 0, y: row), high: CGPoint(x: width - h.width, y: row),
-                         unit: unit, zero: CGPoint(x: (at ?? 0) * width - z.width / 2, y: row))
-    }
-
-    private func ideal(_ subviews: Subviews, _ index: Int) -> CGSize {
-        subviews.indices.contains(index) ? subviews[index].sizeThatFits(.unspecified) : .zero
-    }
-
-    private func placement(of subviews: Subviews) -> Placement {
-        Self.placement(low: ideal(subviews, 1), high: ideal(subviews, 2), unit: ideal(subviews, 3), zeroWord: ideal(subviews, 4), zero: zero,
-                       unitStandsAlone: unitStandsAlone)
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        placement(of: subviews).size
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let p = placement(of: subviews)
-        func place(_ index: Int, _ point: CGPoint, _ size: CGSize) {
-            guard subviews.indices.contains(index) else { return }
-            subviews[index].place(at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), proposal: ProposedViewSize(size))
-        }
-        place(0, .zero, CGSize(width: p.size.width, height: Self.stripHeight + Self.tickHeight))
-        place(1, p.low, ideal(subviews, 1))
-        place(2, p.high, ideal(subviews, 2))
-        place(3, p.unit, ideal(subviews, 3))
-        // A zero too near an end has its tick and no word.
-        place(4, p.zero, Self.writesZero(at: zero) ? ideal(subviews, 4) : .zero)
+        guard value.isFinite else { return "—" }
+        if value == 0 { return "0" }
+        let magnitude = abs(value)
+        let text = magnitude >= 10_000 || magnitude < 0.001
+            ? String(format: "%.2e", value) : String(format: "%.4g", value)
+        guard let mark = locale.decimalSeparator, mark != "." else { return text }
+        return text.replacingOccurrences(of: ".", with: mark)
     }
 }
 

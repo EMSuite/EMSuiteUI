@@ -16,8 +16,6 @@ public struct ScaleBar: View {
 
     /// The length the bar aims at, in points; public so an app that speaks the bar in its own words (macTEM's transform) holds its number to this one.
     public static let targetPoints = 70.0
-    /// The bar itself, thick enough to be seen before it is read.
-    static let thickness: CGFloat = 3
 
     public init(unitsPerPoint: Double, unitLabel: String) {
         self.unitsPerPoint = unitsPerPoint
@@ -29,17 +27,20 @@ public struct ScaleBar: View {
             let nice = ScaleBarMath.nice125(unitsPerPoint * Self.targetPoints)
             let lengthPt = CGFloat(nice / unitsPerPoint)
             let shown = ScaleBarMath.ladder(nice, unit: unitLabel)
-            VStack(spacing: 3) {
+            VStack(alignment: .leading, spacing: 3) {
                 // verbatim: the label is data, not a localisation key.
                 Text(verbatim: "\(Self.format(shown.value)) \(shown.unit)")
-                    .lineLimit(1)
-                    .fixedSize()
                     .accessibilityLabel(Self.spokenLabel(value: shown.value, unit: shown.unit))
                 Rectangle()
-                    .frame(width: lengthPt, height: Self.thickness)
+                    .frame(width: lengthPt, height: 2)
             }
-            .font(PictureLook.scaleFont)
-            .picturePlate()
+            .font(.caption2.monospaced())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            // Legibility plate: this sits on top of arbitrary scientific
+            // image data, where white-on-white is unreadable. Not chrome.
+            .background(Color.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 4))
             .allowsHitTesting(false)
         }
     }

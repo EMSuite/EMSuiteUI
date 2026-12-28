@@ -3,9 +3,8 @@
 //  Role: the outline overlay a map tile draws over its image, read from a `SpectralRegionSet`; the drawing tools that make the shapes stay with the tile.
 //
 
-import ShellControls
-import ShellInspector
 import SwiftUI
+import ShellInspector
 
 /// The visible regions' outlines over a map tile, in their colours (the selected one drawn heavier), with an optional marker for the pixel under the
 /// pointer. The view is as large as the image it covers: `scanWidth` x `scanHeight` pixels map to its frame.
@@ -45,12 +44,15 @@ public struct RegionOverlay: View {
                     path.move(to: point(first)); for p in v.dropFirst() { path.addLine(to: point(p)) }; path.closeSubpath()
                 case .line(let a, let b): path.move(to: point(a)); path.addLine(to: point(b))
                 }
-                context.strokeOnPicture(path, with: region.color.color, width: region.id == selectedID ? PictureLook.selectedMarkWidth : PictureLook.markWidth,
-                                        zoom: 1 / strokeScale)
+                let width: CGFloat = (region.id == selectedID ? 2.5 : 1.5) * strokeScale
+                // A dark under-stroke keeps the colour readable on bright pixels.
+                context.stroke(path, with: .color(.black.opacity(0.55)), lineWidth: width + 1.5 * strokeScale)
+                context.stroke(path, with: .color(region.color.color), lineWidth: width)
             }
             if let pixel {
                 let r = CGRect(x: Double(pixel.x) * sx, y: Double(pixel.y) * sy, width: max(sx, 3 * strokeScale), height: max(sy, 3 * strokeScale))
-                context.strokeOnPicture(Path(r), with: .white, width: 1, zoom: 1 / strokeScale)
+                context.stroke(Path(r), with: .color(.black.opacity(0.55)), lineWidth: 2.5 * strokeScale)
+                context.stroke(Path(r), with: .color(.white), lineWidth: 1 * strokeScale)
             }
         }
         .allowsHitTesting(false)
