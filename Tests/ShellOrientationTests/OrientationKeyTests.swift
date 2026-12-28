@@ -1,0 +1,103 @@
+//
+//  OrientationKeyTests.swift
+//  Role: the colour keys against orix and pyxem: colours, corners, names; and that the key a map is drawn beside is the map's own.
+//
+
+import DiffractoCore
+import DiffractoOrientation
+@testable import ShellOrientation
+import XCTest
+
+final class OrientationKeyTests: XCTestCase {
+    func testColoursAreOrixs() throws {
+        let reference = try Reference.load()
+        XCTAssertEqual(Set(reference.keys.keys), Set(laueNames))
+        for (name, expected) in reference.keys {
+            let key = OrientationKey(try XCTUnwrap(PointGroup.named(name)))
+            for (direction, colour) in zip(expected.directions, expected.colours) {
+                let made = key.colour(of: vector(direction))
+                for channel in 0..<3 { XCTAssertEqual(made[channel], colour[channel], accuracy: 1e-7, "\(name) \(direction)") }
+            }
+        }
+    }
+
+    func testCornersAreNamedAndPlacedAsPyxemDoes() throws {
+        for (name, expected) in try Reference.load().keys {
+            let corners = SphereRegion.sector(try XCTUnwrap(PointGroup.named(name))).corners
+            for (n, indices) in expected.labels.enumerated() {
+                XCTAssertEqual(corners[n].text, MillerText.text(indices), name)
+                XCTAssertLessThan(distance(corners[n].place, SIMD2(expected.corners[n][0], expected.corners[n][1])), 1e-9, name)
+            }
+        }
+        // orix names two corners of 2/m and none of -1; the rest is ours.
+        XCTAssertEqual(SphereRegion.sector(.named("2/m")!).corners.map(\.text), ["[100]", "[1\u{0305}00]", "[001]"])
+        XCTAssertEqual(SphereRegion.sector(.named("-1")!).corners.map(\.text), ["[100]", "(001)"])
+    }
+
+    /// The colours of a 4DSTEM map are `CrystalOrientationSymmetry.ipfColor` in the kit's own crystal frame; the key must agree there.
+    func testAKeyInTheKitsSettingIsTheMapsOwn() throws {
+        for laue in LaueClass.allCases {
+            for setting in [ThreeBarMSetting.threeBarOneM, .threeBarMOne] {
+                let key = OrientationKey(laueClass: laue, setting: setting), map = CrystalOrientationSymmetry(laueClass: laue, setting: setting)
+                for direction in Directions().prefix(60) {
+                    let expected = try map.ipfColor(direction: direction, key: .orix), made = key.colour(of: direction)
+                    for channel in 0..<3 { XCTAssertEqual(made[channel], Double(expected[channel]), accuracy: 2e-6, "\(laue) \(setting)") }
+                }
+            }
+        }
+    }
+
+    func testTheMonoclinicKeyOfTheKitsSettingNamesItsUniqueAxisB() {
+        let texts = OrientationKey(laueClass: .twoOverM).region.corners.map(\.text)
+        XCTAssertEqual(texts, ["(001)", "(001\u{0305})", "[010]"])
+    }
+
+    /// A touched place gives a direction whose colour is the pixel's and whose own place is where the finger is.
+    func testPlaceAndDirectionAreEachOthersInverse() throws {
+        var keys = laueNames.map { OrientationKey(PointGroup.named($0)!) }
+        keys += LaueClass.allCases.map { OrientationKey(laueClass: $0) }
+        for key in keys {
+            var tried = 0
+            for direction in Directions().prefix(80) {
+                let place = try XCTUnwrap(key.place(of: direction))
+                guard let back = key.direction(at: place) else { XCTFail("\(key.laueSymbol): folded outside the sector"); continue }
+                XCTAssertLessThan(distance(try XCTUnwrap(key.place(of: back)), place), 1e-6, key.laueSymbol)
+                let a = key.colour(of: direction), b = key.colour(of: back)
+                XCTAssertLessThan(((a - b) * (a - b)).sum(), 1e-9, key.laueSymbol)
+                tried += 1
+            }
+            XCTAssertGreaterThan(tried, 60)
+        }
+        XCTAssertNil(OrientationKey(.oh).place(of: .zero))
+        XCTAssertNil(OrientationKey(.oh).place(of: SIMD3(.nan, 0, 1)))
+        XCTAssertNil(OrientationKey(.oh).direction(at: SIMD2(-0.3, 0.2)))
+    }
+
+    func testPictureShowsTheCornersColours() throws {
+        let key = OrientationKey(.oh), raster = key.raster(side: 256)
+        XCTAssertEqual(max(raster.width, raster.height), 256)
+        XCTAssertEqual(raster.rgba.count, raster.width * raster.height * 4)
+        // [001] red at the bottom left, [101] green at the bottom right, [111] blue at the top right.
+        func pixel(_ column: Int, _ row: Int) -> [UInt8] { Array(raster.rgba[(row * raster.width + column) * 4..<(row * raster.width + column) * 4 + 4]) }
+        let red = pixel(1, raster.height - 1), green = pixel(raster.width - 1, raster.height - 1)
+        XCTAssertGreaterThan(Int(red[0]), Int(red[1]) + 200)
+        XCTAssertGreaterThan(Int(green[1]), Int(green[0]) + 150)
+        XCTAssertEqual(key.spokenColours, "1 1 1 blue, 1 0 1 green, 0 0 1 red")
+    }
+
+    func testIndicesOfATouchedDirection() {
+        let cubic = OrientationKey(.oh)
+        XCTAssertEqual(cubic.indices(near: SIMD3(1, 2, 3)), [1, 2, 3])
+        // Without its axes a tetragonal cell's angles say nothing about its indices.
+        XCTAssertNil(OrientationKey(.named("4/mmm")!).indices(near: SIMD3(1, 0, 1)))
+        let titanium = CrystalLattice(a: 2.95, b: 2.95, c: 4.684, alpha: 90, beta: 90, gamma: 120)
+        XCTAssertEqual(OrientationKey(.d6h, lattice: titanium).indices(near: SIMD3(1, 0, 0)), [2, -1, -1, 0])
+    }
+
+    func testMillerText() {
+        XCTAssertEqual(MillerText.text([1, 0, -1, 0]), "[101\u{0305}0]")
+        XCTAssertEqual(MillerText.text([1, 1, -2, 0], .family), "{112\u{0305}0}")
+        XCTAssertEqual(MillerText.text([1, 12, -1], .plane), "(1\u{2009}12\u{2009}1\u{0305})")
+        XCTAssertEqual(MillerText.spoken([1, 0, -1, 0]), "1 0 minus 1 0")
+    }
+}
