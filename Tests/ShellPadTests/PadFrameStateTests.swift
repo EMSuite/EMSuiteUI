@@ -201,6 +201,19 @@ nonisolated final class PadFrameStateTests: XCTestCase {
         }
     }
 
+    @MainActor func testANumberKeepsItsUnitOnItsLine() {
+        XCTAssertEqual(PadWording.bound("Strain −0.86 %"), "Strain −0.86\u{A0}%")
+        XCTAssertEqual(PadWording.bound("Mean 14.0 nm over 4 distances, 0.12 Å⁻¹"), "Mean 14.0\u{A0}nm over 4 distances, 0.12\u{A0}Å⁻¹")
+        XCTAssertEqual(PadWording.bound("Fe 62 %, O 38 %"), "Fe 62\u{A0}%, O 38\u{A0}%")
+        XCTAssertEqual(PadWording.bound("200 × 50 points, 5 "), "200 × 50 points, 5 ")
+        XCTAssertEqual(PadWording.bound(""), "")
+        // An index set in the title keeps its look, and VoiceOver its words.
+        var title = AttributedString("Strain 0.86 %")
+        title[title.startIndex ..< title.characters.index(title.startIndex, offsetBy: 6)].link = URL(string: "a:b")
+        XCTAssertEqual(PadWording.bound(title).runs.count, 2)
+        XCTAssertEqual(PadSentence(.result, title).spoken, "Result: Strain 0.86 %")
+    }
+
     @MainActor func testUndoIsNamedOnceFromEitherKindOfName() {
         XCTAssertEqual(PadWording.title("Undo", nil), "Undo")
         XCTAssertEqual(PadWording.title("Undo", ""), "Undo")

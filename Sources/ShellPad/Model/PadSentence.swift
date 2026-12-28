@@ -149,6 +149,22 @@ public nonisolated enum PadTopRow {
 
 /// The frame's words about words.
 nonisolated enum PadWording {
+    /// The words with a number and its unit held together, so that no line ends between "−0.86" and "%". A unit is a sign or up to five letters;
+    /// a longer word ("4 distances") may go to the next line.
+    static func bound(_ words: String) -> String { String(bound(AttributedString(words)).characters) }
+
+    static func bound(_ words: AttributedString) -> AttributedString {
+        var words = words
+        let characters = Array(words.characters)
+        for index in characters.indices.dropFirst() where characters[index] == " " && characters[index - 1].isNumber {
+            let unit = characters[(index + 1)...].prefix { !$0.isWhitespace && !",;.)".contains($0) }
+            guard let first = unit.first, !first.isNumber, first.isLetter || "%‰°".contains(first), unit.count <= 5 else { continue }
+            let place = words.characters.index(words.startIndex, offsetBy: index)
+            words.characters.replaceSubrange(place ..< words.characters.index(after: place), with: "\u{00A0}")
+        }
+        return words
+    }
+
     /// "Undo Move Detector" from "Move Detector", and from the system's own title, which has the verb already.
     static func title(_ verb: String, _ name: String?) -> String {
         guard let name, !name.isEmpty, name != verb else { return verb }

@@ -55,8 +55,10 @@ struct PadBottomLine: View {
                 Image(systemName: "chevron.up")
                     .rotationEffect(.degrees(isOpen ? 180 : 0))
                     .font(.body.weight(.medium))
+                    // A sign, not a word: larger it would reach the tray's edge.
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                     .foregroundStyle(.padSecondary)
-                    .frame(width: hasVerb ? 24 : 40)
+                    .frame(minWidth: hasVerb ? 24 : 40)
             }
         }
         .frame(maxWidth: .infinity, minHeight: PadMetrics.target)
@@ -109,7 +111,7 @@ private struct PadSentenceText: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var title: some View { Text(sentence.title).font(.headline).dynamicTypeSize(...PadLook.largestTitle) }
+    private var title: some View { Text(PadWording.bound(sentence.title)).font(.headline).dynamicTypeSize(...PadLook.largestTitle) }
 
     @ViewBuilder private var detail: some View {
         if showsDetail, let detail = sentence.detail { PadSentenceDetail(detail: detail) }
@@ -121,7 +123,7 @@ struct PadSentenceDetail: View {
     let detail: String
 
     var body: some View {
-        Text(verbatim: detail).font(.subheadline).foregroundStyle(.padSecondary).dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        Text(verbatim: PadWording.bound(detail)).font(.subheadline).foregroundStyle(.padSecondary).dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }
 

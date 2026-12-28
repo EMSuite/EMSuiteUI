@@ -343,7 +343,14 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
                     $0.restingLineHeight = line; $0.lineHeight = line + grown
                 })
                 let place = PadPictureLayout.arrange([picture], buttons: buttons, in: layout).zoomButtons
-                guard layout.hasRoomForZoomButtons else { hidden += 1; continue }
+                let arrangement = PadPictureLayout.arrange([picture], buttons: buttons, in: layout), area = layout.free.cut(at: layout.glassBottom)
+                XCTAssertEqual(arrangement.notice(in: layout, hasButtons: false), area)
+                guard layout.hasRoomForZoomButtons else {
+                    XCTAssertEqual(arrangement.notice(in: layout), area, "a notice has the room of buttons that are not there")
+                    hidden += 1
+                    continue
+                }
+                XCTAssertTrue(arrangement.notice(in: layout).isApart(from: place))
                 XCTAssertTrue(place.isApart(from: layout.tray), "\(width) x \(height), \(line) + \(grown)")
                 if let strip = layout.strip { XCTAssertTrue(place.isApart(from: strip), "\(width) x \(height), \(line) + \(grown)") }
             }

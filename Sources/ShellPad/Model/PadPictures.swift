@@ -262,9 +262,12 @@ public nonisolated enum PadPictureLayout {
         /// Where the zoom buttons stand. It does not follow the zoom: the buttons stay under the finger that presses them.
         public let zoomButtons: CGRect
 
-        /// Where a note on a wait or a fault stands: over the zoom buttons, or under them where they are at the top.
-        func notice(in layout: PadFrameLayout) -> CGRect {
-            let area = layout.free.cut(at: layout.glassBottom), above = area.cut(at: zoomButtons.minY - PadMetrics.gap)
+        /// Where a note on a wait or a fault stands: over the zoom buttons, or under them where they are at the top. Where none are, it has the
+        /// whole area.
+        func notice(in layout: PadFrameLayout, hasButtons: Bool = true) -> CGRect {
+            let area = layout.free.cut(at: layout.glassBottom)
+            guard hasButtons, layout.hasRoomForZoomButtons else { return area }
+            let above = area.cut(at: zoomButtons.minY - PadMetrics.gap)
             let top = min(area.maxY, max(area.minY, zoomButtons.maxY + PadMetrics.gap))
             let below = CGRect(x: area.minX, y: top, width: area.width, height: area.maxY - top)
             return above.height >= below.height ? above : below

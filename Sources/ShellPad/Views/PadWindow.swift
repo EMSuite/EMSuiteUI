@@ -112,8 +112,8 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
                 PadColourKeyPlace(slot: slot, slots: slots, zoom: main.zoom, layout: layout, key: colourKey)
                     .animation(nil, value: slots)
             }
-            // Where no buttons are (before a picture is there, or in the lowest windows), it has the whole area.
-            notice.placed(in: active == nil || !layout.hasRoomForZoomButtons ? layout.free.cut(at: layout.glassBottom) : arrangement.notice(in: layout), alignment: .bottom)
+            // Without a picture that zooms there are no buttons, but for Swap between two still ones.
+            notice.placed(in: arrangement.notice(in: layout, hasButtons: active != nil || isSwappable), alignment: .bottom)
             if let strip = layout.strip, let tool = stage.tool {
                 PadToolStrip(tools: stage.tools, tool: tool, answersShortcuts: stage.answersShortcuts, axis: layout.toolAxis, size: strip.size,
                              identifierPrefix: content.identifiers.toolPrefix)
