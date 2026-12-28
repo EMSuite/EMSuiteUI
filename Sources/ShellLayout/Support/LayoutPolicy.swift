@@ -227,6 +227,11 @@ public nonisolated enum LayoutPolicy {
         isRunning ? (status: 0, run: -1, glance: -2) : (status: 0, run: -1, glance: -1)
     }
 
+    /// The floor of the "Last run" line: the glance's own. While idle the two have one priority, and a stack offers views of one priority equal
+    /// shares; a share under the glance's floor made the row wider than the strip (#330). The line's floor and not the slot's: an app's own buttons
+    /// in that slot keep the width they need.
+    public static let infobarLastRunMinimumWidth: CGFloat = statusGlanceMinimumWidth
+
     /// The live run's readout in the infobar — done / total · rate · elapsed
     /// · ETA — at 12-pt monospaced digits, the `operationReadoutWidth` rule.
     /// **396, measured 2026-09-22, not chosen:** the widest line
