@@ -14,7 +14,9 @@ nonisolated final class CodeNameCheckTests: XCTestCase {
         for (key, title) in [("fit_rms_px", "Fit RMS (px)"), ("minimum_object_area_px", "Minimum object area (px)"), ("origin_x_px", "Origin x (px)"), ("a_px", "a (px)"),
                              ("theta_deg", "Theta (°)"), ("q_highpass_inv_a", "q highpass (Å⁻¹)"), ("matching_backend", "Matching processor"), ("idpc_phase", "iDPC phase"), ("exposure_ms", "Exposure (ms)"), ("saed_camera_length_mm", "SAED camera length (mm)"), ("phaseMap", "Phase map"),
                              ("imported_file", "From the file"), ("measured_in_app", "Measured here"), ("acom_Phi", "ACOM Phi"), ("Threshold", "Threshold"),
-                             ("connectivity", "Connectivity"), ("rms", "RMS")] {
+                             ("connectivity", "Connectivity"), ("nm", "nm"), ("detector_px", "Detector pixels"), ("q_inv_nm", "q (nm⁻¹)"),
+                             ("scan_step_nm_per_px", "Scan step (nm/px)"), ("estimated_tolerance_counts_per_eV", "Estimated tolerance (counts/eV)"),
+                             ("counts_per_frame", "Counts per frame"), ("composition_counts", "Composition counts"), ("rms", "RMS")] {
             XCTAssertEqual(CodeNames.words(key), title, key)
             XCTAssertEqual(found(title), [], "a title passes the check itself")
         }
@@ -72,6 +74,12 @@ nonisolated final class CodeNameCheckTests: XCTestCase {
         XCTAssertEqual(found("scan · detector_px_scan_px", names: ["scan"]), ["detector_px_scan_px"], "a file's name hides no code name")
     }
 
+    func testACitationHidesNoNameOfOurOwn() {
+        XCTAssertEqual(found("Matches py4DSTEM defaults · num_std"), ["num_std"])
+        XCTAssertEqual(found("Matches py4DSTEM\nnum_std"), ["num_std"])
+        XCTAssertEqual(found("Matches py4DSTEM in detector_px"), ["detector_px"])
+    }
+
     func testItFindsNumbersAsAProgramWritesThem() {
         XCTAssertEqual(found("RMS 8.75e-05 px"), ["8.75e-05"])
         XCTAssertEqual(found("mean nan, max inf"), ["nan", "inf"])
@@ -84,7 +92,8 @@ nonisolated final class CodeNameCheckTests: XCTestCase {
         }
         XCTAssertEqual(marks("Threshold 0.25, radius 2,5 nm (0.4215; 0,2)", de), ["0.25", "0.4215"])
         XCTAssertEqual(marks("Pixel size 0.135 nm, x=0.25mm on macOS 15.2", de), ["0.135", "0.25"])
-        XCTAssertEqual(marks("29.964 Punkte, Version 2.7.0", de), [])
+        XCTAssertEqual(marks("29.964 Punkte, Version 2.7.0, v2.7 on iOS 26.1", de), [])
+        XCTAssertEqual(marks("Fe L2,3 intensity, L_2,3 and M4,5", en), [])
         XCTAssertEqual(marks("radius 2,5 nm, 3,812 points", en), ["2,5"])
         XCTAssertEqual(CodeNameCheck.findings(in: "0.25", locale: de).map(\.instead), ["0,25"])
     }

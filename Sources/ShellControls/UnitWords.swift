@@ -13,13 +13,13 @@ public nonisolated struct UnitWords: Equatable, Sendable {
     public let label: String
     /// On its own, where a row says what the values are: "detector pixels", "no unit", "yes or no".
     public let name: String
-    /// As VoiceOver says it: "nanometres", where "nm" is read letter by letter.
+    /// Behind a number as VoiceOver says it: "nanometres", where "nm" is read letter by letter. Empty where `label` is.
     public let spoken: String
 
     private init(_ label: String, name: String? = nil, spoken: String? = nil) {
         self.label = label
         self.name = name ?? label
-        self.spoken = spoken ?? self.name
+        self.spoken = label.isEmpty ? "" : spoken ?? self.name
     }
 
     /// The words for a unit as it is stored. A spelling nobody knows is shown as it is, but a code name ("some_new_unit") loses its underscores.

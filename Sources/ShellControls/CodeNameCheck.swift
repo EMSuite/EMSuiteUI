@@ -27,7 +27,7 @@ public nonisolated enum CodeNameCheck {
 
     /// What is wrong with `text`, in the order of the kinds. `names` are the person's own words, which may look like code: files, phases, samples.
     /// File names with an ending, addresses and paths are left out by themselves, and so are a Python package's names behind its own ("kikuchipy's
-    /// cutoff_width"), up to the end of that sentence.
+    /// cutoff_width"), up to the end of that sentence, line or "·". A name that has words here is always found.
     public static func findings(in text: String, names: [String] = [], locale: Locale = .autoupdatingCurrent) -> [Finding] {
         let text = names.filter { !$0.isEmpty }.reduce(text) { left, name in
             // Whole words only: a file called "scan" must not hide the "scan" in "detector_px_scan_px".
@@ -36,7 +36,8 @@ public nonisolated enum CodeNameCheck {
         }
         let words = text.split(whereSeparator: \.isWhitespace).map(String.init).filter { !isAddress($0) }
         let marks = words.indices.compactMap { decimalMark(words[$0], behind: $0 > 0 ? words[$0 - 1] : "", locale: locale) }
-        return codeNames(in: words) + terms(in: text) + words.compactMap(programNumber) + marks
+        let parts = text.split { $0 == "·" || $0.isNewline }.map { $0.split(whereSeparator: \.isWhitespace).map(String.init).filter { !isAddress($0) } }
+        return parts.flatMap(codeNames) + terms(in: text) + words.compactMap(programNumber) + marks
     }
 
     /// The Python packages the apps' help texts name.
@@ -48,7 +49,7 @@ public nonisolated enum CodeNameCheck {
         var cites = false
         for word in words {
             if packages.contains(where: word.lowercased().contains) { cites = true }
-            if !cites { findings += codeNames(inWord: word) }
+            findings += codeNames(inWord: word).filter { !cites || $0.instead != nil }
             if word.hasSuffix(".") { cites = false }
         }
         return findings
@@ -73,7 +74,7 @@ public nonisolated enum CodeNameCheck {
 
     /// A power of ten behind an "e", or a value that is no number: also with its unit attached ("8.75e-05px", "nan%").
     private static func programNumber(_ word: String) -> Finding? {
-        if let range = word.range(of: #"(?i)(?<![\p{L}\p{N}_])[-+−]?(nan|inf)(?![\p{L}\p{N}_])"#, options: .regularExpression) {
+        if let range = word.range(of: #"(?<![\p{L}\p{N}_])[-+−]?(nan|NaN|inf)(?![\p{L}\p{N}_])"#, options: .regularExpression) {
             return Finding(kind: .programNumber, found: String(word[range]), instead: "—")
         }
         let power = #"(?<![\p{L}\p{N}_])[-+−]?[0-9]+([.,][0-9]+)?[eE]([-+−][0-9]+|[0-9]+(?![\p{L}\p{N}_]))"#
@@ -84,13 +85,16 @@ public nonisolated enum CodeNameCheck {
     /// it, so "5.653" in German is not found. Two marks are a version or a date, "[0,1]" is a list, and a system's version has a point everywhere.
     private static func decimalMark(_ word: String, behind previous: String, locale: Locale) -> Finding? {
         let foreign: Character = locale.decimalSeparator == "," ? "." : ","
-        var number = word.drop { !$0.isNumber }.prefix { $0.isNumber || $0 == "." || $0 == "," }
+        let front = word.prefix { !$0.isNumber }
+        var number = word.dropFirst(front.count).prefix { $0.isNumber || $0 == "." || $0 == "," }
         while number.last?.isNumber == false { number.removeLast() }   // the comma or full stop of the sentence
         let parts = number.split(whereSeparator: { $0 == "." || $0 == "," })
         guard parts.count == 2, parts[1].count != 3 || parts[0] == "0", number.contains(foreign) else { return nil }
         let isList = foreign == "," && word.contains { "([{".contains($0) } && word.contains { ")]}".contains($0) }
-        let isVersion = foreign == "." && ["macos", "ipados", "version", "xcode"].contains(previous.lowercased())
-        guard !isList, !isVersion else { return nil }
+        let isVersion = foreign == "." && ["ios", "ipados", "macos", "swift", "version", "xcode"].contains(previous.lowercased())
+        // "L2,3" and "L_2,3" are an edge, "v2.7" a version.
+        let isIndex = front.last.map { $0.isLetter || $0 == "_" } ?? false
+        guard !isList, !isVersion, !isIndex else { return nil }
         return Finding(kind: .decimalMark, found: String(number), instead: number.replacingOccurrences(of: String(foreign), with: locale.decimalSeparator ?? "."))
     }
 

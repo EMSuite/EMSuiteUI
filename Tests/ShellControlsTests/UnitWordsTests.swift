@@ -38,6 +38,7 @@ nonisolated final class UnitWordsTests: XCTestCase {
 
     func testVoiceOverSaysTheUnit() {
         XCTAssertEqual(UnitWords("nm").spoken, "nanometres")
+        XCTAssertEqual(UnitWords("group").spoken, "", "no word behind the number, as on screen")
         XCTAssertEqual(UnitWords("A^-1").spoken, "inverse ångströms")
     }
 
