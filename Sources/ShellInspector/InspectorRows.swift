@@ -618,7 +618,8 @@ public struct AdjustmentSlider: View {
                     HStack(spacing: 0) { labelView }
                     slider
                         .labelsHidden()
-                    HStack(alignment: .firstTextBaseline, spacing: 8) { valueField }
+                    // Over the slider at larger text, so the two targets keep apart.
+                    HStack(alignment: .firstTextBaseline, spacing: 8) { valueField }.frame(minHeight: density.minRowHeight)
                 }
             } else if density == .roomy {
                 HStack(spacing: 12) {

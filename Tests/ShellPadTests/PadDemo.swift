@@ -10,7 +10,7 @@ import ShellPad
 import SwiftUI
 
 struct PadDemo: View {
-    enum Scene: String, CaseIterable { case measure, strain, disks, elements, start, running }
+    enum Scene: String, CaseIterable { case measure, strain, plot, disks, elements, start, running }
     enum Tool: Hashable { case distance, angle, profile, pan }
 
     let scene: Scene
@@ -53,7 +53,7 @@ struct PadDemo: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         } results: {
-            if scene == .strain { PadDemoPlot() } else { PadDemoTable() }
+            if scene == .strain || scene == .plot { PadDemoPlot() } else { PadDemoTable() }
         } settings: {
             InspectorSection("Image") {
                 InspectorValueRow("Colour range", "±2 %")
@@ -66,7 +66,7 @@ struct PadDemo: View {
 
     private static func steps(of scene: Scene) -> (all: [String], current: String) {
         switch scene {
-        case .strain: (["Prepare", "Imaging", "Bragg Disks", "Crystal Maps", "Reconstruct"], "Crystal Maps")
+        case .strain, .plot: (["Prepare", "Imaging", "Bragg Disks", "Crystal Maps", "Reconstruct"], "Crystal Maps")
         case .disks: (["Prepare", "Imaging", "Bragg Disks", "Crystal Maps", "Reconstruct"], "Bragg Disks")
         case .elements: (["Maps", "Quantify"], "Maps")
         case .measure, .start, .running: (["Measure", "Particles", "FFT"], "Measure")
@@ -76,7 +76,7 @@ struct PadDemo: View {
     private var document: PadDocument? {
         switch scene {
         case .start: nil
-        case .strain, .disks: PadDocument(name: "Drawn layers", detail: "200 × 50 points, 128 × 128 patterns")
+        case .strain, .plot, .disks: PadDocument(name: "Drawn layers", detail: "200 × 50 points, 128 × 128 patterns")
         case .elements: PadDocument(name: "Drawn particles", detail: "256 × 256 points, 2048 channels")
         case .measure, .running: PadDocument(name: "Nanofibre, overview", detail: "2048 × 2048, 0.21 nm per pixel")
         }
@@ -92,7 +92,7 @@ struct PadDemo: View {
         case .start: PadStage(panes: [], tools: [], tool: $tool)
         case .measure: PadStage(panes: [image], tools: tools, tool: $tool, results: .fitting)
         case .running: PadStage(panes: [image], tools: tools, tool: $tool)
-        case .strain:
+        case .strain, .plot:
             PadStage(panes: [PadPane(id: "map", name: "Strain map", size: CGSize(width: 200, height: 50), zoom: firstZoom),
                              PadPane(id: "pattern", name: "Pattern", size: CGSize(width: 128, height: 128), zoom: secondZoom)],
                      tools: Array(tools.suffix(2)), tool: $tool, hasColourKey: true, results: .filling)
@@ -114,6 +114,7 @@ struct PadDemo: View {
         case .measure: PadSentence(.result, "Distance 25.3 nm", detail: "Mean 14.0 nm over 4 distances")
         case .running: PadSentence(.working(0.4), "Finding particles", detail: "812 so far")
         case .strain: PadSentence(.check, "Strain −0.86 %", detail: "At 60, 24, against the silicon on the right")
+        case .plot: PadSentence(.result, "Strain −0.86 %", detail: "Along the line, against the silicon on the right, mean of 5 rows")
         case .disks: PadSentence(.result, "71 disks a pattern", detail: "Origin fitted, 0.06 pixels")
         case .elements: PadSentence(.result, "Fe 62 %, O 38 %", detail: "Atomic, whole map")
         }
@@ -123,7 +124,7 @@ struct PadDemo: View {
         switch scene {
         case .start: PadVerb("Open…") {}
         case .running: PadVerb("Stop", isQuiet: true) {}
-        case .measure, .strain, .disks, .elements: nil
+        case .measure, .strain, .plot, .disks, .elements: nil
         }
     }
 }

@@ -267,9 +267,9 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         max(0, openTrayHeight - openLineHeight - (hasTabs ? PadTrayHeights.tabs : 0) - PadTrayHeights.bottomPadding)
     }
 
-    /// Whether the zoom buttons have a place off the other controls. In the very lowest windows an open tray leaves the pictures less than
-    /// their height; two fingers still zoom there.
-    var hasRoomForZoomButtons: Bool { zoomButtons != nil || free.height >= PadMetrics.target }
+    /// Whether the zoom buttons have a place off the other controls. In the very lowest windows an open tray, or a line that has grown, leaves
+    /// the pictures less than their height; two fingers still zoom there.
+    var hasRoomForZoomButtons: Bool { zoomButtons != nil || glassBottom - free.minY >= PadMetrics.target }
 
     /// The same window with the pictures' area ending at `bottom`.
     func withFree(to bottom: CGFloat) -> PadFrameLayout {

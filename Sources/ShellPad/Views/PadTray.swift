@@ -84,21 +84,21 @@ struct PadTray<Results: View, Settings: View>: View {
                 PadSettingsContent(settings: settings, detail: situation.hasTabs ? nil : hiddenDetail, moment: moment) { measured in
                     settle(measured, of: .settings)
                 }
-            case .results where resultsKind == .filling && situation.text == .accessibility:
-                // The words can take all the room at these sizes: the plot keeps its least height, and the whole scrolls.
+            case .results where resultsKind == .filling:
+                // The words over a plot can take all the room at the largest text: the plot keeps its least height, and the two scroll. One
+                // tree for every text size, so the plot keeps what a person did in it.
                 ScrollView(.vertical) {
                     PadFillingLayout(height: layout.plotHeight(hasTabs: situation.hasTabs)) {
                         VStack(spacing: 0) { if let hiddenDetail { PadSentenceDetail(detail: hiddenDetail).padding(.bottom, 8) } }
-                        results.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        // One view, however many the app gives.
+                        VStack(alignment: .leading, spacing: 8) { results }.frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     .padding(.horizontal, 20)
                     .padding(.bottom, PadTrayHeights.bottomPadding)
                 }
                 .scrollBounceBehavior(.basedOnSize)
-            case .results where resultsKind == .filling:
-                results.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, PadTrayHeights.bottomPadding)
+                // Without the words it fits, and a drag belongs to the plot.
+                .scrollDisabled(hiddenDetail == nil)
             case .results:
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -135,7 +135,7 @@ struct PadTray<Results: View, Settings: View>: View {
     }
 }
 
-/// Words over a plot: the plot takes what they leave of `height`, and never less than it can be read at.
+/// Words, which may be none, over a plot, as two views: the plot takes what they leave of `height`, under words never less than it can be read at.
 struct PadFillingLayout: Layout {
     let height: CGFloat
 

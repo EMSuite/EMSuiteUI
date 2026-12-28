@@ -2,8 +2,8 @@
 //  PadFrameSnapshotTests.swift
 //  Plan item 2.5: the iPad frame at the widths it has rules for, in light, dark and the largest text. iPad only: the top row is the
 //  iPad's toolbar. Compared where SNAPSHOTS=1; the references are recorded on a Mac with SNAPSHOT_RECORD=1. A package's tests have no
-//  screen and cannot draw glass, so the frame is drawn as with Reduce Transparency; the system's top row keeps its glass colours and shows
-//  only its places. Glass is looked at in the running app.
+//  screen and cannot draw glass, so the frame is drawn as with Reduce Transparency and the system's top row is left empty: its words would
+//  come out in the colours for glass, black on black. The top row and the glass are looked at in the running app.
 //
 
 #if os(iOS)
@@ -43,20 +43,24 @@ nonisolated final class PadFrameSnapshotTests: XCTestCase {
             }
     }
 
-    /// Runs always, without a comparison: every scene is laid out, from no size at all through the sizes a window passes when it is resized.
+    /// Runs always, without a comparison: every scene is laid out, with its tray closed, open and at the largest text, from no size at all through the sizes a window passes when it is resized.
     @MainActor func testEverySceneIsLaidOutAtAnySize() {
         for scene in PadDemo.Scene.allCases {
-            let host = UIHostingController(rootView: view(scene, PadFrameState(), .large))
-            let window = UIWindow(frame: .zero)
-            window.rootViewController = host
-            window.isHidden = false
-            for size in [.zero, CGSize(width: 1, height: 1), CGSize(width: 320, height: 240)] + Self.windows + [.zero] {
-                window.frame = CGRect(origin: .zero, size: size)
-                host.view.frame = window.bounds
-                host.view.setNeedsLayout()
-                host.view.layoutIfNeeded()
+            for (isTrayOpen, textSize) in [(false, .large), (true, .large), (true, .accessibility5)] as [(Bool, DynamicTypeSize)] {
+                let state = PadFrameState()
+                state.setTray(open: isTrayOpen, in: PadSituation(window: Self.windows[0], hasResults: true))
+                let host = UIHostingController(rootView: view(scene, state, textSize))
+                let window = UIWindow(frame: .zero)
+                window.rootViewController = host
+                window.isHidden = false
+                for size in [.zero, CGSize(width: 1, height: 1), CGSize(width: 320, height: 240)] + Self.windows + [.zero] {
+                    window.frame = CGRect(origin: .zero, size: size)
+                    host.view.frame = window.bounds
+                    host.view.setNeedsLayout()
+                    host.view.layoutIfNeeded()
+                }
+                window.isHidden = true
             }
-            window.isHidden = true
         }
     }
 
@@ -69,5 +73,6 @@ nonisolated final class PadFrameSnapshotTests: XCTestCase {
     @MainActor func testBeforeAFileIsOpen() throws { try check(.start, named: "start") }
     @MainActor func testARunInProgress() throws { try check(.running, named: "running") }
     @MainActor func testTheLargestText() throws { try check(.measure, named: "largest-text", isTrayOpen: true, textSize: .accessibility5) }
+    @MainActor func testAPlotAtTheLargestText() throws { try check(.plot, named: "largest-text-plot", isTrayOpen: true, textSize: .accessibility5) }
 }
 #endif

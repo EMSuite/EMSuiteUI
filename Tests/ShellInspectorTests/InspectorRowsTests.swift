@@ -213,7 +213,7 @@ nonisolated final class InspectorDensityTests: XCTestCase {
     }
 
     /// A slider's label at the largest text in a narrow window has a line of its own and breaks between words, never between letters.
-    /// Red under: a label that shares its line with a field of a fixed width.
+    /// Red on iPad under a label that shares its line with a field of a fixed width; the Mac's text does not grow, so there it cannot fail.
     @MainActor func testALongSliderLabelHasItsOwnLineAtTheLargestText() {
         func height(_ label: String, _ type: DynamicTypeSize) -> CGFloat {
             ownSize(AdjustmentSlider(label, value: .constant(12), in: 0...50, unit: "mrad").frame(width: 295)
@@ -222,6 +222,53 @@ nonisolated final class InspectorDensityTests: XCTestCase {
         // Both labels are one word that fits the row: the longer one takes no more lines than the short one's own.
         let line = ownSize(Text("Threshold").font(.body).dynamicTypeSize(.accessibility5).fixedSize()).height
         XCTAssertLessThan(height("Threshold", .accessibility5), height("On", .accessibility5) + 1.5 * line)
+    }
+
+    /// The same on both, with views of a fixed size: a wide label and value stand over each other and over the slider, a narrow pair shares a line.
+    @MainActor func testTheSliderRowPutsUnderEachOtherWhatDoesNotFit() {
+        func height(label: CGFloat, isOneLine: Bool) -> CGFloat {
+            ownSize(InspectorSliderLayout(isOneLine: isOneLine, padding: 8) {
+                Color.clear.frame(width: label, height: 20)
+                Color.clear.frame(height: 30)
+                Color.clear.frame(width: 100, height: 20)
+            }.frame(width: 300)).height
+        }
+        XCTAssertEqual(height(label: 60, isOneLine: true), 30)
+        XCTAssertEqual(height(label: 60, isOneLine: false), 8 + 20 + 4 + 30 + 8)
+        XCTAssertEqual(height(label: 100, isOneLine: true), 8 + 20 + 4 + 30 + 8, "the slider would have less than 80 pt")
+        XCTAssertEqual(height(label: 200, isOneLine: false), 8 + 20 + 4 + 20 + 4 + 30 + 8)
+    }
+
+    /// A number that is being typed outlives a change of the text size. Red under: an `if` or a `ViewThatFits` between a row's arrangements.
+    @MainActor func testALegibleRowKeepsItsControlWhenTheTextGrows() {
+        final class Seen: ObservableObject {
+            @Published var size = DynamicTypeSize.large
+            var ids: Set<UUID> = []
+            var sizes: Set<DynamicTypeSize> = []
+        }
+        struct Control: View {
+            let seen: Seen
+            @State private var id = UUID()
+            @Environment(\.dynamicTypeSize) private var size
+            var body: some View {
+                let _ = (seen.ids.insert(id), seen.sizes.insert(size))
+                Color.clear.frame(width: 150, height: 20)
+            }
+        }
+        struct Host: View {
+            @ObservedObject var seen: Seen
+            var body: some View {
+                InspectorRow("Mode") { Control(seen: seen) }
+                    .frame(width: 240).environment(\.inspectorLegibility, .high).dynamicTypeSize(seen.size)
+            }
+        }
+        let seen = Seen(), host = LiveHost(Host(seen: seen))
+        host.layOut()
+        seen.size = .accessibility5
+        RunLoop.main.run(until: .now + 0.05)
+        host.layOut()
+        XCTAssertEqual(seen.sizes, [.large, .accessibility5])
+        XCTAssertEqual(seen.ids.count, 1)
     }
 
     /// A row's help text (EMSuiteUI#322): in `.roomy` the label opens it and shows so; without a text, and in `.regular` with one, the

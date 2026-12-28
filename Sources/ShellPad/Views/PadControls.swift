@@ -122,7 +122,7 @@ struct PadReasonButton<Label: View>: View {
                     // As large as the verb: a popover that is higher than a low window would be cut.
                     .dynamicTypeSize(...PadLook.largestVerb)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: 280, alignment: .leading)
+                    .frame(idealWidth: 280, maxWidth: 280, alignment: .leading)
                     .padding()
                     .presentationCompactAdaptation(.popover)
             }

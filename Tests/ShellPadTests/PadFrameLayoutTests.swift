@@ -335,13 +335,17 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
         let buttons = CGSize(width: 148, height: 44), picture = PadPicture(id: "a", name: "A", size: CGSize(width: 100, height: 100))
         var hidden = 0
         for height in stride(from: 320 as CGFloat, through: 1000, by: 20) {
-            for line in [60, 140] as [CGFloat] {
-                let layout = PadFrameLayout(input(CGSize(width: 320, height: height)) {
-                    $0.toolCount = 4; $0.zoomButtons = buttons; $0.isTrayOpen = true; $0.restingLineHeight = line; $0.lineHeight = line
+            // As the step opened, and grown by a doubt of one row or more.
+            for (width, line, grown) in [(320, 60, 0), (320, 140, 0), (375, 76, 40), (605, 76, 40), (605, 76, 80), (688, 130, 86), (417, 130, 126)]
+                as [(CGFloat, CGFloat, CGFloat)] {
+                let layout = PadFrameLayout(input(CGSize(width: width, height: height)) {
+                    $0.toolCount = 4; $0.zoomButtons = buttons; $0.isTrayOpen = true; $0.text = .accessibility
+                    $0.restingLineHeight = line; $0.lineHeight = line + grown
                 })
                 let place = PadPictureLayout.arrange([picture], buttons: buttons, in: layout).zoomButtons
                 guard layout.hasRoomForZoomButtons else { hidden += 1; continue }
-                XCTAssertTrue(place.isApart(from: layout.tray), "\(height), \(line)")
+                XCTAssertTrue(place.isApart(from: layout.tray), "\(width) x \(height), \(line) + \(grown)")
+                if let strip = layout.strip { XCTAssertTrue(place.isApart(from: strip), "\(width) x \(height), \(line) + \(grown)") }
             }
         }
         XCTAssertGreaterThan(hidden, 0)
@@ -354,6 +358,7 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
         XCTAssertEqual(layout.plotHeight(hasTabs: false) - layout.plotHeight(hasTabs: true), 56, accuracy: 1e-9)
         XCTAssertEqual(PadTrayHeights.plot(in: 400, under: 100), 300)
         XCTAssertEqual(PadTrayHeights.plot(in: 114, under: 110), 140)
+        XCTAssertEqual(PadTrayHeights.plot(in: 114, under: 0), 114)
     }
 
     func testWithoutToolsThePictureTakesTheirPlace() {
