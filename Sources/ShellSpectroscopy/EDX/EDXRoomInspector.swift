@@ -211,7 +211,7 @@ private struct EDXQuantificationSection: View {
                 }
                 .labelsHidden().fixedSize()
             }
-            InspectorRow("k-factors", help: "Computed: the kit's own k. Typed: Cliff-Lorimer k-factors you give, with their source. The wt% and at% maps take either; the computed k comes from the fit (press Quantify).") {
+            InspectorRow("k-factors", help: "Computed: k from cross sections and the detector's efficiency. Typed: Cliff-Lorimer k-factors you give, with their source. The wt% and at% maps take either; the computed k comes from the fit (press Quantify).") {
                 Picker("k-factors", selection: Binding(get: { method.kFactorSource },
                                                       set: { session.setKFactorSource($0) })) {
                     Text("Computed").tag(QuantificationMethod.KFactorSource.computed)

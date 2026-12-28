@@ -36,6 +36,10 @@ nonisolated enum RegionReach {
         return inside && distance > side / 4 ? .body : hit
     }
 
+    /// Whether a tap reads the pixel under it: beside the regions and inside the selected one. On another region it selects that one, and a
+    /// reading never changes the selection, which would run the fit again.
+    static func readsPixel(tapped: UUID?, selected: UUID?) -> Bool { tapped == nil || tapped == selected }
+
     /// Whether the whole region is in the tile's view at this zoom.
     static func isInView(_ geometry: RegionGeometry, sx: CGFloat, sy: CGFloat, view: MapViewTransform, size: CGSize) -> Bool {
         let shown = (view.contentPoint(forTile: .zero, in: size), view.contentPoint(forTile: CGPoint(x: size.width, y: size.height), in: size))

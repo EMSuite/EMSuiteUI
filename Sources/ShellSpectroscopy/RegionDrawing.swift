@@ -319,10 +319,8 @@ public struct RegionDrawingLayer: View {
                 let p = RegionDrawing.scanPoint(t.location, in: size, scanWidth: scanWidth, scanHeight: scanHeight)
                 let tolerance = Double(handleRadius / view.zoom / max(min(size.width / CGFloat(max(scanWidth, 1)), size.height / CGFloat(max(scanHeight, 1))), 0.001))
                 let tapped = set.visible.last { RegionEditing.contains($0.geometry, p, tolerance: tolerance) }?.id
-                onSelect(tapped)
-                if tapped == nil, let onProbe, let pixel = RegionDrawing.pixel(at: t.location, in: size, scanWidth: scanWidth, scanHeight: scanHeight) {
-                    onProbe(pixel.x, pixel.y)
-                }
+                guard let onProbe, RegionReach.readsPixel(tapped: tapped, selected: set.selectedID) else { onSelect(tapped); return }
+                if let pixel = RegionDrawing.pixel(at: t.location, in: size, scanWidth: scanWidth, scanHeight: scanHeight) { onProbe(pixel.x, pixel.y) }
                 return
             }
             if RegionDrawing.closesPolygon(vertices, click: t.location, in: size, scanWidth: scanWidth, scanHeight: scanHeight,

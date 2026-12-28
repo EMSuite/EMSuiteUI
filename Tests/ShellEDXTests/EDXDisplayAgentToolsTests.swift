@@ -121,6 +121,38 @@ nonisolated final class EDXDisplayAgentToolsTests: XCTestCase {
         withExtendedLifetime(window) {}
     }
 
+    /// A pixel and an energy read as a tap reads them. Mutation: rows and columns swapped, or the counts of another channel - red.
+    @MainActor func testAnAgentReadsAPixelAndAPeak() async throws {
+        let session = EDXSession(host: .test)
+        await session.bind(EDXSessionTests.source()).value
+        await session.settled()
+        let window = Window(session)
+        let door = door(window)
+        XCTAssertFalse(try call(door, "set_eds", ["remove": session.picks.map(\.symbol).joined(separator: ","), "add": "Al"]).refused)
+        await session.settled()
+
+        let read = try call(door, "read_eds_point", ["x": 1, "y": 0, "energy_kev": 1.487])
+        XCTAssertFalse(read.refused, read.text)
+        let pixel = try XCTUnwrap(read.json["pixel"] as? [String: Any], read.text)
+        let al = try XCTUnwrap((pixel["maps"] as? [[String: Any]])?.first { $0["id"] as? String == "Al" })
+        XCTAssertEqual(try XCTUnwrap(al["value"] as? Double), try XCTUnwrap(session.shownTiles.first).values[1], accuracy: 1e-6)
+        XCTAssertEqual(al["unit"] as? String, "net counts")
+        let energy = try XCTUnwrap(read.json["energy"] as? [String: Any], read.text)
+        let channel = Int(((1.487 - session.plot.energyStart) / session.plot.energyStep).rounded())
+        XCTAssertEqual(energy["counts"] as? Double, session.plot.data[channel])
+        XCTAssertEqual(energy["spectrum_of"] as? String, session.regionName)
+        XCTAssertEqual((energy["lines"] as? [[String: Any]])?.first?["element"] as? String, "Al")
+        XCTAssertEqual(window.state.probePixel, EDXHoverPixel(x: 1, y: 0), "marked in the room")
+
+        for refused in [["x": 1], ["x": 1, "y": 100_000], ["energy_kev": 999]] as [[String: Any]] {
+            XCTAssertTrue(try call(door, "read_eds_point", refused).refused, "\(refused)")
+        }
+        XCTAssertNotNil(window.state.probePixel, "a refused call changes nothing")
+        XCTAssertTrue(try call(door, "read_eds_point", ["clear": true]).json.isEmpty)
+        XCTAssertNil(window.state.energyCursor)
+        withExtendedLifetime(window) {}
+    }
+
     /// Named colours read back by name, #RRGGBB by its hex; a percentile between ranks is linear. Mutation: name(of:) or percentile off - red.
     @MainActor func testColourNamesAndPercentiles() {
         XCTAssertEqual(EDXDisplayAgentTools.colour(named: "Sky Blue"), RegionPalette.colors[1])

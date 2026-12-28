@@ -95,7 +95,7 @@ struct EDXResultGrid: View {
                 ForEach(titles, id: \.self) { Text($0) }
             }
             .font(.subheadline).foregroundStyle(.secondary)
-            .padding(.vertical, 8)
+            .padding(.vertical, isRoomy ? 8 : 5)
             ForEach(rows) { row in
                 Divider().gridCellUnsizedAxes(.horizontal)
                 GridRow {

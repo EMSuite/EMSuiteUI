@@ -101,10 +101,9 @@ nonisolated final class CodeNameCheckTests: XCTestCase {
 
     // MARK: This package's own texts
 
-    /// The texts this package writes on screen as literals. Known ones stand here until the thread that owns the file changes them; none may be added.
+    /// The texts this package writes on screen as literals.
     func testThisPackagesOwnTextsHaveNoCodeNames() throws {
         let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Sources")
-        let known = ["EDXRoomInspector.swift: the kit's"]
         var seen = 0
         var findings: [String] = []
         // The agent door speaks to programs, and names its fields.
@@ -116,19 +115,20 @@ nonisolated final class CodeNameCheckTests: XCTestCase {
             }
         }
         XCTAssertGreaterThan(seen, 200, "the texts are found at all")
-        XCTAssertEqual(findings.sorted(), known)
+        XCTAssertEqual(findings.sorted(), [])
     }
 
     func testTheScanReadsLiteralsWithInterpolations() {
         XCTAssertEqual(ScreenTexts.literals(in: #"Text("a \(x("b")) c"); .help("say \"hi\""); Text(verbatim: "d"); print("no"); Text(name)"#), ["a   c", #"say "hi""#, "d"])
+        XCTAssertEqual(ScreenTexts.literals(in: #"InspectorRow("k", help: "the kit's k") { x }; row(title, help: "two")"#), ["k", "the kit's k", "two"])
         XCTAssertEqual(ScreenTexts.literals(in: "Label(\"one\", systemImage: \"square.fill\")\nInspectorNote(\n    \"two\")"), ["one", "two"])
     }
 }
 
-/// The first string literal of every call that shows or speaks a text, its interpolations as a space.
+/// The first string literal of every call that shows or speaks a text, and every one passed as `help:`, its interpolations as a space.
 nonisolated enum ScreenTexts {
     private static let calls = try! NSRegularExpression(
-        pattern: #"(\b(Text|Label|Button|Toggle|Picker|Section|DisclosureGroup|Menu|LabeledContent|Inspector[A-Za-z]+|[A-Za-z]*NumericField)|\.(help|accessibilityLabel|accessibilityValue|accessibilityHint|navigationTitle|alert|confirmationDialog))\(\s*([a-zA-Z]+: )?""#)
+        pattern: #"(\b(Text|Label|Button|Toggle|Picker|Section|DisclosureGroup|Menu|LabeledContent|Inspector[A-Za-z]+|[A-Za-z]*NumericField)|\.(help|accessibilityLabel|accessibilityValue|accessibilityHint|navigationTitle|alert|confirmationDialog))\(\s*([a-zA-Z]+: )?"|\bhelp: ""#)
 
     static func literals(in source: String) -> [String] {
         let whole = source as NSString

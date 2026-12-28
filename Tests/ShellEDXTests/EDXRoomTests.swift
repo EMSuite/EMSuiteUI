@@ -92,7 +92,11 @@ nonisolated final class EDXRoomTests: XCTestCase {
     /// The region tools beside the maps (EMSuiteUI#314): off unless the app asks; the strip has the tools' own words and the menu's keys, and
     /// the inspector then keeps only the pools' Source. Red under: on by default; the picker in both places; the strip answering the menu's keys.
     @MainActor func testTheRegionToolsStandBesideTheMapsWhenTheAppAsks() throws {
+        #if os(iOS)
+        XCTAssertTrue(EDXRoomState().toolsBesideMaps, "the pinch has buttons beside it")
+        #else
         XCTAssertFalse(EDXRoomState().toolsBesideMaps, "4DSTEM Studio's room is as it was")
+        #endif
         let tools = RegionTool.allCases.map { $0.pictureTool(room: "edx") }
         XCTAssertEqual(tools.map(\.id), RegionTool.allCases)
         XCTAssertEqual(tools.map(\.title), ["Select", "Rectangle", "Ellipse", "Polygon", "Line"])

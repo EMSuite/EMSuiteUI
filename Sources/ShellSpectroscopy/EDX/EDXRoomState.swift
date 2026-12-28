@@ -86,9 +86,14 @@ public final class EDXRoomState {
 
     /// The drawing tool: the inspector's picker, or the strip beside the maps (`toolsBesideMaps`).
     public var tool: RegionTool = .pointer
-    /// Puts the region tools beside the maps instead of in the inspector (EMSuiteUI#314), with zoom buttons under them. Off unless the app sets it when it makes the
-    /// window's state. The strip shows the keys ⌃⌘0 to ⌃⌘4 and leaves them to the app's menu.
+    /// Puts the region tools beside the maps instead of in the inspector (EMSuiteUI#314), with zoom buttons under them. On the Mac off unless the app sets it when
+    /// it makes the window's state; on iPad on, where the zoom buttons are what there is beside the pinch. The strip shows the keys ⌃⌘0 to
+    /// ⌃⌘4 and leaves them to the app's menu.
+    #if os(iOS)
+    public var toolsBesideMaps = true
+    #else
     public var toolsBesideMaps = false
+    #endif
     /// Whether the inspector has its Export section (EMSuiteUI#316). An app whose own menu lists the room's files turns it off when it makes
     /// the window's state, and draws the switches of the maps figure from `exportScaleBar` and `exportRegions`.
     public var showsExportSection = true
@@ -112,15 +117,23 @@ public final class EDXRoomState {
     var showsEachMap = false
     /// The elements the room itself put in the mix (`startMix`); nil once the person has chosen.
     @ObservationIgnored private var startedMix: [String]?
+    /// Somebody set the mix through `chooseMix`, "every element" among the choices: the room does not set it again.
+    @ObservationIgnored private var hasChosenMix = false
     /// The energy read on the spectrum (iPad), keV; nil for none.
     package var energyCursor: Double?
 
     /// Puts `strongest` in the mix as long as nobody has chosen: a mix that is neither the default nor the one put here is the person's.
     func startMix(with strongest: [String]) {
-        guard !appearance.mix.isCustom || appearance.mix.members == startedMix else { return }
+        guard !hasChosenMix, !appearance.mix.isCustom || appearance.mix.members == startedMix else { return }
         startedMix = strongest.isEmpty ? nil : strongest
         appearance.mix.members = strongest
         appearance.mix.isCustom = !strongest.isEmpty
+    }
+
+    /// The mix an agent asks for; it stays when elements come or go.
+    package func chooseMix(_ mix: ColorMix) {
+        appearance.mix = mix
+        hasChosenMix = true
     }
 
     /// A tap on a map: the mark goes to the pixel, or goes away when it was there.
@@ -140,6 +153,7 @@ public final class EDXRoomState {
     func resetForNewFile() {
         window = nil; soloTile = nil; appearance = MapAppearance()
         hoverPixel = nil; probePixel = nil; energyCursor = nil; polygonSketch.clear()
+        startedMix = nil; hasChosenMix = false
     }
 
     /// The status line's cursor readout: the pixel and its value over a map, the energy and counts over the spectrum; nil when the pointer is elsewhere.

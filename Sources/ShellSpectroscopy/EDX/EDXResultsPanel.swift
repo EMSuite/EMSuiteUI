@@ -87,18 +87,12 @@ struct EDXResultsPanel: View {
             }
             .frame(maxHeight: .infinity)
             if !session.pinRows.isEmpty, !isRoomy || (fit == nil && rows.isEmpty) {
-                // The regions, one row each: a result of the same standing as the composition (it was a tab of its own).
+                // The regions, one row each: a result of the same standing as the composition (it was a tab of its own). In the pane of a
+                // window 1280 pt wide three elements and a region are in sight together.
                 Divider()
-                regionsTitle(fit: fit)
                 EDXRegionTable(rows: session.pinRows)
                     .frame(height: regionsHeight(session.pinRows.count))
-            }
-            if !isRoomy, let fit, let caveat = EDXRoomFormat.absorptionCaveat(fit) {
-                // In sight, not among the notes: it can be as large as the error of the k-factors and always goes one way.
-                InspectorWarning(caveat, systemImage: "exclamationmark.circle")
-                    .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("edx.absorptionCaveat")
+                if fit != nil { regionsNote }
             }
             if let failure {
                 InspectorWarning(failure, systemImage: "xmark.octagon.fill")
@@ -175,6 +169,15 @@ struct EDXResultsPanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// As `regionsTitle`, under a table whose first column names it.
+    private var regionsNote: some View {
+        Text("Net here is from the line windows, not the fit.")
+            .font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.bottom, isRoomy ? 8 : 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func listed(fit: PooledQuantification?, rows: [EDXWindowRow]) -> some View {
         VStack(spacing: 0) {
             if let fit {
@@ -186,13 +189,7 @@ struct EDXResultsPanel: View {
                 // Its own first column names it; the note stands under the rows, so that a short pane shows a region and not only titles.
                 Divider()
                 EDXRegionTable(rows: session.pinRows, axes: .horizontal)
-                if fit != nil {
-                    Text("Net counts of the regions are from the line windows, not from the fit.")
-                        .font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.bottom, 8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                if fit != nil { regionsNote }
             }
         }
     }
@@ -298,7 +295,7 @@ private struct FitFooter: View {
     @Environment(\.roomyControls) private var isRoomy
 
     /// What the fit says about its abundances and its lines, each the kit's own sentence (the method is in the panel header), then what the last Auto ID run found and doubted.
-    /// `caveat` stands first where the panel has no line of its own for it (iPad).
+    /// `caveat` stands first.
     private static func notes(of fit: PooledQuantification?, autoID: EDXCompute.AutoIDOutcome?, caveat: String?) -> [String] {
         var out: [String] = caveat.map { [$0] } ?? []
         if let fit {
@@ -317,32 +314,28 @@ private struct FitFooter: View {
     }
 
     var body: some View {
-        // In a low pane a line of its own took the regions' rows, and in the largest text the whole table: on iPad it is in this line.
-        let caveat = isRoomy ? fit.flatMap { EDXRoomFormat.absorptionCaveat($0) } : nil
+        // In sight, not only among the notes: it can be as large as the error of the k-factors and always goes one way. A line of its own
+        // took the regions' rows in a low pane, and in the largest text the whole table.
+        let caveat = fit.flatMap { EDXRoomFormat.absorptionCaveat($0) }
         let notes = Self.notes(of: fit, autoID: autoID, caveat: caveat)
         Button { open.toggle() } label: {
             HStack(spacing: 6) {
                 let count = notes.isEmpty ? nil : "\(notes.count) \(notes.count == 1 ? "note" : "notes")"
-                if isRoomy {
-                    // The notes before the fit's quality where there is no room for both: the popover has it.
-                    if let caveat {
-                        Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
-                        let short = EDXRoomFormat.shortAbsorptionCaveat(caveat)
-                        ViewThatFits(in: .horizontal) {
-                            Text([short, count, summary].compactMap { $0 }.joined(separator: " · "))
-                            Text([short, count].compactMap { $0 }.joined(separator: " · "))
-                            Text(short)
-                            Text(short).lineLimit(2)
-                        }
-                    } else {
-                        ViewThatFits(in: .horizontal) {
-                            Text([count, summary].compactMap { $0 }.joined(separator: " · "))
-                            Text(count ?? summary)
-                        }
+                // The notes before the fit's quality where there is no room for both: the popover has it.
+                if let caveat {
+                    Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
+                    let short = EDXRoomFormat.shortAbsorptionCaveat(caveat)
+                    ViewThatFits(in: .horizontal) {
+                        Text([short, count, summary].compactMap { $0 }.joined(separator: " · "))
+                        Text([short, count].compactMap { $0 }.joined(separator: " · "))
+                        Text(short)
+                        Text(short).lineLimit(isRoomy ? 2 : 1)
                     }
                 } else {
-                    if let count { Text(count); Text("·") }
-                    Text(summary)
+                    ViewThatFits(in: .horizontal) {
+                        Text([count, summary].compactMap { $0 }.joined(separator: " · "))
+                        Text(count ?? summary)
+                    }
                 }
                 if isChecking { ProgressView().controlSize(.mini).accessibilityLabel("Checking the result") }
                 Spacer(minLength: 0)

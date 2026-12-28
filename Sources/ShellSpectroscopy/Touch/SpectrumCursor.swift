@@ -49,9 +49,13 @@ nonisolated enum SpectrumCursor {
 
     /// "1.487 keV" and "3582 counts" of the channel nearest to the energy; nil outside the spectrum.
     static func reading(at energy: Double, in plot: EDXPlot) -> (energy: String, counts: String)? {
+        channel(at: energy, in: plot).map { ("\(Num.sig(energy, 4)) keV", "\(EDXRoomFormat.counts(plot.data[$0])) counts") }
+    }
+
+    /// The channel nearest to the energy; nil outside the spectrum.
+    static func channel(at energy: Double, in plot: EDXPlot) -> Int? {
         guard plot.energyStep > 0 else { return nil }
         let channel = ((energy - plot.energyStart) / plot.energyStep).rounded()
-        guard channel >= 0, channel < Double(plot.data.count) else { return nil }
-        return ("\(Num.sig(energy, 4)) keV", "\(EDXRoomFormat.counts(plot.data[Int(channel)])) counts")
+        return channel >= 0 && channel < Double(plot.data.count) ? Int(channel) : nil
     }
 }

@@ -62,61 +62,75 @@ struct EDXRegionTable: View {
                                    description: Text("Draw a rectangle, ellipse or polygon on a map to list its spectrum here."))
                 .accessibilityIdentifier("edx.regionTable.empty")
         } else {
-            let elements = rows.first?.elements ?? []
-            let hasComposition = rows.contains { $0.atomicPercent != nil }
-            ScrollView(axes) {
-                Grid(alignment: .trailing, horizontalSpacing: 14, verticalSpacing: isRoomy ? 6 : 4) {
-                    GridRow {
-                        Text("Region").gridColumnAlignment(.leading)
-                        Text("Pixels"); Text("Counts")
-                        ForEach(elements, id: \.self) { Text("\($0) net") }
-                        if hasComposition { ForEach(elements, id: \.self) { Text("\($0) at%") } }
-                    }
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Divider().gridCellUnsizedAxes(.horizontal)
-                    ForEach(rows, id: \.pin.id) { row in
-                        GridRow {
-                            HStack(spacing: 6) {
-                                Circle().fill(EDXRegionBridge.color(row.pin.color, number: row.pin.number).color).frame(width: LayoutPolicy.regionSwatchSize, height: LayoutPolicy.regionSwatchSize)
-                                Text(row.pin.name).lineLimit(1)
-                                // A hidden region says so with a glyph, not only by fading (EMSuiteUI Q8).
-                                if !row.pin.isVisible {
-                                    Image(systemName: "eye.slash").foregroundStyle(.secondary).help("Hidden on the maps")
-                                        .accessibilityLabel("hidden")
-                                }
-                            }
-                            .gridColumnAlignment(.leading)
-                            .opacity(row.pin.isVisible ? 1 : 0.5)
-                            Text("\(row.pixels)").monospacedDigit()
-                                .accessibilityLabel("\(row.pin.name) pixels").accessibilityValue("\(row.pixels)")
-                                .accessibilityIdentifier("edx.regionTable.\(row.pin.name).pixels")
-                            Text(EDXRoomFormat.counts(Double(row.counts))).monospacedDigit()
-                                .accessibilityLabel("\(row.pin.name) counts").accessibilityValue("\(row.counts)")
-                                .accessibilityIdentifier("edx.regionTable.\(row.pin.name).counts")
-                            ForEach(Array(elements.enumerated()), id: \.offset) { i, symbol in
-                                let net = row.net[i]
-                                Text(net.map { EDXRoomFormat.counts($0) } ?? "–").monospacedDigit()
-                                    .accessibilityLabel("\(row.pin.name) \(symbol) net counts")
-                                    .accessibilityValue(net.map { String(format: "%.0f", $0) } ?? "")
-                                    .accessibilityIdentifier("edx.regionTable.\(row.pin.name).\(symbol).net")
-                            }
-                            if hasComposition {
-                                ForEach(Array(elements.enumerated()), id: \.offset) { i, symbol in
-                                    let at = row.atomicPercent?[i]
-                                    Text(EDXRoomFormat.regionPercent(at)).monospacedDigit()
-                                        .accessibilityLabel("\(row.pin.name) \(symbol) at%")
-                                        .accessibilityValue(at.map { $0 > 0 ? String(format: "%.1f", $0) : EDXRoomFormat.notDetected } ?? "")
-                                        .accessibilityIdentifier("edx.regionTable.\(row.pin.name).\(symbol).at")
-                                }
-                            }
-                        }
-                        .font(.callout)
-                    }
-                }
-                .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, isRoomy ? 8 : 10)
+            // A pane too narrow for the columns brings them nearer to each other before it scrolls sideways.
+            Group {
+                if axes.contains(.vertical) { ScrollView(.vertical) { fitted } } else { fitted }
             }
-            .scrollBounceBehavior(.basedOnSize, axes: axes)
+            .scrollBounceBehavior(.basedOnSize)
             .accessibilityIdentifier("edx.regionTable")
         }
+    }
+
+    private var fitted: some View {
+        ViewThatFits(in: .horizontal) {
+            grid(spacing: 14)
+            grid(spacing: 8)
+            ScrollView(.horizontal) { grid(spacing: 8) }.scrollIndicatorsFlash(onAppear: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func grid(spacing: CGFloat) -> some View {
+        let elements = rows.first?.elements ?? []
+        let hasComposition = rows.contains { $0.atomicPercent != nil }
+        return Grid(alignment: .trailing, horizontalSpacing: spacing, verticalSpacing: isRoomy ? 6 : 4) {
+            GridRow {
+                Text("Region").gridColumnAlignment(.leading)
+                Text("Pixels"); Text("Counts")
+                ForEach(elements, id: \.self) { Text("\($0) net") }
+                if hasComposition { ForEach(elements, id: \.self) { Text("\($0) at%") } }
+            }
+            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Divider().gridCellUnsizedAxes(.horizontal)
+            ForEach(rows, id: \.pin.id) { row in
+                GridRow {
+                    HStack(spacing: 6) {
+                        Circle().fill(EDXRegionBridge.color(row.pin.color, number: row.pin.number).color).frame(width: LayoutPolicy.regionSwatchSize, height: LayoutPolicy.regionSwatchSize)
+                        Text(row.pin.name).lineLimit(1)
+                        // A hidden region says so with a glyph, not only by fading (EMSuiteUI Q8).
+                        if !row.pin.isVisible {
+                            Image(systemName: "eye.slash").foregroundStyle(.secondary).help("Hidden on the maps")
+                                .accessibilityLabel("hidden")
+                        }
+                    }
+                    .gridColumnAlignment(.leading)
+                    .opacity(row.pin.isVisible ? 1 : 0.5)
+                    Text("\(row.pixels)").monospacedDigit()
+                        .accessibilityLabel("\(row.pin.name) pixels").accessibilityValue("\(row.pixels)")
+                        .accessibilityIdentifier("edx.regionTable.\(row.pin.name).pixels")
+                    Text(EDXRoomFormat.counts(Double(row.counts))).monospacedDigit()
+                        .accessibilityLabel("\(row.pin.name) counts").accessibilityValue("\(row.counts)")
+                        .accessibilityIdentifier("edx.regionTable.\(row.pin.name).counts")
+                    ForEach(Array(elements.enumerated()), id: \.offset) { i, symbol in
+                        let net = row.net[i]
+                        Text(net.map { EDXRoomFormat.counts($0) } ?? "–").monospacedDigit()
+                            .accessibilityLabel("\(row.pin.name) \(symbol) net counts")
+                            .accessibilityValue(net.map { String(format: "%.0f", $0) } ?? "")
+                            .accessibilityIdentifier("edx.regionTable.\(row.pin.name).\(symbol).net")
+                    }
+                    if hasComposition {
+                        ForEach(Array(elements.enumerated()), id: \.offset) { i, symbol in
+                            let at = row.atomicPercent?[i]
+                            Text(EDXRoomFormat.regionPercent(at)).monospacedDigit()
+                                .accessibilityLabel("\(row.pin.name) \(symbol) at%")
+                                .accessibilityValue(at.map { $0 > 0 ? String(format: "%.1f", $0) : EDXRoomFormat.notDetected } ?? "")
+                                .accessibilityIdentifier("edx.regionTable.\(row.pin.name).\(symbol).at")
+                        }
+                    }
+                }
+                .font(.callout)
+            }
+        }
+        .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, isRoomy ? 8 : 5)
     }
 }

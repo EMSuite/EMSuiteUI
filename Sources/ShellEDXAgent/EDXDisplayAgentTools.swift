@@ -112,7 +112,7 @@ public enum EDXDisplayAgentTools {
                           AgentParameter("clip_percent", .number(0...49), summary: "Contrast window from the map's percentiles: clip_percent to 100 − clip_percent."),
                           AgentParameter("gamma", .number(0.2...3), summary: "Gamma, 0.2 to 3 as the popover's slider (1 leaves the map linear)."),
                           AgentParameter("reset_contrast", .boolean, summary: "true: Reset Range (the window and gamma the room starts with)."),
-                          AgentParameter("mix", .text, summary: "The maps in the colour mix: symbols and haadf, \"all\" (the room's default: every element) or \"none\"."),
+                          AgentParameter("mix", .text, summary: "The maps in the colour mix: symbols and haadf, \"all\" (every element) or \"none\"."),
                           AgentParameter("scale_bar", .boolean, summary: "The maps figure draws the scale bar (the Export section's switch)."),
                           AgentParameter("regions", .boolean, summary: "The maps figure draws the regions (the Export section's switch)."),
                       ],
@@ -128,6 +128,40 @@ public enum EDXDisplayAgentTools {
                 case .success(let change): change(state)
                 }
                 return .json(display(s, state))
+            },
+            AgentTool(name: "read_eds_point", title: "EDS pixel and energy",
+                      summary: "Reads the EDS room at one pixel and at one energy, as a tap on a map and on the spectrum does on iPad: x and y mark "
+                          + "a scan pixel on every map and give each shown map's own value there (before the display filter); energy_kev "
+                          + "gives the counts of the plotted spectrum (the region named in the answer, not the pixel) in that channel and "
+                          + "the lines it may be, the likeliest first, the others too near to tell apart. The marks stay in the room; "
+                          + "clear takes both away first. Without arguments it says what is marked now.",
+                      input: .window,
+                      parameters: [
+                          AgentParameter("x", .integer(0...1_000_000), summary: "The pixel's column, from 0; with y."),
+                          AgentParameter("y", .integer(0...1_000_000), summary: "The pixel's row, from 0; with x."),
+                          AgentParameter("energy_kev", .number(0...1000), summary: "The energy to read, in keV."),
+                          AgentParameter("clear", .boolean, summary: "true: takes the marks away before anything else."),
+                      ],
+                      acts: true) { call in
+                let r: (session: EDXSession, state: EDXRoomState)
+                switch open(call) {
+                case .failure(let refusal): return refusal.output
+                case .success(let found): r = found
+                }
+                let s = r.session, state = r.state, a = call.arguments
+                let x = a["x"].flatMap { Int($0) }, y = a["y"].flatMap { Int($0) }, energy = a["energy_kev"].flatMap { Double($0) }
+                guard (x == nil) == (y == nil) else { return .refusal(status: 400, message: "Give x and y together.") }
+                if let x, let y {
+                    let nx = s.source?.nx ?? 0, ny = s.source?.ny ?? 0
+                    guard x < nx, y < ny else { return .refusal(status: 400, message: "The scan is \(nx) by \(ny) pixels; (\(x), \(y)) is outside.") }
+                }
+                if let energy, !EDXRoomState.isInSpectrum(energy, of: s) {
+                    return .refusal(status: 400, message: "\(energy) keV is outside the spectrum.")
+                }
+                if a["clear"] == "true" { state.probePixel = nil; state.energyCursor = nil }
+                if let x, let y { state.probePixel = EDXHoverPixel(x: x, y: y) }
+                if let energy { state.energyCursor = energy }
+                return .json(point(state.pointReading(of: s), region: s.regionName))
             },
             AgentTool(name: "get_eds_figure", title: "EDS maps figure",
                       summary: "The EDS room's maps as Maps as PNG… draws them, with the person's colours, contrast, gamma and display "
@@ -272,10 +306,23 @@ public enum EDXDisplayAgentTools {
             for (map, adjustment) in adjustments {
                 if let adjustment { state.setAdjustment(adjustment, of: map) } else { state.appearance.adjustments[map.id] = nil }
             }
-            if let mix { state.appearance.mix = mix }
+            if let mix { state.chooseMix(mix) }
             if let scaleBar { state.exportScaleBar = scaleBar }
             if let regions { state.exportRegions = regions }
         })
+    }
+
+    static func point(_ reading: EDXRoomState.PointReading, region: String) -> [String: Any] {
+        var out: [String: Any] = [:]
+        if let pixel = reading.pixel {
+            out["pixel"] = ["x": pixel.x, "y": pixel.y,
+                            "maps": reading.values.map { ["id": $0.id, "unit": $0.unit, "value": AgentJSON.number($0.value)] as [String: Any] }] as [String: Any]
+        }
+        if let energy = reading.energy {
+            out["energy"] = ["kev": energy, "counts": AgentJSON.number(reading.counts ?? .nan), "spectrum_of": region,
+                             "lines": reading.names.map { ["element": $0.symbol, "line": $0.line, "kev": $0.energy, "picked": $0.isPicked] as [String: Any] }] as [String: Any]
+        }
+        return out
     }
 
     /// The room's map display as an agent reads it.

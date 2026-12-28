@@ -230,15 +230,20 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
                         .accessibilityIdentifier("maps.polygon.close")
                 }
             } else if let selected = regions.set.selected {
-                // In two steps: the button lies where a finger reads pixels, and a region has no undo.
-                Menu {
-                    Button("Delete \(selected.name)", systemImage: "trash", role: .destructive, action: regions.onDelete)
-                } label: {
-                    PictureButtonFace(symbol: "trash")
+                HStack(spacing: 0) {
+                    // A tap beside the region reads a pixel, so leaving the region has a button.
+                    PictureButton("xmark", label: "Leave \(selected.name), show the whole map") { regions.onSelect(nil) }
+                        .accessibilityIdentifier("maps.region.leave")
+                    // In two steps: the button lies where a finger reads pixels, and a region has no undo.
+                    Menu {
+                        Button("Delete \(selected.name)", systemImage: "trash", role: .destructive, action: regions.onDelete)
+                    } label: {
+                        PictureButtonFace(symbol: "trash")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Delete \(selected.name)")
+                    .accessibilityIdentifier("maps.region.delete")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Delete \(selected.name)")
-                .accessibilityIdentifier("maps.region.delete")
             }
         }
     }
@@ -259,7 +264,7 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
                                    onRectangle: regions.onRectangle, onEllipse: regions.onEllipse, onPolygon: regions.onPolygon, onLine: regions.onLine,
                                    onHover: { setPointer($0) }, onEdit: regions.onEdit, onDrag: regions.onDrag, view: view,
                                    onPan: { transform.pan(by: $0, in: size) }, onSelect: { focused = true; regions.onSelect($0) })
-                    .touch(sketch: sketch, isPinching: zoomModel.hasTwoFingers || MapTileZoomSync.inFlight(zoom), onProbe: touchProbe?.onTap,
+                    .touch(sketch: sketch, isPinching: zoomModel.hasTwoFingers || MapTileZoomSync.inFlight(zoom), onProbe: touchProbe.map { probe in { x, y in focused = true; probe.onTap(x, y) } },
                            onDoubleTap: touchProbe == nil ? nil : { zoomByTap(at: $0) })
             } else {
                 HoverReader(scanWidth: scanWidth, scanHeight: scanHeight) { setPointer($0) }

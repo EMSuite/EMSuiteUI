@@ -35,12 +35,13 @@ nonisolated final class EDXProbePixelTests: XCTestCase {
 
     /// The room's own choice follows the elements until the person makes one.
     @MainActor func testTheMixStartsWithTheThreeStrongestElements() {
-        func row(_ symbol: String, _ net: Double, failure: String? = nil) -> EDXWindowRow {
-            EDXWindowRow(symbol: symbol, line: symbol, net: net, sigma: 1, note: nil, failure: failure)
+        func map(_ symbol: String, _ net: Double...) -> EDXMapTile {
+            EDXMapTile(symbol: symbol, width: net.count, height: 1, values: net, version: 1, line: symbol, note: nil)
         }
-        let rows = [row("O", 600), row("Cr", 700), row("Fe", 90), row("Ni", 3000), row("Zn", 9000, failure: "no window")]
-        XCTAssertEqual(EDXMapsComposition.strongest(rows, among: ["O", "Cr", "Fe", "Ni", "Zn"]), ["O", "Cr", "Ni"])
-        XCTAssertEqual(EDXMapsComposition.strongest(rows, among: ["O", "Cr", "Ni"]), [], "three are all in")
+        // Fe is the strongest in one pixel, not in the scan.
+        let maps = [map("O", 300, 300), map("Cr", 700, -5), map("Fe", 90, .nan), map("Ni", 1000, 2000)]
+        XCTAssertEqual(EDXMapsComposition.strongest(maps, among: ["O", "Cr", "Fe", "Ni"]), ["O", "Cr", "Ni"])
+        XCTAssertEqual(EDXMapsComposition.strongest(maps, among: ["O", "Cr", "Ni"]), [], "three are all in")
 
         let state = EDXRoomState()
         state.startMix(with: ["O", "Cr", "Ni"])
@@ -52,6 +53,24 @@ nonisolated final class EDXProbePixelTests: XCTestCase {
         state.appearance.mix.members = ["Fe"]; state.appearance.mix.isCustom = true
         state.startMix(with: ["O", "Cr", "Ni"])
         XCTAssertEqual(state.appearance.mix.members, ["Fe"], "the person's choice stays")
+
+        // "Every element" is a choice too, and a new file starts over.
+        state.chooseMix(ColorMix())
+        state.startMix(with: ["O", "Cr", "Ni"])
+        XCTAssertFalse(state.appearance.mix.isCustom)
+        state.resetForNewFile()
+        state.startMix(with: ["O", "Cr", "Ni"])
+        XCTAssertEqual(state.appearance.mix.members, ["O", "Cr", "Ni"])
+    }
+
+    /// A tap beside the regions or in the selected one reads the pixel; on another region it selects.
+    func testATapInTheSelectedRegionReadsThePixel() {
+        let selected = UUID(), other = UUID()
+        XCTAssertTrue(RegionReach.readsPixel(tapped: nil, selected: nil))
+        XCTAssertTrue(RegionReach.readsPixel(tapped: nil, selected: selected))
+        XCTAssertTrue(RegionReach.readsPixel(tapped: selected, selected: selected))
+        XCTAssertFalse(RegionReach.readsPixel(tapped: other, selected: selected))
+        XCTAssertFalse(RegionReach.readsPixel(tapped: other, selected: nil))
     }
 
     @MainActor func testAChipSaysTheRawValueAtThePixel() {

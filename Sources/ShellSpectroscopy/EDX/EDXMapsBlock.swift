@@ -54,11 +54,12 @@ public enum EDXMapsComposition {
         return mix.isCustom ? ids.filter(mix.members.contains) : tiles.map(\.symbol)
     }
 
-    /// The elements a mix starts with where the room is one picture (iPad): the three with the most net counts, in the maps' order. More colours
-    /// than that add up to white. Empty where there are no more than three: they are all in.
-    static func strongest(_ rows: [EDXWindowRow], among symbols: [String]) -> [String] {
+    /// The elements a mix starts with where the room is one picture (iPad): the three with the most net counts in the whole scan (`maps`, the
+    /// net maps), in the order of `symbols`. More colours than that add up to white. Empty where there are no more than three: they are all in.
+    static func strongest(_ maps: [EDXMapTile], among symbols: [String]) -> [String] {
         guard symbols.count > 3 else { return [] }
-        let ranked = rows.filter { $0.failure == nil && symbols.contains($0.symbol) }.sorted { ($0.net, $1.symbol) > ($1.net, $0.symbol) }.prefix(3).map(\.symbol)
+        let sums = maps.filter { symbols.contains($0.symbol) }.map { map in (symbol: map.symbol, net: map.values.reduce(0) { $1.isFinite ? $0 + $1 : $0 }) }
+        let ranked = sums.sorted { ($0.net, $1.symbol) > ($1.net, $0.symbol) }.prefix(3).map(\.symbol)
         return symbols.filter(ranked.contains)
     }
 
@@ -116,8 +117,9 @@ struct EDXMapsBlock: View {
                 .mapZoomCommandTarget($state.mapView)
             }
         }
-        .onChange(of: isRoomy ? EDXMapsComposition.strongest(session.windowRows, among: tiles.map(\.symbol)) : [], initial: true) { _, strongest in
-            state.startMix(with: strongest)
+        // Once for a set of elements: a region that is drawn or left must not change the picture's colours.
+        .onChange(of: isRoomy ? tiles.map(\.symbol) : [], initial: true) { _, symbols in
+            state.startMix(with: EDXMapsComposition.strongest(session.tiles, among: symbols))
         }
         .accessibilityIdentifier("edx.maps")
     }

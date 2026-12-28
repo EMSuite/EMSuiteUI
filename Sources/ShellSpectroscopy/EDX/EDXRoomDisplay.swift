@@ -60,6 +60,37 @@ extension EDXRoomState {
         appearance.adjustments[map.id] = adjustment == map.fallback ? nil : adjustment
     }
 
+    /// What the room reads at the marked pixel and energy: the chips' and the spectrum header's numbers.
+    package struct PointReading {
+        package var pixel: (x: Int, y: Int)?
+        /// Each shown map's own value at the pixel, before the display filter; NaN where it has none.
+        package var values: [(id: String, unit: String, value: Double)] = []
+        package var energy: Double?
+        /// Of the plotted spectrum (the region's), in the channel at the energy.
+        package var counts: Double?
+        package var names: [EDXPeakNames.Name] = []
+    }
+
+    @MainActor package static func isInSpectrum(_ energy: Double, of session: EDXSession) -> Bool { SpectrumCursor.channel(at: energy, in: session.plot) != nil }
+
+    @MainActor package func pointReading(of session: EDXSession) -> PointReading {
+        var out = PointReading()
+        if let pixel = probePixel, let source = session.source {
+            out.pixel = (pixel.x, pixel.y)
+            let i = pixel.y * source.nx + pixel.x
+            if let scan = source.scanImage { out.values.append((id: "haadf", unit: "intensity", value: scan.indices.contains(i) ? Double(scan[i]) : .nan)) }
+            for tile in session.shownTiles {
+                out.values.append((id: tile.symbol, unit: tile.mode.unit, value: tile.values.indices.contains(i) ? tile.values[i] : .nan))
+            }
+        }
+        if let energy = energyCursor, let channel = SpectrumCursor.channel(at: energy, in: session.plot) {
+            out.energy = energy
+            out.counts = session.plot.data[channel]
+            out.names = EDXPeakNames.names(at: energy, picked: session.picks.map(\.symbol), beam: session.beamEnergy)
+        }
+        return out
+    }
+
     /// The maps figure as Maps as PNG… draws it (the person's colours, contrast, gamma and display filter, the regions and scale bar by the
     /// export's switches), made now on the main actor: the agent door answers at once.
     @MainActor package func mapsPNGNow(of session: EDXSession, maps: [String]? = nil, mix: Bool = true) -> Data? {
