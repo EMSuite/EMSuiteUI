@@ -43,7 +43,7 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   factors sheets read either decimal separator and keep their accessibility identifiers. An app can mark a spectrum
   intensities-only (`setIntensitiesOnly`, an SEM spectrum as exSpy treats it): the fit shows net counts and no at%.
   `EDXSession.work` is what a person did on a file (elements, regions, lines, settings; no results) as a Codable value, and
-  `open(url:restoring:)` or `restore(_:)` starts the room on it; `onBind` tells the app of each image the room begins on, whichever
+  `open(url:restoring:)` or `restore(_:on:)` starts the room on it; `onBind` tells the app of each image the room begins on, whichever
   button opened it, `onWillReplace` is called before it goes, `startOver()` clears it, `workLeftOut` says what a
   restore could not use, and work of a newer version comes back unchanged (#325).
 - The crystal view (`ShellCrystal`, `docs/crystal-view.md`): a phase's unit cell in 3D with RealityKit, seen down the beam in
