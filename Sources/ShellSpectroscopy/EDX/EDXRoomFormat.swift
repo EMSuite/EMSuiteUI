@@ -248,6 +248,12 @@ public nonisolated enum EDXRoomFormat {
         return fit.warnings.first { $0.contains("Type the specimen's density") }
     }
 
+    /// The same in the words of one line: "Density not typed, using 3,36 g/cm³".
+    static func shortDensityCaveat(_ fit: PooledQuantification, locale: Locale = .autoupdatingCurrent) -> String? {
+        guard densityCaveat(fit) != nil, let used = density(of: fit).flatMap({ Double($0.text) }) else { return nil }
+        return "Density not typed, using \(Num.sig(used, 3, locale: locale)) g/cm³"
+    }
+
     /// The densest element is osmium with 22.6 g/cm³: a larger number is kg/m³, or a slip.
     package static let densityMaximum = 25.0
 

@@ -309,6 +309,11 @@ private struct FitFooter: View {
         return out
     }
 
+    private static func short(_ caveat: String, uncorrected: String?, fit: PooledQuantification?) -> String {
+        if let uncorrected { return EDXRoomFormat.shortAbsorptionCaveat(uncorrected) }
+        return fit.flatMap { EDXRoomFormat.shortDensityCaveat($0) } ?? caveat
+    }
+
     private var summary: String {
         if let fit { return EDXRoomFormat.fitQuality(fit) }
         guard let autoID else { return "" }
@@ -328,9 +333,11 @@ private struct FitFooter: View {
                 // The notes before the fit's quality where there is no room for both: the popover has it.
                 if let caveat {
                     Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
-                    let short = uncorrected.map { EDXRoomFormat.shortAbsorptionCaveat($0) } ?? "Density not typed"
+                    // Without a typed density the number that was taken instead stands in the short words too.
+                    let short = Self.short(caveat, uncorrected: uncorrected, fit: fit)
+                    let origin = uncorrected == nil ? short + " (mean of the elements)" : short
                     ViewThatFits(in: .horizontal) {
-                        Text([short, density, count, summary].compactMap { $0 }.joined(separator: " · "))
+                        Text([origin, count, summary].compactMap { $0 }.joined(separator: " · "))
                         Text([short, count, summary].compactMap { $0 }.joined(separator: " · "))
                         Text([short, count].compactMap { $0 }.joined(separator: " · "))
                         Text(short)
