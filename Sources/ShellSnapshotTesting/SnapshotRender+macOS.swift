@@ -8,8 +8,8 @@ import AppKit
 import SwiftUI
 
 extension Snapshot {
-    /// The PNG of `view` drawn at `size` points, 2 pixels per point, on the window background of `appearance`.
-    public static func render<V: View>(_ view: V, size: CGSize, appearance: SnapshotAppearance) -> Data? {
+    /// The PNG of `view` drawn at `size` points, 2 pixels per point, on the window background of `appearance`, after `settling` seconds.
+    public static func render<V: View>(_ view: V, size: CGSize, appearance: SnapshotAppearance, settling: TimeInterval = 0.1) -> Data? {
         let appearanceObject = NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)
         let root = view
             .frame(width: size.width, height: size.height)
@@ -25,7 +25,7 @@ extension Snapshot {
         defer { window.close() }
         // Let SwiftUI apply its updates and AppKit lay out the hosted controls.
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        RunLoop.main.run(until: Date().addingTimeInterval(settling))
         host.layoutSubtreeIfNeeded()
 
         let scale = 2.0

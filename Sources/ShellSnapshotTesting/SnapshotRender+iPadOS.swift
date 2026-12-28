@@ -15,9 +15,9 @@ extension Snapshot {
     /// A picture narrower than this has the compact width class, as a narrow iPad window has; a view under test can set its own.
     static let compactBelow: CGFloat = 600
 
-    /// The PNG of `view` drawn at `size` points, 2 pixels per point, on the system background of `appearance`. The text size is
+    /// The PNG of `view` drawn at `size` points, 2 pixels per point, on the system background of `appearance`, after `settling` seconds. The text size is
     /// the system's default whatever the Simulator is set to; a test sets another with `.dynamicTypeSize(_:)` on its view.
-    public static func render<V: View>(_ view: V, size: CGSize, appearance: SnapshotAppearance) -> Data? {
+    public static func render<V: View>(_ view: V, size: CGSize, appearance: SnapshotAppearance, settling: TimeInterval = 0.1) -> Data? {
         let scale: CGFloat = 2
         let root = view
             .frame(width: size.width, height: size.height)
@@ -45,7 +45,7 @@ extension Snapshot {
         host.view.frame = window.bounds
         // Let SwiftUI apply its updates and UIKit lay out the hosted controls.
         host.view.layoutIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        RunLoop.main.run(until: Date().addingTimeInterval(settling))
         host.view.layoutIfNeeded()
 
         let format = UIGraphicsImageRendererFormat()

@@ -73,9 +73,10 @@ public enum Snapshot {
     /// Draws `view` at `size` points in `appearance` and compares it with the picture named `pictureName(_:appearance:)` in
     /// `<folder of testFile>/__Snapshots__/<testFile name>/`.
     ///
+    /// `settling`: how long the view gets before it is drawn, in seconds; longer for one that makes its pictures off the main actor.
     /// SNAPSHOT_RECORD=1 also writes the new picture over the reference (a deliberate change).
     public static func verify<V: View>(_ view: V, named name: String, size: CGSize, appearance: SnapshotAppearance,
-                                       testFile: StaticString = #filePath) -> SnapshotResult {
+                                       settling: TimeInterval = 0.1, testFile: StaticString = #filePath) -> SnapshotResult {
         guard isEnabled else { return .skipped("snapshots are compared only where SNAPSHOTS=1 is set") }
         let file = URL(fileURLWithPath: "\(testFile)")
         let group = file.deletingPathExtension().lastPathComponent
@@ -84,7 +85,7 @@ public enum Snapshot {
             .appendingPathComponent(group, isDirectory: true).appendingPathComponent(fileName)
         let written = artifactsFolder.appendingPathComponent(group, isDirectory: true).appendingPathComponent(fileName)
 
-        guard let png = render(view, size: size, appearance: appearance) else {
+        guard let png = render(view, size: size, appearance: appearance, settling: settling) else {
             return .failed("no bitmap for \(fileName)")
         }
         return check(png, against: reference, writingTo: written,
