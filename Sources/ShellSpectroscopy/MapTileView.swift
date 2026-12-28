@@ -147,17 +147,14 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
                     .accessibilityIdentifier("maps.placeholder")
             }
             HStack(spacing: 6) {
-                Text("\(Text(title).fontWeight(.semibold))\(Text(detail.map { " · \($0)" } ?? "").foregroundStyle(.white.opacity(0.75)))")
-                    .font(.caption).foregroundStyle(.white)
+                // On a dark plate: a shadow alone left the name unreadable on a white map (a diverging map near 0, macTEM#563).
+                Text("\(Text(title).fontWeight(.semibold))\(Text(detail.map { " · \($0)" } ?? "").foregroundStyle(.white.opacity(PictureLook.secondaryOpacity)))")
                     .lineLimit(1)
-                    // On a dark plate, as the "filtered" tag: a shadow alone left the name unreadable on a white map (a diverging map near 0,
-                    // macTEM#563).
-                    .padding(.horizontal, 5).padding(.vertical, 1)
-                    .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 3))
+                    .pictureLabelPlate()
                 if filteredTag {
-                    Text("filtered").font(.caption2).foregroundStyle(.white.opacity(0.75))
-                        .padding(.horizontal, 5).padding(.vertical, 1)
-                        .background(Color.black.opacity(0.6), in: Capsule())
+                    Text("filtered").foregroundStyle(.white.opacity(PictureLook.secondaryOpacity))
+                        .lineLimit(1).fixedSize()
+                        .pictureLabelPlate()
                         .accessibilityLabel("Display filter on")
                         .accessibilityIdentifier("maps.filteredTag")
                 }
