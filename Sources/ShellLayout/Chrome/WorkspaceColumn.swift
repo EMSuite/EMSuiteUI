@@ -124,9 +124,11 @@ public struct WorkspaceColumn<Canvas: View, Run: View, Glance: View>: View {
             let effectiveFraction = showsProcessArea ? navigation.processFraction : 0
             let heights = ProcessAreaLayout.heights(fraction: effectiveFraction, available: usable)
 
+            // Each of the three takes the column's width, whatever its content needs: a minimum of 0 stops content that is too wide from
+            // widening the stack, and with it the other two. It is cut instead.
             VStack(spacing: 0) {
                 canvas
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                     .frame(height: heights.canvas)
                     .clipped()
 
@@ -135,6 +137,7 @@ public struct WorkspaceColumn<Canvas: View, Run: View, Glance: View>: View {
 
                 if heights.process > 0 {
                     processArea
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                         .frame(height: heights.process)
                         .clipped()
                 }
