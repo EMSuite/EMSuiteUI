@@ -7,38 +7,50 @@
 import Foundation
 
 public nonisolated enum FileNameWords {
-    /// `text` with invisible break places: after "_" and "-" and before an extension, but not within a number (2.4, -0.25). The text may be a
-    /// name alone or a sentence with a name in it.
+    /// A part longer than this fills a narrow pane's line, so it may break anywhere. Shorter ones go to the next line whole.
+    private static let longestWholePart = 32
+
+    /// `text` with invisible break places: after "_", "-" and "/" and before an extension, but not within a number (2.4, -0.25, 1.5e-3). The
+    /// text may be a name alone or a sentence with a name in it.
     public static func breakable(_ text: String) -> String {
         let gap = "\u{200B}"
         var result = "", part = ""
         func endPart() {
-            // A long part without a sign may break anywhere.
-            result += part.count > 16 ? part.map(String.init).joined(separator: gap) : part
+            result += part.count > longestWholePart ? part.map(String.init).joined(separator: gap) : part
             part = ""
         }
         for index in text.indices {
-            let sign = text[index], next = text.index(after: index)
-            let isBeforeDigit = next < text.endIndex && text[next].isNumber
-            // "-0.25" and "1.5e-3", but not "2024-03" or "fibre-2".
-            let before = text[..<index]
-            let isMinus = isBeforeDigit && (before.last.map { !$0.isLetter && !$0.isNumber } ?? true
-                || before.last == "e" && before.dropLast().last?.isNumber == true)
+            let sign = text[index]
             switch sign {
-            case "-" where isMinus: part.append(sign)
-            case "_", "-":
+            case "-" where isMinus(at: index, in: text): part.append(sign)
+            case "_", "-", "/":
                 endPart()
                 result += String(sign) + gap
-            case "." where next < text.endIndex && text[next] != " " && !isBeforeDigit:
+            case "." where startsExtension(at: index, in: text):
                 endPart()
                 result += gap + "."
-            case " ":
+            case " ", "\n":
                 endPart()
-                result += " "
+                result.append(sign)
             default: part.append(sign)
             }
         }
         endPart()
         return result
+    }
+
+    /// "-0.25" and "1.5e-3", but not "2024-03" or "fibre-2".
+    private static func isMinus(at index: String.Index, in text: String) -> Bool {
+        guard text[text.index(after: index)...].first?.isNumber == true else { return false }
+        let before = text[..<index]
+        guard let last = before.last, last.isLetter || last.isNumber else { return true }
+        return (last == "e" || last == "E") && before.dropLast().last?.isNumber == true
+    }
+
+    /// ".dm4" and the ".3ds" of "map.3ds", but not the point of "2.4", "e.g." or "(is short.)".
+    private static func startsExtension(at index: String.Index, in text: String) -> Bool {
+        let after = text[text.index(after: index)...].prefix(2)
+        guard after.count == 2, after.allSatisfy({ $0.isLetter || $0.isNumber }), let first = after.first else { return false }
+        return first.isLetter || text[..<index].last?.isLetter == true
     }
 }
