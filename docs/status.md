@@ -29,6 +29,9 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   display transfer drawn in the shader; `sampling: .linear` draws a coarse simulated scan smooth, its values blended
   bilinearly in the shader, while recorded data stay `.nearest`, the default; RGBA and figure exports stay nearest), `MetalDisplayTransform`, the shared colormaps and their shader (compiled from source
   when the bundle has no metallib); `ImageViewport`, one zoomable container for every room picture.
+- On iPad (`ShellMetal`, `ShellControls`, `ShellInspector`, `ShellLayout`, `ShellHelp`; seen in the Simulator, not on a real iPad): two fingers
+  zoom and move a picture together and one drags it (`TouchZoomPan`), a trackpad and a mouse work as on the Mac, controls and inspector
+  rows are 44 pt high by default, the divider between two panels has a handle. The Mac's code stands beside it unchanged.
 - The spectroscopy room (`ShellSpectroscopy`): map tiles (with an overlay slot) and the fitted map grid, the colour mix, regions
   (draw, edit, list, a keyboard route; Esc returns to the arrow tool), spectrum and profile panes, the periodic table, the map display popover.
 - The shared EDS room (`ShellEDXModel` and `EDXRoom` in `ShellSpectroscopy`, 0.4.0): the model and session (`EDXSession`, regions,
@@ -37,7 +40,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   factors sheets read either decimal separator and keep their accessibility identifiers. An app can mark a spectrum
   intensities-only (`setIntensitiesOnly`, an SEM spectrum as exSpy treats it): the fit shows net counts and no at%.
   `EDXSession.work` is what a person did on a file (elements, regions, lines, settings; no results) as a Codable value, and
-  `open(url:restoring:)` or `restore(_:)` starts the room on it; `onWillReplace` is called before it goes, `workLeftOut` says what a
+  `open(url:restoring:)` or `restore(_:)` starts the room on it; `onBind` tells the app of each image the room begins on, whichever
+  button opened it, `onWillReplace` is called before it goes, `startOver()` clears it, `workLeftOut` says what a
   restore could not use, and work of a newer version comes back unchanged (#325).
 - The crystal view (`ShellCrystal`, `docs/crystal-view.md`): a phase's unit cell in 3D with RealityKit, seen down the beam in
   parallel projection, turned by drag, ⌥ drag, the arrow keys and VoiceOver actions; plain atoms, a cell and an orientation

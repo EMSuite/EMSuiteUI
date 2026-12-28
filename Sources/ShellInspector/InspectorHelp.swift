@@ -115,13 +115,16 @@ extension View {
     }
 
     /// The popover a row's label opens. `reset` is offered under the text (the adjustment slider's double click, which a finger
-    /// cannot find). It closes when the text goes.
+    /// cannot find). It closes when the text goes, and stays closed when the text returns.
     @ViewBuilder
     func inspectorHelpPopover(_ help: String?, isOpen: Binding<Bool>, reset: (() -> Void)? = nil) -> some View {
         if let help {
             let text = InspectorHelp.text(help)
             popover(isPresented: Binding { isOpen.wrappedValue && text != nil } set: { isOpen.wrappedValue = $0 }, arrowEdge: .bottom) {
                 InspectorHelpText(text: text ?? "", reset: reset.map { action in { action(); isOpen.wrappedValue = false } })
+            }
+            .onChange(of: text == nil) { _, isGone in
+                if isGone { isOpen.wrappedValue = false }
             }
         } else {
             self
