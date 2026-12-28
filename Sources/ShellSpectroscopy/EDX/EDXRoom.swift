@@ -18,6 +18,7 @@ import ShellLayout
 import SwiftUI
 import UniformTypeIdentifiers
 import ShellEDXModel
+import SpectroCore
 
 public struct EDXRoom: View {
     let session: EDXSession

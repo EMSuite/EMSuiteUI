@@ -54,7 +54,7 @@ nonisolated final class EDXProbePixelTests: XCTestCase {
         XCTAssertEqual(state.appearance.mix.members, ["Fe"], "the person's choice stays")
     }
 
-    func testAChipSaysTheRawValueAtThePixel() {
+    @MainActor func testAChipSaysTheRawValueAtThePixel() {
         XCTAssertEqual(EDXElementChips.value([1.0, 2, 3, 4], at: EDXHoverPixel(x: 1, y: 1), width: 2), Num.sig(4, 4))
         XCTAssertNil(EDXElementChips.value([1.0, 2, 3, .nan], at: EDXHoverPixel(x: 1, y: 1), width: 2))
         XCTAssertNil(EDXElementChips.value([1.0, 2], at: EDXHoverPixel(x: 1, y: 1), width: 2))
