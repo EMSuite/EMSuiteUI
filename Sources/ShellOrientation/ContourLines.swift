@@ -31,7 +31,7 @@ nonisolated enum ContourLines {
                 let k = row * columns + column
                 let corner = [samples[k], samples[k + 1], samples[k + columns + 1], samples[k + columns]]
                 let above = corner.map { $0 >= level }
-                let edges = [2 * k, 2 * (k + 1) + 1, 2 * (k + columns), 2 * k + 1]
+                let own = 2 * k, right = own + 3, upper = own + 2 * columns, edges = [own, right, upper, own + 1]
                 let cut = (0..<4).filter { above[$0] != above[($0 + 1) % 4] }
                 if cut.count == 2 {
                     join(edges[cut[0]], edges[cut[1]])

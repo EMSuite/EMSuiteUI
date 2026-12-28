@@ -26,7 +26,7 @@ public nonisolated struct FigureFit: Sendable, Equatable {
     public init(_ region: SphereRegion, sizes: [CGSize], in room: CGSize, gap: CGFloat = 4, named: Bool = true) {
         let sizes = region.corners.indices.map { $0 < sizes.count ? sizes[$0] : .zero }
         // The largest scale whose whole drawing, names included, fits; the need grows with the scale, so halving finds it.
-        let full = max(Double(min(room.width / region.width, room.height / region.height)), 0)
+        let full = max(min(Double(room.width) / region.width, Double(room.height) / region.height), 0)
         var low = 0.0, high = full
         for _ in 0..<40 {
             let middle = (low + high) / 2
@@ -75,45 +75,48 @@ public nonisolated struct FigureFit: Sendable, Equatable {
 
     /// The names' frames for a region drawn at `scale` with its bounding box at the origin.
     private static func place(_ region: SphereRegion, _ sizes: [CGSize], scale: Double, gap: CGFloat) -> [CGRect] {
-        func screen(_ p: SIMD2<Double>) -> CGPoint { CGPoint(x: (p.x - region.x.lowerBound) * scale, y: (region.y.upperBound - p.y) * scale) }
-        let outline = region.outline.map(screen)
-        let middle = SIMD2((region.x.lowerBound + region.x.upperBound) / 2, (region.y.lowerBound + region.y.upperBound) / 2)
+        // All in Double: older compilers find a mix with CGFloat ambiguous.
+        let gap = Double(gap)
+        func screen(_ p: SIMD2<Double>) -> SIMD2<Double> { SIMD2(p.x - region.x.lowerBound, region.y.upperBound - p.y) * scale }
+        let outline = region.outline.map { p -> CGPoint in
+            let at = screen(p)
+            return CGPoint(x: at.x, y: at.y)
+        }
+        let middle = SIMD2(region.x.lowerBound + region.x.upperBound, region.y.lowerBound + region.y.upperBound) / 2
         var taken: [CGRect] = []
+        func isFree(_ frame: CGRect) -> Bool {
+            !touches(outline, frame.insetBy(dx: CGFloat(-gap / 2), dy: CGFloat(-gap / 2))) && !taken.contains { $0.intersects(frame) }
+        }
         return region.corners.enumerated().map { n, corner in
-            let size = sizes[n], at = screen(corner.place)
+            let size = SIMD2(Double(sizes[n].width), Double(sizes[n].height)), at = screen(corner.place)
+            func frame(round centre: SIMD2<Double>) -> CGRect {
+                let origin = centre - size / 2
+                return CGRect(x: origin.x, y: origin.y, width: size.x, height: size.y)
+            }
             if corner.placement == .inside {
                 // Under the mark in the middle of the picture.
-                return CGRect(x: at.x - size.width / 2, y: at.y + gap + 2, width: size.width, height: size.height)
+                return frame(round: at + SIMD2(0, gap + 2 + size.y / 2))
             }
             var away = corner.place - middle
             let length = (away * away).sum().squareRoot()
             away = length > 1e-9 ? away / length : SIMD2(1, 0)
+            // The way out on the screen, whose y points down.
+            let out = SIMD2(away.x, -away.y)
             // Pushed outwards from the corner until it is clear of the outline and of the names before it: first straight along the way out
             // rounded to a side, then along the way out itself.
-            let sides: [SIMD2<Double>] = abs(away.y) > 0.35 ? [SIMD2(0, away.y > 0 ? -1 : 1), SIMD2(away.x > 0 ? 1 : -1, 0)]
-                : [SIMD2(away.x > 0 ? 1 : -1, 0), SIMD2(0, away.y > 0 ? -1 : 1)]
-            var best: CGRect?
-            for side in sides {
-                let frame = CGRect(x: at.x + side.x * (size.width / 2 + gap) - size.width / 2,
-                                   y: at.y + side.y * (size.height / 2 + gap) - size.height / 2, width: size.width, height: size.height)
-                if !touches(outline, frame.insetBy(dx: -gap / 2, dy: -gap / 2)), !taken.contains(where: { $0.intersects(frame) }) {
-                    best = frame
-                    break
-                }
-            }
+            let upright = SIMD2(0, out.y < 0 ? -1.0 : 1.0), level = SIMD2(out.x > 0 ? 1.0 : -1.0, 0)
+            let sides = abs(out.y) > 0.35 ? [upright, level] : [level, upright]
+            var best = sides.map { side in frame(round: at + side * (size / 2 + gap)) }.first(where: isFree)
             if best == nil {
-                let out = SIMD2(away.x, -away.y)
                 for step in 0..<200 {
-                    let reach = Double(gap) + Double(step) * 2
-                    let centre = CGPoint(x: at.x + out.x * (reach + size.width / 2), y: at.y + out.y * (reach + size.height / 2))
-                    let frame = CGRect(x: centre.x - size.width / 2, y: centre.y - size.height / 2, width: size.width, height: size.height)
-                    best = frame
-                    if !touches(outline, frame.insetBy(dx: -gap / 2, dy: -gap / 2)), !taken.contains(where: { $0.intersects(frame) }) { break }
+                    let reach = gap + Double(step) * 2, tried = frame(round: at + out * (size / 2 + reach))
+                    best = tried
+                    if isFree(tried) { break }
                 }
             }
-            let frame = best ?? .zero
-            taken.append(frame)
-            return frame
+            let chosen = best ?? .zero
+            taken.append(chosen)
+            return chosen
         }
     }
 
@@ -126,11 +129,14 @@ public nonisolated struct FigureFit: Sendable, Equatable {
             // A long straight side has points only at its ends, so points along it are tried too.
             let steps = max(1, Int(max(abs(point.x - previous.x), abs(point.y - previous.y)) / 3))
             for step in 0..<steps {
-                let t = Double(step) / Double(steps)
-                if frame.contains(CGPoint(x: previous.x + (point.x - previous.x) * t, y: previous.y + (point.y - previous.y) * t)) { return true }
+                let t = CGFloat(step) / CGFloat(steps)
+                let between = CGPoint(x: previous.x + (point.x - previous.x) * t, y: previous.y + (point.y - previous.y) * t)
+                if frame.contains(between) { return true }
             }
-            if (point.y > centre.y) != (previous.y > centre.y),
-               centre.x < (previous.x - point.x) * (centre.y - point.y) / (previous.y - point.y) + point.x { inside.toggle() }
+            if (point.y > centre.y) != (previous.y > centre.y) {
+                let share: CGFloat = (centre.y - point.y) / (previous.y - point.y)
+                if centre.x < point.x + (previous.x - point.x) * share { inside.toggle() }
+            }
             previous = point
         }
         return inside

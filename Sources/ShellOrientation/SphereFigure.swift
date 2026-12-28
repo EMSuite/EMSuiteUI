@@ -147,12 +147,13 @@ struct SphereFrame {
     var box: CGRect { CGRect(x: FigurePlacement.margin, y: FigurePlacement.margin, width: width, height: height) }
 
     func point(_ place: SIMD2<Double>) -> CGPoint {
-        CGPoint(x: box.minX + (place.x - region.x.lowerBound) / region.width * width, y: box.minY + (region.y.upperBound - place.y) / region.height * height)
+        let across = (place.x - region.x.lowerBound) / region.width, down = (region.y.upperBound - place.y) / region.height
+        return CGPoint(x: box.minX + CGFloat(across) * width, y: box.minY + CGFloat(down) * height)
     }
 
     func place(_ point: CGPoint) -> SIMD2<Double> {
-        SIMD2(region.x.lowerBound + Double((point.x - box.minX) / width) * region.width,
-              region.y.upperBound - Double((point.y - box.minY) / height) * region.height)
+        let across = Double((point.x - box.minX) / width), down = Double((point.y - box.minY) / height)
+        return SIMD2(region.x.lowerBound + across * region.width, region.y.upperBound - down * region.height)
     }
 
     func path(_ line: [SIMD2<Double>], closed: Bool = false) -> Path {

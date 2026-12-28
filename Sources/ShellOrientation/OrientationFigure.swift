@@ -167,7 +167,7 @@ public nonisolated struct OrientationFigure: Sendable, Identifiable {
     func drawn(lut: [UInt8], top: Double, contours: Bool, side: Int = 720) -> (raster: SphereRaster?, lines: [ContourLine]) {
         guard let density, top > 0 else { return (nil, []) }
         let levels = contours ? DensityField.levels(peak: top) : []
-        let lines = zip(levels, density.contours(levels, in: region)).flatMap { level, lines in
+        let lines = zip(levels, density.contours(levels, in: region)).flatMap { level, lines -> [ContourLine] in
             lines.map { ContourLine(path: $0, isDark: DensityField.inkIsDark(at: level, top: top, lut: lut), isRandom: level == 1) }
         }
         return (raster(lut: lut, top: top, side: side), lines)

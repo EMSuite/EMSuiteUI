@@ -170,8 +170,8 @@ public nonisolated struct SphereRegion: Sendable, Equatable {
         // A long straight piece may enter and leave between its ends, so it is walked in small steps.
         var fine: [SIMD2<Double>] = line.first.map { [$0] } ?? []
         for (a, b) in zip(line, line.dropFirst()) {
-            let steps = max(1, Int((((b - a) * (b - a)).sum().squareRoot() / 0.02).rounded(.up)))
-            fine += (1...steps).map { a + (b - a) * (Double($0) / Double(steps)) }
+            let way = b - a, length = (way * way).sum().squareRoot(), steps = max(1, Int((length / 0.02).rounded(.up)))
+            for step in 1...steps { fine.append(a + way * (Double(step) / Double(steps))) }
         }
         var previous: (place: SIMD2<Double>, inside: Bool)?
         for place in fine {

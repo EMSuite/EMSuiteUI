@@ -60,7 +60,11 @@ public nonisolated struct DensityField: Sendable {
     /// sphere of cells. The cell is a fifth of the kernel: what is lost of the directions' spread inside it is less than 1 % of the density.
     private static func gathered(_ directions: [SIMD3<Double>], symmetry: PointGroup?, cell: Double) -> [(direction: SIMD3<Double>, count: Double)] {
         let rings = max(Int((.pi / 2 / cell).rounded(.up)), 1)
-        let sizes = (0..<rings).map { max(Int((2 * .pi * sin((Double($0) + 0.5) * .pi / 2 / Double(rings)) / cell).rounded(.up)), 1) }
+        let ringHeight = Double.pi / 2 / Double(rings)
+        let sizes = (0..<rings).map { ring -> Int in
+            let round = 2 * Double.pi * sin((Double(ring) + 0.5) * ringHeight)
+            return max(Int((round / cell).rounded(.up)), 1)
+        }
         var starts = [0]
         for size in sizes { starts.append(starts[starts.count - 1] + size) }
         var sums = [SIMD4<Double>](repeating: .zero, count: starts[rings])
@@ -68,8 +72,9 @@ public nonisolated struct DensityField: Sendable {
         // Copies of one direction fall into one cell when they are first taken to the sector.
         for direction in symmetry?.projectToFundamentalSector(finite) ?? finite {
             let v = Vector3.unit(direction.z < 0 ? -direction : direction)
-            let ring = min(Int(acos(min(v.z, 1)) / (.pi / 2) * Double(rings)), rings - 1)
-            let turn = atan2(v.y, v.x) / (2 * .pi), place = min(Int((turn < 0 ? turn + 1 : turn) * Double(sizes[ring])), sizes[ring] - 1)
+            let ring = min(Int(acos(min(v.z, 1)) / ringHeight), rings - 1), size = sizes[ring]
+            let half: Double = atan2(v.y, v.x) / (2 * Double.pi), turn = half < 0 ? half + 1 : half
+            let place = min(Int(turn * Double(size)), size - 1)
             sums[starts[ring] + place] += SIMD4(v, 1)
         }
         return sums.filter { $0.w > 0 }.map { (Vector3.unit(SIMD3($0.x, $0.y, $0.z)), $0.w) }
@@ -85,12 +90,15 @@ public nonisolated struct DensityField: Sendable {
         let concentration = 1 / (width * width), reach = min(4 * width, .pi)
         // The kernel over its mean on the sphere, half at each end of the axis.
         let height = concentration / (1 - exp(-2 * concentration)) / total, limit = cos(reach)
-        let nodes = (0..<columns * rows).map { SphereRegion.anyDirection(at: origin + step * SIMD2(Double($0 % columns), Double($0 / columns))) }
+        let nodes = (0..<columns * rows).map { k -> SIMD3<Double> in
+            let steps = SIMD2(Double(k % columns), Double(k / columns))
+            return SphereRegion.anyDirection(at: origin + step * steps)
+        }
         // The tilt of the grid's farthest corner: what cannot reach that is left out.
-        let corners = [SIMD2(origin.x, origin.y), SIMD2(origin.x + step * Double(columns), origin.y), SIMD2(origin.x, origin.y + step * Double(rows)),
-                       origin + step * SIMD2(Double(columns), Double(rows))]
-        let farthest = corners.map { 2 * atan(($0 * $0).sum().squareRoot()) }.max()!
+        let across = max(abs(origin.x), abs(origin.x + step * Double(columns))), up = max(abs(origin.y), abs(origin.y + step * Double(rows)))
+        let farthest = 2 * atan((across * across + up * up).squareRoot())
         for cell in cells {
+            let weight = cell.count * height
             for turn in turns {
                 let axis = turn * cell.direction
                 for end in [axis, -axis] {
@@ -100,14 +108,15 @@ public nonisolated struct DensityField: Sendable {
                     if tilt + reach < 0.95 * .pi {
                         let near = tan((tilt - reach) / 2), far = tan((tilt + reach) / 2), ring = (end.x * end.x + end.y * end.y).squareRoot()
                         let way = ring > 0 ? SIMD2(end.x, end.y) / ring : .zero
-                        let middle = ((near + far) / 2 * way - origin) / step, radius = (far - near) / 2 / step
+                        let centre: SIMD2<Double> = (near + far) / 2 * way, middle: SIMD2<Double> = (centre - origin) / step
+                        let radius: Double = (far - near) / 2 / step
                         across = across.clamped(to: Int(max(middle.x - radius, 0))..<Int(max(middle.x + radius + 1, 0)) + 1)
                         up = up.clamped(to: Int(max(middle.y - radius, 0))..<Int(max(middle.y + radius + 1, 0)) + 1)
                     }
                     for row in up {
                         for k in row * columns + across.lowerBound..<row * columns + across.upperBound {
                             let cosine = Vector3.dot(nodes[k], end)
-                            if cosine > limit { out[k] += cell.count * height * exp(concentration * (cosine - 1)) }
+                            if cosine > limit { out[k] += weight * exp(concentration * (cosine - 1)) }
                         }
                     }
                 }
@@ -150,7 +159,9 @@ public nonisolated struct DensityField: Sendable {
         guard at.x >= 1, at.y >= 1, at.x < Double(columns - 2), at.y < Double(rows - 2) else { return 0 }
         let column = Int(at.x), row = Int(at.y)
         func weights(_ t: Double) -> SIMD4<Double> {
-            SIMD4(((2 - t) * t - 1) * t, (3 * t - 5) * t * t + 2, ((4 - 3 * t) * t + 1) * t, (t - 1) * t * t) / 2
+            let before: Double = ((2 - t) * t - 1) * t, here: Double = (3 * t - 5) * t * t + 2
+            let next: Double = ((4 - 3 * t) * t + 1) * t, after: Double = (t - 1) * t * t
+            return SIMD4(before, here, next, after) / 2
         }
         let across = weights(at.x - Double(column)), up = weights(at.y - Double(row))
         var sum = 0.0

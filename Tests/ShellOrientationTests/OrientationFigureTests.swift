@@ -81,8 +81,9 @@ nonisolated final class OrientationFigureTests: XCTestCase {
     func testNoTextureIsOneEverywhere() {
         let count = 60_000
         // The Fibonacci lattice: no random numbers, so no noise of theirs.
+        let turn = Double.pi * (3 - 5.0.squareRoot())
         let even = (0..<count).map { n -> SIMD3<Double> in
-            let z = 1 - (2 * Double(n) + 1) / Double(count), azimuth = Double(n) * Double.pi * (3 - 5.0.squareRoot())
+            let place = Double(n) + 0.5, z = 1 - 2 * place / Double(count), azimuth = Double(n) * turn
             return Vector3.fromPolar(azimuth: azimuth, polar: acos(z))
         }
         for name in laueNames {
