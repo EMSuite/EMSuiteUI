@@ -74,7 +74,8 @@ connected to `CrystalView`, which draws ball and stick in parallel projection as
   span a solid (the flat squares in CuO or PdO do not) and each is more electronegative (Pauling's scale, as pymatgen's periodic
   table carries it). Against groups 15 to 17 any other element is the cation (Mo in MoTe2), and one of them is a centre only among
   its own kind, as P in a phosphate. A bond between two cations that share an anion (Ca-P in apatite) makes no corner. Partly filled
-  positions within 1.4 Å of each other are one split atom and one corner at their middle; this style draws them as one ball there.
+  positions of one element that lie closer than a bond (1.4 Å; 1.05 Å for B, C and N) are one split atom and one corner at their
+  middle; this style draws them as one ball there. So are positions of two anions, or two cations, within 0.8 Å.
   Places with more than eight neighbours (Sr in SrTiO3) stay balls without sticks unless the structure has no smaller polyhedron.
   This style alone draws `CrystalCoordination.completed`, the cell with the corners that lie outside it. Without any polyhedron
   (`hasPolyhedra`) the control says so and ball and stick is drawn. Up to 160 polyhedra are glass, more are opaque.

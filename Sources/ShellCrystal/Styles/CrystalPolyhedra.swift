@@ -157,8 +157,13 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
         }
     }
 
-    /// Partly filled positions closer than this, in Å, are one atom's: no bond is so short, but for hydrogen's.
-    static let splitDistance = 1.4
+    /// How close, in Å, two partly filled places are one atom's and not two bonded ones: below any bond their elements could have (N-O
+    /// 1.25, C-C 1.34, N-N 1.10, a peroxide's O-O 1.45). A cation and an anion, or hydrogen and another, are never one atom.
+    static func splitDistance(_ a: [Int], _ b: [Int]) -> Double {
+        guard a.contains(1) == b.contains(1), a.contains(where: formsAnions) == b.contains(where: formsAnions) else { return 0 }
+        guard !Set(a).isDisjoint(with: b) else { return 0.8 }
+        return (a + b).contains { (5...7).contains($0) } ? 1.05 : 1.4
+    }
 
     /// The sites with the halves (or quarters) of each split atom moved to their middle, weighted by occupancy, so that they are one place.
     /// A disordered oxygen written as four positions is one corner of the solids, not four. Each stays in the cell it was written in.
@@ -167,16 +172,16 @@ public nonisolated struct CrystalCoordination: Equatable, Sendable {
         let places = Places(cell: cell, sites: sites)
         let wrapped = places.members.map { CrystalScene.wrapped(sites[$0[0]].fractional) }
         let filled = places.members.map { $0.reduce(0) { $0 + min(max(sites[$1].occupancy, 0), 1) } }
-        let kind = places.members.map { m in sites[m[0]].atomicNumber == 1 ? 1 : formsAnions(z: sites[m[0]].atomicNumber) ? 2 : 3 }
+        let elements = places.members.map { $0.map { sites[$0].atomicNumber } }
         var out = sites
         var left = places.members.indices.filter { filled[$0] < CrystalLayout.full }.sorted { (filled[$1], $0) < (filled[$0], $1) }
         while let first = left.first {
             // Each position of the atom, at its image beside the first.
             var atom: [(place: Int, at: SIMD3<Double>, shift: SIMD3<Double>)] = []
             var sum = 0.0
-            for place in left where kind[place] == kind[first] && sum + filled[place] <= 1.05 {       // four times 0.26 is one atom too
+            for place in left where sum + filled[place] <= 1.05 {       // four times 0.26 is one atom too
                 let shift = (wrapped[first] - wrapped[place]).rounded(.toNearestOrAwayFromZero), at = wrapped[place] + shift
-                guard atom.allSatisfy({ simd_length(cell * ($0.at - at)) < splitDistance }) else { continue }
+                guard atom.allSatisfy({ simd_length(cell * ($0.at - at)) < splitDistance(elements[$0.place], elements[place]) }) else { continue }
                 atom.append((place, at, shift)); sum += filled[place]
             }
             left.removeAll { place in place == first || atom.contains { $0.place == place } }

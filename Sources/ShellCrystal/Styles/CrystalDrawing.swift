@@ -4,7 +4,7 @@
 //        and the cell, each vertex with how open it lies (CrystalShading). Plain numbers, no RealityKit, so it is made off the main
 //        actor and tested without a GPU. Positions are in Å around the layout's middle, in the crystal's frame.
 //        One mesh per colour instead of one instance per atom: only so can each ball carry its own shading. The triangles per ball
-//        fall as the atoms grow in number, because each is then small on the pane, and a scene stays near a million.
+//        fall as the atoms grow in number, because each is then small on the pane, and a slab of 20 000 stays under three million.
 //
 
 import simd
@@ -211,7 +211,7 @@ nonisolated struct CrystalDrawing: Equatable, Sendable {
                 let blockers = [own] + around.blockers[around.ranges[from]].prefix(6)
                 let slot = solids.slot(z: ball.shares.first { $0.atomicNumber != nil }?.atomicNumber, stick: true)
                 // Closer rings near the ball, where the shading changes.
-                let stops: [Float] = detail.sides >= 16 ? [0, 0.08, 0.2, 0.4, 0.7, 1] : [0, 0.25, 1]
+                let stops: [Float] = detail.sides >= 16 ? [0, 0.08, 0.2, 0.4, 0.7, 1] : detail.sides >= 10 ? [0, 0.25, 1] : [0, 1]
                 tube(from: start, along: along, stops: stops.map { first + (half - first) * $0 }, radius: bondRadius, sides: detail.sides,
                      into: &solids.surfaces[slot]) { p, n in CrystalShading.openness(at: p, normal: n, among: blockers[...]) }
             }

@@ -808,4 +808,24 @@ nonisolated final class CrystalStylesTests: XCTestCase {
             }}
         }
     }
+
+    /// Bonded atoms that are both half there are two atoms: N and O of a disordered nitrate, two carbons of a disordered ring. The halves
+    /// of one oxygen, or a bromine and an iodine a hair apart, are one.
+    func testBondedHalfAtomsStayTwo() {
+        func moved(_ a: Int, _ b: Int, apart d: Double) -> Bool {
+            let sites = [CrystalSite(fractional: [0.5, 0.5, 0.5], atomicNumber: a, occupancy: 0.5),
+                         CrystalSite(fractional: [0.5 + d / 10, 0.5, 0.5], atomicNumber: b, occupancy: 0.5)]
+            let out = CrystalCoordination.averaged(sites, cell: Self.cubic(10))
+            XCTAssertTrue(out == sites || simd_length(out[0].fractional - out[1].fractional) < 1e-9)
+            return out != sites
+        }
+        XCTAssertFalse(moved(7, 8, apart: 1.25), "nitrate")
+        XCTAssertFalse(moved(6, 6, apart: 1.34), "a double bond")
+        XCTAssertFalse(moved(7, 7, apart: 1.10), "nitrogen")
+        XCTAssertFalse(moved(8, 1, apart: 0.6), "hydroxide")
+        XCTAssertFalse(moved(3, 8, apart: 0.5), "a cation and an anion")
+        XCTAssertTrue(moved(8, 8, apart: 1.3), "one oxygen")
+        XCTAssertTrue(moved(6, 6, apart: 0.6), "one carbon")
+        XCTAssertTrue(moved(35, 53, apart: 0.2), "a mixed halide")
+    }
 }
