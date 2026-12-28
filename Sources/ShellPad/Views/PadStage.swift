@@ -16,9 +16,10 @@ public struct PadPane: Identifiable {
     /// - Parameters:
     ///   - id: Stable for the step, and the end of the picture's accessibility identifier ("pattern").
     ///   - name: What the picture shows ("Virtual image"), for VoiceOver and the zoom buttons.
-    ///   - size: Width and height as drawn, in data pixels.
-    public init(id: String, name: String, size: CGSize, zoom: PaneZoomModel) {
-        self.picture = PadPicture(id: id, name: name, size: size)
+    ///   - size: Width and height as drawn, in data pixels; only an `.image` needs them.
+    ///   - place: Where a further picture stands; the first pane is the main picture.
+    public init(id: String, name: String, size: CGSize = .zero, place: PadPicturePlace = .equal, kind: PadPictureKind = .image, zoom: PaneZoomModel) {
+        self.picture = PadPicture(id: id, name: name, size: size, place: place, kind: kind)
         self.zoom = zoom
     }
 }
@@ -35,7 +36,7 @@ public nonisolated enum PadResults: Equatable, Sendable {
 
 /// What one step puts into the frame.
 public struct PadStage<ToolID: Hashable> {
-    /// One picture, or two linked ones with the step's main picture first. None before a file is open.
+    /// The step's main picture, and up to two linked ones: a second (`.equal` or `.inset`) and a `.strip`. None before a file is open.
     public var panes: [PadPane]
     public var tools: [PictureTool<ToolID>]
     /// The tool in hand; nil for a step without tools.
@@ -91,7 +92,7 @@ public struct PadUndo {
 }
 
 /// Where a picture stands, for the app's view of it. All rectangles are in the picture view's own coordinates: the frame lays the view out
-/// at `size`, which is the whole window for one picture.
+/// at `size`, which is the whole window for one picture, and the picture's part of the free area for several.
 public struct PadPictureContext: Identifiable {
     public let id: String
     public let zoom: PaneZoomModel

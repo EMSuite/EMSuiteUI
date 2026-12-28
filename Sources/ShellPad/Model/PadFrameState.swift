@@ -121,13 +121,21 @@ public final class PadFrameState {
 
     /// The step's pictures as the person has them: the main one first, unless they have changed places.
     public func ordered(_ pictures: [PadPicture]) -> [PadPicture] {
-        guard pictures.count == 2, swapped.contains(pictures[0].id) else { return pictures }
-        return [pictures[1], pictures[0]]
+        guard let main = pictures.first, swapped.contains(main.id), let second = Self.swappable(pictures) else { return pictures }
+        return [second.at(main.place), main.at(second.place)] + pictures.dropFirst().filter { $0.id != second.id }
     }
 
-    /// Changes the places of a step's two pictures. `pictures` is the step's own list, not `ordered(_:)`.
+    /// The picture that can change places with the main one: not a strip, whose shape is its place, and nothing with a spectrum, which stands
+    /// above or below its map either way.
+    static func swappable(_ pictures: [PadPicture]) -> PadPicture? {
+        guard let main = pictures.first, main.kind != .spectrum, let second = pictures.dropFirst().first(where: { $0.place != .strip }),
+              second.kind != .spectrum else { return nil }
+        return second
+    }
+
+    /// Changes the places of a step's main and second picture. `pictures` is the step's own list, not `ordered(_:)`.
     public func swap(_ pictures: [PadPicture]) {
-        guard pictures.count == 2 else { return }
+        guard Self.swappable(pictures) != nil else { return }
         swapped.formSymmetricDifference([pictures[0].id])
     }
 

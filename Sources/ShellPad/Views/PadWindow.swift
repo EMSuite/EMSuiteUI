@@ -93,17 +93,19 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
                              identifierPrefix: content.identifiers.toolPrefix)
                     .offset(x: strip.minX, y: strip.minY)
             }
-            let corner = PadPictureLayout.zoomCorner(slots, in: layout)
+            let isOverSpectrum = pictures.first?.kind == .spectrum
+            let corner = PadPictureLayout.zoomCorner(slots, main: pictures.first?.kind ?? .image, in: layout)
             if let active, let slot = slots.first(where: { $0.id == active.id }) {
                 HStack(spacing: 8) {
-                    if slots.count == 2 {
+                    if PadFrameState.swappable(pictures) != nil {
                         PadSwapButton(identifier: content.identifiers.swap) { state.swap(pictures) }
                     }
-                    PadZoomControl(zoom: active.zoom, box: slot.fit.size, pictureName: slots.count == 2 ? active.picture.name : nil,
+                    PadZoomControl(zoom: active.zoom, box: slot.fit.size, pictureName: slots.count > 1 ? active.picture.name : nil,
                                    identifiers: content.identifiers)
                 }
                 .fixedSize()
-                .placed(in: CGRect(origin: .zero, size: CGSize(width: corner.x, height: corner.y)), alignment: .bottomTrailing)
+                .placed(in: isOverSpectrum ? CGRect(x: 0, y: corner.y, width: corner.x, height: PadMetrics.target)
+                            : CGRect(x: 0, y: 0, width: corner.x, height: corner.y), alignment: .bottomTrailing)
             }
             if let panel = layout.settings {
                 PadSettingsPanel(settings: settings, identifier: content.identifiers.settingsPanel)
@@ -118,7 +120,7 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
     private var motion: Animation? { reducesMotion ? nil : .pad }
 }
 
-/// The step's pictures in their places. With two, the one last touched has a thin outline, and the zoom buttons act on it.
+/// The step's pictures in their places. With several, the one last touched has a thin outline, and the zoom buttons act on it.
 private struct PadPictures<Picture: View>: View {
     let slots: [PadPictureSlot]
     let panes: [PadPane]
@@ -130,18 +132,18 @@ private struct PadPictures<Picture: View>: View {
     @State private var sizes = PadFittedSizes()
 
     var body: some View {
-        let isPair = slots.count == 2
+        let isLinked = slots.count > 1
         ZStack(alignment: .topLeading) {
             PadLook.ground(scheme).accessibilityHidden(true)
-            // By identity, not by place: two pictures that change places keep their views.
+            // By identity, not by place: pictures that change places keep their views.
             ForEach(slots) { slot in
                 if let pane = panes.first(where: { $0.id == slot.id }) {
                     let context = PadPictureContext(slot: slot, zoom: pane.zoom, isActive: slot.id == activeID)
                     picture(context)
                         .frame(width: slot.cell.width, height: slot.cell.height)
-                        .modifier(PadPictureEdge(context: context, isPair: isPair))
+                        .modifier(PadPictureEdge(context: context, isLinked: isLinked))
                         .contentShape(Rectangle())
-                        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in state.touch(slot.id) }, isEnabled: isPair)
+                        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in state.touch(slot.id) }, isEnabled: isLinked)
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel(pane.picture.name)
                         .accessibilityIdentifier(identifierPrefix + slot.id)
@@ -178,19 +180,19 @@ private struct PadColourKeyPlace<Key: View>: View {
     }
 }
 
-/// Round corners and the active outline of one of two pictures, on the part of it that can be seen. Its own view, so a pinch re-evaluates only
+/// Round corners and the active outline of one of several pictures, on the part of it that can be seen. Its own view, so a pinch re-evaluates only
 /// the edge.
 private struct PadPictureEdge: ViewModifier {
     let context: PadPictureContext
-    let isPair: Bool
+    let isLinked: Bool
 
     func body(content: Content) -> some View {
-        let edge = PadPlacedRectangle(rect: isPair ? context.visible : CGRect(origin: .zero, size: context.size), radius: isPair ? PadLook.pictureRadius : 0)
+        let edge = PadPlacedRectangle(rect: isLinked ? context.visible : CGRect(origin: .zero, size: context.size), radius: isLinked ? PadLook.pictureRadius : 0)
         content
             .clipShape(edge)
             .overlay {
                 edge.stroke(PadLook.accentLine, lineWidth: 2)
-                    .opacity(isPair && context.isActive ? 1 : 0)
+                    .opacity(isLinked && context.isActive ? 1 : 0)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }

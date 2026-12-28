@@ -46,6 +46,8 @@ nonisolated final class PadFrameSnapshotTests: XCTestCase {
     @MainActor func testOnePictureWithItsTableOpen() throws { try check(.measure, named: "measure-open", isTrayOpen: true) }
     @MainActor func testTwoPicturesWithAKey() throws { try check(.strain, named: "strain") }
     @MainActor func testTwoPicturesWithAPlot() throws { try check(.strain, named: "strain-open", isTrayOpen: true) }
+    @MainActor func testASmallPictureAndAStrip() throws { try check(.disks, named: "disks") }
+    @MainActor func testASpectrumUnderItsMap() throws { try check(.elements, named: "elements") }
     @MainActor func testBeforeAFileIsOpen() throws { try check(.start, named: "start") }
     @MainActor func testARunInProgress() throws { try check(.running, named: "running") }
     @MainActor func testTheLargestText() throws { try check(.measure, named: "largest-text", isTrayOpen: true, textSize: .accessibility5) }

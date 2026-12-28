@@ -1,7 +1,7 @@
 //
 //  PadDemo.swift
-//  Role: windows for the frame's pictures: one picture with a table, two linked pictures with a colour key and a plot, a start view and a run
-//        in progress. The pictures are drawn shapes, no data.
+//  Role: windows for the frame's pictures: one picture with a table, two linked pictures with a colour key and a plot, a main picture with a
+//        small one and a strip, a spectrum under its map, a start view and a run in progress. The pictures are drawn shapes, no data.
 //
 
 import ShellControls
@@ -10,7 +10,7 @@ import ShellPad
 import SwiftUI
 
 struct PadDemo: View {
-    enum Scene: String, CaseIterable { case measure, strain, start, running }
+    enum Scene: String, CaseIterable { case measure, strain, disks, elements, start, running }
     enum Tool: Hashable { case distance, angle, profile, pan }
 
     let scene: Scene
@@ -19,18 +19,22 @@ struct PadDemo: View {
     @State private var tool = Tool.distance
     @State private var firstZoom = PaneZoomModel()
     @State private var secondZoom = PaneZoomModel()
+    @State private var thirdZoom = PaneZoomModel()
 
     init(_ scene: Scene, frame: PadFrameState = PadFrameState()) {
         self.scene = scene
         _frame = State(initialValue: frame)
-        _step = State(initialValue: scene == .strain ? "Crystal Maps" : "Measure")
+        _step = State(initialValue: Self.steps(of: scene).current)
     }
 
     var body: some View {
-        PadFrame(state: frame, document: document, steps: steps.map { PadStep(id: $0, title: $0) }, step: $step, stage: stage,
+        PadFrame(state: frame, document: document, steps: Self.steps(of: scene).all.map { PadStep(id: $0, title: $0) }, step: $step, stage: stage,
                  sentence: sentence, verb: verb, undo: PadUndo(canUndo: scene == .measure, canRedo: false, undo: {}, redo: {})) { context in
             PadPictureView(context) { zoom in
-                PadDemoPicture(isPattern: context.id == "pattern").frame(fit: context.fit.size).zoomPanPlacement(zoom)
+                Group {
+                    if context.id == "spectrum" { PadDemoPlot() } else { PadDemoPicture(isPattern: context.id == "pattern") }
+                }
+                .frame(fit: context.fit.size).zoomPanPlacement(zoom)
             }
             .padPictureCorner(context) { ScaleBar(unitsPerPoint: 0.4, unitLabel: "nm") }
         } colourKey: {
@@ -62,14 +66,20 @@ struct PadDemo: View {
         }
     }
 
-    private var steps: [String] {
-        scene == .strain ? ["Prepare", "Imaging", "Bragg Disks", "Crystal Maps", "Reconstruct"] : ["Measure", "Particles", "FFT"]
+    private static func steps(of scene: Scene) -> (all: [String], current: String) {
+        switch scene {
+        case .strain: (["Prepare", "Imaging", "Bragg Disks", "Crystal Maps", "Reconstruct"], "Crystal Maps")
+        case .disks: (["Prepare", "Imaging", "Bragg Disks", "Crystal Maps", "Reconstruct"], "Bragg Disks")
+        case .elements: (["Maps", "Quantify"], "Maps")
+        case .measure, .start, .running: (["Measure", "Particles", "FFT"], "Measure")
+        }
     }
 
     private var document: PadDocument? {
         switch scene {
         case .start: nil
-        case .strain: PadDocument(name: "Si/SiGe layers", detail: "200 × 50 points, 128 × 128 patterns")
+        case .strain, .disks: PadDocument(name: "Drawn layers", detail: "200 × 50 points, 128 × 128 patterns")
+        case .elements: PadDocument(name: "Drawn particles", detail: "256 × 256 points, 2048 channels")
         case .measure, .running: PadDocument(name: "Nanofibre, overview", detail: "2048 × 2048, 0.21 nm per pixel")
         }
     }
@@ -88,6 +98,15 @@ struct PadDemo: View {
             PadStage(panes: [PadPane(id: "map", name: "Strain map", size: CGSize(width: 200, height: 50), zoom: firstZoom),
                              PadPane(id: "pattern", name: "Pattern", size: CGSize(width: 128, height: 128), zoom: secondZoom)],
                      tools: Array(tools.suffix(2)), tool: $tool, hasColourKey: true, results: .filling)
+        case .disks:
+            PadStage(panes: [PadPane(id: "map", name: "Bragg vector map", size: CGSize(width: 512, height: 512), zoom: firstZoom),
+                             PadPane(id: "pattern", name: "Pattern", size: CGSize(width: 128, height: 128), place: .inset, zoom: secondZoom),
+                             PadPane(id: "scan", name: "Scan", size: CGSize(width: 200, height: 50), place: .strip, zoom: thirdZoom)],
+                     tools: Array(tools.suffix(2)), tool: $tool)
+        case .elements:
+            PadStage(panes: [PadPane(id: "map", name: "Element map", size: CGSize(width: 256, height: 256), zoom: firstZoom),
+                             PadPane(id: "spectrum", name: "Spectrum", kind: .spectrum, zoom: secondZoom)],
+                     tools: Array(tools.suffix(2)), tool: $tool, results: .fitting)
         }
     }
 
@@ -97,6 +116,8 @@ struct PadDemo: View {
         case .measure: PadSentence(.result, "Distance 25.3 nm", detail: "Mean 14.0 nm over 4 distances")
         case .running: PadSentence(.working(0.4), "Finding particles", detail: "812 so far")
         case .strain: PadSentence(.check, "Strain −0.86 %", detail: "At 60, 24, against the silicon on the right")
+        case .disks: PadSentence(.result, "71 disks a pattern", detail: "Origin fitted, 0.06 pixels")
+        case .elements: PadSentence(.result, "Fe 62 %, O 38 %", detail: "Atomic, whole map")
         }
     }
 
@@ -104,7 +125,7 @@ struct PadDemo: View {
         switch scene {
         case .start: PadVerb("Open…") {}
         case .running: PadVerb("Stop") {}
-        case .measure, .strain: nil
+        case .measure, .strain, .disks, .elements: nil
         }
     }
 }
