@@ -134,7 +134,7 @@ public final class EDXSession {
 
     public private(set) var picks: [EDXPick] = []
     /// Elements the person took out by hand: Auto ID does not add them again.
-    package private(set) var dismissed: Set<String> = []
+    public private(set) var dismissed: Set<String> = []
     public private(set) var region: EDXRegion = .wholeMap
     /// Regions kept under a name; the spectrum and the fit follow the one selected.
     public private(set) var pins: [EDXPin] = []
@@ -457,21 +457,11 @@ public final class EDXSession {
         for pick in work.picks.compactMap(\.pick) where !picks.contains(where: { $0.symbol == pick.symbol }) { picks.append(pick) }
         picks.sort { (EDXElements.z(of: $0.symbol) ?? 0) < (EDXElements.z(of: $1.symbol) ?? 0) }
         dismissed = Set(work.dismissed).subtracting(picks.map(\.symbol))
-        var regionsLeftOut = 0
-        for kept in work.regions {
-            guard let shape = kept.shape.region(nx: source.nx, ny: source.ny) else { regionsLeftOut += 1; continue }
-            guard !pins.contains(where: { $0.region == shape }) else { continue }
-            pins.append(EDXPin(name: kept.name, region: shape, number: Self.sound(kept.number), color: kept.color, isVisible: kept.isVisible))
-        }
-        for (i, kept) in work.lines.enumerated() {
-            guard kept.ends.count == 4 else { continue }
-            let a = PixelPoint(x: kept.ends[0], y: kept.ends[1]), b = PixelPoint(x: kept.ends[2], y: kept.ends[3])
-            let line = EDXLine(name: kept.name, number: Self.sound(kept.number), from: a, to: b, color: kept.color, isVisible: kept.isVisible)
-            let isOnGrid = [a, b].allSatisfy { 0 <= $0.x && $0.x <= Double(source.nx) && 0 <= $0.y && $0.y <= Double(source.ny) }
-            guard isOnGrid, line.length >= 1 else { continue }
-            lines.append(line)
-            if i == work.selectedLine { selectedLineID = line.id }
-        }
+        let kept = Self.drawn(in: work, on: source)
+        var regionsLeftOut = kept.regionsLeftOut
+        pins = kept.pins
+        lines = kept.lines
+        selectedLineID = kept.selectedLine
         if let selected = work.selectedRegion.region(nx: source.nx, ny: source.ny) {
             region = selected
         } else if !work.regions.contains(where: { $0.shape == work.selectedRegion }) {
@@ -496,6 +486,131 @@ public final class EDXSession {
         let areMapsRead = EDXMapMode(rawValue: work.mapMode) != nil && EDXMapMethod(rawValue: work.mapMethod) != nil
         workLeftOut = Self.leftOut(elements: work.picks.count(where: { $0.pick == nil }), regions: regionsLeftOut, lines: work.lines.count - lines.count,
                                    isMethodRead: unreadMethod == nil, areMapsRead: areMapsRead)
+    }
+
+    /// The regions and lines of `work` that fit the scan, each shape once.
+    private static func drawn(in work: EDXWork, on source: any SpectrumImageSource)
+        -> (pins: [EDXPin], lines: [EDXLine], selectedLine: EDXLine.ID?, regionsLeftOut: Int) {
+        var pins: [EDXPin] = [], lines: [EDXLine] = [], selected: EDXLine.ID?, leftOut = 0
+        for kept in work.regions {
+            guard let shape = kept.shape.region(nx: source.nx, ny: source.ny) else { leftOut += 1; continue }
+            guard !pins.contains(where: { $0.region == shape }) else { continue }
+            pins.append(EDXPin(name: kept.name, region: shape, number: sound(kept.number), color: kept.color, isVisible: kept.isVisible))
+        }
+        for (i, kept) in work.lines.enumerated() {
+            guard kept.ends.count == 4 else { continue }
+            let a = PixelPoint(x: kept.ends[0], y: kept.ends[1]), b = PixelPoint(x: kept.ends[2], y: kept.ends[3])
+            let line = EDXLine(name: kept.name, number: sound(kept.number), from: a, to: b, color: kept.color, isVisible: kept.isVisible)
+            let isOnGrid = [a, b].allSatisfy { 0 <= $0.x && $0.x <= Double(source.nx) && 0 <= $0.y && $0.y <= Double(source.ny) }
+            guard isOnGrid, line.length >= 1 else { continue }
+            lines.append(line)
+            if i == work.selectedLine { selected = line.id }
+        }
+        return (pins, lines, selected, leftOut)
+    }
+
+    /// Adds the work kept with the file to what the person has done on it already: for a record read after the first click, when `restore`
+    /// would throw that click away. The person's own choices stay: an element picked or taken out by hand, a region, a line, a setting that is
+    /// no longer as opened (the k-factors with their source count as one, and so do the factors of the maps). What is selected stays too. Quantify and the composition maps are not
+    /// started, nor are the maps switched from net counts; where the person has them on already they follow what came back. The kept regions and
+    /// lines keep their numbers, and those just drawn count on from them. With nothing done yet it is `restore`. The answer is whether the work
+    /// is in the room: false with another image open than `image`, the one it belongs to, and for work of a newer version. The same work given
+    /// twice changes nothing the second time.
+    @discardableResult
+    public func complete(from work: EDXWork, on image: any SpectrumImageSource) -> Bool {
+        guard let source, source === image else { return false }
+        guard self.work != nil else { return restore(work, on: image) != nil && work.version == EDXWork.currentVersion }
+        guard work.version == EDXWork.currentVersion else {
+            onEvent?("The work kept with this file is from a newer version of \(host.appName) and is not used.")
+            return false
+        }
+        let picksBefore = picks, settingsBefore = settings, reasonBefore = intensitiesOnly, takenOut = dismissed
+        for symbol in work.dismissed where !picks.contains(where: { $0.symbol == symbol && $0.manual }) {
+            picks.removeAll { $0.symbol == symbol }
+            dismissed.insert(symbol)
+        }
+        for pick in work.picks.compactMap(\.pick) where !takenOut.contains(pick.symbol) {
+            if let i = picks.firstIndex(where: { $0.symbol == pick.symbol }) {
+                if !picks[i].manual { picks[i] = pick }
+            } else {
+                picks.append(pick)
+                dismissed.remove(pick.symbol)
+            }
+        }
+        picks.sort { (EDXElements.z(of: $0.symbol) ?? 0) < (EDXElements.z(of: $1.symbol) ?? 0) }
+
+        let kept = Self.drawn(in: work, on: source)
+        addDrawn(pins: kept.pins.filter { pin in !pins.contains { $0.region == pin.region } },
+                 lines: kept.lines.filter { line in !lines.contains { $0.from == line.from && $0.to == line.to } }, of: work)
+
+        var isMethodRead = true
+        if let opened = boundSettings {
+            if unreadMethod != nil {
+                isMethodRead = false
+            } else if let read = QuantificationMethod.decode(work.method) {
+                method = Self.changes(from: opened.method, to: method, over: read)
+                if case .failed(EDXCompute.autoIDNeedsBeamNote) = autoID, beamEnergy != nil { autoID = .idle }
+            } else {
+                isMethodRead = false
+                if !quantifyActive, method == opened.method { unreadMethod = (work.method, work.isQuantified) }
+            }
+            if mapMethod == opened.mapMethod, let read = EDXMapMethod(rawValue: work.mapMethod) { mapMethod = read }
+            if dose == opened.dose { dose = work.dose }
+        }
+        if intensitiesOnly == nil { intensitiesOnly = work.intensitiesOnly }
+        if let left = Self.leftOut(elements: work.picks.count(where: { $0.pick == nil }), regions: kept.regionsLeftOut,
+                                   lines: work.lines.count - kept.lines.count, isMethodRead: isMethodRead,
+                                   areMapsRead: EDXMapMethod(rawValue: work.mapMethod) != nil) {
+            onEvent?(left)
+        }
+        if picks != picksBefore || settings != settingsBefore || intensitiesOnly != reasonBefore { refresh() }
+        refreshPinData()
+        return true
+    }
+
+    /// The kept method with what the person has changed since the file opened. The k-factors with their source are one choice;
+    /// the k that a run fills in for a computed set is none, nor is "Typed" with no factor typed yet.
+    private static func changes(from opened: QuantificationMethod, to now: QuantificationMethod, over kept: QuantificationMethod) -> QuantificationMethod {
+        var m = kept
+        m.elements = []
+        func take<T: Equatable>(_ field: WritableKeyPath<QuantificationMethod, T>) {
+            if now[keyPath: field] != opened[keyPath: field] { m[keyPath: field] = now[keyPath: field] }
+        }
+        take(\.estimator); take(\.background); take(\.polynomialOrder); take(\.lockEnergyAxis); take(\.fitToKeV)
+        take(\.absorptionCorrection); take(\.thickness); take(\.beamEnergyKeV); take(\.sigmaK)
+        let isKKept = switch now.kFactorSource {
+        case .computed: opened.kFactorSource == .computed && kept.kFactorSource == .typed
+        case .typed where now.typedK.isEmpty: kept.kFactorSource == .typed
+        case .typed: opened.kFactorSource == .typed && now.typedK == opened.typedK && now.kSource == opened.kSource && now.kDate == opened.kDate
+            && now.kReference == opened.kReference
+        }
+        if !isKKept {
+            m.kFactorSource = now.kFactorSource; m.typedK = now.typedK
+            m.kSource = now.kSource; m.kDate = now.kDate; m.kReference = now.kReference
+        }
+        return m
+    }
+
+    /// Puts kept regions and lines before those just drawn, whose numbers, and names where the room gave them, move on past the kept ones.
+    private func addDrawn(pins keptPins: [EDXPin], lines keptLines: [EDXLine], of work: EDXWork) {
+        guard !keptPins.isEmpty || !keptLines.isEmpty else { return }
+        let colors = min(max(work.colorsIssued, 0), 1 << 30), issued = min(max(work.linesIssued, 0), 1 << 30)
+        let isNumbered = pins.map { $0.name.wholeMatch(of: /Region \d+/) != nil }
+        var taken = Set(keptPins.map(\.name) + zip(pins, isNumbered).filter { !$0.1 }.map(\.0.name)), n = keptPins.count + 1
+        for i in pins.indices {
+            pins[i].number += colors
+            guard isNumbered[i] else { continue }
+            while !taken.insert("Region \(n)").inserted { n += 1 }
+            pins[i].name = "Region \(n)"
+        }
+        for i in lines.indices {
+            lines[i].number += colors
+            if let n = lines[i].name.wholeMatch(of: /Line (\d{1,9})/).flatMap({ Int($0.1) }) { lines[i].name = "Line \(n + issued)" }
+        }
+        pins = keptPins + pins
+        lines = keptLines + lines
+        colorsIssued += colors
+        linesIssued += issued
     }
 
     /// A stored number a damaged file cannot make a trap of: regions and lines count from 1, and the next one is this plus 1.
@@ -1235,11 +1350,13 @@ public final class EDXSession {
         }
     }
 
-    /// Returns when the room is at rest: no pass in flight, the last fit checked, Auto ID answered. A pass that lands can start
-    /// the next (Auto ID's picks refresh the maps; a fit starts its check), so this loops until the generation stops moving.
+    /// Returns when the room is at rest: the image's start over, no pass in flight, the last fit checked, Auto ID answered. The start comes
+    /// first, as it begins Auto ID only once the first pass has landed. A pass that lands can start the next (Auto ID's picks refresh the maps;
+    /// a fit starts its check), so this loops until the generation stops moving; another image bound meanwhile moves it too.
     public func settled() async {
         for _ in 0..<20 {
             let seen = (generation, autoIDRun, mapsRun)
+            await bindTask?.value
             await refreshTask?.value
             await checkTask?.value
             await autoIDTask?.value

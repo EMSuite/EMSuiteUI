@@ -445,4 +445,205 @@ nonisolated final class EDXWorkTests: XCTestCase {
         XCTAssertTrue(session.pins.isEmpty)
         XCTAssertEqual(session.intensitiesOnly, "no standards")
     }
+
+    /// A record read after the first clicks is added to them: the elements, those taken out, the regions, lines and settings come back beside
+    /// what the person just did, and nothing is fitted. A second time it changes nothing. Mutations: the kept value taken whole, or not at
+    /// all; an element just taken out picked again; a setting just changed set back; Quantify run; the regions added twice.
+    @MainActor func testWorkReadAfterTheFirstClickIsAddedToIt() async throws {
+        let first = await openRoom()
+        let found = try XCTUnwrap(first.picks.first { $0.symbol != "Mg" }?.symbol, "precondition: Auto ID picked two elements")
+        first.toggle("Mg")                                        // taken out
+        first.toggle("Cu")
+        first.setRole(.fitOnly, of: "Cu")
+        first.toggle("Zn")
+        first.drawRectangle(Self.left)
+        first.drawLine(from: PixelPoint(x: 0, y: 0), to: PixelPoint(x: 2, y: 1))
+        first.changeMethod { $0.background = .empiricalWithAlEdge }
+        first.setMapMethod(.zeta)
+        await first.quantify()?.value
+        await first.settled()
+        let kept = try stored(XCTUnwrap(first.work))
+        XCTAssertTrue(kept.isQuantified, "precondition")
+
+        let session = await openRoom()
+        let opened = session.method.background
+        XCTAssertNotEqual(opened, .empiricalWithAlEdge, "precondition")
+        session.toggle(found)                                     // taken out just now
+        session.toggle("Zn")
+        session.setRole(.fitOnly, of: "Zn")
+        session.setMapMethod(.crossSection)
+        session.drawRectangle(Self.right)
+        session.drawLine(from: PixelPoint(x: 0, y: 1), to: PixelPoint(x: 2, y: 0))
+        let source = try XCTUnwrap(session.source)
+        XCTAssertTrue(session.complete(from: kept, on: source))
+        await session.settled()
+
+        let roles = Dictionary(uniqueKeysWithValues: session.picks.map { ($0.symbol, $0.role) })
+        XCTAssertEqual(roles["Cu"], .fitOnly)
+        XCTAssertEqual(roles["Zn"], .fitOnly, "the role given just now")
+        XCTAssertNil(roles[found])
+        XCTAssertNil(roles["Mg"])
+        XCTAssertEqual(session.dismissed, [found, "Mg"])
+        XCTAssertEqual(session.pins.map(\.name), ["Region 1", "Region 2"])
+        XCTAssertEqual(session.pins.map(\.region), [.rectangle(Self.left), .rectangle(Self.right)])
+        XCTAssertEqual(session.region, .rectangle(Self.right), "what is selected stays")
+        XCTAssertEqual(session.lines.map(\.name), ["Line 1", "Line 2"])
+        XCTAssertEqual((session.pins.map(\.number) + session.lines.map(\.number)).sorted(), [1, 2, 3, 4])
+        XCTAssertEqual(session.method.background, .empiricalWithAlEdge)
+        XCTAssertEqual(session.mapMethod, .crossSection, "the setting changed just now")
+        XCTAssertNil(session.fit)
+        XCTAssertFalse(session.isFitting)
+
+        let once = try XCTUnwrap(session.work)
+        XCTAssertTrue(session.complete(from: kept, on: source))
+        await session.settled()
+        XCTAssertEqual(session.work, once)
+        session.drawRectangle(PixelRect(x0: 0, y0: 0, x1: 2, y1: 1))
+        XCTAssertEqual(session.pins.last?.name, "Region 3")
+        XCTAssertEqual(session.pins.last?.number, 5)
+    }
+
+    /// Quantify and the maps pressed before the record was read follow what came back, and the computed k a fit writes into the method is not
+    /// the person's change. Mutations: the room refreshed only for new elements; the run's own k taken for a choice.
+    @MainActor func testWhatIsOnAlreadyFollowsTheWorkThatCameBack() async throws {
+        let first = await openRoom()
+        first.changeMethod { $0.background = .empiricalWithAlEdge }
+        first.setMapMethod(.zeta)
+        let kept = try stored(XCTUnwrap(first.work))
+        for isLanded in [true, false] {
+            let session = await openRoom()
+            session.setMapMode(.weight)
+            let run = session.quantify()
+            if isLanded {
+                await run?.value
+                await session.settled()
+                XCTAssertNotEqual(session.fit?.method.background, .empiricalWithAlEdge, "precondition")
+            }
+            XCTAssertTrue(session.complete(from: kept, on: try XCTUnwrap(session.source)))
+            await session.settled()
+            XCTAssertEqual(session.method.background, .empiricalWithAlEdge)
+            XCTAssertEqual(session.fit?.method.background, .empiricalWithAlEdge)
+            XCTAssertEqual(session.mapMethod, .zeta)
+            guard case .blocked = session.mapsState else { return XCTFail("zeta without factors: \(session.mapsState)") }
+        }
+
+        let standards = await openRoom()
+        standards.setIntensitiesOnly("no standards")
+        standards.toggle("Cu")
+        let refusal = try stored(XCTUnwrap(standards.work)), session = await openRoom()
+        await session.quantify()?.value
+        await session.settled()
+        XCTAssertTrue(session.complete(from: refusal, on: try XCTUnwrap(session.source)))
+        await session.settled()
+        XCTAssertEqual(session.fit?.abundanceRefusal, "no standards")
+        XCTAssertTrue(try XCTUnwrap(session.fit).rows.allSatisfy { $0.atomicPercent == nil })
+    }
+
+    /// One setting changed before the record was read does not cost the others: the typed k-factors come back beside the energy just typed, and
+    /// k-factors typed just now stay beside the kept background. A kept beam energy lets Auto ID go on. Mutation: the kept method taken only
+    /// where none of it had been changed.
+    @MainActor func testAChangedSettingDoesNotCostTheOthers() async throws {
+        func typed(_ m: inout QuantificationMethod, k: Double) {
+            m.kFactorSource = .typed; m.typedK = [.init(element: "Mg", k: 1), .init(element: "Al", k: k)]
+            m.kSource = "standards"; m.kDate = "2026-12-28"; m.kReference = "Mg"; m.sigmaK = 0.05
+        }
+        let first = await openRoom()
+        first.changeMethod { typed(&$0, k: 1.25); $0.beamEnergyKeV = 200; $0.background = .empiricalWithAlEdge }
+        let kept = try stored(XCTUnwrap(first.work))
+
+        let energy = await openRoom()
+        energy.changeMethod { $0.beamEnergyKeV = 120 }
+        XCTAssertTrue(energy.complete(from: kept, on: try XCTUnwrap(energy.source)))
+        XCTAssertEqual(energy.method.beamEnergyKeV, 120)
+        XCTAssertEqual(energy.method.typedK, first.method.typedK)
+        XCTAssertEqual(energy.method.sigmaK, 0.05)
+        XCTAssertEqual(energy.method.kSource, "standards")
+        XCTAssertEqual(energy.method.background, .empiricalWithAlEdge)
+        await energy.settled()
+
+        let edits: [(inout QuantificationMethod) -> Void] = [{ $0.sigmaK = 0.1 }, { $0.kFactorSource = .typed }]
+        for edit in edits {
+            let session = await openRoom()
+            session.changeMethod(edit)
+            XCTAssertTrue(session.complete(from: kept, on: try XCTUnwrap(session.source)))
+            XCTAssertEqual(session.method.typedK, first.method.typedK)
+            XCTAssertEqual(session.method.kSource, "standards")
+            XCTAssertEqual(session.method.kFactorSource, .typed)
+            await session.settled()
+        }
+
+        let factors = await openRoom()
+        factors.changeMethod { typed(&$0, k: 2) }
+        XCTAssertTrue(factors.complete(from: kept, on: try XCTUnwrap(factors.source)))
+        XCTAssertEqual(factors.method.typedK.last?.k, 2)
+        XCTAssertEqual(factors.method.background, .empiricalWithAlEdge)
+        XCTAssertEqual(factors.method.beamEnergyKeV, 200)
+        await factors.settled()
+    }
+
+    /// The person has opened the next file by the time the record is read; and with nothing done yet the record is restored whole. Mutations:
+    /// `complete` not comparing the image; an untouched room left without its work.
+    @MainActor func testLateWorkGoesOnlyOntoItsOwnImage() async throws {
+        let first = await openRoom()
+        first.toggle("Cu")
+        let kept = try stored(XCTUnwrap(first.work)), slow = EDXSessionTests.source(), next = EDXSessionTests.source()
+        let session = EDXSession(host: .test)
+        await session.bind(slow).value
+        await session.bind(next).value
+        await session.settled()
+        session.toggle("Zn")
+        let own = session.work
+        XCTAssertFalse(session.complete(from: kept, on: slow))
+        XCTAssertEqual(session.work, own)
+        await session.startOver()?.value
+        await session.settled()
+        XCTAssertNil(session.work, "precondition")
+        XCTAssertTrue(session.complete(from: kept, on: next))
+        await session.settled()
+        XCTAssertEqual(session.work, kept)
+    }
+
+    /// A kept method this version cannot read stays in the work, but not over a Quantify already pressed. Work of a newer version is not
+    /// used. Mutations: the unread method taken in any case; the newer work read.
+    @MainActor func testKeptWorkThatCannotBeReadDoesNotReplaceARun() async throws {
+        let first = await openRoom()
+        first.toggle("Cu")
+        var unread = try XCTUnwrap(first.work)
+        unread.method = "{}"
+        for isRun in [false, true] {
+            let session = await openRoom()
+            session.toggle("Zn")
+            if isRun { await session.quantify()?.value; await session.settled() }
+            XCTAssertTrue(session.complete(from: unread, on: try XCTUnwrap(session.source)))
+            await session.settled()
+            XCTAssertTrue(session.picks.contains { $0.symbol == "Cu" })
+            XCTAssertEqual(session.work?.method == "{}", !isRun)
+            XCTAssertEqual(session.work?.isQuantified, isRun)
+        }
+        var newer = unread
+        newer.version = EDXWork.currentVersion + 1
+        let session = await openRoom()
+        session.toggle("Zn")
+        let own = session.work
+        XCTAssertFalse(session.complete(from: newer, on: try XCTUnwrap(session.source)))
+        XCTAssertEqual(session.work, own)
+    }
+
+    /// At rest means that Auto ID has answered, also right after a start whose first pass is still running, and after another image took the
+    /// room meanwhile; a room with no image is at rest. Mutation: the start not waited for, so that Auto ID had not begun.
+    @MainActor func testTheRoomIsAtRestOnlyOnceAutoIDHasAnswered() async {
+        let session = EDXSession(host: .test)
+        await session.settled()
+        for _ in 0..<20 {
+            session.bind(EDXSessionTests.source())
+            await session.settled()
+            guard case .done = session.autoID else { return XCTFail("\(session.autoID)") }
+        }
+        session.startOver()
+        let next = EDXSessionTests.source()
+        Task { session.bind(next) }                               // runs once `settled()` waits
+        await session.settled()
+        XCTAssertTrue(session.source === next)
+        guard case .done = session.autoID else { return XCTFail("\(session.autoID)") }
+    }
 }
