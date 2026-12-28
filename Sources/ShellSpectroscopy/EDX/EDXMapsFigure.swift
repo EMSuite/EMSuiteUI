@@ -250,7 +250,8 @@ extension EDXSession {
         return set
     }
 
-    /// What "Maps as PNG…" draws: the tiles the grid shows, the pins and lines as the colour mix shows them, the file's scale bar.
+    /// The figure's content without pictures: the tiles the grid shows, the pins and lines as the colour mix shows them, the file's scale bar.
+    /// Drawn like this it shows each pixel's own numbers; `EDXRoomState.mapsContentNow` adds the pictures on screen (EMSuiteUI#357).
     /// `linesFocused` says whether the selection (drawn heavier) is a line, as the room's state does.
     public func figureContent(scaleBar: Bool = true, regions: Bool = true, mix: [EDXMapTile] = [], linesFocused: Bool = false) -> EDXFigureContent? {
         guard let source else { return nil }
