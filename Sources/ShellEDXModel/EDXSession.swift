@@ -190,6 +190,8 @@ public final class EDXSession {
     @ObservationIgnored public var onEvent: ((String) -> Void)?
     /// Errors the person must see (a file that is not a spectrum image).
     @ObservationIgnored public var onFailure: ((any Error) -> Void)?
+    /// Told before the room lets its image go, for another file or because it closes, while `work` can still be read.
+    @ObservationIgnored public var onWillReplace: (() -> Void)?
     /// Told when `quantMaps` land or clear (mac4DSTEM's precipitate joins read them).
     @ObservationIgnored public var onQuantMapsChange: (() -> Void)?
     /// Regions another view of the window supplies as masks (mac4DSTEM: the 4D scan's pools), offered by the Source row
@@ -228,6 +230,13 @@ public final class EDXSession {
     /// How many pins and lines were ever made in this image: numbers, default names and palette colours follow them, so a deleted one is not reused.
     @ObservationIgnored private var colorsIssued = 0   // regions and lines share it: the palette colour follows the count
     @ObservationIgnored private var linesIssued = 0
+    /// The settings the image was bound with (they outlive a file, `bind`), to tell what was changed on it; nil when it was bound with
+    /// its work: that is kept whatever it holds.
+    @ObservationIgnored private var boundSettings: Settings?
+    private struct Settings: Equatable {
+        var method: QuantificationMethod, mapMode: EDXMapMode, mapMethod: EDXMapMethod, dose: EDXDoseInputs
+    }
+    private var settings: Settings { Settings(method: method, mapMode: mapMode, mapMethod: mapMethod, dose: dose) }
     @ObservationIgnored private var pinDataTask: Task<Void, Never>?
     @ObservationIgnored private var pinDataRun = 0
 
@@ -278,9 +287,9 @@ public final class EDXSession {
     // MARK: Opening
 
     /// Reads a spectrum image off the main actor and starts the room over on it. A newer open replaces one in flight. The
-    /// returned task ends when the room has its first spectrum and Auto ID has run (a test awaits it).
+    /// returned task ends when the room has its first spectrum and Auto ID has run (a test awaits it). `work`: as in `bind`.
     @discardableResult
-    public func open(url: URL) -> Task<Void, Never> {
+    public func open(url: URL, restoring work: EDXWork? = nil) -> Task<Void, Never> {
         openTask?.cancel()
         openRun += 1
         isOpening = true
@@ -298,7 +307,7 @@ public final class EDXSession {
                 }
                 guard let self, !Task.isCancelled else { return }
                 self.isOpening = false
-                await self.bind(loaded).value
+                await self.bind(loaded, restoring: work).value
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 self.isOpening = false
@@ -319,9 +328,22 @@ public final class EDXSession {
 
     /// Starts the room over on `source`: no elements, the whole map, the method kept (it is the person's choice, not a
     /// property of the file). Auto ID runs on open and its picks are applied (mac4DSTEM ADR 057 item 4); nothing is
-    /// quantified until the Quantify verb.
+    /// quantified until the Quantify verb. With `work` (this file's, from `EDXSession.work`) the room starts on that instead: its elements,
+    /// regions and settings, those that do not fit the image left out; Auto ID does not run, and Quantify runs again where it had run.
     @discardableResult
-    public func bind(_ source: any SpectrumImageSource) -> Task<Void, Never> {
+    public func bind(_ source: any SpectrumImageSource, restoring work: EDXWork? = nil) -> Task<Void, Never> {
+        if self.source != nil { onWillReplace?() }
+        return start(on: source, restoring: work)
+    }
+
+    /// Starts the room over on the image it has, with `work` (`bind(_:restoring:)`); returns when the spectrum and, where it had run, the
+    /// fit are there. For an app that learns of the work only once the file is open: `open(url:restoring:)` spares the first Auto ID.
+    public func restore(_ work: EDXWork) async {
+        guard let source else { return }
+        await start(on: source, restoring: work).value
+    }
+
+    private func start(on source: any SpectrumImageSource, restoring work: EDXWork?) -> Task<Void, Never> {
         cancelWork()
         self.source = source
         scanRange = source.scanImage.flatMap { values in
@@ -336,16 +358,80 @@ public final class EDXSession {
         clearQuantMaps(); lastWindows = nil
         method.beamEnergyKeV = nil
         method.elements = []
+        boundSettings = settings
+        let isRestored = work.map { apply($0, on: source) } ?? false
         let meta = source.metadata
         onEvent?(Self.openedLine(fileName: meta.fileName, width: meta.scanWidth, height: meta.scanHeight, channels: meta.channelCount))
         let first = refresh()
         let chain = Task { [weak self] in
             await first?.value
-            guard let self, !Task.isCancelled, self.source === source else { return }
+            guard let self, !Task.isCancelled, self.source === source, !isRestored else { return }
             await self.runAutoID()?.value
         }
         bindTask = chain
         return chain
+    }
+
+    // MARK: The work done on a file
+
+    /// What the person did on this image, for the app to keep with the file and give back to `open(url:restoring:)`; nil with no image,
+    /// and while nothing was done (Auto ID's own picks, the whole map, the settings it was opened with). It holds choices, not results,
+    /// and leaves out a pool of a 4D scan. It reads observed state only, so observation tracking follows it.
+    public var work: EDXWork? {
+        guard source != nil else { return nil }
+        let isTouched = picks.contains(where: \.manual) || !dismissed.isEmpty || region != .wholeMap || !pins.isEmpty || !lines.isEmpty
+            || quantifyActive || settings != boundSettings
+        guard isTouched else { return nil }
+        return EDXWork(
+            picks: picks.map { EDXWork.Pick($0) }, dismissed: dismissed.sorted(),
+            regions: pins.compactMap { pin in
+                EDXWork.Shape(pin.region).map {
+                    EDXWork.Region(name: pin.name, number: pin.number, color: pin.color, isVisible: pin.isVisible, shape: $0)
+                }
+            },
+            lines: lines.map {
+                EDXWork.Line(name: $0.name, number: $0.number, color: $0.color, isVisible: $0.isVisible,
+                             ends: [$0.from.x, $0.from.y, $0.to.x, $0.to.y])
+            },
+            selectedRegion: EDXWork.Shape(region) ?? EDXWork.Shape(kind: EDXRegion.wholeMap.shapeName, numbers: []),
+            selectedLine: selectedLineID.flatMap { id in lines.firstIndex { $0.id == id } },
+            method: method.canonicalJSON, mapMode: mapMode.rawValue, mapMethod: mapMethod.rawValue, dose: dose,
+            isQuantified: quantifyActive, colorsIssued: colorsIssued, linesIssued: linesIssued)
+    }
+
+    /// Puts `work` in place of the empty start `start` has just made. false, and nothing changed, for a version this build does not know.
+    private func apply(_ work: EDXWork, on source: any SpectrumImageSource) -> Bool {
+        guard work.version == EDXWork.currentVersion else { return false }
+        for pick in work.picks.compactMap(\.pick) where !picks.contains(where: { $0.symbol == pick.symbol }) { picks.append(pick) }
+        picks.sort { (EDXElements.z(of: $0.symbol) ?? 0) < (EDXElements.z(of: $1.symbol) ?? 0) }
+        dismissed = Set(work.dismissed).subtracting(picks.map(\.symbol))
+        for kept in work.regions {
+            guard let shape = kept.shape.region(nx: source.nx, ny: source.ny), !pins.contains(where: { $0.region == shape }) else { continue }
+            pins.append(EDXPin(name: kept.name, region: shape, number: kept.number, color: kept.color, isVisible: kept.isVisible))
+        }
+        for (i, kept) in work.lines.enumerated() {
+            guard kept.ends.count == 4 else { continue }
+            let a = PixelPoint(x: kept.ends[0], y: kept.ends[1]), b = PixelPoint(x: kept.ends[2], y: kept.ends[3])
+            let line = EDXLine(name: kept.name, number: kept.number, from: a, to: b, color: kept.color, isVisible: kept.isVisible)
+            let isOnGrid = [a, b].allSatisfy { 0 <= $0.x && $0.x <= Double(source.nx) && 0 <= $0.y && $0.y <= Double(source.ny) }
+            guard isOnGrid, line.length >= 1 else { continue }
+            lines.append(line)
+            if i == work.selectedLine { selectedLineID = line.id }
+        }
+        region = work.selectedRegion.region(nx: source.nx, ny: source.ny) ?? .wholeMap
+        colorsIssued = min(max(work.colorsIssued, 0), 1 << 30)
+        linesIssued = min(max(work.linesIssued, 0), 1 << 30)
+        mapMode = EDXMapMode(rawValue: work.mapMode) ?? .net
+        mapMethod = EDXMapMethod(rawValue: work.mapMethod) ?? .cliffLorimer
+        dose = work.dose
+        // A method this build cannot read is not replaced by another one's numbers: the room keeps its own and waits for the verb.
+        if let read = QuantificationMethod.decode(work.method) {
+            method = read
+            method.elements = []
+            quantifyActive = work.isQuantified
+        }
+        boundSettings = nil
+        return true
     }
 
     /// The status line of an open, naming the file as the other rooms' lines do ("Opened <name> — …", Electron-Microscopy-Studio#1026):
@@ -358,6 +444,7 @@ public final class EDXSession {
     }
 
     public func close() {
+        if source != nil { onWillReplace?() }
         cancelWork()
         source = nil
         scanRange = nil

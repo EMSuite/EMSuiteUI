@@ -32,6 +32,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   extensions. Results name the kept region, carry the whole value and its sigma, and say no "unvalidated"; the typed-k and
   factors sheets read either decimal separator and keep their accessibility identifiers. An app can mark a spectrum
   intensities-only (`setIntensitiesOnly`, an SEM spectrum as exSpy treats it): the fit shows net counts and no at%.
+  `EDXSession.work` is what a person did on a file (elements, regions, lines, settings; no results) as a Codable value, and
+  `open(url:restoring:)` or `restore(_:)` starts the room on it; `onWillReplace` is called before it goes (#325).
 - The crystal view (`ShellCrystal`, `docs/crystal-view.md`): a phase's unit cell in 3D with RealityKit, seen down the beam in
   parallel projection, turned by drag, ⌥ drag, the arrow keys and VoiceOver actions; plain atoms, a cell and an orientation
   in, orientation changes out; its own element colours in one file; a still mode and an offscreen snapshot.

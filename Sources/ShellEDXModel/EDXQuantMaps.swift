@@ -67,7 +67,7 @@ package nonisolated enum EDXMapMethod: String, Sendable, Equatable, CaseIterable
 
 /// What the zeta and cross-section methods need beyond the factors: the dose (beam current, live time, probe area), typed, until
 /// FormatoKit reads them from the file, with the source of the factors. One live time for every pixel.
-package nonisolated struct EDXDoseInputs: Equatable, Sendable {
+package nonisolated struct EDXDoseInputs: Codable, Equatable, Sendable {
     /// kg/m² per count unit, by element (the kit's convention, eXSpy `quantification_zeta_factor`).
     package var zeta: [String: Double] = [:]
     /// Ionisation cross sections, barn, by element.
