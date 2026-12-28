@@ -115,6 +115,8 @@ struct EDXSpectrumHeader: View {
                     Text(text).font(.callout.weight(.medium)).monospacedDigit().lineLimit(1)
                     if let below { Text(below).font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(1) }
                 }
+                // Only the last, shortest reading can be wider than its place (a narrow window, the largest text): a number is never cut.
+                .minimumScaleFactor(0.5)
                 Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).imageScale(.small).dynamicTypeSize(...SpectrumType.symbols)
             }
             .frame(minHeight: PictureControlMetrics.target)
