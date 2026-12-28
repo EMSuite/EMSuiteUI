@@ -92,6 +92,7 @@ nonisolated final class StateSnapshotTests: XCTestCase {
         #if !os(macOS)
         // The Mac has no text size setting.
         try check(screen.dynamicTypeSize(.accessibility3), "too-large-large-type", size: CGSize(width: 760, height: 900), appearances: [.light])
+        try check(screen.dynamicTypeSize(.accessibility5), "too-large-narrow-largest-type", size: CGSize(width: 320, height: 1100), appearances: [.dark])
         #endif
     }
 }

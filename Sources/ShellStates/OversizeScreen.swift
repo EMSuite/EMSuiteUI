@@ -59,7 +59,7 @@ private struct OversizeRow: View {
     let perform: () -> Void
     @Environment(\.locale) private var locale
     @Environment(\.appearsActive) private var appearsActive
-    /// The room around the words grows with them.
+    /// The room around the words grows with them; at the sides not so far that a long word breaks in a narrow window.
     @ScaledMetric private var sidePadding = StateMetrics.rowSidePadding
     @ScaledMetric private var edgePadding = StateMetrics.rowPadding
 
@@ -87,7 +87,7 @@ private struct OversizeRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, sidePadding)
+            .padding(.horizontal, min(sidePadding, 28))
             .padding(.vertical, edgePadding)
         }
         .buttonStyle(OversizeRowStyle(isBlue: isBlue))
@@ -101,7 +101,8 @@ private struct OversizeRow: View {
             if let note = way.note {
                 Text(note)
                     .font(.callout)
-                    .foregroundStyle(isBlue ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                    // The secondary ink is too faint on the row's grey: 3 to 1, where small words need 4.5.
+                    .foregroundStyle(isBlue ? Color.white : Color.primary.opacity(0.7))
             }
         }
         .multilineTextAlignment(.leading)
