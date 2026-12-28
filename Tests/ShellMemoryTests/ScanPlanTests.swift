@@ -170,7 +170,7 @@ func scan(_ positions: Int, _ detector: Int) -> ScanDemand {
         let full = MemoryBudget.iPad(capacity: 6 * gib, free: 2 * gib, largestMapping: 8 * gib)
         guard case .refused(let refusal) = full.plan(large) else { Issue.record("three rows of 1 GB do not fit into 1.25 GB"); return }
         #expect(refusal.message(in: english) == "scan.dm4 needs about 3 GB of memory, and this iPad has 1.2 GB for it. "
-            + "If other files are open, close them. Otherwise open a copy with a binned or cropped detector.")
+            + "If other files are open or a calculation is running, close them or wait for it. Otherwise open a copy with a binned or cropped detector.")
     }
 
     @Test func aTileKeepsItsSizeWhenMemoryRunsLow() {

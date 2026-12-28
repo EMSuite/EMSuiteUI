@@ -7,7 +7,7 @@ public struct MemoryRefusal: Error, Equatable, Sendable, LocalizedError {
     public let needed: Int
     public let available: Int
     public let device: MemoryBudget.Device
-    /// It could fit once other files are closed. Whether any are open, the app knows.
+    /// It could fit once other files are closed and other calculations are over. Whether there are any, the app knows.
     public let fitsAlone: Bool
     /// Only free memory was missing, so giving caches back may be enough. Never on a Mac, whose limits do not follow its free memory.
     public let freeingHelps: Bool
@@ -21,7 +21,7 @@ public struct MemoryRefusal: Error, Equatable, Sendable, LocalizedError {
     public func message(in locale: Locale = .autoupdatingCurrent) -> String {
         let advice: String
         if fitsAlone {
-            advice = "If other files are open, close them. Otherwise \(instead.prefix(1).lowercased() + instead.dropFirst())."
+            advice = "If other files are open or a calculation is running, close them or wait for it. Otherwise \(instead.prefix(1).lowercased() + instead.dropFirst())."
         } else if let mac {
             advice = "\(instead), or use a Mac with \(mac) GB."
         } else {

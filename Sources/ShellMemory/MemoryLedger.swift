@@ -12,11 +12,18 @@ public final class MemoryLedger: Sendable {
     public static let app = MemoryLedger { SystemMemory.budget() }
 
     private let read: @Sendable () -> MemoryBudget
+    private let releaseFreed: @Sendable () -> Int
     private let promised = Mutex(0)
 
     /// `read` is asked at every claim and may be called from any thread.
-    public init(reading read: @escaping @Sendable () -> MemoryBudget) {
+    public convenience init(reading read: @escaping @Sendable () -> MemoryBudget) {
+        self.init(reading: read, releaseFreed: SystemMemory.releaseFreed)
+    }
+
+    /// `releaseFreed` hands freed memory that still counts back to the system and returns its bytes.
+    init(reading read: @escaping @Sendable () -> MemoryBudget, releaseFreed: @escaping @Sendable () -> Int) {
         self.read = read
+        self.releaseFreed = releaseFreed
     }
 
     /// The budget now, less everything promised.
@@ -53,9 +60,19 @@ public final class MemoryLedger: Sendable {
         return (plan, MemoryClaim(bytes, in: self))
     }
 
+    /// Before it refuses for want of free memory, freed memory that still counts goes back to the system: the tiles of the pass before.
+    private func promise(_ bytes: Int, unless refused: (MemoryBudget) -> MemoryRefusal?) throws(MemoryRefusal) -> MemoryClaim {
+        do {
+            return try promiseNow(bytes, unless: refused)
+        } catch {
+            guard error.freeingHelps, releaseFreed() > 0 else { throw error }
+            return try promiseNow(bytes, unless: refused)
+        }
+    }
+
     /// Checks and promises in one step. A Mac has no free memory to count down, so nothing is promised there. On an iPad what passes the
     /// check is at most what is free, so the sum cannot overflow.
-    private func promise(_ bytes: Int, unless refused: (MemoryBudget) -> MemoryRefusal?) throws(MemoryRefusal) -> MemoryClaim {
+    private func promiseNow(_ bytes: Int, unless refused: (MemoryBudget) -> MemoryRefusal?) throws(MemoryRefusal) -> MemoryClaim {
         let bytes = max(0, bytes)
         let (refusal, taken) = promised.withLock { promised -> (MemoryRefusal?, Int) in
             let budget = read().promising(promised)

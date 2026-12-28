@@ -97,7 +97,7 @@ extension MemoryBudget {
         max(1, min(rows, max(1, min(tileLimit, gpuLimit) / max(1, bytesPerRow))))
     }
 
-    /// How `scan` is read. `held`: the scans already kept, in other windows too. `gpuLimit`: the most the GPU holds for one kept scan, the
+    /// How `scan` is read. `held`: the scans already kept and those being opened to be kept, in other windows too. `gpuLimit`: the most the GPU holds for one kept scan, the
     /// smaller of its working set and its largest buffer. `gpuTileLimit`: as `gpuLimit` of `tileRows`.
     public func plan(_ scan: ScanDemand, keeping: ScanKeeping = .byDefault, beside held: Int = 0,
                      gpuLimit: Int = .max, gpuTileLimit: Int = .max) -> ScanPlan {
