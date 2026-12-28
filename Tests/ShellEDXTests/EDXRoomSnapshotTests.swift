@@ -10,6 +10,7 @@ import Foundation
 import ShellInspector
 import ShellSnapshotTesting
 import SpectroCore
+import SpectroEDX
 import SwiftUI
 import XCTest
 @testable import ShellEDXModel
@@ -114,7 +115,7 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
         let session = await openRoom()
         let settings = ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                EDXRoomInspector(session: session, state: EDXRoomState(), actions: EDXRoomActions(report: { _ in }, present: { _ in }))
+                EDXRoomSettings(session: session, state: EDXRoomState(), actions: EDXRoomActions(report: { _ in }, present: { _ in }))
             }
             .padding()
         }
