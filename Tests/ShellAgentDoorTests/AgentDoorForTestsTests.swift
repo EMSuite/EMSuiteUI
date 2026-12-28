@@ -80,6 +80,7 @@ nonisolated final class AgentDoorForTestsTests: XCTestCase {
         XCTAssertEqual(door.defaults.string(forKey: AgentDoor.tokenKey), kept)
         door.setEnabled(false)
         XCTAssertEqual(door.status, .listening(port: port))
+        XCTAssertFalse(door.mcpInstructions.contains("Settings"), "an iPad app has no Agents pane")
     }
 
     /// Each window sets the switch from the app's preference when it appears, after the door has opened.

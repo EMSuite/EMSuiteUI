@@ -90,7 +90,9 @@ public struct CrystalView: View {
                         } else if let touched, let index = projection.atom(touchedAt: touched, in: scene) {
                             // Above the finger, or it would cover the name.
                             CrystalHoverChip(atomicNumber: scene.atoms[index].atomicNumber)
-                                .position(x: max(min(touched.x, proxy.size.width - 70), 70), y: max(touched.y - 44, 16))
+                                .visualEffect { [room = proxy.size.width] chip, own in
+                                    chip.offset(CrystalProjection.chipOffset(above: touched, chip: own.size, width: room))
+                                }
                         }
                     }
                 }
@@ -155,7 +157,8 @@ public struct CrystalView: View {
 
     /// Copy Image (context menu, iPad: the corner's menu): the picture as drawn now, 2048 pixels square, on the pasteboard.
     private func copyImage() {
-        let scene = scene, orientation = shown, cell = showsUnitCell
+        // Not `shown`: the menu may be open since before the last turns, and `latest` knows them.
+        let scene = scene, orientation = hand.live ?? latest ?? self.orientation, cell = showsUnitCell
         Task {
             guard let image = await CrystalSnapshot.image(scene, orientation: orientation, showsUnitCell: cell, pixels: 2048) else { return }
             #if os(macOS)
@@ -414,6 +417,7 @@ struct CrystalHoverChip: View {
         .padding(.vertical, 4)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
         .environment(\.colorScheme, .dark)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)   // the longest name still fits a narrow window
         .fixedSize()
         .allowsHitTesting(false)
         .accessibilityHidden(true)

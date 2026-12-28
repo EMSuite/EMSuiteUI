@@ -66,6 +66,11 @@ public nonisolated struct CrystalProjection: Sendable {
         return near.filter { $0.distance <= nearest + 0.5 }.max { $0.depth < $1.depth }?.index
     }
 
+    /// Where the name of a tapped atom goes, as the offset of its top left corner: centred above the finger and inside the view.
+    static func chipOffset(above point: CGPoint, chip: CGSize, width: CGFloat) -> CGSize {
+        CGSize(width: max(min(point.x - chip.width / 2, width - chip.width - 4), 4), height: max(point.y - 30 - chip.height, 4))
+    }
+
     /// The atoms whose centres face the viewer unhidden enough to carry a label: drawn back to front, and an atom is skipped when a
     /// nearer atom's ball covers its centre. At most `limit` labels, nearest first.
     public func labelledAtoms(in scene: CrystalScene, limit: Int = 300) -> [(index: Int, point: CGPoint)] {
