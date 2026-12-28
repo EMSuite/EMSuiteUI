@@ -46,6 +46,17 @@ nonisolated final class PadFrameStateTests: XCTestCase {
         XCTAssertTrue(state.showsTray(in: step(high)))
     }
 
+    @MainActor func testAStepWithoutResultsDoesNotOpenItsSettingsUnasked() {
+        let state = PadFrameState(), bare = step(upright, results: false)
+        state.setTray(open: true, in: step(upright))
+        XCTAssertFalse(state.showsTray(in: bare))
+        XCTAssertFalse(state.showsSettings(in: bare))
+        XCTAssertTrue(state.showsTray(in: step(upright)), "the next step with a table has it again")
+        // Asked for, by the line or by the button, they come.
+        state.toggleTray(in: bare)
+        XCTAssertTrue(state.showsSettings(in: bare))
+    }
+
     @MainActor func testSettingsHeldUprightAreTheTraysSecondTab() {
         let state = PadFrameState(), here = step(upright)
         XCTAssertFalse(state.showsSettings(in: here))
@@ -77,7 +88,7 @@ nonisolated final class PadFrameStateTests: XCTestCase {
     @MainActor func testTurningKeepsTheSettingsOfAStepWithoutResultsInView() {
         let state = PadFrameState()
         state.pressSettings(in: step(high))
-        state.toggleTray(in: step(upright))
+        state.toggleTray(in: step(upright, results: false))
         XCTAssertTrue(state.showsSettings(in: step(upright, results: false)))
         state.windowChanged(from: upright, to: low, hasResults: false)
         XCTAssertTrue(state.showsSettings(in: step(low, results: false)))

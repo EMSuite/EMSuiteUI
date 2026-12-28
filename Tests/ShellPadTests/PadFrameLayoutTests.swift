@@ -66,7 +66,8 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
         for input in everyInput() {
             let free = PadFrameLayout(input).free
             XCTAssertGreaterThanOrEqual(free.width, 340, "\(input)")
-            XCTAssertGreaterThanOrEqual(free.height, 100, "\(input)")
+            // Under a high line the open tray of the lowest window takes some of it.
+            XCTAssertGreaterThanOrEqual(free.height, input.isTrayOpen && input.window.height <= 500 ? 46 : 100, "\(input)")
         }
     }
 
@@ -213,6 +214,27 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
         XCTAssertEqual(heights.line, 70)
         heights.measure(line: 60, at: moment("FFT", width: 700))
         XCTAssertEqual(heights.line, 60)
+    }
+
+    /// A quarter of an 11 and of an 8.3 inch iPad: the settings are only in the tray there, so its tabs and a row or two come before the tools
+    /// and the picture's size.
+    func testTheOpenTrayCanBeUsedInALowWindow() {
+        for window in [CGSize(width: 605, height: 417), CGSize(width: 566, height: 372), CGSize(width: 600, height: 500), CGSize(width: 688, height: 516)] {
+            for hasKey in [false, true] {
+                for body in [nil, 160, 500] as [CGFloat?] {
+                    let open = PadFrameLayout(input(window) { $0.isTrayOpen = true; $0.hasKey = hasKey; $0.trayBodyHeight = body })
+                    XCTAssertGreaterThanOrEqual(open.tray.height - 60, 160 - 1e-6, "\(window), key \(hasKey)")
+                    XCTAssertGreaterThanOrEqual(open.free.minY, 86)
+                    XCTAssertLessThanOrEqual(open.free.maxY, max(open.free.minY, open.tray.minY - 12) + 1e-6)
+                    XCTAssertLessThanOrEqual(open.free.minY, open.tray.minY)
+                    if window.height > 400 { XCTAssertGreaterThanOrEqual(open.free.height, 35, "\(window), key \(hasKey)") }
+                    // Closed, everything is back.
+                    XCTAssertNotNil(PadFrameLayout(input(window) { $0.hasKey = hasKey }).strip)
+                }
+            }
+        }
+        // A window with room for all keeps its tools.
+        XCTAssertNotNil(PadFrameLayout(input(CGSize(width: 507, height: 1032)) { $0.isTrayOpen = true; $0.hasKey = true }).strip)
     }
 
     func testTheClosedLineKnowsTheOpenHeight() {

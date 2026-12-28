@@ -64,8 +64,11 @@ public final class PadFrameState {
 
     // MARK: The tray
 
-    /// Whether the tray is open on screen. A step without results shows only its line, and the next step has its tray again.
-    public func showsTray(in situation: PadSituation) -> Bool { isTrayOpen && situation.canOpenTray }
+    /// Whether the tray is open on screen. A tray that was opened for the results shows only its line in a step without any, and the next step
+    /// has it again: settings never come up unasked.
+    public func showsTray(in situation: PadSituation) -> Bool {
+        isTrayOpen && situation.canOpenTray && (situation.hasResults || trayTab == .settings)
+    }
 
     /// The side of the tray on screen.
     public func tab(in situation: PadSituation) -> PadTrayTab {
@@ -121,8 +124,8 @@ public final class PadFrameState {
         }
     }
 
-    /// The window turned or was resized, or the text size changed. Settings open in the tray move to the panel; a panel does not open the tray by itself, which
-    /// would cover the picture unasked.
+    /// The window turned or was resized, or the text size changed. Settings open in the tray move to the panel; a panel does not open the
+    /// tray by itself, which would cover the picture unasked.
     func situationChanged(from before: PadSituation, to after: PadSituation) {
         guard before.placement == .tray, after.placement == .panel, showsSettings(in: before) else { return }
         isSettingsPanelOpen = true

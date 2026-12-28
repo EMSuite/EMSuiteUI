@@ -38,9 +38,11 @@ public nonisolated enum PadMetrics {
     static let stripPadding: CGFloat = 5
 
     public static let lineHeight: CGFloat = 60
-    /// The open tray's least height under its line, its tabs included, so a plot or two table rows can be read. Lower only where
-    /// the window has no more to give: its line at the largest text sizes, and the picture's least height.
+    /// The open tray's least height under its line: a plot or two table rows. The picture and the tool row give way for it in a low window; it
+    /// is lower only where the line at the largest text sizes leaves no more.
     static let leastTrayBody: CGFloat = 120
+    /// The same with the tray's two tabs over it.
+    static let leastTrayBodyWithTabs: CGFloat = 160
     /// The colour key's strip above a map.
     public static let keyHeight: CGFloat = 44
     /// What a key may be wide: a bar with a number at each end.
@@ -178,11 +180,16 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         let isTyping = placement == .tray && input.isTrayOpen && input.trayShowsSettings && input.keyboard > 0
         let trayBottom = isTyping ? min(bottom, window.height - input.keyboard - margin) : bottom
         let line = max(PadMetrics.lineHeight, input.lineHeight), restingLine = max(PadMetrics.lineHeight, input.restingLineHeight)
-        let rowHeight = hasTools && axis == .row ? PadMetrics.toolRowHeight + 2 * PadMetrics.stripPadding + PadMetrics.gap : 0
+        let leastBody = placement == .tray ? PadMetrics.leastTrayBodyWithTabs : PadMetrics.leastTrayBody
+        // In a low window the open tray takes the tool row's place, before the picture gives up more than its least height.
+        let isRowHidden = axis == .row && input.isTrayOpen
+            && bottom - top - 2 * PadMetrics.gap - PadMetrics.toolRowHeight - 2 * PadMetrics.stripPadding - (input.hasKey ? PadMetrics.keyHeight : 0)
+                < restingLine + min(leastBody, input.trayBodyHeight ?? .infinity) + PadMetrics.leastPictureHeight
+        let rowHeight = hasTools && axis == .row && !isRowHidden ? PadMetrics.toolRowHeight + 2 * PadMetrics.stripPadding + PadMetrics.gap : 0
         let leastPicture = PadMetrics.leastPictureHeight + rowHeight + (input.hasKey ? PadMetrics.keyHeight : 0)
         func openHeight(line: CGFloat, above bottom: CGFloat, leaving picture: CGFloat) -> CGFloat {
-            Self.openTrayHeight(line: line, body: input.trayBodyHeight, window: window, placement: placement,
-                                available: bottom - top - PadMetrics.gap - picture)
+            Self.openTrayHeight(line: line, body: input.trayBodyHeight, leastBody: leastBody, window: window, placement: placement,
+                                available: bottom - top - PadMetrics.gap - picture, most: bottom - top)
         }
         let open = openHeight(line: line, above: trayBottom, leaving: isTyping ? 0 : leastPicture)
         let height = input.isTrayOpen ? open : line
@@ -209,7 +216,7 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         self.free = free
         self.glassBottom = min(free.maxY, lineTop - PadMetrics.gap - rowHeight)
         self.key = input.hasKey ? CGRect(x: free.minX, y: top, width: free.width, height: PadMetrics.keyHeight) : nil
-        if !hasTools {
+        if !hasTools || isRowHidden {
             self.strip = nil
         } else if axis == .column {
             let count = CGFloat(input.toolCount)
@@ -237,13 +244,17 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
     }
 
     /// As high as its content, never above 34 % of the window (300 pt) beside a panel's column, 40 % (420 pt) otherwise. At the largest text
-    /// sizes the line alone may pass that, so the body keeps a least height. `available` is what the window has to give.
-    private static func openTrayHeight(line: CGFloat, body: CGFloat?, window: CGSize, placement: PadSettingsPlacement,
-                                       available: CGFloat) -> CGFloat {
+    /// sizes the line alone may pass that, so the body keeps a least height.
+    ///
+    /// - Parameters:
+    ///   - available: What the window has to give beside the picture's least height.
+    ///   - most: What it has at all, for the body's least height.
+    private static func openTrayHeight(line: CGFloat, body: CGFloat?, leastBody: CGFloat, window: CGSize, placement: PadSettingsPlacement,
+                                       available: CGFloat, most: CGFloat) -> CGFloat {
         let cap = placement == .panel ? min(300, window.height * 0.34) : min(420, window.height * 0.4)
-        let least = line + PadMetrics.leastTrayBody
+        let least = line + leastBody
         let wanted = min(body.map { line + $0 } ?? .infinity, max(cap, least))
-        return max(line, min(wanted, available))
+        return max(line, min(wanted, max(available, min(least, most))))
     }
 }
 
