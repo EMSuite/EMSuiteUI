@@ -151,8 +151,12 @@ nonisolated final class PadFrameStateTests: XCTestCase {
         state.swap([map, pattern])
         XCTAssertEqual(state.ordered([map, pattern]).map(\.id), ["pattern", "map"])
         XCTAssertEqual(state.ordered([pattern, map]).map(\.id), ["pattern", "map"], "another step with another main picture is as it was")
+        // The zoom buttons go with the large place, whatever was touched before.
+        XCTAssertEqual(state.activePicture(of: [map, pattern])?.id, "pattern")
+        state.touch("pattern")
         state.swap([map, pattern])
         XCTAssertEqual(state.ordered([map, pattern]).map(\.id), ["map", "pattern"])
+        XCTAssertEqual(state.activePicture(of: [map, pattern])?.id, "map")
         state.swap([map])
         XCTAssertEqual(state.ordered([map]).map(\.id), ["map"])
     }
@@ -186,6 +190,29 @@ nonisolated final class PadFrameStateTests: XCTestCase {
                        "Result to check: Strain epsilon x x minus 0.86 percent")
         XCTAssertEqual(PadSentence(.working(0.456), "Indexing").spoken, "Working, 45 percent: Indexing")
         XCTAssertEqual(PadSentence(.working(nil), "Opening").spoken, "Working: Opening")
+    }
+
+    @MainActor func testAtTheAccessibilitySizesOnlyADoubtKeepsItsSecondWordsOnTheLine() {
+        for (status, isShown) in [(.empty, false), (.result, false), (.working(0.4), false), (.check, true)] as [(PadSentence.Status, Bool)] {
+            XCTAssertEqual(PadSentence(status, "Strain").showsDetail(atAccessibilitySize: true), isShown)
+            XCTAssertTrue(PadSentence(status, "Strain").showsDetail(atAccessibilitySize: false))
+        }
+    }
+
+    @MainActor func testUndoIsNamedOnceFromEitherKindOfName() {
+        XCTAssertEqual(PadWording.title("Undo", nil), "Undo")
+        XCTAssertEqual(PadWording.title("Undo", ""), "Undo")
+        XCTAssertEqual(PadWording.title("Undo", "Undo"), "Undo")
+        XCTAssertEqual(PadWording.title("Undo", "Move FFT Box"), "Undo Move FFT Box")
+        XCTAssertEqual(PadWording.title("Undo", "Undo Move FFT Box"), "Undo Move FFT Box")
+        XCTAssertEqual(PadWording.title("Redo", "Undone Box"), "Redo Undone Box")
+    }
+
+    @MainActor func testALongNameLeavesTheButtonsTheirRoom() {
+        XCTAssertEqual(PadTopRow.nameWidth(window: 1376), 230)
+        XCTAssertEqual(PadTopRow.nameWidth(window: 507), 187)
+        XCTAssertEqual(PadTopRow.nameWidth(window: 507, windowControls: 60), 127)
+        XCTAssertEqual(PadTopRow.nameWidth(window: 375), 60)
     }
 
     @MainActor func testAHundredPercentIsSaidOnlyWhenTheWorkIsDone() {

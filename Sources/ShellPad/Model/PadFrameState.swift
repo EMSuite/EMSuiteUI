@@ -155,11 +155,13 @@ public final class PadFrameState {
     public func swap(_ pictures: [PadPicture]) {
         guard Self.swappable(pictures) != nil else { return }
         swapped.formSymmetricDifference([Self.step(of: pictures)])
+        // The one that is large now is the one to look at.
+        touchedPicture = nil
     }
 
-    /// The picture the zoom buttons act on: the one last touched, else the first; never one that does not zoom.
+    /// The picture the zoom buttons act on: the one last touched, else the large one; never one that does not zoom.
     public func activePicture(of pictures: [PadPicture]) -> PadPicture? {
-        let zoomed = pictures.filter { !$0.isStill }
+        let zoomed = ordered(pictures).filter { !$0.isStill }
         return zoomed.first { $0.id == touchedPicture } ?? zoomed.first
     }
 

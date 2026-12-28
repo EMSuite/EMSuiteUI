@@ -67,7 +67,7 @@ struct PadTopBar<StepID: Hashable, ToolID: Hashable, Export: View>: ViewModifier
                 if let document = content.document {
                     PadDocumentName(name: document.name, detail: document.detail)
                         // Its own width: the toolbar gives a flexible one the least.
-                        .frame(width: min(nameWidth, PadTopRow.nameWidth), alignment: .leading)
+                        .frame(width: min(nameWidth, PadTopRow.nameWidth(window: situation.window.width, windowControls: windowControls)), alignment: .leading)
                         .padding(.trailing, 10)
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier(identifiers.name)

@@ -103,8 +103,8 @@ public nonisolated struct PadPictureSlot: Identifiable, Equatable, Sendable {
 /// The arrangement of a step's pictures.
 public nonisolated enum PadPictureLayout {
     static let gap: CGFloat = 12
-    /// How much more a point of the main picture counts than one of the second.
-    static let mainWeight: CGFloat = 1.6
+    /// How much more the main picture counts than its equal: where width or height is shared, its side comes out a fifth longer.
+    static let mainWeight: CGFloat = 1.1
     /// The second picture is never drawn coarser than this many points for one data pixel.
     static let secondPointsPerPixel: CGFloat = 6
 
@@ -271,11 +271,13 @@ public nonisolated enum PadPictureLayout {
         }
     }
 
-    /// The pictures with room for the zoom buttons, which are `buttons` large. With one picture they stand in the free area's bottom right
+    /// The pictures with room for the zoom buttons, which are `buttons` large. Where the layout has them in the tool row they are there. Else, with
+    /// one picture they stand in the free area's bottom right
     /// corner, with several in the main picture's, on a spectrum at its top. Where they would cover a scale bar, a small picture or the
     /// colour key there and in the free area's corner, the pictures leave them a row of their own.
     public static func arrange(_ pictures: [PadPicture], keyed: PadPicture.ID? = nil, buttons: CGSize, in layout: PadFrameLayout) -> Arrangement {
         let slots = slots(pictures, keyed: keyed, in: layout), free = layout.free, edge = PadMetrics.cornerInset
+        if let row = layout.zoomButtons { return Arrangement(slots: slots, zoomButtons: row) }
         func place(in area: CGRect, atTop: Bool = false) -> CGRect {
             CGRect(x: max(free.minX, area.maxX - edge - buttons.width),
                    y: atTop ? min(area.minY + edge, free.maxY - buttons.height) : max(free.minY, area.maxY - edge - buttons.height),
@@ -396,7 +398,8 @@ public nonisolated enum PadPictureLayout {
         func shortSide(_ size: CGSize) -> CGFloat { min(size.width, size.height) }
         let reachable = splits.map { shortSide($0.second) }.max() ?? 0
         let least = min(250, 0.36 * min(free.width, free.height), reachable)
-        func score(_ split: Split) -> CGFloat { mainWeight * side(split.main) + side(split.second) }
+        // Of the roots, so what one picture loses counts more the smaller it is: a sum of the sides is the same for every split of a width.
+        func score(_ split: Split) -> CGFloat { mainWeight * side(split.main).squareRoot() + side(split.second).squareRoot() }
         let best = splits.filter { shortSide($0.second) >= least - 0.001 }.max { score($0) < score($1) }
         guard let best else { return [] }
 

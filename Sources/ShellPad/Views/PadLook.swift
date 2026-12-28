@@ -14,6 +14,10 @@ nonisolated enum PadLook {
     static let toolRadius: CGFloat = 21
     static let pictureRadius: CGFloat = 12
 
+    /// The headline stops growing at 40 pt, the verb at 33 pt: words as large as those are not read better, and leave no picture.
+    static let largestTitle = DynamicTypeSize.accessibility3
+    static let largestVerb = DynamicTypeSize.accessibility2
+
     /// Behind the pictures: near black, or a light grey a white picture stands out from.
     static func ground(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 0.071, green: 0.071, blue: 0.078) : Color(red: 0.894, green: 0.894, blue: 0.910)

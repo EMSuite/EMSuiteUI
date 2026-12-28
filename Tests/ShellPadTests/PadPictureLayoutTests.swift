@@ -122,6 +122,8 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
         for window in PadFrameLayoutTests.windows {
             let slots = PadPictureLayout.slots([image, mean], in: layout(window))
             XCTAssertGreaterThanOrEqual(slots[0].fit.width, slots[1].fit.width, "\(window)")
+            // An equal is nearly as large.
+            XCTAssertGreaterThanOrEqual(slots[1].fit.width, 0.8 * slots[0].fit.width, "\(window)")
         }
     }
 
@@ -470,7 +472,10 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
                     XCTAssertTrue(layout.free.holds(place), "\(window) \(pictures[0].id)")
                     if pictures.count == 1 { XCTAssertEqual(place.maxX, layout.free.maxX - 10) }
                     if pictures.count > 1, slots[0].fit.height < 130, layout.free.height >= 180 { XCTAssertTrue(place.isApart(from: slots[0].fit), "\(window) \(pictures[0].id)") }
-                    if pictures.count > 1, slots[0].fit.height >= 130, slots[0].fit.width >= 330 { XCTAssertTrue(slots[0].fit.holds(place)) }
+                    // Or in the row that was made for them, and on no picture.
+                    if pictures.count > 1, slots[0].fit.height >= 130, slots[0].fit.width >= 330 {
+                        XCTAssertTrue(slots[0].fit.holds(place) || slots.allSatisfy { place.isApart(from: $0.fit) }, "\(window) \(pictures[0].id)")
+                    }
                 }
             }
         }

@@ -29,14 +29,14 @@ struct PadTray<Results: View, Settings: View>: View {
             ?? layout.tray.height
         VStack(spacing: 0) {
             PadBottomLine(content: sentence, verb: verb, identifiers: identifiers, isOpen: isOpen, canOpen: situation.canOpenTray,
-                          isNarrow: situation.window.width < PadMetrics.verbBesideSentenceLeastWidth, height: heights.line,
-                          moment: moment, measured: { heights.measure(line: $0.height, at: $0.moment) }) {
+                          isNarrow: situation.window.width < PadMetrics.verbBesideSentenceLeastWidth, height: layout.lineHeight,
+                          moment: moment, measured: { heights.measure(line: $0.height, hasVerb: $0.hasVerb, at: $0.moment) }) {
                 withAnimation(motion) { state.toggleTray(in: situation) }
             }
             .highPriorityGesture(pull(isOpen: isOpen), isEnabled: situation.canOpenTray)
             if isBodyShown {
                 content
-                    .frame(height: max(0, layout.openTrayHeight - layout.closedTrayHeight), alignment: .top)
+                    .frame(height: max(0, layout.openTrayHeight - layout.lineHeight), alignment: .top)
                     .transition(.opacity)
             }
         }
@@ -80,15 +80,22 @@ struct PadTray<Results: View, Settings: View>: View {
             }
             switch state.tab(in: situation) {
             case .settings:
-                PadSettingsContent(settings: settings, moment: moment) { measured in settle(measured, of: .settings) }
+                PadSettingsContent(settings: settings, detail: situation.hasTabs ? nil : hiddenDetail, moment: moment) { measured in
+                    settle(measured, of: .settings)
+                }
             case .results where resultsKind == .filling:
-                results
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, PadTrayHeights.bottomPadding)
+                VStack(alignment: .leading, spacing: 8) {
+                    if let hiddenDetail { PadSentenceDetail(detail: hiddenDetail) }
+                    results.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, PadTrayHeights.bottomPadding)
             case .results:
                 ScrollView(.vertical) {
-                    results
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let hiddenDetail { PadSentenceDetail(detail: hiddenDetail) }
+                        results
+                    }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 20)
                         .onGeometryChange(for: PadMeasured.self) { [moment] proxy in PadMeasured(height: proxy.size.height, moment: moment) }
@@ -98,6 +105,13 @@ struct PadTray<Results: View, Settings: View>: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
         }
+    }
+
+    /// The sentence's second words where the line has no room for them.
+    private var hiddenDetail: String? {
+        guard situation.text == .accessibility else { return nil }
+        let sentence = sentence()
+        return sentence.showsDetail(atAccessibilitySize: true) ? nil : sentence.detail
     }
 
     private var tab: Binding<PadTrayTab> { Binding(get: { state.tab(in: situation) }, set: { tab in withAnimation(motion) { state.show(tab) } }) }
@@ -114,4 +128,6 @@ struct PadTray<Results: View, Settings: View>: View {
 nonisolated struct PadMeasured: Equatable, Sendable {
     let height: CGFloat
     let moment: PadTrayHeights.Moment
+    /// Whether the bottom line had a verb then.
+    var hasVerb = false
 }
