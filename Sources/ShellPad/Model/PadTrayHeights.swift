@@ -40,6 +40,9 @@ nonisolated struct PadTrayHeights: Equatable {
 
     static let tabs: CGFloat = 56
     static let bottomPadding: CGFloat = 16
+
+    /// A plot under the sentence's words, which have to share `height`: it keeps the least it can be read at, and then the two scroll.
+    static func plot(in height: CGFloat, under words: CGFloat) -> CGFloat { max(PadMetrics.leastPlotHeight, height - words) }
     /// Two rows: a table that is empty when the tray opens can be read when it fills.
     static let leastBody: CGFloat = 88
 

@@ -4,6 +4,7 @@
 //
 
 import ShellControls
+import ShellInspector
 import SwiftUI
 
 struct PadTray<Results: View, Settings: View>: View {
@@ -83,13 +84,21 @@ struct PadTray<Results: View, Settings: View>: View {
                 PadSettingsContent(settings: settings, detail: situation.hasTabs ? nil : hiddenDetail, moment: moment) { measured in
                     settle(measured, of: .settings)
                 }
-            case .results where resultsKind == .filling:
-                VStack(alignment: .leading, spacing: 8) {
-                    if let hiddenDetail { PadSentenceDetail(detail: hiddenDetail) }
-                    results.frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .results where resultsKind == .filling && situation.text == .accessibility:
+                // The words can take all the room at these sizes: the plot keeps its least height, and the whole scrolls.
+                ScrollView(.vertical) {
+                    PadFillingLayout(height: layout.plotHeight(hasTabs: situation.hasTabs)) {
+                        VStack(spacing: 0) { if let hiddenDetail { PadSentenceDetail(detail: hiddenDetail).padding(.bottom, 8) } }
+                        results.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, PadTrayHeights.bottomPadding)
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, PadTrayHeights.bottomPadding)
+                .scrollBounceBehavior(.basedOnSize)
+            case .results where resultsKind == .filling:
+                results.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, PadTrayHeights.bottomPadding)
             case .results:
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -105,6 +114,8 @@ struct PadTray<Results: View, Settings: View>: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
         }
+        // Results are data on glass too.
+        .environment(\.inspectorLegibility, .high)
     }
 
     /// The sentence's second words where the line has no room for them.
@@ -121,6 +132,26 @@ struct PadTray<Results: View, Settings: View>: View {
     /// A height that is known only now that its content is there: the opening tray goes on to it instead of jumping.
     private func settle(_ measured: PadMeasured, of tab: PadTrayTab) {
         withAnimation(motion) { heights.measure(measured.height, of: tab, at: measured.moment) }
+    }
+}
+
+/// Words over a plot: the plot takes what they leave of `height`, and never less than it can be read at.
+struct PadFillingLayout: Layout {
+    let height: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width.map { $0.isFinite ? max(0, $0) : 0 } ?? 0
+        guard subviews.count == 2 else { return CGSize(width: width, height: height) }
+        let words = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        return CGSize(width: width, height: words + PadTrayHeights.plot(in: height, under: words))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let inner = ProposedViewSize(width: bounds.width, height: nil), words = subviews[0].sizeThatFits(inner).height
+        subviews[0].place(at: bounds.origin, proposal: inner)
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + words),
+                          proposal: ProposedViewSize(width: bounds.width, height: PadTrayHeights.plot(in: height, under: words)))
     }
 }
 

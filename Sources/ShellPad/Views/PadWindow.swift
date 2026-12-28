@@ -121,8 +121,10 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
             } else if let tool = stage.tool, stage.answersShortcuts {
                 PadToolKeys(tools: stage.tools, tool: tool)
             }
-            PadZoomRow(active: active, pictures: pictures, slots: slots, place: arrangement.zoomButtons, isSwappable: isSwappable,
-                       identifiers: content.identifiers, activate: state.touch) { state.swap(pictures) }
+            if layout.hasRoomForZoomButtons {
+                PadZoomRow(active: active, pictures: pictures, slots: slots, place: arrangement.zoomButtons, isSwappable: isSwappable,
+                           identifiers: content.identifiers, activate: state.touch) { state.swap(pictures) }
+            }
             if let panel = layout.settings {
                 PadSettingsPanel(settings: settings, identifier: content.identifiers.settingsPanel)
                     .placed(in: panel)

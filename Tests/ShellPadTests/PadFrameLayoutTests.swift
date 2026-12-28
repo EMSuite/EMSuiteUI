@@ -181,9 +181,12 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
 
     /// The verb of a very narrow window goes when its result is there: only the line gets lower, and nothing over it moves.
     func testALineWithoutItsVerbLeavesTheToolsAndAnOpenTrayWhereTheyAre() {
-        for tray in [false, true] {
+        // Closed, open with all it may have, and open with a short table.
+        for (tray, body) in [(false, nil), (true, nil), (true, 200)] as [(Bool, CGFloat?)] {
             func layout(line: CGFloat) -> PadFrameLayout {
-                PadFrameLayout(input(CGSize(width: 375, height: 1032)) { $0.restingLineHeight = 140; $0.lineHeight = line; $0.isTrayOpen = tray })
+                PadFrameLayout(input(CGSize(width: 375, height: 1032)) {
+                    $0.restingLineHeight = 140; $0.lineHeight = line; $0.isTrayOpen = tray; $0.trayBodyHeight = body
+                })
             }
             let before = layout(line: 140), after = layout(line: 92)
             XCTAssertEqual(after.free, before.free)
@@ -318,8 +321,39 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
             let picture = PadPicture(id: "a", name: "A", size: CGSize(width: 100, height: 100))
             XCTAssertEqual(PadPictureLayout.arrange([picture], buttons: buttons, in: grown).zoomButtons, grown.zoomButtons)
         }
+        // To the point: four tools are 272 pt, the gap 8, the buttons 148.
+        for (width, isShared) in [(452, true), (451, false)] as [(CGFloat, Bool)] {
+            let layout = PadFrameLayout(input(CGSize(width: width, height: 1032)) { $0.toolCount = 4; $0.zoomButtons = buttons })
+            XCTAssertEqual(layout.zoomButtons != nil, isShared, "\(width)")
+        }
         // Without a picture there are none.
         XCTAssertNil(PadFrameLayout(input(CGSize(width: 507, height: 1032)) { $0.toolCount = 2 }).zoomButtons)
+    }
+
+    /// An open tray in the lowest windows leaves the pictures less than a button's height: the buttons go, and none lies on the tray.
+    func testZoomButtonsWithoutRoomAreNotShown() {
+        let buttons = CGSize(width: 148, height: 44), picture = PadPicture(id: "a", name: "A", size: CGSize(width: 100, height: 100))
+        var hidden = 0
+        for height in stride(from: 320 as CGFloat, through: 1000, by: 20) {
+            for line in [60, 140] as [CGFloat] {
+                let layout = PadFrameLayout(input(CGSize(width: 320, height: height)) {
+                    $0.toolCount = 4; $0.zoomButtons = buttons; $0.isTrayOpen = true; $0.restingLineHeight = line; $0.lineHeight = line
+                })
+                let place = PadPictureLayout.arrange([picture], buttons: buttons, in: layout).zoomButtons
+                guard layout.hasRoomForZoomButtons else { hidden += 1; continue }
+                XCTAssertTrue(place.isApart(from: layout.tray), "\(height), \(line)")
+            }
+        }
+        XCTAssertGreaterThan(hidden, 0)
+        XCTAssertTrue(PadFrameLayout(input(CGSize(width: 375, height: 667)) { $0.isTrayOpen = true }).hasRoomForZoomButtons)
+    }
+
+    func testAPlotUnderLargeWordsKeepsItsLeastHeight() {
+        let layout = PadFrameLayout(input(CGSize(width: 375, height: 500)) { $0.isTrayOpen = true; $0.text = .accessibility; $0.lineHeight = 76 })
+        XCTAssertEqual(layout.plotHeight(hasTabs: true), layout.openTrayHeight - 76 - 56 - 16, accuracy: 1e-9)
+        XCTAssertEqual(layout.plotHeight(hasTabs: false) - layout.plotHeight(hasTabs: true), 56, accuracy: 1e-9)
+        XCTAssertEqual(PadTrayHeights.plot(in: 400, under: 100), 300)
+        XCTAssertEqual(PadTrayHeights.plot(in: 114, under: 110), 140)
     }
 
     func testWithoutToolsThePictureTakesTheirPlace() {

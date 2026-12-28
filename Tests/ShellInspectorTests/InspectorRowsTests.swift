@@ -198,16 +198,30 @@ nonisolated final class InspectorDensityTests: XCTestCase {
         XCTAssertTrue(InspectorLegibility.high.stacks(at: .xLarge))
         let row = InspectorRow("Colour range of the map") { Text("Automatic, 2 to 98 %").fixedSize() }
         XCTAssertGreaterThan(size(row, .high, .xLarge).height, size(row, .standard, .xLarge).height + 4)
-        XCTAssertTrue(InspectorLabelLayout.fits(label: 100, control: 88, width: 200))
-        XCTAssertFalse(InspectorLabelLayout.fits(label: 100, control: 89, width: 200))
-        XCTAssertTrue(InspectorLabelLayout.fits(label: 100, control: 89, width: nil))
+        XCTAssertTrue(InspectorLabelPair.fits(label: 100, control: 88, width: 200))
+        XCTAssertFalse(InspectorLabelPair.fits(label: 100, control: 89, width: 200))
+        XCTAssertTrue(InspectorLabelPair.fits(label: 100, control: 89, width: nil))
         // A path is whole on glass, where no pointer can read the rest of it.
         let path = InspectorValueRow("File", String(repeating: "folder/", count: 12), mono: true)
         XCTAssertGreaterThan(size(path, .high, .large).height, size(path, .standard, .large).height + 8)
         XCTAssertEqual(InspectorLegibility.standard.fieldWidth(64, scale: 3), 64)
         XCTAssertEqual(InspectorLegibility.high.fieldWidth(64, scale: 0.8), 64)
         XCTAssertEqual(InspectorLegibility.high.fieldWidth(64, scale: 1.5), 96)
-        XCTAssertEqual(InspectorLegibility.high.fieldWidth(64, scale: 3), 64 * 2.4, accuracy: 1e-9)
+        XCTAssertEqual(InspectorLegibility.high.fieldWidth(64, scale: 3), 192)
+        XCTAssertEqual(InspectorSliderLayout.slider(label: 60, value: 76, width: 240), 80)
+        XCTAssertNil(InspectorSliderLayout.slider(label: 61, value: 76, width: 240))
+    }
+
+    /// A slider's label at the largest text in a narrow window has a line of its own and breaks between words, never between letters.
+    /// Red under: a label that shares its line with a field of a fixed width.
+    @MainActor func testALongSliderLabelHasItsOwnLineAtTheLargestText() {
+        func height(_ label: String, _ type: DynamicTypeSize) -> CGFloat {
+            ownSize(AdjustmentSlider(label, value: .constant(12), in: 0...50, unit: "mrad").frame(width: 295)
+                .environment(\.inspectorDensity, .roomy).environment(\.inspectorLegibility, .high).dynamicTypeSize(type)).height
+        }
+        // Both labels are one word that fits the row: the longer one takes no more lines than the short one's own.
+        let line = ownSize(Text("Threshold").font(.body).dynamicTypeSize(.accessibility5).fixedSize()).height
+        XCTAssertLessThan(height("Threshold", .accessibility5), height("On", .accessibility5) + 1.5 * line)
     }
 
     /// A row's help text (EMSuiteUI#322): in `.roomy` the label opens it and shows so; without a text, and in `.regular` with one, the

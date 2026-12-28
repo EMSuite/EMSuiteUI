@@ -35,7 +35,7 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   picture, or a main one with an equal, a small one in its corner, a strip under it or a spectrum (`PadPane`,
   `PadPictureView`, `padPictureCorner`). The picture moves only when the tray or the settings open or close, the window or the text size changes, another
   step or file is opened or the app changes the step's parts (`PadStage`), never because words or a table change. Under 700 pt the zoom buttons
-  stand at the end of the tool row where both fit. At the accessibility text sizes the line has the headline alone and the tray the rest; a verb or
+  stand at the end of the tool row where both fit. At the accessibility text sizes the line has the headline, a doubt if one is named, and the tray the rest; a verb or
   tool that is off says why when it is pressed. The settings' rows use `InspectorLegibility.high` (values in the primary colour, nothing cut at
   larger text), which an app on the Mac gets only by asking (`\.inspectorLegibility`). `PadFrameLayout` holds every place as arithmetic on the window's size; `PadFrameState` holds what is open; `PadIdentifiers` names the controls for UI tests.
 - One undo for every change (`ShellUndo`): `UndoRecorder` puts what a person changes by hand (marks, the FFT box, a detector, a

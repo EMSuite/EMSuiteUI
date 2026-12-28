@@ -119,8 +119,10 @@ struct PadReasonButton<Label: View>: View {
             .popover(isPresented: $isReasonShown) {
                 Text(verbatim: disabledReason ?? "")
                     .font(.callout)
+                    // As large as the verb: a popover that is higher than a low window would be cut.
+                    .dynamicTypeSize(...PadLook.largestVerb)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: 260, alignment: .leading)
+                    .frame(width: 280, alignment: .leading)
                     .padding()
                     .presentationCompactAdaptation(.popover)
             }

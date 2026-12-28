@@ -83,13 +83,13 @@ public nonisolated enum InspectorLegibility: Sendable, Hashable, CaseIterable {
     case high
 
     /// A row's value.
-    var value: Color { self == .high ? .primary : .secondary }
+    var value: AnyShapeStyle { self == .high ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary) }
     /// Units, notes and symbols beside the words.
-    var second: Color { self == .high ? .primary.opacity(0.68) : .secondary }
+    var second: AnyShapeStyle { self == .high ? AnyShapeStyle(Color.primary.opacity(0.68)) : AnyShapeStyle(.secondary) }
     /// Whether a row that is too narrow for label and control puts one under the other.
     func stacks(at size: DynamicTypeSize) -> Bool { self == .high && size > .large }
-    /// A number field's width: it grows with its digits.
-    func fieldWidth(_ width: CGFloat, scale: CGFloat) -> CGFloat { self == .high ? width * min(2.4, max(1, scale)) : width }
+    /// A number field's width: it grows with its digits, as far as the row has room (`inspectorField`).
+    func fieldWidth(_ width: CGFloat, scale: CGFloat) -> CGFloat { self == .high ? width * max(1, scale) : width }
 }
 
 private struct InspectorLegibilityKey: EnvironmentKey {
@@ -101,6 +101,14 @@ extension EnvironmentValues {
     public var inspectorLegibility: InspectorLegibility {
         get { self[InspectorLegibilityKey.self] }
         set { self[InspectorLegibilityKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// A number field's width: `width`, and in a legible row more with larger text, but no more than the row has.
+    fileprivate func inspectorField(_ width: CGFloat, _ legibility: InspectorLegibility, scale: CGFloat) -> some View {
+        let own = legibility.fieldWidth(width, scale: scale)
+        return frame(minWidth: width, idealWidth: own, maxWidth: own)
     }
 }
 
@@ -390,10 +398,10 @@ public struct InspectorRow<Content: View>: View {
 
     public var body: some View {
         Group {
-            if legibility.stacks(at: typeSize) {
-                // One layout, not `ViewThatFits`: that draws the control anew when it goes under its label, and what is typed in it is lost.
-                InspectorLabelLayout(padding: density.notePadding) {
-                    labelView(isOneLine: false)
+            if legibility == .high {
+                let canStack = legibility.stacks(at: typeSize)
+                InspectorLabelLayout(compresses: !canStack, padding: density.notePadding) {
+                    labelView(isOneLine: !canStack)
                     HStack(alignment: .firstTextBaseline, spacing: 12) { control }
                 }
             } else {
@@ -428,58 +436,6 @@ public struct InspectorRow<Content: View>: View {
     }
 
     private var control: some View { content.accessibilityLabeledPair(role: .content, id: "row", in: pair) }
-}
-
-/// A label and its control: beside each other while both fit at their own widths, else the control under the label at the trailing edge.
-struct InspectorLabelLayout: Layout {
-    static let gap: CGFloat = 12
-    static let lineSpacing: CGFloat = 4
-    /// Above and below the two when they stand one above the other.
-    var padding: CGFloat
-
-    /// Pure, so a test holds it.
-    static func fits(label: CGFloat, control: CGFloat, width: CGFloat?) -> Bool {
-        guard let width, width.isFinite else { return true }
-        return label + gap + control <= width
-    }
-
-    private struct Line { var height, labelTop, controlTop: CGFloat }
-
-    /// The two on one line, on one baseline.
-    private func line(_ label: LayoutSubview, _ control: LayoutSubview, controlWidth: CGFloat?) -> Line {
-        let first = label.dimensions(in: .unspecified), second = control.dimensions(in: ProposedViewSize(width: controlWidth, height: nil))
-        let baseline = max(first[VerticalAlignment.firstTextBaseline], second[VerticalAlignment.firstTextBaseline])
-        let labelTop = baseline - first[VerticalAlignment.firstTextBaseline], controlTop = baseline - second[VerticalAlignment.firstTextBaseline]
-        return Line(height: max(labelTop + first.height, controlTop + second.height), labelTop: labelTop, controlTop: controlTop)
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard subviews.count == 2 else { return .zero }
-        let label = subviews[0], control = subviews[1]
-        let labelWidth = label.sizeThatFits(.unspecified).width, controlWidth = control.sizeThatFits(.unspecified).width
-        let own = labelWidth + Self.gap + controlWidth
-        if Self.fits(label: labelWidth, control: controlWidth, width: proposal.width) {
-            let width = proposal.width.map { $0.isFinite ? $0 : own } ?? own
-            return CGSize(width: width, height: line(label, control, controlWidth: width - labelWidth - Self.gap).height)
-        }
-        let width = proposal.width ?? own, inner = ProposedViewSize(width: width, height: nil)
-        return CGSize(width: width, height: label.sizeThatFits(inner).height + Self.lineSpacing + control.sizeThatFits(inner).height + 2 * padding)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count == 2 else { return }
-        let label = subviews[0], control = subviews[1], labelWidth = label.sizeThatFits(.unspecified).width
-        if Self.fits(label: labelWidth, control: control.sizeThatFits(.unspecified).width, width: bounds.width) {
-            let width = bounds.width - labelWidth - Self.gap, line = line(label, control, controlWidth: width)
-            let top = bounds.midY - line.height / 2
-            label.place(at: CGPoint(x: bounds.minX, y: top + line.labelTop), proposal: .unspecified)
-            control.place(at: CGPoint(x: bounds.maxX, y: top + line.controlTop), anchor: .topTrailing, proposal: ProposedViewSize(width: width, height: nil))
-        } else {
-            let inner = ProposedViewSize(width: bounds.width, height: nil), top = bounds.minY + padding
-            label.place(at: CGPoint(x: bounds.minX, y: top), proposal: inner)
-            control.place(at: CGPoint(x: bounds.maxX, y: top + label.sizeThatFits(inner).height + Self.lineSpacing), anchor: .topTrailing, proposal: inner)
-        }
-    }
 }
 
 /// An on/off in a row (control-placement §3: "An on/off is a switch in a row; a checkbox only inside a list"): the row's
@@ -657,7 +613,14 @@ public struct AdjustmentSlider: View {
         // Roomy puts all three on one line (EMSuiteUI#295): the row is 44 pt high anyway, and the inspector it
         // serves is wide enough for a slider between the label and the value.
         Group {
-            if density == .roomy, !legibility.stacks(at: typeSize) {
+            if legibility == .high {
+                InspectorSliderLayout(isOneLine: density == .roomy && !legibility.stacks(at: typeSize), padding: density.notePadding) {
+                    HStack(spacing: 0) { labelView }
+                    slider
+                        .labelsHidden()
+                    HStack(alignment: .firstTextBaseline, spacing: 8) { valueField }
+                }
+            } else if density == .roomy {
                 HStack(spacing: 12) {
                     labelView
                     slider
@@ -675,7 +638,6 @@ public struct AdjustmentSlider: View {
                     slider
                         .labelsHidden()
                 }
-                .padding(.vertical, density.notePadding)
             }
         }
         .modifier(InspectorRowDensity(regularControlSize: nil))
@@ -719,11 +681,12 @@ public struct AdjustmentSlider: View {
         }
             .labelsHidden()
             .multilineTextAlignment(.trailing)
-            .frame(width: legibility.fieldWidth(InspectorMetrics.adjustmentValueWidth, scale: percent / 100))
+            .inspectorField(InspectorMetrics.adjustmentValueWidth, legibility, scale: percent / 100)
         if let unit {
             Text(unit)
                 .font(.caption)
                 .foregroundStyle(legibility.second)
+                .fixedSize(horizontal: legibility == .high, vertical: false)
         }
     }
 
@@ -1047,7 +1010,7 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)
                 .multilineTextAlignment(.trailing)
-                .frame(width: legibility.fieldWidth(InspectorMetrics.numericFieldWidth, scale: percent / 100))
+                .inspectorField(InspectorMetrics.numericFieldWidth, legibility, scale: percent / 100)
                 // The unit is spoken with the field (see NumericFieldSpeech).
                 .accessibilityLabel(NumericFieldSpeech.label(title, unit: unit))
             if let unit {

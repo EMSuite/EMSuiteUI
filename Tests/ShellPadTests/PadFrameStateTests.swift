@@ -196,6 +196,8 @@ nonisolated final class PadFrameStateTests: XCTestCase {
         for (status, isShown) in [(.empty, false), (.result, false), (.working(0.4), false), (.check, true)] as [(PadSentence.Status, Bool)] {
             XCTAssertEqual(PadSentence(status, "Strain").showsDetail(atAccessibilitySize: true), isShown)
             XCTAssertTrue(PadSentence(status, "Strain").showsDetail(atAccessibilitySize: false))
+            // A running image whose brightness is not final says so.
+            XCTAssertTrue(PadSentence(status, "Summing", detail: "Brightness is not final", detailIsDoubt: true).showsDetail(atAccessibilitySize: true))
         }
     }
 
@@ -205,6 +207,7 @@ nonisolated final class PadFrameStateTests: XCTestCase {
         XCTAssertEqual(PadWording.title("Undo", "Undo"), "Undo")
         XCTAssertEqual(PadWording.title("Undo", "Move FFT Box"), "Undo Move FFT Box")
         XCTAssertEqual(PadWording.title("Undo", "Undo Move FFT Box"), "Undo Move FFT Box")
+        XCTAssertEqual(PadWording.title("Undo", "Undoing Box"), "Undo Undoing Box")
         XCTAssertEqual(PadWording.title("Redo", "Undone Box"), "Redo Undone Box")
     }
 

@@ -25,18 +25,21 @@ public nonisolated struct PadSentence: Equatable, Sendable {
     /// The first words, in bold. Attributed, for a subscript or a bar over an index.
     public let title: AttributedString
     public let detail: String?
+    /// Whether the second words name a doubt ("Brightness is not final" while an image is still summed). The line keeps those at every text size.
+    public let detailIsDoubt: Bool
     /// The sentence as VoiceOver says it, where the signs on screen would be read wrong ("Strain epsilon x x").
     private let spokenTitle: String?
 
-    public init(_ status: Status, _ title: AttributedString, detail: String? = nil, spokenTitle: String? = nil) {
+    public init(_ status: Status, _ title: AttributedString, detail: String? = nil, detailIsDoubt: Bool = false, spokenTitle: String? = nil) {
         self.status = status
         self.title = title
         self.detail = detail
+        self.detailIsDoubt = detailIsDoubt || status == .check
         self.spokenTitle = spokenTitle
     }
 
-    public init(_ status: Status, _ title: String, detail: String? = nil, spokenTitle: String? = nil) {
-        self.init(status, AttributedString(title), detail: detail, spokenTitle: spokenTitle)
+    public init(_ status: Status, _ title: String, detail: String? = nil, detailIsDoubt: Bool = false, spokenTitle: String? = nil) {
+        self.init(status, AttributedString(title), detail: detail, detailIsDoubt: detailIsDoubt, spokenTitle: spokenTitle)
     }
 
     /// The whole line for VoiceOver.
@@ -53,7 +56,7 @@ public nonisolated struct PadSentence: Equatable, Sendable {
 
     /// Whether the line has room for the second words. At the accessibility sizes the headline is alone, and the tray has them on top; a doubt
     /// is always named.
-    func showsDetail(atAccessibilitySize isLarge: Bool) -> Bool { !isLarge || status == .check }
+    func showsDetail(atAccessibilitySize isLarge: Bool) -> Bool { !isLarge || detailIsDoubt }
 
     /// Whole percent, 100 only when the work is done.
     static func percent(_ part: Double) -> Int {

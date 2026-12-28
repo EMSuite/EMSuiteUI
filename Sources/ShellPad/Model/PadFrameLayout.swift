@@ -67,6 +67,8 @@ public nonisolated enum PadMetrics {
     static let scaleBar = CGSize(width: 126, height: 54)
     /// What the open tray must leave of a small window for the picture.
     static let leastPictureHeight: CGFloat = 120
+    /// A plot in the tray under the sentence's words at the accessibility sizes; lower, its axis and its curve would be on each other.
+    static let leastPlotHeight: CGFloat = 140
 }
 
 /// Distances from the four edges. SwiftUI's `EdgeInsets` without SwiftUI.
@@ -259,6 +261,15 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
 
     /// The bottom line's height in a tray that a finger has dragged to `height`: a line that keeps more room in the open tray gets it on the way.
     func lineHeight(inTray height: CGFloat) -> CGFloat { min(openLineHeight, max(closedTrayHeight, height)) }
+
+    /// What the open tray has under its line, its tabs and over its lower margin.
+    func plotHeight(hasTabs: Bool) -> CGFloat {
+        max(0, openTrayHeight - openLineHeight - (hasTabs ? PadTrayHeights.tabs : 0) - PadTrayHeights.bottomPadding)
+    }
+
+    /// Whether the zoom buttons have a place off the other controls. In the very lowest windows an open tray leaves the pictures less than
+    /// their height; two fingers still zoom there.
+    var hasRoomForZoomButtons: Bool { zoomButtons != nil || free.height >= PadMetrics.target }
 
     /// The same window with the pictures' area ending at `bottom`.
     func withFree(to bottom: CGFloat) -> PadFrameLayout {
