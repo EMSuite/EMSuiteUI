@@ -41,6 +41,10 @@ nonisolated final class UndoAvailabilityTests: XCTestCase {
         XCTAssertFalse(shown.canUndo)
         shown.follow(first)
         XCTAssertTrue(shown.canUndo)
+        act(second) { recorder.perform(.move(.fftBox), in: second) { $0.box?.x = 30 } }
+        XCTAssertFalse(shown.canUndo, "the steps on the first window went, and its buttons know")
+        shown.follow(second)
+        XCTAssertTrue(shown.canUndo)
         shown.follow(nil)
         XCTAssertFalse(shown.canUndo)
     }

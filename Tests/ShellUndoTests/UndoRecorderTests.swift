@@ -66,6 +66,8 @@ nonisolated final class UndoRecorderTests: XCTestCase {
         recorder.cancelDrag()
         XCTAssertEqual(picture.box, start)
         XCTAssertTrue(undo.canRedo)
+        recorder.drag(.move(.fftBox), in: undo) { $0.box?.x = 98 }
+        XCTAssertEqual(picture.box, start, "the finger still moves, but the drag is over")
         recorder.endDrag()   // the gesture's own end, after the cancel
         XCTAssertFalse(undo.canUndo)
 
@@ -89,6 +91,48 @@ nonisolated final class UndoRecorderTests: XCTestCase {
         XCTAssertFalse(undo.canUndo)
         undo.redo()
         XCTAssertEqual(picture.box?.x, 50)
+    }
+
+    @MainActor func testAnUndoOfAnotherThingEndsTheDragToo() {
+        let picture = Picture(), undo = makeManager(), box = boxRecorder(picture), marks = markRecorder(picture), start = picture.box
+        act(undo) { marks.perform(.add(.mark), in: undo) { $0.marks = [Mark(id: 1)] } }
+        box.drag(.move(.fftBox), in: undo) { $0.box?.x = 70 }
+        undo.undo()
+        XCTAssertTrue(picture.marks.isEmpty)
+        XCTAssertEqual(picture.box, start)
+        XCTAssertFalse(box.isDragging)
+        box.endDrag()
+
+        box.drag(.move(.fftBox), in: undo) { $0.box?.x = 70 }
+        let other = makeManager(), others = boxRecorder(Picture())
+        act(other) { others.perform(.move(.fftBox), in: other) { $0.box?.x = 1 } }
+        other.undo()
+        XCTAssertTrue(box.isDragging, "an undo in another window does not touch it")
+    }
+
+    /// A model that shows the drag first and takes it at the end, as the FFT region does.
+    @MainActor private final class Region {
+        var shown = 10
+        var taken = 10
+    }
+
+    @MainActor func testADragThatIsOnlyShownIsTakenAtItsEndAndTakenBackByACancel() {
+        let region = Region(), undo = makeManager()
+        let recorder = UndoRecorder<Region, ValueChange<Int>>(region, read: { $0.taken }, write: { region, value, _ in
+            region.taken = value
+            region.shown = value
+        }, commit: { $0.taken = $0.shown })
+        recorder.drag(.move(.fftBox), in: undo) { $0.shown = 50 }
+        recorder.cancelDrag()
+        recorder.endDrag()
+        XCTAssertEqual(region.shown, 10)
+        XCTAssertFalse(undo.canUndo)
+        recorder.drag(.move(.fftBox), in: undo) { $0.shown = 50 }
+        act(undo) { recorder.endDrag() }
+        XCTAssertEqual(region.taken, 50)
+        undo.undo()
+        XCTAssertEqual(region.shown, 10)
+        XCTAssertEqual(region.taken, 10)
     }
 
     /// ⌫ with the finger still down: both changes are undone, together because they are registered in one event.
@@ -117,6 +161,7 @@ nonisolated final class UndoRecorderTests: XCTestCase {
         picture.file = 3
         picture.box = nil
         recorder.cancelDrag()
+        recorder.endDrag()
         XCTAssertNil(picture.box, "nor does a cancel bring the other file's box here")
     }
 
@@ -187,6 +232,19 @@ nonisolated final class UndoRecorderTests: XCTestCase {
         XCTAssertFalse(undo.canRedo, "a new change ends the redo, as every other does")
         undo.undo()
         XCTAssertEqual(picture.box?.x, 12)
+
+        press()                                                                                                  // 13
+        act(undo) { marks.perform(.add(.mark), in: undo) { $0.marks = [Mark(id: 1)] } }
+        press()                                                                                                  // 14
+        undo.undo()
+        XCTAssertEqual(picture.box?.x, 13, "after a change of another thing")
+        XCTAssertEqual(picture.marks.count, 1)
+
+        press()                                                                                                  // 14
+        undo.removeAllActions()
+        press()                                                                                                  // 15
+        undo.undo()
+        XCTAssertEqual(picture.box?.x, 14, "after the list was cleared")
     }
 
     @MainActor func testArrowKeysThatEndWhereTheyBeganAreStillUndone() {
@@ -262,8 +320,8 @@ nonisolated final class UndoRecorderTests: XCTestCase {
         undo.undo()
         picture.file = 2
         undo.redo()
-        XCTAssertEqual(said, ["Undone: Move FFT Box", "Redone: Move FFT Box", "Not undone: something else has changed since Move FFT Box",
-                              "Undone: Clear FFT Box", "Not redone: Clear FFT Box is from another file or image"])
+        XCTAssertEqual(said, ["Undone: Move FFT Box", "Redone: Move FFT Box", "Not undone: Move FFT Box no longer fits what is there now",
+                              "Undone: Clear FFT Box", "Not redone: Clear FFT Box no longer fits what is there now"])
     }
 
     // MARK: Lifetime

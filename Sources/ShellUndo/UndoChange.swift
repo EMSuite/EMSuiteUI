@@ -29,7 +29,9 @@ public nonisolated struct ValueChange<State: Equatable>: UndoChange {
 extension ValueChange: Sendable where State: Sendable {}
 
 /// Items of a list that were added, removed, moved or changed, for marks, rings, spots and phases. It fits while those items are as the
-/// step left them; all others are left alone, so an undo keeps a mark added or edited since. Ids are unique in a list.
+/// step left them; all others are left alone, so an undo keeps a mark added or edited since. Ids are unique in a list. Where a removal
+/// also changes another item (the next phase becomes the matrix), write the room's own change around this one, or an edit of that item
+/// would stop the undo.
 public nonisolated struct ListChange<Item: Identifiable & Equatable>: UndoChange {
     /// One edit of the list. A room whose list keeps books (a history, results per mark) runs these through its own methods, in order.
     public enum Edit {

@@ -41,12 +41,13 @@ extension View {
     /// Keeps `availability` on this window's undo manager. Put it on the window's content, not inside its toolbar.
     public func followsWindowUndo(_ availability: UndoAvailability) -> some View { modifier(WindowUndoFollower(availability: availability)) }
 
-    /// Ends the recorder's drag when `dragging` turns false. A gesture the system cancels never calls `onEnded`, but its `@GestureState`
-    /// goes back; without this the next drag would join the one before.
-    public func endsUndoDrag<Target, Change>(of recorder: UndoRecorder<Target, Change>, when dragging: Bool) -> some View {
+    /// Ends the recorder's drag when the gesture's `@GestureState` flag goes back to false, or the view goes. A gesture the system cancels
+    /// never calls `onEnded`; without this the next drag would join the one before.
+    public func endsUndoDrag<Target, Change>(of recorder: UndoRecorder<Target, Change>, whenNoLonger dragging: Bool) -> some View {
         onChange(of: dragging) { _, now in
             if !now { recorder.endDrag() }
         }
+        .onDisappear { recorder.endDrag() }
     }
 }
 

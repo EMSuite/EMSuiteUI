@@ -23,8 +23,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   has no Export section.
 - One undo for every change (`ShellUndo`): `UndoRecorder` puts what a person changes by hand (marks, the FFT box, a detector, a
   calibration ring) on the window's own `UndoManager`, for the Edit menu, ⌘Z and iPad's three fingers. A drag is one step, and so is a
-  held arrow key; a cancelled drag is none. A step runs only where the state is as it left it, on the same file, and says so when it
-  can't. `UndoName` words the steps ("Move FFT Box", "Remove All Spots"); `UndoButtons` with `UndoAvailability` are the toolbar's pair.
+  held arrow key; a cancelled drag is none. A step runs only where the state is as it left it, on the same file, and
+  tells the app when it can't. `UndoName` words the steps ("Move FFT Box", "Remove All Spots"); `UndoButtons` with `UndoAvailability` are the toolbar's pair.
   The rooms do not call it yet.
 - The Metal image view (`ShellMetal`): `MetalEngine`, `MetalImageView` (raw pixels at their own bit depth, a linear or log
   display transfer drawn in the shader; `sampling: .linear` draws a coarse simulated scan smooth, its values blended

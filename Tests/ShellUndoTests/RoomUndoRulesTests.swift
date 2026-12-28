@@ -124,12 +124,17 @@ nonisolated final class RoomUndoRulesTests: XCTestCase {
         /// since is no change of the person's.
         struct Step: Equatable {
             var region: String
-            var spots: [Mark]
-            static func == (a: Step, b: Step) -> Bool { a.region == b.region && a.spots.map(\.id) == b.spots.map(\.id) }
+            var spots: [Spot]
+        }
+        struct Spot: Identifiable, Equatable {
+            let id: Int
+            var number = 0
+            var answer: Double?
+            static func == (a: Spot, b: Spot) -> Bool { a.id == b.id }
         }
         var version = 1
         var region = "A"
-        var spots = [Mark(id: 1), Mark(id: 2), Mark(id: 3)]
+        var spots = [Spot(id: 1), Spot(id: 2), Spot(id: 3)]
         var asked: [String] = []
 
         func setRegion(_ new: String) {
@@ -147,8 +152,32 @@ nonisolated final class RoomUndoRulesTests: XCTestCase {
         })
     }
 
-    @MainActor private func spotRecorder(_ fft: Transform) -> UndoRecorder<Transform, ListChange<Mark>> {
-        UndoRecorder(fft, scope: { "\($0.version) \($0.region)" }, \.spots)
+    /// A number is given once: a spot whose number another has by now is not put back.
+    @MainActor private func spotRecorder(_ fft: Transform) -> UndoRecorder<Transform, ListChange<Transform.Spot>> {
+        UndoRecorder(fft, scope: { "\($0.version) \($0.region)" }, read: { $0.spots }, write: { fft, spots, _ in
+            let numbers = spots.map(\.number).filter { $0 > 0 }
+            if Set(numbers).count == numbers.count { fft.spots = spots }
+        })
+    }
+
+    @MainActor func testASpotIsUndoneWhateverItsAnswerIsAndComesBackWithIt() {
+        let fft = Transform(), undo = makeManager(), spots = spotRecorder(fft)
+        act(undo) { spots.perform(.add(.spot), in: undo) { $0.spots.append(.init(id: 4, number: 4)) } }
+        fft.spots[3].answer = 0.235
+        undo.undo()
+        XCTAssertEqual(fft.spots.map(\.id), [1, 2, 3], "the answer came in since, and is no change of the person's")
+        undo.redo()
+        XCTAssertEqual(fft.spots.last?.answer, 0.235, "not asked again")
+    }
+
+    @MainActor func testASpotIsNotPutBackBesideOneWithItsNumber() {
+        let fft = Transform(), undo = makeManager(), spots = spotRecorder(fft)
+        fft.spots[0].number = 1
+        act(undo) { spots.perform(.remove(.spot), in: undo) { $0.spots.removeFirst() } }
+        fft.spots.append(.init(id: 9, number: 1))
+        undo.undo()
+        XCTAssertEqual(fft.spots.map(\.id), [2, 3, 9])
+        XCTAssertFalse(undo.canRedo)
     }
 
     @MainActor func testARegionChangeIsOneUndoThatBringsTheRegionAndItsSpotsBack() {
@@ -190,7 +219,7 @@ nonisolated final class RoomUndoRulesTests: XCTestCase {
         let fft = Transform(), undo = makeManager(), region = regionRecorder(fft)
         let before = try XCTUnwrap(region.snapshot())
         await Task.yield()
-        fft.spots = [Mark(id: 8), Mark(id: 9)]
+        fft.spots = [.init(id: 8), .init(id: 9)]
         act(undo) { region.register(UndoName("Find Spots"), since: before, in: undo) }
         undo.undo()
         XCTAssertEqual(fft.spots.map(\.id), [1, 2, 3])
@@ -325,9 +354,35 @@ nonisolated final class RoomUndoRulesTests: XCTestCase {
         XCTAssertTrue(said.hasPrefix("Not undone: Import Labels"), said)
     }
 
+    /// The list of phases with its one matrix: which phase that is counts apart from the phases themselves, so an edit of the phase that
+    /// became the matrix does not stop the undo, and there is always one matrix.
+    @MainActor private struct PhaseChange: UndoChange {
+        let list: ListChange<Window.Phase>?
+        let matrix: Int?
+
+        init?(from: [Window.Phase], to: [Window.Phase]) {
+            guard from != to else { return nil }
+            list = ListChange(from: Self.plain(from), to: Self.plain(to))
+            matrix = to.first { $0.isMatrix }?.id
+        }
+
+        func applied(to phases: [Window.Phase]) -> [Window.Phase]? {
+            guard var next = list.map({ $0.applied(to: Self.plain(phases)) }) ?? Self.plain(phases) else { return nil }
+            guard let index = next.firstIndex(where: { $0.id == matrix }) ?? next.indices.first else { return next }
+            next[index].isMatrix = true
+            return next
+        }
+
+        private static func plain(_ phases: [Window.Phase]) -> [Window.Phase] {
+            phases.map { Window.Phase(id: $0.id, zone: $0.zone) }
+        }
+    }
+
+    @MainActor private func phaseRecorder(_ window: Window) -> UndoRecorder<Window, PhaseChange> { UndoRecorder(window, \.phases) }
+
     @MainActor func testARemovedPhaseComesBackWhereItStoodAndAnEditMadeSinceSurvives() {
         let window = Window(), undo = makeManager()
-        let recorder = UndoRecorder<Window, ListChange<Window.Phase>>(window, \.phases)
+        let recorder = phaseRecorder(window)
         act(undo) { recorder.perform(.remove(UndoThing("Phase")), in: undo) { $0.removePhase(2) } }
         XCTAssertEqual(undo.undoActionName, "Remove Phase")
         window.phases[1].zone = [1, 1, 0]
@@ -340,11 +395,31 @@ nonisolated final class RoomUndoRulesTests: XCTestCase {
 
     @MainActor func testRemovingTheMatrixIsUndoneWithTheMatrixItMade() {
         let window = Window(), undo = makeManager()
-        let recorder = UndoRecorder<Window, ListChange<Window.Phase>>(window, \.phases)
+        let recorder = phaseRecorder(window)
         act(undo) { recorder.perform(.remove(UndoThing("Phase")), in: undo) { $0.removePhase(1) } }
         XCTAssertEqual(window.phases.map(\.isMatrix), [true, false])
         undo.undo()
         XCTAssertEqual(window.phases.map(\.id), [1, 2, 3])
         XCTAssertEqual(window.phases.map(\.isMatrix), [true, false, false], "exactly one matrix, the first one")
+    }
+
+    @MainActor func testTheMatrixComesBackAfterTheOneItMadeWasEdited() {
+        let window = Window(), undo = makeManager(), recorder = phaseRecorder(window)
+        act(undo) { recorder.perform(.remove(UndoThing("Phase")), in: undo) { $0.removePhase(1) } }
+        window.phases[0].zone = [1, 1, 2]
+        undo.undo()
+        XCTAssertEqual(window.phases.map(\.id), [1, 2, 3])
+        XCTAssertEqual(window.phases.map(\.isMatrix), [true, false, false])
+        XCTAssertEqual(window.phases[1].zone, [1, 1, 2], "the later edit stays")
+    }
+
+    @MainActor func testTheOnlyPhaseComesBackBesideANewOneAsTheOneMatrix() {
+        let window = Window(), undo = makeManager(), recorder = phaseRecorder(window)
+        window.phases = [.init(id: 1, isMatrix: true)]
+        act(undo) { recorder.perform(.remove(UndoThing("Phase")), in: undo) { $0.removePhase(1) } }
+        window.phases = [.init(id: 2, isMatrix: true)]
+        undo.undo()
+        XCTAssertEqual(window.phases.map(\.id), [1, 2])
+        XCTAssertEqual(window.phases.map(\.isMatrix), [true, false])
     }
 }

@@ -23,6 +23,8 @@ nonisolated final class UndoNameTests: XCTestCase {
         XCTAssertEqual(UndoName.drag(.fftBox, from: box, to: .box(x: 4, y: 14, width: 70, height: 70)).text, "Resize FFT Box",
                        "a corner moves the box and changes its size")
         XCTAssertEqual(UndoName.drag(.fftBox, from: box, to: .box(x: 10, y: 20, width: 64, height: 64, angle: 0.2)).text, "Rotate FFT Box")
+        XCTAssertEqual(UndoName.drag(.fftBox, from: .box(x: 0, y: 0, width: 8, height: 8, angle: 0.3),
+                                     to: .box(x: 5, y: 0, width: 8, height: 8, angle: 0.1 + 0.2)).text, "Move FFT Box")
 
         let detector = UndoOutline.circle(x: 128, y: 128, radii: 20, 60)
         XCTAssertEqual(UndoName.drag(.detector, from: detector, to: .circle(x: 130, y: 128, radii: 20, 60)).text, "Move Detector")

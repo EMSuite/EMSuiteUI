@@ -5,7 +5,7 @@ import Foundation
 //
 // The rules, which the apps' first undo types set (MarkUndo, FFTRegionUndo, FFTSpotUndo, ScaleUndo, DiffractionUndo, EELSReferenceUndo and
 // ReplaceUndo):
-// - A step runs only where the state is as the step left it, on the same file. Otherwise it changes nothing, offers no redo and says so.
+// - A step runs only where the state is as the step left it, on the same file. Otherwise it changes nothing, offers no redo and tells `onOutcome`.
 // - A change that changed nothing registers nothing, and keeps the redo there was.
 // - Without an undo manager (a test, the agent door) the change is made all the same.
 // - A step holds small states, never pixels, and never keeps a closed file alive.
@@ -13,27 +13,30 @@ import Foundation
 /// What became of an undo or a redo, for the app's status line and VoiceOver, and to show the room it happened in.
 public nonisolated struct UndoOutcome: Equatable, Sendable {
     public enum Direction: Sendable { case undo, redo }
-    /// Why a step could not run. It is off the list then, and nothing was changed.
-    public enum Refusal: Sendable { case changedSince, otherFile }
 
     public let direction: Direction
     public let name: UndoName
-    /// Nil when the step ran.
-    public let refusal: Refusal?
+    /// False when the step no longer fitted. It is off the list then, and nothing was changed.
+    public let ran: Bool
 
-    /// "Undone: Move FFT Box", "Not undone: Import Labels is from another file or image".
+    /// "Undone: Move FFT Box", "Not undone: Move FFT Box no longer fits what is there now".
     public var sentence: String {
         let done = direction == .undo ? "undone" : "redone"
-        return switch refusal {
-        case nil: "\(done.capitalized): \(name.text)"
-        case .otherFile: "Not \(done): \(name.text) is from another file or image"
-        case .changedSince: "Not \(done): something else has changed since \(name.text)"
-        }
+        return ran ? "\(done.capitalized): \(name.text)" : "Not \(done): \(name.text) no longer fits what is there now"
     }
 }
 
+/// What all recorders share, whatever they record.
+private enum UndoShared {
+    /// The step registered last. Gone once its manager has let go of it.
+    static weak var lastStep: AnyObject?
+    /// How to drop each drag that is going on.
+    static var openDrags: [ObjectIdentifier: (UndoManager) -> Void] = [:]
+}
+
 /// The undo of one thing in one model: its marks, its FFT box, its detector. Keep it beside the model, as long as the model lives: when
-/// the recorder goes, its steps go. `read` and `write` get the model as their argument and must not capture it.
+/// the recorder goes, its steps go. The closures get the model as their argument and must not capture it. Always hand in the same window's
+/// undo manager: with another one, the steps on the first are dropped.
 public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
     public typealias State = Change.State
 
@@ -73,12 +76,12 @@ public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
     private enum DragPhase {
         case none
         case open(Drag)
-        /// An undo ran while the finger was down: the rest of that drag is ignored.
+        /// Cancelled, or undone while the finger was down: the rest of that drag is ignored until its end.
         case abandoned
     }
 
     private struct Nudge {
-        let step: Step
+        weak var step: Step?
         let before: Snapshot
         let after: State
         let time: TimeInterval
@@ -88,9 +91,14 @@ public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
     private let scope: (Target) -> AnyHashable?
     private let read: (Target) -> State
     private let write: (Target, State, Change) -> Void
+    private let commit: (Target) -> Void
     private let token = Token()
     private weak var manager: UndoManager?
-    private var phase = DragPhase.none
+    private var phase = DragPhase.none {
+        didSet {
+            UndoShared.openDrags[ObjectIdentifier(self)] = isDragging ? { [weak self] in self?.dropDrag(on: $0) } : nil
+        }
+    }
     private var lastNudge: Nudge?
 
     /// Seconds since start-up; a test sets its own.
@@ -100,15 +108,18 @@ public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
 
     /// - Parameters:
     ///   - scope: The file, image or spectrum the state belongs to; a step does nothing once it is another. An id, never the image.
-    ///   - read: The state an undo brings back. Leave the selection and everything computed out of it.
+    ///   - read: The state an undo brings back: what the person set. Leave the selection out. A result that comes in by itself and should
+    ///     come back too (a spot's answer) may be in it if `==` ignores it; compared, its arrival would make the step unfit.
     ///   - write: Makes the state the given one, by assigning it or by the change's edits, and asks for results again. It may refuse by
     ///     changing nothing.
+    ///   - commit: For a model that shows a drag before it takes it: takes what is shown now. Runs when a drag ends, however it ends.
     public init(_ target: Target, scope: @escaping (Target) -> AnyHashable? = { _ in nil }, read: @escaping (Target) -> State,
-                write: @escaping (Target, State, Change) -> Void) {
+                write: @escaping (Target, State, Change) -> Void, commit: @escaping (Target) -> Void = { _ in }) {
         self.target = target
         self.scope = scope
         self.read = read
         self.write = write
+        self.commit = commit
         token.recorder = self
     }
 
@@ -129,7 +140,6 @@ public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
 
     /// Registers what changed since `before`. Nothing when nothing did, or when another file is open by now.
     public func register(_ name: UndoName, since before: Snapshot, in manager: UndoManager?) {
-        lastNudge = nil
         _ = registerStep(name, since: before, in: manager)
     }
 
@@ -138,7 +148,7 @@ public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
     public var isDragging: Bool { if case .open = phase { true } else { false } }
 
     /// One position of a drag, a slider or a held handle. The first one begins the step, `endDrag` registers it. Call it for each position
-    /// and make the change in `body`: after an undo with the finger still down the rest of the drag is ignored.
+    /// and make the change in `body`: after a cancel, or an undo with the finger still down, the rest of the drag is ignored.
     public func drag(_ name: UndoName, in manager: UndoManager?, _ body: (Target) -> Void) {
         drag({ _, _ in name }, in: manager, body)
     }
@@ -156,45 +166,51 @@ public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
         body(target)
     }
 
-    /// The finger or the button went up, or the system ended the gesture: the whole drag is one step. Harmless when there is no drag.
+    /// The finger or the button went up, or the system ended the gesture: the whole drag is one step. Harmless when there is no
+    /// drag, so a canvas that is told when a gesture begins can call it there too, and nothing of the one before is left.
     public func endDrag() {
         closeDrag()
         phase = .none
     }
 
-    /// The drag was not meant (a second finger came down to zoom, Esc): back to where it began, with nothing to undo.
+    /// The drag was not meant (a second finger came down to zoom, Esc): back to where it began, with nothing to undo. The rest of it is
+    /// ignored until `endDrag`. Something else that changed the same state during the drag goes back with it.
     public func cancelDrag() {
-        if case .open(let drag) = phase { revert(to: drag.before) }
-        phase = .none
+        guard case .open(let drag) = phase else { return }
+        phase = .abandoned
+        guard let target, scope(target) == drag.before.scope else { return }
+        commit(target)
+        guard let change = Change(from: read(target), to: drag.before.state) else { return }
+        write(target, drag.before.state, change)
+    }
+
+    private func dropDrag(on manager: UndoManager) {
+        if case .open(let drag) = phase, drag.manager === manager { cancelDrag() }
     }
 
     private func closeDrag() {
         guard case .open(let drag) = phase else { return }
         phase = .none
-        guard let after = snapshot() else { return }
-        register(drag.name(drag.before.state, after.state), since: drag.before, in: drag.manager)
-    }
-
-    private func revert(to before: Snapshot) {
-        guard let target, scope(target) == before.scope, let change = Change(from: read(target), to: before.state) else { return }
-        write(target, before.state, change)
+        guard let target, scope(target) == drag.before.scope else { return }
+        commit(target)
+        register(drag.name(drag.before.state, read(target)), since: drag.before, in: drag.manager)
     }
 
     // MARK: Arrow keys
 
     /// One press of an arrow key, or one repeat of a held one. Presses with the same name less than a second apart are one step, unless
-    /// something else changed or was undone between them.
+    /// another step was registered, or something was undone or changed, between them.
     public func nudge(_ name: UndoName, in manager: UndoManager?, _ body: (Target) -> Void) {
         closeDrag()
         guard let target, let before = snapshot() else { return }
         body(target)
         guard let after = snapshot() else { return }
         let time = now()
-        if let last = lastNudge, last.step.name == name, last.step.scope == after.scope, time - last.time < Self.nudgeGap,
-           let manager, manager === self.manager, manager.canUndo, !manager.canRedo,
+        if let last = lastNudge, let step = last.step, step === UndoShared.lastStep, step.name == name, step.scope == after.scope,
+           time - last.time < Self.nudgeGap, let manager, manager === self.manager,
            Change(from: last.after, to: before.state) == nil, let back = Change(from: after.state, to: last.before.state) {
-            last.step.change = back
-            lastNudge = Nudge(step: last.step, before: last.before, after: after.state, time: time)
+            step.change = back
+            lastNudge = Nudge(step: step, before: last.before, after: after.state, time: time)
         } else if let step = registerStep(name, since: before, in: manager) {
             lastNudge = Nudge(step: step, before: before, after: after.state, time: time)
         }
@@ -206,6 +222,10 @@ public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
     public func forget() {
         phase = .none
         lastNudge = nil
+        dropSteps()
+    }
+
+    private func dropSteps() {
         guard let manager else { return }
         manager.removeAllActions(withTarget: token)
         NotificationCenter.default.post(name: .undoStepsForgotten, object: manager)
@@ -222,7 +242,7 @@ public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
     }
 
     private func put(_ step: Step, on manager: UndoManager) {
-        if self.manager !== manager { self.manager?.removeAllActions(withTarget: token) }
+        if self.manager !== manager { dropSteps() }
         self.manager = manager
         manager.registerUndo(withTarget: token) { [token, weak manager] _ in
             // Undo comes from the menu, a key or a gesture, on the main thread.
@@ -232,25 +252,25 @@ public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
             }
         }
         manager.setActionName(step.name.text)
+        UndoShared.lastStep = step
     }
 
     private func run(_ step: Step, on manager: UndoManager) {
-        lastNudge = nil
-        if case .open(let drag) = phase {
-            revert(to: drag.before)
-            phase = .abandoned
-        }
-        let direction: UndoOutcome.Direction = manager.isRedoing ? .redo : .undo
-        func say(_ refusal: UndoOutcome.Refusal?) { onOutcome?(UndoOutcome(direction: direction, name: step.name, refusal: refusal)) }
-        guard let target, scope(target) == step.scope else { return say(.otherFile) }
+        for drop in UndoShared.openDrags.values { drop(manager) }
+        let done = runs(step, on: manager)
+        onOutcome?(UndoOutcome(direction: manager.isRedoing ? .redo : .undo, name: step.name, ran: done))
+    }
+
+    private func runs(_ step: Step, on manager: UndoManager) -> Bool {
+        guard let target, scope(target) == step.scope else { return false }
         let current = read(target)
-        guard let next = step.change.applied(to: current) else { return say(.changedSince) }
+        guard let next = step.change.applied(to: current) else { return false }
         write(target, next, step.change)
-        // Read again, not assumed: the way back starts from what the model made of it.
-        guard let back = Change(from: read(target), to: current) else { return say(.changedSince) }
+        // Read again, not assumed: the way back starts from what the model made of it, and there is none if it refused.
+        guard let back = Change(from: read(target), to: current) else { return false }
         // Registered while the manager is undoing, it becomes the redo (and, while redoing, the undo).
         put(Step(name: step.name, scope: step.scope, change: back), on: manager)
-        say(nil)
+        return true
     }
 }
 

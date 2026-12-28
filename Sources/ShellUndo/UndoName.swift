@@ -47,7 +47,7 @@ public nonisolated struct UndoName: Hashable, Sendable {
     /// "Rotate" when only its angle did, "Move" when it is the same shape elsewhere.
     public static func drag(_ thing: UndoThing, from: UndoOutline, to: UndoOutline) -> UndoName {
         if !UndoOutline.same(from.size, to.size) { return UndoName((from.isDrawn ? "Change " : "Resize ") + thing.one) }
-        return from.angle != to.angle ? UndoName("Rotate " + thing.one) : move(thing)
+        return !UndoOutline.same([from.angle], [to.angle]) ? UndoName("Rotate " + thing.one) : move(thing)
     }
 }
 
@@ -66,7 +66,7 @@ public nonisolated struct UndoOutline: Equatable, Sendable {
         self.isDrawn = isDrawn
     }
 
-    /// A box by its corner and sides, turned by `angle`.
+    /// A box by its corner and sides, turned by `angle` (radians).
     public static func box(x: Double, y: Double, width: Double, height: Double, angle: Double = 0) -> UndoOutline {
         UndoOutline(position: [x, y], size: [width, height], angle: angle, isDrawn: false)
     }
@@ -83,7 +83,7 @@ public nonisolated struct UndoOutline: Equatable, Sendable {
                            angle: 0, isDrawn: true)
     }
 
-    /// Equal to a millionth of a pixel: a mark moved as a whole keeps its shape but for the last bits of its sums.
+    /// Equal to a millionth of a pixel or a radian: a mark moved as a whole keeps its shape but for the last bits of its sums.
     static func same(_ a: [Double], _ b: [Double]) -> Bool {
         a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) <= 1e-6 }
     }
