@@ -1,0 +1,449 @@
+import CoreGraphics
+import simd
+import XCTest
+@testable import ShellCrystal
+
+/// The styles of the crystal view (EMSuiteUI#202) without a screen: radii, shared sites, polyhedra, the perspective camera, the soft
+/// shading and the finished meshes.
+nonisolated final class CrystalStylesTests: XCTestCase {
+
+    // MARK: - Fixtures
+
+    /// Bonds by distance between two kinds of atoms (or within one), each reported once from the lower site.
+    static func bonds(_ sites: [CrystalSite], cell: simd_double3x3, _ pair: (Int, Int), cutoff: Double) -> [CrystalBondInput] {
+        var out: [CrystalBondInput] = []
+        for (i, a) in sites.enumerated() { for (j, b) in sites.enumerated() {
+            guard (a.atomicNumber, b.atomicNumber) == pair else { continue }
+            for x in -2...2 { for y in -2...2 { for z in -2...2 {
+                let d = simd_length(cell * (b.fractional + SIMD3(Double(x), Double(y), Double(z)) - a.fractional))
+                if d > 0.01, d < cutoff { out.append(CrystalBondInput(from: i, to: j, image: [x, y, z])) }
+            }}}
+        }}
+        return out
+    }
+
+    static func cubic(_ a: Double) -> simd_double3x3 { simd_double3x3(diagonal: SIMD3(repeating: a)) }
+    static let fcc: [SIMD3<Double>] = [[0, 0, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]]
+
+    static func compound(_ a: Double, _ parts: [(z: Int, at: [SIMD3<Double>])], bonded: [(Int, Int, Double)]) -> CrystalCoordination {
+        let sites = parts.flatMap { part in part.at.map { CrystalSite(fractional: $0, atomicNumber: part.z) } }
+        let cell = cubic(a)
+        return .unitCell(cell: cell, sites: sites, bonds: bonded.flatMap { bonds(sites, cell: cell, ($0.0, $0.1), cutoff: $0.2) })
+    }
+
+    static let titanate = compound(3.905, [(38, [[0, 0, 0]]), (22, [[0.5, 0.5, 0.5]]), (8, [[0.5, 0.5, 0], [0.5, 0, 0.5], [0, 0.5, 0.5]])],
+                                   bonded: [(22, 8, 2.1), (38, 8, 2.9)])
+    static let magnesia = compound(4.212, [(12, fcc), (8, fcc.map { $0 + [0.5, 0.5, 0.5] })], bonded: [(12, 8, 2.3)])
+    static let fluorite = compound(5.463, [(20, fcc), (9, fcc.flatMap { [$0 + 0.25, $0 + 0.75] })], bonded: [(20, 9, 2.5)])
+    static let blende = compound(5.409, [(30, fcc), (16, fcc.map { $0 + 0.25 })], bonded: [(30, 16, 2.5)])
+
+    static func layout(_ c: CrystalCoordination, _ style: CrystalStyle, perspective: Bool = false) -> CrystalLayout {
+        CrystalLayout(c, appearance: CrystalAppearance(style: style, perspective: perspective))
+    }
+
+    // MARK: - Layout
+
+    /// Ball and stick keeps the radii and the framing the view has today.
+    func testBallAndStickIsLaidOutAsToday() {
+        let si = CrystalGeometryTests.silicon()
+        let layout = CrystalLayout(scene: si)
+        XCTAssertEqual(layout.balls.count, 18)
+        XCTAssertEqual(layout.radius, si.boundingRadius, accuracy: 1e-12)
+        XCTAssertEqual(layout.centre, si.centre)
+        for ball in layout.balls { XCTAssertEqual(ball.radius, CrystalElements.ballRadius(z: 14), accuracy: 1e-12) }
+        XCTAssertEqual(CrystalDrawing.sticks(layout), si.bonds)
+        XCTAssertEqual(CrystalLayout(scene: .empty).radius, 1)
+    }
+
+    /// Space filling: the closest neighbours touch and no two balls overlap; no bond is drawn.
+    func testSpaceFillingBallsTouchAndNeverOverlap() {
+        let si = CrystalLayout(scene: CrystalGeometryTests.silicon(), appearance: CrystalAppearance(style: .spaceFilling))
+        XCTAssertEqual(si.balls[0].radius, CrystalGeometryTests.siA * 3.0.squareRoot() / 8, accuracy: 1e-9, "half the Si-Si distance")
+        XCTAssertTrue(CrystalDrawing.sticks(si).isEmpty)
+        for c in [Self.titanate, Self.magnesia, Self.fluorite, Self.blende] {
+            let balls = Self.layout(c, .spaceFilling).balls
+            var closest = Double.infinity
+            for i in balls.indices { for j in balls.indices where j > i {
+                closest = min(closest, simd_length(balls[i].position - balls[j].position) - balls[i].radius - balls[j].radius)
+            }}
+            XCTAssertEqual(closest, 0, accuracy: 1e-9)
+        }
+        // One atom has no neighbour to touch; two far apart stop growing.
+        XCTAssertEqual(CrystalLayout(scene: CrystalScene(atoms: [CrystalAtom(position: .zero, atomicNumber: 14)]),
+                                     appearance: CrystalAppearance(style: .spaceFilling)).balls[0].radius, 1.11, accuracy: 1e-9)
+        let far = CrystalScene(atoms: [CrystalAtom(position: .zero, atomicNumber: 14), CrystalAtom(position: [9, 0, 0], atomicNumber: 14)])
+        XCTAssertEqual(CrystalLayout(scene: far, appearance: CrystalAppearance(style: .spaceFilling)).balls[0].radius, 1.11 * 1.7, accuracy: 1e-9)
+    }
+
+    /// Atoms on one site are one ball: wedges by occupancy, the vacancy last, and every atom finds its ball.
+    func testASharedSiteIsOneBall() {
+        let scene = CrystalScene(atoms: [
+            CrystalAtom(position: [0, 0, 0], atomicNumber: 12, occupancy: 0.2), CrystalAtom(position: [0, 0, 0], atomicNumber: 13, occupancy: 0.7),
+            CrystalAtom(position: [3, 0, 0], atomicNumber: 14), CrystalAtom(position: [0, 3, 0], atomicNumber: 29, occupancy: 0.5),
+            CrystalAtom(position: [0, 3, 0.01], atomicNumber: 47, occupancy: 0.5),
+        ], bonds: [CrystalBond(0, 2), CrystalBond(1, 2)])
+        let layout = CrystalLayout(scene: scene)
+        XCTAssertEqual(layout.balls.count, 3)
+        XCTAssertEqual(layout.ballOfAtom, [0, 0, 1, 2, 2])
+        XCTAssertEqual(layout.balls[0].atoms, [1, 0], "the most occupied first")
+        XCTAssertEqual(layout.balls[0].shares.map(\.atomicNumber), [13, 12, nil])
+        XCTAssertEqual(layout.balls[0].shares.map(\.fraction).reduce(0, +), 1, accuracy: 1e-12)
+        XCTAssertEqual(layout.balls[0].words, "Al 70 %, Mg 20 %, vacant 10 %")
+        XCTAssertEqual(layout.balls[1].words, "Si · Silicon")
+        XCTAssertEqual(layout.balls[2].words, "Cu 50 %, Ag 50 %")
+        XCTAssertEqual(CrystalDrawing.sticks(layout), [CrystalBond(0, 1)], "two bonds of one pair of balls are one stick")
+        // Occupancies that add up to more than 1 are scaled, never drawn past a full turn.
+        let odd = CrystalScene(atoms: [CrystalAtom(position: .zero, atomicNumber: 13, occupancy: 0.9), CrystalAtom(position: .zero, atomicNumber: 12, occupancy: 0.9)])
+        XCTAssertEqual(CrystalLayout(scene: odd).balls[0].shares.map(\.fraction), [0.5, 0.5])
+    }
+
+    // MARK: - Polyhedra
+
+    /// SrTiO3: one TiO6 octahedron; Sr with its 12 neighbours stays a ball. Every atom was in the cell already.
+    func testStrontiumTitanateShowsItsOctahedron() throws {
+        let c = Self.titanate
+        XCTAssertEqual(c.polyhedra.count, 1)
+        let p = try XCTUnwrap(c.polyhedra.first)
+        XCTAssertEqual(c.scene.atoms[p.centre].atomicNumber, 22)
+        XCTAssertEqual(p.corners.count, 6)
+        XCTAssertEqual(p.faces.count, 8)
+        XCTAssertTrue(p.faces.allSatisfy { $0.count == 3 })
+        XCTAssertEqual(c.scene.atoms.count, 15)
+        // Ti's bonds lie inside the solid, and the twelve of each Sr would hide it.
+        XCTAssertTrue(CrystalDrawing.sticks(Self.layout(c, .polyhedra)).isEmpty)
+        XCTAssertFalse(CrystalDrawing.sticks(Self.layout(c, .ballAndStick)).isEmpty)
+    }
+
+    /// MgO: a cation on the cell's corner has only 3 of its 6 neighbours in the cell; the others are added, so no half octahedron is drawn.
+    func testPolyhedraAreCompletedAcrossTheCellsFaces() {
+        let c = Self.magnesia
+        XCTAssertEqual(c.polyhedra.count, 14, "every drawn Mg")
+        for p in c.polyhedra {
+            XCTAssertEqual(p.faces.count, 8)
+            for corner in p.corners { XCTAssertEqual(simd_length(c.scene.atoms[corner].position - c.scene.atoms[p.centre].position), 2.106, accuracy: 1e-9) }
+        }
+        XCTAssertGreaterThan(c.scene.atoms.count, 27)
+        let places = Set(c.scene.atoms.map { SIMD3<Int>(Int(($0.position.x * 100).rounded()), Int(($0.position.y * 100).rounded()), Int(($0.position.z * 100).rounded())) })
+        XCTAssertEqual(places.count, c.scene.atoms.count, "no atom twice")
+        XCTAssertTrue(c.scene.atoms[27...].allSatisfy { $0.atomicNumber == 8 }, "only anions are added")
+    }
+
+    /// CaF2 cubes with six square faces, ZnS tetrahedra; the anion never is a centre.
+    func testCubesAndTetrahedra() {
+        XCTAssertEqual(Set(Self.fluorite.polyhedra.map(\.faces.count)), [6])
+        XCTAssertTrue(Self.fluorite.polyhedra.allSatisfy { $0.faces.allSatisfy { $0.count == 4 } })
+        XCTAssertEqual(Set(Self.blende.polyhedra.map(\.faces.count)), [4])
+        for c in [Self.fluorite, Self.blende] {
+            XCTAssertEqual(Set(c.polyhedra.map { c.scene.atoms[$0.centre].atomicNumber }).count, 1)
+        }
+    }
+
+    /// An element has no cation: the scene is the plain cell, and the app can tell beforehand.
+    func testAnElementHasNoPolyhedra() {
+        let sites = CrystalGeometryTests.diamond.map { CrystalSite(fractional: $0, atomicNumber: 14) }
+        let bonds = CrystalGeometryTests.bonds(CrystalGeometryTests.diamond, a: CrystalGeometryTests.siA, cutoff: 2.6)
+        let cell = Self.cubic(CrystalGeometryTests.siA)
+        let c = CrystalCoordination.unitCell(cell: cell, sites: sites, bonds: bonds)
+        XCTAssertEqual(c, CrystalCoordination(scene: CrystalGeometryTests.silicon(), polyhedra: []))
+        XCTAssertFalse(CrystalCoordination.hasPolyhedra(sites: sites, bonds: bonds))
+        XCTAssertFalse(CrystalCoordination.hasPolyhedra(sites: [], bonds: [CrystalBondInput(from: 0, to: 3)]))
+        // Asked for polyhedra all the same, it draws balls and sticks.
+        XCTAssertEqual(CrystalDrawing.sticks(Self.layout(c, .polyhedra)).count, 16)
+    }
+
+    /// Site coordinates outside 0 to 1 and bonds reported from either end give the same polyhedra.
+    func testPolyhedraDoNotDependOnHowTheBondsAreWritten() {
+        let shift = SIMD3<Double>(1, -2, 0)
+        let sites = [CrystalSite(fractional: [0.5, 0.5, 0.5], atomicNumber: 22), CrystalSite(fractional: SIMD3(0.5, 0.5, 0) + shift, atomicNumber: 8),
+                     CrystalSite(fractional: [0.5, 0, 0.5], atomicNumber: 8), CrystalSite(fractional: [0, 0.5, 0.5], atomicNumber: 8)]
+        let cell = Self.cubic(3.905)
+        func far(_ s: [CrystalSite], _ pair: (Int, Int)) -> [CrystalBondInput] {
+            var out: [CrystalBondInput] = []
+            for (i, a) in s.enumerated() { for (j, b) in s.enumerated() where (a.atomicNumber, b.atomicNumber) == pair {
+                for x in -4...4 { for y in -4...4 { for z in -4...4 where simd_length(cell * (b.fractional + SIMD3(Double(x), Double(y), Double(z)) - a.fractional)) < 2.1 {
+                    out.append(CrystalBondInput(from: i, to: j, image: [x, y, z]))
+                }}}
+            }}
+            return out
+        }
+        for pair in [(22, 8), (8, 22)] {
+            let c = CrystalCoordination.unitCell(cell: cell, sites: sites, bonds: far(sites, pair))
+            XCTAssertEqual(c.polyhedra.map(\.corners.count), [6])
+            XCTAssertEqual(c.scene.atoms.count, 7)
+        }
+    }
+
+    /// The hull: faces with outward rings, squares kept whole also when slightly bent, nothing for points in one plane.
+    func testHullFacesAreWholeAndTurnOutwards() {
+        let cube = CrystalScene.unitCorners
+        var bent = cube
+        bent[4] += [0.004, -0.003, 0.005]
+        let cuboctahedron: [SIMD3<Double>] = [[1, 1, 0], [1, -1, 0], [-1, 1, 0], [-1, -1, 0], [1, 0, 1], [1, 0, -1], [-1, 0, 1], [-1, 0, -1],
+                                              [0, 1, 1], [0, 1, -1], [0, -1, 1], [0, -1, -1]]
+        for (points, sizes) in [(cube, [4: 6]), (bent, [4: 6]), (cuboctahedron, [3: 8, 4: 6])] {
+            let faces = CrystalCoordination.hull(points)
+            XCTAssertEqual(Dictionary(grouping: faces, by: \.count).mapValues(\.count), sizes)
+            let middle = points.reduce(.zero, +) / Double(points.count)
+            var edges: [SIMD2<Int>: Int] = [:]
+            for f in faces {
+                let normal = simd_cross(points[f[1]] - points[f[0]], points[f[2]] - points[f[1]])
+                XCTAssertGreaterThan(simd_dot(normal, points[f[0]] - middle), 0)
+                for i in f.indices { edges[[f[i], f[(i + 1) % f.count]], default: 0] += 1 }
+            }
+            for (e, n) in edges { XCTAssertEqual(n, 1); XCTAssertEqual(edges[[e.y, e.x]], 1, "each edge joins two faces") }
+        }
+        XCTAssertTrue(CrystalCoordination.hull([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]]).isEmpty)
+        XCTAssertTrue(CrystalCoordination.hull(Array(repeating: [1, 1, 1], count: 5)).isEmpty)
+    }
+
+    // MARK: - Shading
+
+    /// The closed form against a count of random directions, for spheres above, cut by and below the horizon.
+    func testBlockedLightAgreesWithCounting() {
+        var state: UInt64 = 42
+        func random() -> Double {   // SplitMix64, so the test is the same every time
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return Double((z ^ (z >> 31)) >> 11) / Double(1 << 53)
+        }
+        var rays: [SIMD3<Double>] = []
+        for _ in 0..<40_000 {   // cosine-weighted about z
+            let r = random().squareRoot(), a = random() * 2 * .pi
+            rays.append([r * cos(a), r * sin(a), (1 - r * r).squareRoot()])
+        }
+        for (offset, radius) in [([0, 0, 2], 1.0), ([1.5, 0, 1], 0.8), ([2, 0, 0], 1), ([1.2, 0, 0.1], 1), ([1.5, 0, -0.6], 1), ([0, 1.05, 0.2], 1),
+                                 ([1.5, 0, -1.4], 1), ([0, 0, -3], 1)] as [(SIMD3<Double>, Double)] {
+            let hit = rays.count { ray in
+                let along = simd_dot(ray, offset)
+                return along > 0 && simd_length_squared(offset) - along * along < radius * radius
+            }
+            let got = CrystalShading.blocked(offset: SIMD3<Float>(offset), normal: [0, 0, 1], radius: Float(radius))
+            XCTAssertEqual(Double(got), Double(hit) / Double(rays.count), accuracy: 0.01, "\(offset), radius \(radius)")
+        }
+        XCTAssertEqual(CrystalShading.blocked(offset: [0, 0, 0.5], normal: [0, 0, 1], radius: 1), 1, "inside")
+    }
+
+    /// Touching balls darken each other where they meet and leave their free sides bright; an atom alone has no shade.
+    func testShadeGathersWhereBallsMeet() throws {
+        let pair = CrystalScene(atoms: [CrystalAtom(position: .zero, atomicNumber: 14), CrystalAtom(position: [2.35, 0, 0], atomicNumber: 14)])
+        let s = try XCTUnwrap(CrystalDrawing(CrystalLayout(scene: pair, appearance: CrystalAppearance(style: .spaceFilling))).surfaces.first)
+        let half = s.positions.count / 2
+        for i in 0..<half {
+            if s.normals[i].x > 0.98 { XCTAssertLessThan(s.openness[i], 0.2) }
+            if s.normals[i].x < -0.1 { XCTAssertEqual(s.openness[i], 1, accuracy: 1e-5) }
+        }
+        let alone = CrystalDrawing(CrystalLayout(scene: CrystalScene(atoms: [CrystalAtom(position: .zero, atomicNumber: 14)])))
+        XCTAssertEqual(alone.surfaces[0].openness.min(), 1)
+    }
+
+    /// The table: brighter with openness and towards the front, white only at its best corner, and never black.
+    func testShadeTable() {
+        let n = CrystalStudio.shadeSize, table = CrystalStudio.shadeTable()
+        XCTAssertEqual(table.count, n * n * 4)
+        func at(_ row: Int, _ column: Int) -> UInt8 { table[(row * n + column) * 4] }
+        XCTAssertEqual(at(0, n - 1), 255)
+        for i in 1..<n {
+            XCTAssertGreaterThanOrEqual(at(0, i), at(0, i - 1))
+            XCTAssertLessThanOrEqual(at(i, n - 1), at(i - 1, n - 1))
+        }
+        XCTAssertGreaterThan(at(n - 1, 0), 60)
+        XCTAssertEqual(CrystalStudio.coordinate(0), 0.5 / Float(n), accuracy: 1e-7)
+        XCTAssertEqual(CrystalStudio.coordinate(1), 1 - 0.5 / Float(n), accuracy: 1e-6)
+    }
+
+    /// Depth follows the turn: the atom towards the reader reads the front of the table, whichever side of the crystal it is.
+    func testDepthFollowsTheTurn() throws {
+        let layout = CrystalLayout(scene: CrystalScene(atoms: [CrystalAtom(position: [0, 0, -4], atomicNumber: 14), CrystalAtom(position: [0, 0, 4], atomicNumber: 14)]))
+        let drawing = CrystalDrawing(layout), s = try XCTUnwrap(drawing.surfaces.first), half = s.positions.count / 2
+        for (direction, front) in [(SIMD3<Double>(0, 0, 1), 1), ([0, 0, -1], 0)] {
+            var uv = [SIMD2<Float>](repeating: .zero, count: s.positions.count)
+            uv.withUnsafeMutableBufferPointer {
+                CrystalDrawing.writeShade(of: s, radius: drawing.radius, orientation: CrystalTurn.lookingDown(direction, up: [0, 1, 0]), into: $0)
+            }
+            // The table's front row is the top of the picture: v near 1.
+            let means = [uv[..<half], uv[half...]].map { $0.reduce(0) { $0 + $1.y } / Float(half) }
+            XCTAssertGreaterThan(means[front], 0.85)
+            XCTAssertLessThan(means[1 - front], 0.15)
+            XCTAssertTrue(uv.allSatisfy { $0.x > 0 && $0.x < 1 && $0.y > 0 && $0.y < 1 })
+        }
+    }
+
+    /// The light: the key lamp at the upper left in front, no side black, and matt white under it bright but not blown out.
+    func testTheStudioLightsEverySide() {
+        func arriving(_ normal: SIMD3<Double>) -> Double {
+            let w = 128, h = 64
+            var sum = 0.0
+            for row in 0..<h {
+                let weight = cos((0.5 - (Double(row) + 0.5) / Double(h)) * .pi) * (2 * .pi / Double(w)) * (.pi / Double(h)) / .pi
+                for column in 0..<w {
+                    let d = CrystalStudio.direction(column: column, row: row, width: w, height: h)
+                    sum += max(0, simd_dot(d, normal)) * weight * CrystalStudio.light(from: d).y
+                }
+            }
+            return sum
+        }
+        let key = arriving(CrystalStudio.key.direction), front = arriving([0, 0, 1]), dark = arriving(simd_normalize([0.5, -0.8, 0.3]))
+        XCTAssertGreaterThan(key, 0.8); XCTAssertLessThan(key, 1.45)
+        XCTAssertGreaterThan(front, 0.4)
+        XCTAssertGreaterThan(dark, 0.15)
+        XCTAssertGreaterThan(key, 2 * dark, "the light has a side")
+        // The picture of the surroundings: up is its top row, and no value passes the peak it is divided by.
+        XCTAssertGreaterThan(CrystalStudio.direction(column: 0, row: 0, width: 128, height: 64).y, 0.99)
+        XCTAssertGreaterThan(CrystalStudio.direction(column: 96, row: 32, width: 128, height: 64).x, 0.99)
+        for x in stride(from: -1.0, through: 1, by: 0.1) { for y in stride(from: -1.0, through: 1, by: 0.1) { for z in [-1.0, 1] {
+            let c = CrystalStudio.light(from: simd_normalize([x, y, z]))
+            XCTAssertLessThanOrEqual(max(c.x, c.y, c.z), CrystalStudio.peak)
+        }}}
+        XCTAssertEqual(CrystalStudio.surroundings(width: 8, height: 4).count, 128)
+    }
+
+    // MARK: - Meshes
+
+    /// Every lit triangle faces outwards, every normal has length 1, and the balls of a shared site close to a whole sphere.
+    func testMeshesAreWoundOutwards() {
+        let shared = CrystalCoordination(scene: CrystalScene(atoms: [CrystalAtom(position: .zero, atomicNumber: 13, occupancy: 0.6),
+                                                                     CrystalAtom(position: .zero, atomicNumber: 12, occupancy: 0.3)]), polyhedra: [])
+        for (c, style) in [(Self.titanate, CrystalStyle.ballAndStick), (Self.magnesia, .polyhedra), (Self.blende, .spaceFilling), (shared, .ballAndStick)] {
+            for s in CrystalDrawing(Self.layout(c, style)).surfaces {
+                XCTAssertEqual(s.positions.count, s.normals.count); XCTAssertEqual(s.positions.count, s.openness.count)
+                XCTAssertEqual(s.triangles.count % 3, 0)
+                var inwards = 0
+                for t in stride(from: 0, to: s.triangles.count, by: 3) {
+                    let i = s.triangles[t..<t + 3].map(Int.init)
+                    let n = simd_cross(s.positions[i[1]] - s.positions[i[0]], s.positions[i[2]] - s.positions[i[0]])
+                    if simd_dot(n, s.normals[i[0]] + s.normals[i[1]] + s.normals[i[2]]) <= 0 { inwards += 1 }
+                }
+                XCTAssertEqual(inwards, 0, "\(s.name), \(style)")
+                XCTAssertTrue(s.normals.allSatisfy { abs(simd_length($0) - 1) < 1e-4 }, s.name)
+                XCTAssertTrue(s.openness.allSatisfy { $0 >= 0 && $0 <= 1 }, s.name)
+            }
+        }
+        let wedges = CrystalDrawing(Self.layout(shared, .ballAndStick)).surfaces
+        XCTAssertEqual(wedges.map(\.name), ["atoms-13", "atoms-12", "atoms-vacant"])
+        let area = wedges.map { s in
+            stride(from: 0, to: s.triangles.count, by: 3).reduce(0.0) { sum, t in
+                let i = s.triangles[t..<t + 3].map(Int.init)
+                return sum + Double(simd_length(simd_cross(s.positions[i[1]] - s.positions[i[0]], s.positions[i[2]] - s.positions[i[0]]))) / 2
+            }
+        }
+        let whole = area.reduce(0, +)
+        for (got, expected) in zip(area, [0.6, 0.3, 0.1]) { XCTAssertEqual(got / whole, expected, accuracy: 0.002) }
+        XCTAssertEqual(whole, 4 * .pi * pow(CrystalLayout(shared).balls[0].radius, 2), accuracy: 0.02 * whole)
+    }
+
+    /// Glass faces are one surface per polyhedron, so the renderer can sort them; very many are opaque and share a surface.
+    func testManyPolyhedraAreOpaque() {
+        XCTAssertEqual(CrystalDrawing(Self.layout(Self.magnesia, .polyhedra)).surfaces.count { $0.name == "polyhedra-12" }, 14)
+        let sites = Self.fcc.map { CrystalSite(fractional: $0, atomicNumber: 12) } + Self.fcc.map { CrystalSite(fractional: $0 + [0.5, 0.5, 0.5], atomicNumber: 8) }
+        let cell = Self.cubic(4.212)
+        let block = CrystalCoordination.unitCell(cell: cell, sites: sites, bonds: Self.bonds(sites, cell: cell, (12, 8), cutoff: 2.3), repeats: [3, 3, 3])
+        XCTAssertGreaterThan(block.polyhedra.count, CrystalDrawing.mostGlass)
+        let faces = CrystalDrawing(Self.layout(block, .polyhedra)).surfaces.filter { $0.name == "polyhedra-12" }
+        XCTAssertEqual(faces.map(\.finish), [.solid])
+    }
+
+    /// A 24 000-atom slab stays under two million triangles; a cell of a few atoms gets the finest balls.
+    func testLargeScenesAreDrawnCoarser() {
+        let n = 29
+        var atoms: [CrystalAtom] = []
+        for x in 0..<n { for y in 0..<n { for z in 0..<n { atoms.append(CrystalAtom(position: SIMD3(Double(x), Double(y), Double(z)) * 2.5, atomicNumber: 13)) } } }
+        let slab = CrystalScene(atoms: atoms, outline: SIMD3(repeating: 2.5 * Double(n)))
+        XCTAssertLessThan(CrystalDrawing(CrystalLayout(scene: slab)).triangleCount, 2_000_000)
+        XCTAssertEqual(CrystalDrawing.Detail(balls: 18).subdivisions, 4)
+        for (balls, triangles) in [(80, 5120), (800, 1280), (4000, 320)] {
+            XCTAssertLessThan(balls * triangles, 1_300_000)
+            XCTAssertEqual(CrystalMesh.icosphere(subdivisions: CrystalDrawing.Detail(balls: balls).subdivisions).triangles.count / 3, triangles)
+        }
+    }
+
+    /// The cell's lines get thicker under Increase Contrast, and in Å with the size of the scene.
+    func testCellLines() throws {
+        func cell(_ layout: CrystalLayout, _ contrast: Bool) throws -> CrystalSurface {
+            try XCTUnwrap(CrystalDrawing(layout, increasedContrast: contrast).surfaces.first { $0.name == "cell" })
+        }
+        let si = CrystalLayout(scene: CrystalGeometryTests.silicon())
+        XCTAssertEqual(try cell(si, false).finish, .line(opacity: 0.75))
+        XCTAssertEqual(try cell(si, true).finish, .line(opacity: 1))
+        XCTAssertGreaterThan(try XCTUnwrap(cell(si, true).positions.map(\.x).max()), try XCTUnwrap(cell(si, false).positions.map(\.x).max()))
+        XCTAssertNil(CrystalDrawing(CrystalLayout(scene: CrystalGeometryTests.silicon(), showsUnitCell: false)).surfaces.first { $0.name == "cell" })
+    }
+
+    // MARK: - Camera
+
+    private static let pane = CGSize(width: 640, height: 480)
+
+    /// In parallel projection every point, hover and label is where `CrystalProjection` puts it.
+    func testTheParallelViewpointIsTheProjectionOfToday() {
+        let scene = Self.titanate.scene, orientation = CrystalTurn.lookingDown([2, 1, 5], up: [0, 1, 0])
+        for size in [Self.pane, CGSize(width: 300, height: 700), CGSize(width: 30, height: 700)] {
+            let old = CrystalProjection(scene: scene, orientation: orientation, size: size)
+            let new = CrystalViewpoint(CrystalLayout(scene: scene), orientation: orientation, size: size)
+            XCTAssertEqual(new.scale, old.scale, accuracy: 1e-9)
+            for atom in scene.atoms {
+                let a = old.project(atom.position), b = new.project(atom.position)
+                XCTAssertEqual(a.point.x, b.point.x, accuracy: 1e-9); XCTAssertEqual(a.point.y, b.point.y, accuracy: 1e-9)
+                XCTAssertEqual(a.depth, b.depth, accuracy: 1e-9)
+                XCTAssertEqual(old.atom(at: a.point, in: scene), new.ball(at: a.point))
+            }
+            XCTAssertEqual(old.labelledAtoms(in: scene).map(\.index), new.labelledBalls().map(\.index))
+        }
+    }
+
+    /// In perspective nearer atoms are larger, the middle stays the middle, and in any turn everything stays on the pane and clear of the camera.
+    func testPerspectiveFitsThePane() throws {
+        for size in [Self.pane, CGSize(width: 300, height: 700)] {
+            for direction in [SIMD3<Double>(1, 1, 1), [1, 0, 0], [3, 1, 2]] {
+                let p = CrystalViewpoint(Self.layout(Self.magnesia, .spaceFilling, perspective: true),
+                                         orientation: CrystalTurn.lookingDown(direction, up: [0, 0, 1]), size: size)
+                let middle = p.project(p.layout.centre).point
+                XCTAssertEqual(middle.x, size.width / 2, accuracy: 1e-9); XCTAssertEqual(middle.y, size.height / 2, accuracy: 1e-9)
+                XCTAssertGreaterThan(try XCTUnwrap(p.distance), 2 * p.layout.radius)
+                for (i, ball) in p.layout.balls.enumerated() {
+                    let at = p.project(ball.position).point, r = p.seenRadius(i)
+                    XCTAssertGreaterThan(at.x - r, 0); XCTAssertLessThan(at.x + r, size.width)
+                    XCTAssertGreaterThan(at.y - r, 0); XCTAssertLessThan(at.y + r, size.height)
+                }
+            }
+        }
+        let layout = CrystalLayout(scene: CrystalScene(atoms: [CrystalAtom(position: [0, 0, -3], atomicNumber: 14), CrystalAtom(position: [0, 0, 3], atomicNumber: 14)]),
+                                   appearance: CrystalAppearance(perspective: true))
+        let p = CrystalViewpoint(layout, orientation: matrix_identity_double3x3, size: Self.pane)
+        XCTAssertGreaterThan(p.seenRadius(1), 1.2 * p.seenRadius(0))
+        XCTAssertEqual(p.ball(at: CGPoint(x: 320, y: 240)), 1, "the front one")
+    }
+
+    /// The camera RealityKit gets draws what the numbers say: its vertical angle and distance give the same scale in the middle.
+    func testTheLensMatchesTheScale() throws {
+        for size in [Self.pane, CGSize(width: 300, height: 700)] {
+            let p = CrystalViewpoint(Self.layout(Self.blende, .ballAndStick, perspective: true), orientation: matrix_identity_double3x3, size: size)
+            let angle = try XCTUnwrap(p.verticalFieldOfView), distance = try XCTUnwrap(p.distance)
+            XCTAssertEqual(size.height / 2 / (tan(angle / 2) * distance), p.scale, accuracy: 1e-9)
+        }
+    }
+
+    /// A finger finds an atom within the same points on the pane at the front and at the back, whatever the lens.
+    func testATouchReachesTheSamePointsAtEveryDepth() {
+        let scene = CrystalScene(atoms: [CrystalAtom(position: [-20, 0, 25], atomicNumber: 8), CrystalAtom(position: [20, 0, -25], atomicNumber: 8)])
+        for perspective in [false, true] {
+            let p = CrystalViewpoint(CrystalLayout(scene: scene, appearance: CrystalAppearance(perspective: perspective)),
+                                     orientation: matrix_identity_double3x3, size: Self.pane)
+            for i in 0...1 {
+                let at = p.project(scene.atoms[i].position).point
+                XCTAssertEqual(p.ball(touchedAt: CGPoint(x: at.x, y: at.y + 21)), i)
+                XCTAssertNil(p.ball(touchedAt: CGPoint(x: at.x, y: at.y + 23)))
+                XCTAssertNil(p.ball(at: CGPoint(x: at.x, y: at.y + 12)))
+            }
+        }
+    }
+
+    /// The words and the saved form.
+    func testAppearanceIsPlainData() throws {
+        XCTAssertEqual(CrystalAppearance().spoken, "")
+        XCTAssertEqual(CrystalAppearance(style: .spaceFilling, perspective: true).spoken, "space filling, perspective")
+        let saved = try JSONEncoder().encode(CrystalAppearance(style: .polyhedra, perspective: true))
+        XCTAssertEqual(try JSONDecoder().decode(CrystalAppearance.self, from: saved), CrystalAppearance(style: .polyhedra, perspective: true))
+        XCTAssertEqual(CrystalStyle.allCases.map(\.title), ["Ball and Stick", "Space Filling", "Polyhedra"])
+    }
+}

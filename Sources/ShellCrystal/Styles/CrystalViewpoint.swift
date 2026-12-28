@@ -1,0 +1,112 @@
+//
+//  CrystalViewpoint.swift
+//  Role: the camera of a layout and where it puts each ball on the pane: parallel, or in perspective. One set of numbers for the
+//        RealityKit camera, the hover chip, a tap and the element symbols, so they cannot disagree. The parallel case is
+//        `CrystalProjection`'s arithmetic; in perspective the camera stands where the crystal's sphere just fits the shorter side.
+//
+
+import CoreGraphics
+import simd
+
+/// Where the atoms of a `CrystalLayout` land on a pane, in SwiftUI points (origin top left, y down).
+public nonisolated struct CrystalViewpoint: Sendable {
+    public let layout: CrystalLayout
+    public let size: CGSize
+    let rotation: simd_double3x3
+    /// The camera's distance from the crystal's middle in Å; nil in parallel projection.
+    let distance: Double?
+    /// Points per Å at the crystal's middle.
+    public let scale: Double
+
+    /// The angle the pane's shorter side spans in perspective: a long lens, near enough to parallel that a cube still reads as one.
+    static let fieldOfView = 30 * Double.pi / 180
+
+    public init(_ layout: CrystalLayout, orientation: simd_double3x3, size: CGSize) {
+        self.layout = layout
+        self.size = size
+        rotation = CrystalTurn.viewRotation(orientation)
+        let width = max(Double(size.width), 1), height = max(Double(size.height), 1)
+        // Panes narrower than a tenth of their height keep the tenth, as the parallel camera does.
+        let half = min(max(width, 0.1 * height), height) / 2
+        let reach = layout.radius * CrystalProjection.margin
+        if layout.appearance.perspective {
+            // The sphere of radius `reach` touches the cone of the lens at this distance.
+            let distance = reach / sin(Self.fieldOfView / 2)
+            self.distance = distance
+            scale = half / tan(Self.fieldOfView / 2) / distance
+        } else {
+            distance = nil
+            scale = half / reach
+        }
+    }
+
+    /// The lens's whole vertical angle in radians for a pane of this shape; nil in parallel projection.
+    var verticalFieldOfView: Double? {
+        guard distance != nil else { return nil }
+        let aspect = max(Double(size.width) / max(Double(size.height), 1), 0.1)
+        return 2 * atan(tan(Self.fieldOfView / 2) / min(aspect, 1))
+    }
+
+    /// The screen point of a crystal position, its depth in Å towards the viewer, and the points per Å there.
+    public func project(_ position: SIMD3<Double>) -> (point: CGPoint, depth: Double, scale: Double) {
+        let v = rotation * (position - layout.centre)
+        // Nothing drawn reaches the camera; the bound only keeps a stray position from dividing by zero.
+        let s = distance.map { scale * $0 / max($0 - v.z, 0.05 * $0) } ?? scale
+        return (CGPoint(x: Double(size.width) / 2 + v.x * s, y: Double(size.height) / 2 - v.y * s), v.z, s)
+    }
+
+    /// The radius in points at which ball `index` is seen.
+    func seenRadius(_ index: Int) -> Double {
+        let ball = layout.balls[index]
+        guard let distance else { return ball.radius * scale }
+        // A sphere shows a little more than its cross-section when seen from near.
+        let away = simd_length(rotation * (ball.position - layout.centre) - SIMD3(0, 0, distance))
+        return scale * distance * ball.radius / (max(away * away - ball.radius * ball.radius, 1e-6)).squareRoot()
+    }
+
+    /// The front-most ball that covers `point`, or nil. A ball smaller than `minimumReach` points is found within that reach.
+    public func ball(at point: CGPoint, minimumReach: Double = 5) -> Int? {
+        var best: (index: Int, depth: Double)?
+        for (i, ball) in layout.balls.enumerated() {
+            let p = project(ball.position)
+            guard Self.distance(p.point, point) <= max(seenRadius(i), minimumReach) else { continue }
+            if best == nil || p.depth > best!.depth { best = (i, p.depth) }
+        }
+        return best?.index
+    }
+
+    /// The ball a finger at `point` means: the one it covers, else the one with the nearest middle within `reach` points on the pane,
+    /// half of Apple's smallest touch target.
+    public func ball(touchedAt point: CGPoint, reach: Double = 22) -> Int? {
+        if let index = ball(at: point, minimumReach: 0) { return index }
+        var near: [(index: Int, distance: Double, depth: Double)] = []
+        for (i, ball) in layout.balls.enumerated() {
+            let p = project(ball.position), d = Self.distance(p.point, point)
+            if d <= reach { near.append((i, d, p.depth)) }
+        }
+        guard let nearest = near.map(\.distance).min() else { return nil }
+        // Atoms of one column share a middle: the front one, as everywhere here.
+        return near.filter { $0.distance <= nearest + 0.5 }.max { $0.depth < $1.depth }?.index
+    }
+
+    /// The balls that carry a label under Differentiate Without Color: the nearest first, a ball whose middle a nearer one covers left
+    /// out, at most `limit`.
+    public func labelledBalls(limit: Int = 300) -> [(index: Int, point: CGPoint)] {
+        let nearestFirst = layout.balls.indices.map { (index: $0, seen: project(layout.balls[$0].position)) }
+            .sorted { $0.seen.depth > $1.seen.depth }
+        var shown: [(index: Int, point: CGPoint, radius: Double)] = []
+        for (i, seen) in nearestFirst where shown.count < limit {
+            let covered = shown.contains { s in
+                let d = Self.distance(s.point, seen.point)
+                return d * d < s.radius * s.radius * 0.8
+            }
+            if !covered { shown.append((i, seen.point, seenRadius(i))) }
+        }
+        return shown.map { (index: $0.index, point: $0.point) }
+    }
+
+    private static func distance(_ a: CGPoint, _ b: CGPoint) -> Double {
+        let dx = Double(a.x - b.x), dy = Double(a.y - b.y)
+        return (dx * dx + dy * dy).squareRoot()
+    }
+}
