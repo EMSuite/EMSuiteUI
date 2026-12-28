@@ -101,7 +101,8 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
                 PadColourKeyPlace(slot: slot, slots: slots, zoom: main.zoom, layout: layout, key: colourKey)
                     .animation(nil, value: slots)
             }
-            notice.placed(in: layout.free.cut(at: layout.glassBottom), alignment: .bottom)
+            // Before a picture is there, no buttons are either, and it has the whole area.
+            notice.placed(in: active == nil ? layout.free.cut(at: layout.glassBottom) : arrangement.notice(in: layout), alignment: .bottom)
             if let strip = layout.strip, let tool = stage.tool {
                 PadToolStrip(tools: stage.tools, tool: tool, answersShortcuts: stage.answersShortcuts, axis: layout.toolAxis, size: strip.size,
                              identifierPrefix: content.identifiers.toolPrefix)

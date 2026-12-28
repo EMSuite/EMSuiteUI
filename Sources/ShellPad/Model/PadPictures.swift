@@ -262,6 +262,14 @@ public nonisolated enum PadPictureLayout {
         public let slots: [PadPictureSlot]
         /// Where the zoom buttons stand. It does not follow the zoom: the buttons stay under the finger that presses them.
         public let zoomButtons: CGRect
+
+        /// Where a note on a wait or a fault stands: over the zoom buttons, or under them where they are at the top.
+        func notice(in layout: PadFrameLayout) -> CGRect {
+            let area = layout.free.cut(at: layout.glassBottom), above = area.cut(at: zoomButtons.minY - PadMetrics.gap)
+            let top = min(area.maxY, max(area.minY, zoomButtons.maxY + PadMetrics.gap))
+            let below = CGRect(x: area.minX, y: top, width: area.width, height: area.maxY - top)
+            return above.height >= below.height ? above : below
+        }
     }
 
     /// The pictures with room for the zoom buttons, which are `buttons` large. With one picture they stand in the free area's bottom right
@@ -299,7 +307,7 @@ public nonisolated enum PadPictureLayout {
             return arranged(Self.slots(pictures, keyed: keyed, in: layout.withFree(to: row.minY - edge)), row)
         }
         // The open tray of a low window leaves no height for a row.
-        return arranged(slots, nearest(to: corner, clearOf: numbers, in: free))
+        return arranged(slots, nearest(to: corner, clearOf: numbers, others: slots.dropFirst().map(\.fit), in: free))
     }
 
     /// The buttons over a bottom line that has grown: higher, and clear of the scale bars, which have moved up as well.
@@ -307,7 +315,7 @@ public nonisolated enum PadPictureLayout {
         let free = layout.free.cut(at: layout.glassBottom)
         guard free.height < layout.free.height, slots.first?.kind != .spectrum else { return buttons.raised(to: layout.glassBottom, notAbove: free.minY) }
         let numbers = numbers(on: slots.map { $0.under(glassAt: layout.glassBottom) }, keyed: keyed, in: layout)
-        return nearest(to: buttons.raised(to: layout.glassBottom, notAbove: free.minY), clearOf: numbers, in: free)
+        return nearest(to: buttons.raised(to: layout.glassBottom, notAbove: free.minY), clearOf: numbers, others: slots.dropFirst().map(\.fit), in: free)
     }
 
     /// What the buttons never cover: numbers, which are the scale bars and the key's. A bar goes with the picture's visible corner, from the
@@ -324,19 +332,22 @@ public nonisolated enum PadPictureLayout {
         return bars + keys
     }
 
-    /// The place that covers least of `numbers`, and of those the nearest to `wanted`: there, at an edge of the area or right beside a number.
-    private static func nearest(to wanted: CGRect, clearOf numbers: [CGRect], in free: CGRect) -> CGRect {
-        func covered(_ place: CGRect) -> CGFloat {
-            numbers.map { $0.intersection(place) }.reduce(0) { $1.isNull ? $0 : $0 + $1.width * $1.height }
+    /// The place that covers least of `numbers`, then least of the `others`, and of those the nearest to `wanted`: there, at an edge of the area
+    /// or right beside one of them.
+    private static func nearest(to wanted: CGRect, clearOf numbers: [CGRect], others: [CGRect] = [], in free: CGRect) -> CGRect {
+        func covered(_ place: CGRect, of parts: [CGRect]) -> CGFloat {
+            parts.map { $0.intersection(place) }.reduce(0) { $1.isNull ? $0 : $0 + $1.width * $1.height }
         }
-        let edge = PadMetrics.cornerInset, size = wanted.size
-        let xs = [free.minX + edge] + numbers.flatMap { [$0.maxX, $0.minX - size.width] } + [wanted.minX]
-        let ys = [free.minY + edge] + numbers.flatMap { [$0.minY - size.height, $0.maxY] } + [wanted.minY]
+        let edge = PadMetrics.cornerInset, size = wanted.size, parts = numbers + others
+        let xs = [free.minX + edge] + parts.flatMap { [$0.maxX, $0.minX - size.width] } + [wanted.minX]
+        let ys = [free.minY + edge] + parts.flatMap { [$0.minY - size.height, $0.maxY] } + [wanted.minY]
         let places = ys.flatMap { y in xs.map { x in CGRect(origin: CGPoint(x: x, y: y), size: size) } }
             .filter { $0.minX >= free.minX && $0.maxX <= free.maxX && $0.minY >= free.minY && $0.maxY <= free.maxY }
         return places.min { one, other in
-            let first = covered(one), second = covered(other)
-            guard abs(first - second) < 1 else { return first < second }
+            for parts in [numbers, others] {
+                let first = covered(one, of: parts), second = covered(other, of: parts)
+                if abs(first - second) >= 1 { return first < second }
+            }
             return hypot(one.minX - wanted.minX, one.minY - wanted.minY) < hypot(other.minX - wanted.minX, other.minY - wanted.minY)
         } ?? wanted
     }

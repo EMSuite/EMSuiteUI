@@ -36,7 +36,8 @@ public nonisolated enum PadMetrics {
     static let stripPadding: CGFloat = 5
 
     public static let lineHeight: CGFloat = 60
-    /// The open tray's least height under its line, so a plot or two table rows can be read at any text size.
+    /// The open tray's least height under its line, its tabs included, so a plot or two table rows can be read. Lower only where
+    /// the window has no more to give: its line at the largest text sizes, and the picture's least height.
     static let leastTrayBody: CGFloat = 120
     /// The colour key's strip above a map.
     public static let keyHeight: CGFloat = 44

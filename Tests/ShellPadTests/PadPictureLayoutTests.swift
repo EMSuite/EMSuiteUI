@@ -259,10 +259,25 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
                         guard room >= 110 else { continue }
                         XCTAssertLessThanOrEqual(place.maxY, layout.glassBottom + 1e-6, what)
                         let shown = arrangement.slots.map { $0.under(glassAt: layout.glassBottom) }
+                        // A note on a wait or a fault keeps off the buttons and has the larger part of the area.
+                        let notice = arrangement.notice(in: layout)
+                        XCTAssertTrue(notice.isApart(from: place), what)
+                        XCTAssertGreaterThanOrEqual(notice.height, (room - 44 - 24) / 2 - 1e-6, what)
                         for slot in shown where slot.clear.height > 0 { XCTAssertLessThanOrEqual(slot.visible(zoom: 3).maxY, layout.glassBottom + 1e-6, what) }
                         if step.count == 1 || room >= PadMetrics.zoomRowLeastArea { checkBars(shown.filter { $0.visible().height >= 54 }, clearOf: place, what) }
                     }
                 }
+            }
+        }
+    }
+
+    func testUnderAGrownLineTheButtonsKeepOffTheScan() {
+        for step in [[map, small, overview], [mean, small, overview], [mean, overview]] {
+            for line in [79, 119] as [CGFloat] {
+                let layout = layout(CGSize(width: 375, height: 1032), trayOpen: true, line: line)
+                let arrangement = PadPictureLayout.arrange(step, buttons: buttons, in: layout), what = "\(step.map(\.id)), line \(line)"
+                for slot in arrangement.slots.dropFirst() { XCTAssertTrue(slot.fit.isApart(from: arrangement.zoomButtons), "\(slot.id): \(what)") }
+                XCTAssertLessThanOrEqual(arrangement.zoomButtons.maxY, layout.glassBottom + 1e-6, what)
             }
         }
     }

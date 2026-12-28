@@ -16,7 +16,7 @@ nonisolated enum PadLook {
 
     /// Behind the pictures: near black, or a light grey a white picture stands out from.
     static func ground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.043, green: 0.043, blue: 0.047) : Color(red: 0.875, green: 0.875, blue: 0.894)
+        scheme == .dark ? Color(red: 0.071, green: 0.071, blue: 0.078) : Color(red: 0.894, green: 0.894, blue: 0.910)
     }
 
     /// Under the open tray and the settings, where people read.
