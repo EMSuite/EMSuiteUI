@@ -41,7 +41,7 @@ extension EDXFigureContent {
         }
         for tile in tiles {
             let rgba = rasters[tile.symbol] ?? EDXMapRaster.rgba(values: tile.values, hue: EDXRoomFormat.hue(symbol: tile.symbol), width: tile.width)
-            if let panel = panel(tile.symbol, tile.line, rgba: rgba, width: tile.width, height: tile.height, footer: tile.footer) {
+            if let panel = panel(tile.symbol, tile.line, rgba: rgba, width: tile.width, height: tile.height, footer: footer(of: tile)) {
                 panels.append(panel)
             }
         }
