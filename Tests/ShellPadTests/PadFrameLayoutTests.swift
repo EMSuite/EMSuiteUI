@@ -225,6 +225,8 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
             heights.measure(200 + CGFloat(index), of: .results, at: other)
             XCTAssertEqual(body(), 216 + CGFloat(index))
         }
+        // The tray's two tabs stand over it.
+        XCTAssertEqual(heights.body(tab: .results, results: .fitting, hasTabs: true), 219 + 56)
         // An empty table opens with room for two rows, and a plot takes all there is.
         heights.trayClosed()
         heights.measure(0, of: .results, at: moment())
@@ -342,6 +344,22 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
             XCTAssertEqual(typing.strip, resting.strip)
             // Results have no fields: a keyboard does not move them.
             XCTAssertEqual(PadFrameLayout(input(window) { $0.isTrayOpen = true; $0.keyboard = 400 }).tray, resting.tray)
+        }
+    }
+
+    /// Typing counts more than the picture: the tray keeps its height above the keyboard, over the picture.
+    func testATrayAboveTheKeyboardIsAsHighAsWithoutIt() {
+        let layout = PadFrameLayout(input(CGSize(width: 834, height: 1000)) { $0.isTrayOpen = true; $0.trayShowsSettings = true; $0.keyboard = 400 })
+        XCTAssertEqual(layout.tray, CGRect(x: 16, y: 184, width: 802, height: 400))
+    }
+
+    func testTheToolColumnGivesWayToAGrownLineAndNoFurther() throws {
+        let window = CGSize(width: 1000, height: 700)
+        let resting = try XCTUnwrap(PadFrameLayout(input(window)).strip)
+        for line in [200, 300, 420] as [CGFloat] {
+            let layout = PadFrameLayout(input(window) { $0.lineHeight = line }), strip = try XCTUnwrap(layout.strip)
+            XCTAssertEqual(strip.maxY, layout.tray.minY - 12, accuracy: 1e-9)
+            XCTAssertEqual(strip.height, min(resting.height, layout.tray.minY - 12 - 86), accuracy: 1e-9)
         }
     }
 

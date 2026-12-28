@@ -184,6 +184,26 @@ nonisolated final class InspectorDensityTests: XCTestCase {
         XCTAssertFalse(environment.roomyControls)
     }
 
+    /// Rows on glass: at larger text a label or value that does not fit beside the other goes under it, whole. Red under: a row that keeps one
+    /// line whatever the size, or one that changes at the standard size, where the Mac's windows are.
+    @MainActor func testAtLargerTextALegibleRowPutsTheControlUnderItsLabel() {
+        func size(_ row: some View, _ legibility: InspectorLegibility, _ type: DynamicTypeSize) -> CGSize {
+            ownSize(row.frame(width: 240).environment(\.inspectorDensity, .roomy).environment(\.inspectorLegibility, legibility).dynamicTypeSize(type))
+        }
+        for (name, row) in rows() where name != "actions" {
+            XCTAssertEqual(size(row, .high, .large), size(row, .standard, .large), name)
+        }
+        XCTAssertFalse(InspectorLegibility.standard.stacks(at: .accessibility5))
+        XCTAssertFalse(InspectorLegibility.high.stacks(at: .large))
+        XCTAssertTrue(InspectorLegibility.high.stacks(at: .xLarge))
+        let row = InspectorRow("Colour range of the map") { Text("Automatic, 2 to 98 %").fixedSize() }
+        XCTAssertGreaterThan(size(row, .high, .xLarge).height, size(row, .standard, .xLarge).height + 8)
+        XCTAssertEqual(InspectorLegibility.standard.fieldWidth(64, scale: 3), 64)
+        XCTAssertEqual(InspectorLegibility.high.fieldWidth(64, scale: 0.8), 64)
+        XCTAssertEqual(InspectorLegibility.high.fieldWidth(64, scale: 1.5), 96)
+        XCTAssertEqual(InspectorLegibility.high.fieldWidth(64, scale: 3), 64 * 2.4, accuracy: 1e-9)
+    }
+
     /// A row's help text (EMSuiteUI#322): in `.roomy` the label opens it and shows so; without a text, and in `.regular` with one, the
     /// row is what it was. Measured on the hosted rows' ideal widths: the mark is what makes a row wider.
     /// Red under: a mark in `.regular`, a mark without a text, or a row that does not hand its text to its label.

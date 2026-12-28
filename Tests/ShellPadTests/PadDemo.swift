@@ -122,7 +122,7 @@ struct PadDemo: View {
     private var verb: PadVerb? {
         switch scene {
         case .start: PadVerb("Open…") {}
-        case .running: PadVerb("Stop") {}
+        case .running: PadVerb("Stop", isQuiet: true) {}
         case .measure, .strain, .disks, .elements: nil
         }
     }

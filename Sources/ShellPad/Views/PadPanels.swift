@@ -30,6 +30,7 @@ struct PadSettingsContent<Settings: View>: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .environment(\.inspectorDensity, .roomy)
+        .environment(\.inspectorLegibility, .high)
     }
 }
 

@@ -74,6 +74,36 @@ extension EnvironmentValues {
     }
 }
 
+/// How well the rows' words read. `.standard` has values and second words in the system's secondary colour, as the Mac's inspectors do.
+/// `.high` is for rows on glass or on a panel over a picture, where that colour comes out at about 3.2 to 1: values in the primary colour,
+/// because they are data, second words above 4.5 to 1, and at larger text sizes no label or value is cut. A host sets it beside the density;
+/// an app that sets nothing looks as it did.
+public nonisolated enum InspectorLegibility: Sendable, Hashable, CaseIterable {
+    case standard
+    case high
+
+    /// A row's value.
+    var value: Color { self == .high ? .primary : .secondary }
+    /// Units, notes and symbols beside the words.
+    var second: Color { self == .high ? .primary.opacity(0.68) : .secondary }
+    /// Whether a row that is too narrow for label and control puts one under the other.
+    func stacks(at size: DynamicTypeSize) -> Bool { self == .high && size > .large }
+    /// A number field's width: it grows with its digits.
+    func fieldWidth(_ width: CGFloat, scale: CGFloat) -> CGFloat { self == .high ? width * min(2.4, max(1, scale)) : width }
+}
+
+private struct InspectorLegibilityKey: EnvironmentKey {
+    static let defaultValue = InspectorLegibility.standard
+}
+
+extension EnvironmentValues {
+    /// How well the inspector rows' words read; `.standard` unless a host sets it.
+    public var inspectorLegibility: InspectorLegibility {
+        get { self[InspectorLegibilityKey.self] }
+        set { self[InspectorLegibilityKey.self] = newValue }
+    }
+}
+
 /// A row's share of the density: in `.roomy` large controls, body type, the least height, and the whole row as one
 /// shape (a row that acts on a tap, such as the switch row, is hit anywhere on it). In `.regular` the row is untouched
 /// but for the control size it always set, when it set one.
@@ -347,6 +377,9 @@ public struct InspectorRow<Content: View>: View {
     /// Pairs the label with the control, so VoiceOver reads the control by the row's label (EMSuiteUI#126).
     @Namespace private var pair
     @State private var isHelpOpen = false
+    @Environment(\.inspectorDensity) private var density
+    @Environment(\.inspectorLegibility) private var legibility
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     public init(_ label: String, help: String? = nil, emphasized: Bool = false, @ViewBuilder content: () -> Content) {
         self.label = label
@@ -356,26 +389,48 @@ public struct InspectorRow<Content: View>: View {
     }
 
     public var body: some View {
+        Group {
+            if legibility.stacks(at: typeSize) {
+                ViewThatFits(in: .horizontal) {
+                    line
+                    VStack(alignment: .leading, spacing: 4) {
+                        labelView(isOneLine: false)
+                        control.frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    .padding(.vertical, density.notePadding)
+                }
+            } else {
+                line
+            }
+        }
+        .modifier(InspectorRowDensity(regularControlSize: .regular))
+        .inspectorHelpPopover(help, isOpen: $isHelpOpen)
+        .inspectorHelp(help)
+    }
+
+    private var line: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             // One line, never compressed: with the control given priority
             // the label wrapped to one character per line ("Pr / es / et")
             // when this shared a fixed width with the control. Labels are
             // short by design; the control adapts instead (`ViewThatFits`,
             // compressing pickers).
-            InspectorRowLabel(name: label, help: help, isOpen: $isHelpOpen) {
-                Text(label)
-                    .fontWeight(emphasized ? .semibold : .regular)
-                    .fixedSize()
-                    .accessibilityLabeledPair(role: .label, id: "row", in: pair)
-            }
+            labelView(isOneLine: true)
             Spacer(minLength: 0)
-            content
-                .accessibilityLabeledPair(role: .content, id: "row", in: pair)
+            control
         }
-        .modifier(InspectorRowDensity(regularControlSize: .regular))
-        .inspectorHelpPopover(help, isOpen: $isHelpOpen)
-        .inspectorHelp(help)
     }
+
+    private func labelView(isOneLine: Bool) -> some View {
+        InspectorRowLabel(name: label, help: help, isOpen: $isHelpOpen) {
+            Text(label)
+                .fontWeight(emphasized ? .semibold : .regular)
+                .fixedSize(horizontal: isOneLine, vertical: isOneLine)
+                .accessibilityLabeledPair(role: .label, id: "row", in: pair)
+        }
+    }
+
+    private var control: some View { content.accessibilityLabeledPair(role: .content, id: "row", in: pair) }
 }
 
 /// An on/off in a row (control-placement §3: "An on/off is a switch in a row; a checkbox only inside a list"): the row's
@@ -439,6 +494,7 @@ public struct InspectorValueRow: View {
     private let mono: Bool
     @State private var isHelpOpen = false
     @Environment(\.inspectorDensity) private var density
+    @Environment(\.inspectorLegibility) private var legibility
 
     public init(_ label: String, _ value: String, help: String? = nil, mono: Bool = false) {
         self.label = label
@@ -460,7 +516,7 @@ public struct InspectorValueRow: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 InspectorRowLabel(name: label, help: help, isOpen: $isHelpOpen) { Text(label) }
-                    .lineLimit(1)
+                    .lineLimit(legibility == .high ? nil : 1)
                     .truncationMode(.middle)
                     .help(InspectorHelp.text(help).map { "\(label): \($0)" } ?? label)
                 valueText
@@ -488,7 +544,7 @@ public struct InspectorValueRow: View {
             .truncationMode(.middle)
             .monospacedDigit()
             .fontDesign(mono ? .monospaced : .default)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(legibility.value)
             .multilineTextAlignment(.trailing)
             .selectableText(shown)
     }
@@ -518,6 +574,9 @@ public struct AdjustmentSlider: View {
     private let defaultValue: Double?
     @State private var isHelpOpen = false
     @Environment(\.inspectorDensity) private var density
+    @Environment(\.inspectorLegibility) private var legibility
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
     public init(
         _ label: String,
@@ -547,7 +606,7 @@ public struct AdjustmentSlider: View {
         // Roomy puts all three on one line (EMSuiteUI#295): the row is 44 pt high anyway, and the inspector it
         // serves is wide enough for a slider between the label and the value.
         Group {
-            if density == .roomy {
+            if density == .roomy, !legibility.stacks(at: typeSize) {
                 HStack(spacing: 12) {
                     labelView
                     slider
@@ -565,6 +624,7 @@ public struct AdjustmentSlider: View {
                     slider
                         .labelsHidden()
                 }
+                .padding(.vertical, density.notePadding)
             }
         }
         .modifier(InspectorRowDensity(regularControlSize: nil))
@@ -608,22 +668,23 @@ public struct AdjustmentSlider: View {
         }
             .labelsHidden()
             .multilineTextAlignment(.trailing)
-            .frame(width: InspectorMetrics.adjustmentValueWidth)
+            .frame(width: legibility.fieldWidth(InspectorMetrics.adjustmentValueWidth, scale: scale))
         if let unit {
             Text(unit)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(legibility.second)
         }
     }
 
     @ViewBuilder
     private var labelView: some View {
+        let isOneLine = !legibility.stacks(at: typeSize)
         if InspectorHelp.opens(help, density: density) {
-            InspectorRowLabel(name: label, help: help, isOpen: $isHelpOpen) { Text(label).fixedSize() }
+            InspectorRowLabel(name: label, help: help, isOpen: $isHelpOpen) { Text(label).fixedSize(horizontal: isOneLine, vertical: isOneLine) }
                 .accessibilityHidden(true)   // the combined slider element has the name, and "About …" as an action
         } else {
             let text = Text(label)
-                .fixedSize()
+                .fixedSize(horizontal: isOneLine, vertical: isOneLine)
                 .onTapGesture(count: 2, perform: resetToDefault)
             if defaultValue != nil {
                 text.help(resetHoverText)
@@ -687,6 +748,7 @@ private struct NamedActionModifier: ViewModifier {
 public struct InspectorNote: View {
     private let text: String
     @Environment(\.inspectorDensity) private var density
+    @Environment(\.inspectorLegibility) private var legibility
 
     public init(_ text: String) {
         self.text = text
@@ -695,7 +757,7 @@ public struct InspectorNote: View {
     public var body: some View {
         Text(text)
             .font(density.noteFont)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(legibility.second)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, density.notePadding)
     }
@@ -906,6 +968,8 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
     var unit: String?
     var prompt: String
     let onCommit: (Value) -> Void
+    @Environment(\.inspectorLegibility) private var legibility
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
     public init(
         title: String,
@@ -931,12 +995,12 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)
                 .multilineTextAlignment(.trailing)
-                .frame(width: InspectorMetrics.numericFieldWidth)
+                .frame(width: legibility.fieldWidth(InspectorMetrics.numericFieldWidth, scale: scale))
                 // The unit is spoken with the field (see NumericFieldSpeech).
                 .accessibilityLabel(NumericFieldSpeech.label(title, unit: unit))
             if let unit {
                 Text(unit)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(legibility.second)
                     .fixedSize()
                     .accessibilityHidden(true)
             }

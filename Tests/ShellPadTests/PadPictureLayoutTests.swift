@@ -481,6 +481,17 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
         }
     }
 
+    /// A narrow picture's bar goes to the area's corner when the picture is zoomed: the buttons keep off its whole way, not only off its place now.
+    func testTheZoomButtonsKeepOffTheBarOfAZoomedPicture() {
+        let narrow = PadPicture(id: "narrow", name: "", size: CGSize(width: 60, height: 100))
+        for width in stride(from: 320, through: 520, by: 10) as StrideThrough<CGFloat> {
+            var input = PadFrameLayout.Input(window: CGSize(width: width, height: 900))
+            input.safeArea = PadInsets(top: 78, bottom: 20)
+            let layout = PadFrameLayout(input), arrangement = PadPictureLayout.arrange([narrow], buttons: buttons, in: layout)
+            checkBars(arrangement.slots, clearOf: arrangement.zoomButtons, "\(width)")
+        }
+    }
+
     func testTheZoomButtonsCoverNothingWhereThereIsRoom() {
         // Down to a third of the smallest iPad, where the pictures are small, and with the tray open.
         let small = [CGSize(width: 320, height: 568), CGSize(width: 346, height: 580), CGSize(width: 320, height: 700), CGSize(width: 320, height: 1133),
