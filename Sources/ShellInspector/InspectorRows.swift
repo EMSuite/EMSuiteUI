@@ -388,6 +388,10 @@ public struct InspectorSwitchRow: View {
     private let isOn: Binding<Bool>
     @Environment(\.inspectorDensity) private var density
     @Environment(\.isEnabled) private var isEnabled
+    #if !os(macOS)
+    /// Half the height of a capital letter of the row's words.
+    @ScaledMetric(relativeTo: .body) private var halfCapital: CGFloat = 6
+    #endif
 
     public init(_ title: String, help: String? = nil, isOn: Binding<Bool>) {
         self.title = title
@@ -401,6 +405,10 @@ public struct InspectorSwitchRow: View {
                 .toggleStyle(.switch)
                 .labelsHidden()
                 .accessibilityLabel(title)
+                #if !os(macOS)
+                // iPad's switch has no text baseline, so it would stand on the words' line and make the row higher: its middle meets theirs.
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + halfCapital }
+                #endif
         }
         // Roomy: the whole row is the switch's target (a finger lands on the words as often as on the switch),
         // but for a label that opens its help text.
