@@ -110,7 +110,7 @@ public nonisolated struct WaitProgress: Equatable, Sendable {
             guard let total else { return "\(Self.whole(done)) \(things)" }
             return "\(Self.whole(min(done, total))) of \(Self.whole(total)) \(things)"
         case .share:
-            return fraction.map { "\(Int($0 * 100)) %" }
+            return fraction.map { "\(Int($0 * 100))\(StateWords.gap)%" }
         }
     }
 

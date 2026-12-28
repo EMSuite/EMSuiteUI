@@ -24,9 +24,9 @@ nonisolated final class WaitProgressTests: XCTestCase {
         let wait = reading(total: 4.8e9, rate: 0.12e9, until: 10)
         let shown = wait.reading(at: at(10), locale: us)
         XCTAssertEqual(shown.fraction ?? 0, 0.25, accuracy: 1e-9)
-        XCTAssertEqual(shown.amount, "1.2 of 4.8 GB")
+        XCTAssertEqual(shown.amount, "1.2 of 4.8\u{00A0}GB")
         XCTAssertEqual(wait.secondsLeft(at: at(10)) ?? 0, 30, accuracy: 0.01)
-        XCTAssertEqual(shown.line, "1.2 of 4.8 GB, about 30 seconds left")
+        XCTAssertEqual(shown.line, "1.2 of 4.8\u{00A0}GB, about 30 seconds left")
     }
 
     func testNoTimeIsGivenBeforeItCanBeKnown() {
@@ -66,7 +66,7 @@ nonisolated final class WaitProgressTests: XCTestCase {
         XCTAssertEqual(wait.fraction, 0.5)
         wait.advance(to: 1.7, at: at(4))
         let end = wait.reading(at: at(60), locale: us)
-        XCTAssertEqual(end, WaitReading(fraction: 1, amount: "100 %", time: nil, isStalled: false), "a finished wait is not stalled")
+        XCTAssertEqual(end, WaitReading(fraction: 1, amount: "100\u{00A0}%", time: nil, isStalled: false), "a finished wait is not stalled")
     }
 
     func testAWholeThatIsLearnedLaterIsTaken() {

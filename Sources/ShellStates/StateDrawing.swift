@@ -73,7 +73,7 @@ public nonisolated enum StateDrawing: String, CaseIterable, Sendable {
                     let across = (p.x - centre.x - 6) * 0.94 + (p.y - centre.y) * 0.34
                     guard across * side < -3.2 else { continue }
                     let fade = 1 - pow(pow(abs(p.x - centre.x) / 84, 4) + pow(abs(p.y - centre.y) / 52, 4), 0.5)
-                    if fade > 0.04 { dots.append((p, min(fade * 1.15, 1) * (side > 0 ? 1 : 0.62))) }
+                    if fade > 0.1 { dots.append((p, min(fade * 1.15, 1) * (side > 0 ? 1 : 0.62))) }
                 }
             }
         }
@@ -162,10 +162,10 @@ public nonisolated enum StateDrawing: String, CaseIterable, Sendable {
             for column in 0..<columns {
                 let centre = Point(x: left + (Double(column) + 0.5) * pitch, y: top + (Double(row) + 0.5) * pitch)
                 marks.append(.area(square(around: centre, half: 10.8), strength: 0.13))
-                // The lattice turns slowly from left to right, and one part of the scan is another grain.
-                let turn = Double(column) * 0.035 + (column + row > 6 ? 0.5 : 0)
-                for spot in 0..<6 {
-                    let angle = turn + Double(spot) * .pi / 3
+                // The lattice turns slowly from left to right, and one part of the scan is another crystal.
+                let turn = Double(column) * 0.05, spots = column + row > 5 ? 4 : 6
+                for spot in 0..<spots {
+                    let angle = turn + Double(spot) * 2 * .pi / Double(spots)
                     marks.append(.dot(Point(x: centre.x + 7 * cos(angle), y: centre.y + 7 * sin(angle)), radius: 1.15, strength: 0.62))
                 }
                 marks.append(.dot(centre, radius: 2, strength: 1))

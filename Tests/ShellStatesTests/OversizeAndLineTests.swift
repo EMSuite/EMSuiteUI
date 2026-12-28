@@ -19,20 +19,20 @@ nonisolated final class OversizeAndLineTests: XCTestCase {
         let scan = Oversize(name: "scan.h5", needed: 18_400_000_000, available: 5_200_000_000, ways: ways)
         XCTAssertEqual(scan.ways.map(\.id), ["bin2", "stream"])
         XCTAssertEqual(scan.title, "scan.h5 is too large to open whole")
-        XCTAssertEqual(scan.reason(locale: us), "It needs 18.4 GB of memory, and \(StateWords.device) has about 5.2 GB free for it.")
+        XCTAssertEqual(scan.reason(locale: us), "It needs 18.4\u{00A0}GB of memory, and \(StateWords.device) has about 5.2\u{00A0}GB free for it.")
     }
 
     func testWhereNothingFitsItSaysSo() {
         let scan = Oversize(name: "scan.h5", needed: 18_400_000_000, available: -1, ways: Array(ways.prefix(2)))
         XCTAssertTrue(scan.ways.isEmpty)
         XCTAssertTrue(scan.reason(locale: us).hasSuffix("No smaller version of it fits either. Closing other files may help."))
-        XCTAssertTrue(scan.reason(locale: us).contains("about 0 bytes free"))
+        XCTAssertTrue(scan.reason(locale: us).contains("about 0\u{00A0}bytes free"))
     }
 
     func testALineSaysWhatTheScreenSays() throws {
-        let reading = WaitReading(fraction: 0.25, amount: "1.2 of 4.8 GB", time: "about 30 seconds left", isStalled: false)
+        let reading = WaitReading(fraction: 0.25, amount: "1.2 of 4.8\u{00A0}GB", time: "about 30 seconds left", isStalled: false)
         XCTAssertEqual(StateLine(waiting: "Opening scan.h5", stage: "Reading the header", reading: reading),
-                       StateLine(mark: .working, headline: "Opening scan.h5", detail: "1.2 of 4.8 GB, about 30 seconds left"))
+                       StateLine(mark: .working, headline: "Opening scan.h5", detail: "1.2 of 4.8\u{00A0}GB, about 30 seconds left"))
         let quiet = WaitReading(fraction: nil, amount: nil, time: nil, isStalled: false)
         XCTAssertEqual(StateLine(waiting: "Opening scan.h5", stage: "Reading the header", reading: quiet).detail, "Reading the header")
         let problem = try XCTUnwrap(Problem(.open("scan.h5"), error: CocoaError(.fileReadCorruptFile)))

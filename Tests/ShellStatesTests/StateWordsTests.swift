@@ -12,21 +12,21 @@ nonisolated final class StateWordsTests: XCTestCase {
     private let german = Locale(identifier: "de_DE")
 
     func testASizeIsToldInTheLargestUnitItFills() {
-        let cases: [(Int64, String)] = [(0, "0 bytes"), (1, "1 byte"), (340, "340 bytes"), (12_000, "12 kB"), (375_400_000, "375 MB"),
-                                        (4_800_000_000, "4.8 GB"), (1_250_000_000_000, "1.25 TB"), (-5, "0 bytes")]
+        let cases: [(Int64, String)] = [(0, "0\u{00A0}bytes"), (1, "1\u{00A0}byte"), (340, "340\u{00A0}bytes"), (12_000, "12\u{00A0}kB"), (375_400_000, "375\u{00A0}MB"),
+                                        (4_800_000_000, "4.8\u{00A0}GB"), (1_250_000_000_000, "1.25\u{00A0}TB"), (-5, "0\u{00A0}bytes")]
         for (bytes, words) in cases { XCTAssertEqual(StateWords.size(bytes, locale: us), words) }
-        XCTAssertEqual(StateWords.size(4_800_000_000, locale: german), "4,8 GB")
+        XCTAssertEqual(StateWords.size(4_800_000_000, locale: german), "4,8\u{00A0}GB")
     }
 
     func testASizeThatRoundsUpToAThousandTakesTheNextUnit() {
-        XCTAssertEqual(StateWords.size(999_960_000, locale: us), "1.0 GB")
-        XCTAssertEqual(StateWords.size(999_999, locale: us), "1 MB")
+        XCTAssertEqual(StateWords.size(999_960_000, locale: us), "1.0\u{00A0}GB")
+        XCTAssertEqual(StateWords.size(999_999, locale: us), "1\u{00A0}MB")
     }
 
     func testAPartIsToldInTheUnitOfTheWhole() {
-        XCTAssertEqual(StateWords.size(12_000_000, of: 4_800_000_000, locale: us), "0.0 of 4.8 GB")
-        XCTAssertEqual(StateWords.size(1_200_000_000, of: 4_800_000_000, locale: us), "1.2 of 4.8 GB")
-        XCTAssertEqual(StateWords.size(9_000_000_000, of: 4_800_000_000, locale: us), "4.8 of 4.8 GB", "a part is never more than the whole")
+        XCTAssertEqual(StateWords.size(12_000_000, of: 4_800_000_000, locale: us), "0.0 of 4.8\u{00A0}GB")
+        XCTAssertEqual(StateWords.size(1_200_000_000, of: 4_800_000_000, locale: us), "1.2 of 4.8\u{00A0}GB")
+        XCTAssertEqual(StateWords.size(9_000_000_000, of: 4_800_000_000, locale: us), "4.8 of 4.8\u{00A0}GB", "a part is never more than the whole")
     }
 
     func testTimeLeftIsCoarse() {

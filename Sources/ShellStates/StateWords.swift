@@ -26,11 +26,14 @@ public nonisolated enum StateWords {
         units.first { ((bytes / $0.bytes) * pow(10, Double($0.places))).rounded() >= pow(10, Double($0.places)) }
     }
 
+    /// Between a number and its unit: a line never breaks there.
+    static let gap = "\u{00A0}"
+
     /// "4.8 GB", "375 MB", "12 kB", "340 bytes", with the reader's decimal mark.
     public static func size(_ bytes: Int64, locale: Locale = .autoupdatingCurrent) -> String {
         let value = Double(max(bytes, 0))
-        guard let unit = unit(for: value) else { return bytes == 1 ? "1 byte" : "\(max(bytes, 0)) bytes" }
-        return number(value / unit.bytes, places: unit.places, locale: locale) + " " + unit.name
+        guard let unit = unit(for: value) else { return "\(max(bytes, 0))\(gap)\(bytes == 1 ? "byte" : "bytes")" }
+        return number(value / unit.bytes, places: unit.places, locale: locale) + gap + unit.name
     }
 
     /// "1.2 of 4.8 GB": both in the total's unit, so the first number grows towards the second.
