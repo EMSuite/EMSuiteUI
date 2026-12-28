@@ -254,11 +254,13 @@ nonisolated final class OrientationLinkTests: XCTestCase {
                     let handle = RingHandle(probe: probe, handle: on, isOnRing: ring.isHandleOnRing)
                     let what = "\(figure.id) \(figure.region.corners.map(\.text)) \(radius) at \(place)"
                     XCTAssertGreaterThan(hypot(handle.place.x - probe.x, handle.place.y - probe.y), 43.9, what)
-                    XCTAssertTrue(CGRect(origin: .zero, size: size).insetBy(dx: -30, dy: -30).contains(handle.place), "\(what): \(handle.place)")
+                    XCTAssertTrue(CGRect(origin: .zero, size: size).insetBy(dx: -12, dy: -12).contains(handle.place), "\(what): \(handle.place)")
                     if ring.isHandleOnRing {
                         XCTAssertEqual(handle.from, on)
-                        let nearest = ring.own.joined().map { p in hypot(fit.point(p).x - on.x, fit.point(p).y - on.y) }.min()
-                        XCTAssertLessThan(nearest ?? 0, 6, "\(what): the handle stands off the ring")
+                        // A last piece shorter than an eye can see is not drawn, so there may be none.
+                        if let nearest = ring.own.joined().map({ p in hypot(fit.point(p).x - on.x, fit.point(p).y - on.y) }).min() {
+                            XCTAssertLessThan(nearest, 6, "\(what): the handle stands off the ring")
+                        }
                     } else {
                         XCTAssertEqual(handle.from, probe)
                         XCTAssertTrue(ring.own.isEmpty, "\(what): the ring still shows")

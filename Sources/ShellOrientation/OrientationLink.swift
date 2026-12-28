@@ -148,8 +148,8 @@ nonisolated extension OrientationFigure {
 }
 
 nonisolated extension SphereRegion {
-    /// Where the handle of a ring round `middle` goes as the ring grows: a way that depends on the middle alone, so the handle glides. Level to the
-    /// left or right, whichever has more room, if the largest ring still shows there; else to the farthest corner of the part of the region
+    /// Where the handle of a ring round `middle` goes as the ring grows: a way that depends on the middle alone, so the handle glides. Starting level to
+    /// the left or right, whichever has more room, if the largest ring still shows there; else to the farthest corner of the part of the region
     /// that is nearer to `middle` than to any of `others`, where the ring shows last. That part is convex, so the ring shows all along the way.
     func handleWay(from middle: SIMD3<Double>, others: [SIMD3<Double>]) -> SIMD3<Double> {
         let edges = normals + others.map { Vector3.unit(middle - $0) }
