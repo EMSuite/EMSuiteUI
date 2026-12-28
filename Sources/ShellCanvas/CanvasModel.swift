@@ -65,6 +65,19 @@ public final class CanvasModel {
         set { touch.fingersDraw = newValue }
     }
 
+    /// True: a rectangle or an ellipse is as wide as it is high, in image pixels, once it is drawn or a corner of it is dragged. Its points
+    /// are then the corner that stays and the one in hand.
+    public var boxesAreSquare: Bool {
+        get { touch.boxesAreSquare }
+        set { touch.boxesAreSquare = newValue }
+    }
+
+    /// True: the selected rectangle or ellipse also moves by its inside, with or without a tool, and a tap inside one selects it.
+    public var boxesMoveByInside: Bool {
+        get { touch.boxesMoveByInside }
+        set { touch.boxesMoveByInside = newValue }
+    }
+
     /// The view's size, with the places in it as `CanvasGeometry` takes them. `PictureCanvas` calls it.
     public func setPane(_ size: CGSize, fit: CGRect? = nil, clear: CGRect? = nil) {
         guard size != pane || fit != self.fit || clear != self.clear else { return }
