@@ -12,6 +12,8 @@ import SwiftUI
 
 public struct PictureCanvas<Picture: View, Actions: View>: View {
     private let model: CanvasModel
+    private let fitArea: CGRect?
+    private let clearArea: CGRect?
     private let color: Color
     private let label: (CanvasMark) -> String
     private let value: (CanvasMark) -> String?
@@ -21,15 +23,19 @@ public struct PictureCanvas<Picture: View, Actions: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// - Parameters:
+    ///   - fit: Where the whole picture stands at 1x and what the zoom is about, in this view's points; nil: the middle of the view.
+    ///   - clear: The part of this view nothing lies over: the texts, the buttons and the loupe stay in it; nil: all of it.
     ///   - label: A mark's name for VoiceOver ("Line, 12.4 nm").
     ///   - value: The short text beside a mark, upright and of one size at every zoom; nil for none. It is asked while the mark is being
     ///     drawn too, when an angle can still have two points.
     ///   - picture: Draws the picture as a geometry says; `canvasPlacement(_:)` does it for a plain image.
     ///   - actions: The buttons beside the selected mark (Copy, Delete), shown while no touch works on it.
-    public init(_ model: CanvasModel, color: Color = .yellow, label: @escaping (CanvasMark) -> String, value: @escaping (CanvasMark) -> String? = { _ in nil },
+    public init(_ model: CanvasModel, fit: CGRect? = nil, clear: CGRect? = nil, color: Color = .yellow, label: @escaping (CanvasMark) -> String, value: @escaping (CanvasMark) -> String? = { _ in nil },
                 @ViewBuilder picture: @escaping (CanvasGeometry) -> Picture, @ViewBuilder actions: @escaping (CanvasMark) -> Actions) {
         self.model = model
         self.color = color
+        self.fitArea = fit
+        self.clearArea = clear
         self.label = label
         self.value = value
         self.picture = picture
@@ -57,7 +63,8 @@ public struct PictureCanvas<Picture: View, Actions: View>: View {
         .overlay { CanvasInput(model: model, fit: fit) }
         .onScrollWheel(perform: scroll)
         .overlay(alignment: .topLeading) { loupe(geometry) }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { model.setPane($0) }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { model.setPane($0, fit: fitArea, clear: clearArea) }
+        .onChange(of: [fitArea, clearArea]) { model.setPane(model.pane, fit: fitArea, clear: clearArea) }
         .onChange(of: model.zoom.state) { model.pictureMoved() }
         .focusable()
         .focusEffectDisabled()
@@ -89,8 +96,11 @@ public struct PictureCanvas<Picture: View, Actions: View>: View {
 
     @ViewBuilder
     private func markActions(_ geometry: CanvasGeometry) -> some View {
-        if !model.touch.isActive, let mark = model.marks.first(where: { $0.id == model.selection }), let frame = CanvasPlace.frame(of: mark, in: geometry) {
-            BesideMark(frame: frame) { actions(mark) }
+        if !model.touch.isActive, let mark = model.marks.first(where: { $0.id == model.selection }), CanvasPlace.frame(of: mark, in: geometry) != nil {
+            BesideMark(mark: mark, geometry: geometry) {
+                HStack(spacing: 0) { actions(mark) }
+                if let word = value(mark) { Text(word).font(PictureLook.labelFont).hidden() }
+            }
         }
     }
 
@@ -109,7 +119,7 @@ public struct PictureCanvas<Picture: View, Actions: View>: View {
             .clipShape(Circle())
             .overlay { Circle().strokeBorder(.white, lineWidth: 2) }
             .shadow(radius: 6)
-            .position(CanvasLoupe.center(for: contact.location, in: geometry.pane))
+            .position(CanvasLoupe.center(for: contact.location, in: geometry.clear))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
@@ -138,12 +148,10 @@ public struct PictureCanvas<Picture: View, Actions: View>: View {
 
     private func scroll(_ event: ScrollWheelEvent) {
         let geometry = model.geometry
-        let inBox = CGPoint(x: event.location.x - (geometry.pane.width - geometry.box.width) / 2,
-                            y: event.location.y - (geometry.pane.height - geometry.box.height) / 2)
         model.zoom.update {
             switch wheel.action(optionHeld: event.modifiers.contains(.option)) {
             case .pan: $0.scrollPan(deltaX: event.deltaX, deltaY: event.delta, isPrecise: event.isPrecise, in: geometry.box)
-            case .zoom: $0.wheel(delta: event.delta, isPrecise: event.isPrecise, at: inBox, in: geometry.box)
+            case .zoom: $0.wheel(delta: event.delta, isPrecise: event.isPrecise, at: geometry.inBox(event.location), in: geometry.box)
             }
         }
     }
@@ -151,9 +159,9 @@ public struct PictureCanvas<Picture: View, Actions: View>: View {
 
 extension PictureCanvas where Actions == EmptyView {
     /// A canvas whose marks have no buttons beside them.
-    public init(_ model: CanvasModel, color: Color = .yellow, label: @escaping (CanvasMark) -> String, value: @escaping (CanvasMark) -> String? = { _ in nil },
+    public init(_ model: CanvasModel, fit: CGRect? = nil, clear: CGRect? = nil, color: Color = .yellow, label: @escaping (CanvasMark) -> String, value: @escaping (CanvasMark) -> String? = { _ in nil },
                 @ViewBuilder picture: @escaping (CanvasGeometry) -> Picture) {
-        self.init(model, color: color, label: label, value: value, picture: picture, actions: { _ in EmptyView() })
+        self.init(model, fit: fit, clear: clear, color: color, label: label, value: value, picture: picture, actions: { _ in EmptyView() })
     }
 }
 
@@ -163,6 +171,7 @@ extension View {
         frame(width: geometry.box.width, height: geometry.box.height)
             .scaleEffect(geometry.zoom)
             .offset(geometry.offset)
+            .position(geometry.center)
             .frame(width: geometry.pane.width, height: geometry.pane.height)
             .clipped()
     }
@@ -190,15 +199,14 @@ struct CanvasMarks: View {
                     let circle = Path(ellipseIn: CGRect(x: at.x - 6, y: at.y - 6, width: 12, height: 12))
                     context.fill(circle, with: .color(.white))
                     context.stroke(circle, with: .color(.black.opacity(PictureLook.edgeOpacity)), lineWidth: 1)
+                    context.fill(Path(ellipseIn: CGRect(x: at.x - 3, y: at.y - 3, width: 6, height: 6)), with: .color(color))
                 }
             }
             for (mark, text) in values {
-                let word = context.resolve(Text(text).font(PictureLook.labelFont).foregroundStyle(.white))
-                let size = word.measure(in: geometry.pane)
-                let plate = CGSize(width: size.width + 2 * PictureLook.labelPadding + 2, height: size.height + 4)
-                guard let center = CanvasPlace.value(of: plate, beside: mark, in: geometry) else { continue }
-                context.fillLabelPlate(CGRect(x: center.x - plate.width / 2, y: center.y - plate.height / 2, width: plate.width, height: plate.height))
-                context.draw(word, at: center)
+                let word = context.resolve(Text(text).font(PictureLook.labelFont).foregroundStyle(color))
+                guard let plate = CanvasPlace.value(CanvasValue.plate(for: word.measure(in: geometry.pane)), beside: mark, in: geometry) else { continue }
+                context.fillLabelPlate(plate)
+                context.draw(word, at: CGPoint(x: plate.midX, y: plate.midY))
             }
         }
         .pictureMarks()
@@ -248,13 +256,12 @@ nonisolated enum CanvasLoupe {
     /// From the finger to the loupe's centre: clear of the fingertip.
     static let distance: CGFloat = 110
 
-    /// Above the finger; below the pane's top edge it goes to the side with more room.
-    static func center(for finger: CGPoint, in pane: CGSize) -> CGPoint {
+    /// Above the finger; below the clear part's top edge it goes to the side with more room.
+    static func center(for finger: CGPoint, in clear: CGRect) -> CGPoint {
         let half = size / 2
-        let x = min(max(finger.x, half), max(pane.width - half, half))
-        if finger.y - distance >= half { return CGPoint(x: x, y: finger.y - distance) }
-        let side = finger.x > pane.width / 2 ? finger.x - distance : finger.x + distance
-        return CGPoint(x: min(max(side, half), max(pane.width - half, half)), y: half)
+        func inside(_ x: CGFloat) -> CGFloat { min(max(x, clear.minX + half), max(clear.maxX - half, clear.minX + half)) }
+        if finger.y - distance >= clear.minY + half { return CGPoint(x: inside(finger.x), y: finger.y - distance) }
+        return CGPoint(x: inside(finger.x > clear.midX ? finger.x - distance : finger.x + distance), y: clear.minY + half)
     }
 
     nonisolated struct Cross: Shape {

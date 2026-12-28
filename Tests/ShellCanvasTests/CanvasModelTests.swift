@@ -403,7 +403,7 @@ nonisolated final class CanvasModelTests: XCTestCase {
         let pane = CGSize(width: 800, height: 700)
         for x in stride(from: 0, through: 800, by: 50) as StrideThrough<CGFloat> {
             for y in stride(from: 0, through: 700, by: 50) as StrideThrough<CGFloat> {
-                let center = CanvasLoupe.center(for: CGPoint(x: x, y: y), in: pane)
+                let center = CanvasLoupe.center(for: CGPoint(x: x, y: y), in: CGRect(origin: .zero, size: pane))
                 XCTAssertTrue(CGRect(x: 60, y: 60, width: 680, height: 580).contains(center) || center.x == 740 || center.y == 640, "\(x), \(y)")
                 XCTAssertGreaterThan(hypot(center.x - x, center.y - y), 60 + 22, "the finger covers it at \(x), \(y)")
             }
@@ -481,7 +481,6 @@ nonisolated final class CanvasModelTests: XCTestCase {
         let geometry = CanvasGeometry(image: CGSize(width: 800, height: 700), pane: CGSize(width: 800, height: 700))
         let pane = CGRect(x: 0, y: 0, width: 800, height: 700)
         let (text, buttons) = (CGSize(width: 60, height: 20), CGSize(width: 96, height: 44))
-        func rect(_ center: CGPoint, _ size: CGSize) -> CGRect { CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height) }
         let places = [CGPoint(x: 3, y: 3), CGPoint(x: 400, y: 350), CGPoint(x: 797, y: 3), CGPoint(x: 3, y: 697), CGPoint(x: 797, y: 697)]
         for shape in CanvasShape.allCases {
             for place in places {
@@ -493,18 +492,87 @@ nonisolated final class CanvasModelTests: XCTestCase {
                 case .angle: [p(-80, -40), p(0, 40), p(80, -40)]
                 }
                 let mark = CanvasMark(shape: shape, points: points)
-                guard let frame = CanvasPlace.frame(of: mark, in: geometry), let center = CanvasPlace.value(of: text, beside: mark, in: geometry) else {
+                guard let word = CanvasPlace.value(text, beside: mark, in: geometry), let row = CanvasPlace.buttons(buttons, value: text, beside: mark, in: geometry),
+                      let alone = CanvasPlace.buttons(buttons, value: nil, beside: mark, in: geometry) else {
                     XCTFail("\(shape) at \(place)"); continue
                 }
-                let word = rect(center, text), row = rect(CanvasPlace.actions(of: buttons, beside: frame, in: geometry.pane), buttons)
-                XCTAssertTrue(pane.contains(word), "\(shape) at \(place)")
-                XCTAssertTrue(pane.contains(row), "\(shape) at \(place)")
+                for part in [word, row, alone] { XCTAssertTrue(pane.contains(part), "\(shape) at \(place)") }
                 guard place == places[1] else { continue }
                 XCTAssertFalse(row.intersects(word), "\(shape)")
-                XCTAssertFalse(row.intersects(frame), "\(shape)")
-                for handle in mark.handles { XCTAssertFalse(word.contains(geometry.point(ofPixel: handle)), "\(shape)") }
+                let line = shape == .spot || shape == .line || shape == .angle ? mark.points : mark.handles + [mark.handles[0]]
+                for part in [word, row, alone] {
+                    for handle in mark.handles { XCTAssertFalse(part.contains(handle), "\(shape)") }
+                    for (a, b) in zip(line, line.dropFirst()) { XCTAssertFalse(CanvasPlace.crosses(part, a, b), "\(shape)") }
+                }
             }
         }
-        XCTAssertNil(CanvasPlace.value(of: text, beside: CanvasMark(shape: .spot, points: [CGPoint(x: -50, y: 0)]), in: geometry), "out of sight")
+        XCTAssertNil(CanvasPlace.value(text, beside: CanvasMark(shape: .spot, points: [CGPoint(x: -50, y: 0)]), in: geometry), "out of sight")
+    }
+
+    // MARK: A picture that does not stand in the middle
+
+    /// The iPad's frame lays glass over the pane's edges: the picture stands in what is left, the zoom is about its middle, and what a
+    /// finger points at is what it marks, at every zoom.
+    @MainActor
+    func testEverythingFollowsAFitBesideTheMiddle() {
+        let pane = CGSize(width: 1000, height: 800)
+        let clear = CGRect(x: 80, y: 60, width: 600, height: 700), fit = CGRect(x: 90, y: 160, width: 580, height: 435)
+        for zoom in [1, 2.5, 8] as [CGFloat] {
+            let model = CanvasModel(image: CGSize(width: 1160, height: 870), tool: .line)
+            model.setPane(pane, fit: fit, clear: clear)
+            model.zoom.update { $0.step(by: zoom, in: model.geometry.box) }
+            let geometry = model.geometry
+            XCTAssertEqual(geometry.box, fit.size)
+            XCTAssertEqual(geometry.point(ofPixel: CGPoint(x: 580, y: 435)), CGPoint(x: fit.midX, y: fit.midY), "the zoom is about the middle of the fit")
+            if zoom == 1 {
+                XCTAssertEqual(geometry.point(ofPixel: .zero), fit.origin)
+                XCTAssertEqual(geometry.point(ofPixel: CGPoint(x: 1160, y: 870)), CGPoint(x: fit.maxX, y: fit.maxY))
+            }
+            // A line by finger.
+            let (a, b) = (CGPoint(x: 300, y: 300), CGPoint(x: 420, y: 400))
+            model.began(finger(1, a.x, a.y)); model.moved(finger(1, b.x, b.y))
+            let loupe = geometry.loupe(at: model.focus ?? .zero, size: 120, magnification: 2.5)
+            XCTAssertEqual(loupe.point(ofPixel: model.focus ?? .zero).x, 60, accuracy: 1e-6)
+            XCTAssertEqual(loupe.point(ofPixel: model.focus ?? .zero).y, 60, accuracy: 1e-6)
+            model.ended(finger(1, b.x, b.y))
+            for (point, place) in zip(model.marks.first?.points ?? [], [a, b]) {
+                XCTAssertEqual(geometry.point(ofPixel: point).x, place.x, accuracy: 1e-6)
+                XCTAssertEqual(geometry.point(ofPixel: point).y, place.y, accuracy: 1e-6)
+            }
+            XCTAssertEqual(model.marks.count, 1)
+            // Two fingers keep the pixel between them.
+            let middle = CGPoint(x: fit.midX + 40, y: fit.midY - 30), held = geometry.pixel(at: middle)
+            model.began(finger(2, middle.x - 40, middle.y)); model.began(finger(3, middle.x + 40, middle.y))
+            model.moved(finger(2, middle.x - 80, middle.y)); model.moved(finger(3, middle.x + 80, middle.y))
+            let now = model.geometry.pixel(at: middle)
+            XCTAssertEqual(now?.x ?? 0, held?.x ?? 1, accuracy: 0.01, "zoom \(zoom)")
+            XCTAssertEqual(now?.y ?? 0, held?.y ?? 1, accuracy: 0.01, "zoom \(zoom)")
+            model.ended(finger(2, middle.x - 80, middle.y)); model.ended(finger(3, middle.x + 80, middle.y))
+        }
+    }
+
+    func testTextButtonsAndLoupeStayInTheClearPart() {
+        let clear = CGRect(x: 80, y: 60, width: 600, height: 700)
+        let geometry = CanvasGeometry(image: CGSize(width: 1000, height: 800), pane: CGSize(width: 1000, height: 800), clear: clear)
+        func rect(_ center: CGPoint, _ size: CGSize) -> CGRect { CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height) }
+        for place in [CGPoint(x: 5, y: 5), CGPoint(x: 990, y: 5), CGPoint(x: 300, y: 70), CGPoint(x: 675, y: 755), CGPoint(x: 990, y: 790)] {
+            let mark = CanvasMark(shape: .spot, points: [place])
+            let text = CGSize(width: 60, height: 20), buttons = CGSize(width: 96, height: 44), loupe = CGSize(width: CanvasLoupe.size, height: CanvasLoupe.size)
+            XCTAssertTrue(clear.contains(CanvasPlace.value(text, beside: mark, in: geometry) ?? .zero), "\(place)")
+            XCTAssertTrue(clear.contains(CanvasPlace.buttons(buttons, value: text, beside: mark, in: geometry) ?? .zero), "\(place)")
+            if clear.contains(place) { XCTAssertTrue(clear.contains(rect(CanvasLoupe.center(for: place, in: clear), loupe)), "\(place)") }
+        }
+    }
+
+    /// As drawn in the iPad design: an angle opening up and right has its number under the vertex and its buttons under the number.
+    func testAnAnglesNumberStandsUnderItsVertexAndTheButtonsUnderThat() throws {
+        let geometry = CanvasGeometry(image: CGSize(width: 800, height: 700), pane: CGSize(width: 800, height: 700))
+        let mark = CanvasMark(shape: .angle, points: [CGPoint(x: 380, y: 400), CGPoint(x: 200, y: 400), CGPoint(x: 350, y: 300)])
+        let word = try XCTUnwrap(CanvasPlace.value(CGSize(width: 50, height: 24), beside: mark, in: geometry))
+        XCTAssertEqual(word.midX, 200)
+        XCTAssertEqual(word.minY, 412)
+        let row = try XCTUnwrap(CanvasPlace.buttons(CGSize(width: 92, height: 44), value: word.size, beside: mark, in: geometry))
+        XCTAssertEqual(row.midX, 200)
+        XCTAssertEqual(row.minY, word.maxY + CanvasPlace.buttonGap)
     }
 }

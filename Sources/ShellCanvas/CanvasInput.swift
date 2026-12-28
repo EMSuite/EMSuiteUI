@@ -56,11 +56,11 @@ struct CanvasInput: View {
         MagnifyGesture()
             .onChanged { value in
                 let geometry = model.geometry
-                model.zoom.update { $0.pinch(magnification: value.magnification, anchor: ZoomPan.anchor(for: value.startLocation, in: geometry.pane), in: geometry.box) }
+                model.zoom.update { $0.pinch(magnification: value.magnification, anchor: geometry.anchor(for: value.startLocation), in: geometry.box) }
             }
             .onEnded { value in
                 let geometry = model.geometry
-                model.zoom.update { $0.endPinch(magnification: value.magnification, anchor: ZoomPan.anchor(for: value.startLocation, in: geometry.pane), in: geometry.box) }
+                model.zoom.update { $0.endPinch(magnification: value.magnification, anchor: geometry.anchor(for: value.startLocation), in: geometry.box) }
             }
     }
 }
@@ -212,7 +212,7 @@ final class CanvasTouchView: UIView, UIPencilInteractionDelegate {
     @objc private func pinch(_ recognizer: UIPinchGestureRecognizer) {
         guard recognizer.state == .began || recognizer.state == .changed else { return }
         let geometry = model.geometry
-        let anchor = ZoomPan.anchor(for: recognizer.location(in: self), in: geometry.pane)
+        let anchor = geometry.anchor(for: recognizer.location(in: self))
         model.zoom.update { $0.step(by: recognizer.scale, in: geometry.box, anchor: anchor) }
         recognizer.scale = 1
     }

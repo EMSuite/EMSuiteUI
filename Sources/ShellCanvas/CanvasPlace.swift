@@ -1,14 +1,18 @@
 //
 //  CanvasPlace.swift
-//  Role: where the text and the buttons of a mark stand on screen: beside it, off its handles, inside the pane.
+//  Role: where the text and the buttons of a mark stand on screen: the text beside the mark, the buttons under the text; both off the
+//        mark's lines and handles where there is room, and always inside the pane's clear part.
 //
 
+import ShellControls
 import SwiftUI
 
 nonisolated enum CanvasPlace {
-    /// From the mark to what stands beside it, in points: clear of a handle.
+    /// From the mark to its text, in points: clear of a handle.
     static let gap: CGFloat = 12
-    /// Nothing comes nearer to the pane's edge.
+    /// From the text to the buttons.
+    static let buttonGap: CGFloat = 8
+    /// Nothing comes nearer to the clear part's edge.
     static let margin: CGFloat = 6
 
     /// The mark's frame on screen; nil when none of it is in the pane.
@@ -23,45 +27,88 @@ nonisolated enum CanvasPlace {
         return frame
     }
 
-    /// The centre of a mark's text: under the middle of a line, under a frame, right of a spot, outside an angle's vertex.
-    static func value(of size: CGSize, beside mark: CanvasMark, in geometry: CanvasGeometry) -> CGPoint? {
+    /// The frame of a mark's text of this size; nil when the mark is out of sight.
+    static func value(_ size: CGSize, beside mark: CanvasMark, in geometry: CanvasGeometry) -> CGRect? {
         guard let frame = frame(of: mark, in: geometry) else { return nil }
         let points = mark.points.map(geometry.point(ofPixel:))
-        var center = CGPoint(x: frame.midX, y: frame.maxY + gap + size.height / 2)
+        let below = CGPoint(x: frame.midX, y: frame.maxY + gap + size.height / 2)
+        let above = CGPoint(x: frame.midX, y: frame.minY - gap - size.height / 2)
+        let centers: [CGPoint]
         switch mark.shape {
         case .spot:
-            center = CGPoint(x: frame.maxX + gap + 4 + size.width / 2, y: frame.midY)
+            let aside = gap + 4 + size.width / 2
+            centers = [CGPoint(x: frame.midX + aside, y: frame.midY), CGPoint(x: frame.midX - aside, y: frame.midY), below, above]
         case .line where points.count == 2:
-            center = away(from: CGPoint(x: frame.midX, y: frame.midY), along: normal(points[0], points[1]), size)
-        case .angle where points.count == 2:
-            center = away(from: points[1], along: direction(points[0], points[1]), size)
-        case .angle where points.count == 3:
-            let (u, v) = (direction(points[0], points[1]), direction(points[2], points[1]))
-            let out = CGVector(dx: u.dx + v.dx, dy: u.dy + v.dy)
+            let middle = CGPoint(x: frame.midX, y: frame.midY), way = normal(points[0], points[1])
+            centers = [away(from: middle, along: way, size), away(from: middle, along: CGVector(dx: -way.dx, dy: -way.dy), size)]
+        case .angle where points.count >= 2:
+            let vertex = points[1], down = CGVector(dx: 0, dy: 1), up = CGVector(dx: 0, dy: -1)
+            let arms = [points[0]] + points.dropFirst(2)
+            let out = arms.map { direction($0, vertex) }.reduce(CGVector.zero) { CGVector(dx: $0.dx + $1.dx, dy: $0.dy + $1.dy) }
             let length = hypot(out.dx, out.dy)
-            // Arms in one line have no outside: either side does.
-            center = away(from: points[1], along: length > 0.05 ? CGVector(dx: out.dx / length, dy: out.dy / length) : normal(points[0], points[2]), size)
-        default: break
+            centers = [away(from: vertex, along: down, size), away(from: vertex, along: up, size)]
+                + (length > 0.05 ? [away(from: vertex, along: CGVector(dx: out.dx / length, dy: out.dy / length), size)] : [])
+        default: centers = [below, above]
         }
-        return clamped(center, size, in: geometry.pane)
+        return first(centers, size, off: lines(mark, points, geometry), in: geometry.clear)
     }
 
-    /// The centre of the selected mark's buttons: above it, else below it and its text, else at the pane's top.
-    static func actions(of size: CGSize, beside frame: CGRect, in pane: CGSize) -> CGPoint {
-        let above = frame.minY - gap - size.height / 2
-        let below = frame.maxY + gap + valueRoom + size.height / 2
-        let y = above - size.height / 2 >= margin ? above : below + size.height / 2 <= pane.height - margin ? below : margin + size.height / 2
-        return clamped(CGPoint(x: frame.midX, y: y), size, in: pane)
+    /// The frame of the selected mark's buttons: under its text, or where there is room about it. Nil when the mark is out of sight.
+    static func buttons(_ size: CGSize, value: CGSize?, beside mark: CanvasMark, in geometry: CanvasGeometry) -> CGRect? {
+        guard let frame = frame(of: mark, in: geometry) else { return nil }
+        let text = value.flatMap { self.value($0, beside: mark, in: geometry) }
+        let near = text ?? frame
+        let gap = text == nil ? gap : buttonGap
+        let centers = [CGPoint(x: near.midX, y: near.maxY + gap + size.height / 2), CGPoint(x: near.midX, y: near.minY - gap - size.height / 2),
+                       CGPoint(x: frame.midX, y: frame.minY - Self.gap - size.height / 2), CGPoint(x: frame.midX, y: frame.maxY + Self.gap + size.height / 2),
+                       CGPoint(x: near.maxX + gap + size.width / 2, y: near.midY), CGPoint(x: near.minX - gap - size.width / 2, y: near.midY)]
+        return first(centers, size, off: lines(mark, mark.points.map(geometry.point(ofPixel:)), geometry), besides: text, in: geometry.clear)
     }
 
-    /// Room for one line of text under a mark.
-    private static let valueRoom: CGFloat = 34
+    // MARK: Finding room
 
-    private static func clamped(_ center: CGPoint, _ size: CGSize, in pane: CGSize) -> CGPoint {
-        func clamp(_ x: CGFloat, _ half: CGFloat, _ length: CGFloat) -> CGFloat {
-            length >= 2 * (half + margin) ? min(max(x, half + margin), length - half - margin) : length / 2
+    private struct Lines { var path: [CGPoint]; var handles: [CGPoint] }
+
+    private static func lines(_ mark: CanvasMark, _ points: [CGPoint], _ geometry: CanvasGeometry) -> Lines {
+        let handles = mark.handles.map(geometry.point(ofPixel:))
+        switch mark.shape {
+        case .spot, .line, .angle: return Lines(path: points, handles: handles)
+        case .rectangle, .ellipse, .outline: return Lines(path: handles + handles.prefix(1), handles: handles)
         }
-        return CGPoint(x: clamp(center.x, size.width / 2, pane.width), y: clamp(center.y, size.height / 2, pane.height))
+    }
+
+    /// The first place that is whole inside the clear part and covers neither the mark nor `other`; else the first, moved inside.
+    private static func first(_ centers: [CGPoint], _ size: CGSize, off lines: Lines, besides other: CGRect? = nil, in clear: CGRect) -> CGRect {
+        let room = clear.insetBy(dx: margin, dy: margin)
+        func rect(_ center: CGPoint) -> CGRect { CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height) }
+        for place in centers.map(rect) where room.contains(place) {
+            if let other, place.intersects(other) { continue }
+            let handles = place.insetBy(dx: -7, dy: -7), path = place.insetBy(dx: -3, dy: -3)
+            if lines.handles.contains(where: handles.contains) { continue }
+            if zip(lines.path, lines.path.dropFirst()).contains(where: { crosses(path, $0, $1) }) { continue }
+            return place
+        }
+        return rect(clamped(centers[0], size, in: clear))
+    }
+
+    /// Whether a line from `a` to `b` passes through `rect` (Liang and Barsky).
+    static func crosses(_ rect: CGRect, _ a: CGPoint, _ b: CGPoint) -> Bool {
+        var (from, to): (CGFloat, CGFloat) = (0, 1)
+        let (dx, dy) = (b.x - a.x, b.y - a.y)
+        for (step, room) in [(-dx, a.x - rect.minX), (dx, rect.maxX - a.x), (-dy, a.y - rect.minY), (dy, rect.maxY - a.y)] {
+            if step == 0 { if room < 0 { return false } else { continue } }
+            let t = room / step
+            if step < 0 { from = max(from, t) } else { to = min(to, t) }
+            if from > to { return false }
+        }
+        return true
+    }
+
+    private static func clamped(_ center: CGPoint, _ size: CGSize, in clear: CGRect) -> CGPoint {
+        func clamp(_ x: CGFloat, _ half: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
+            high - low >= 2 * (half + margin) ? min(max(x, low + half + margin), high - half - margin) : (low + high) / 2
+        }
+        return CGPoint(x: clamp(center.x, size.width / 2, clear.minX, clear.maxX), y: clamp(center.y, size.height / 2, clear.minY, clear.maxY))
     }
 
     /// `gap` away from `point` towards `way`, measured to the edge of a text of this size.
@@ -75,7 +122,7 @@ nonisolated enum CanvasPlace {
         return length > 0 ? CGVector(dx: (b.x - a.x) / length, dy: (b.y - a.y) / length) : CGVector(dx: 0, dy: 1)
     }
 
-    /// Square to the line and pointing down, or right for an upright one: the buttons stand above.
+    /// Square to the line and pointing down, or right for an upright one.
     private static func normal(_ a: CGPoint, _ b: CGPoint) -> CGVector {
         let along = direction(a, b)
         let normal = CGVector(dx: -along.dy, dy: along.dx)
@@ -83,19 +130,26 @@ nonisolated enum CanvasPlace {
     }
 }
 
-/// Lays its one view beside a mark's frame, at the view's own size.
+/// The plate of a mark's text: its word's size and what the plate adds.
+nonisolated enum CanvasValue {
+    static func plate(for word: CGSize) -> CGSize { CGSize(width: word.width + 2 * (PictureLook.labelPadding + 1), height: word.height + 4) }
+}
+
+/// Lays the first view, the buttons, beside a mark. The second, if there is one, is the mark's word, unseen: only its size counts.
 struct BesideMark: Layout {
-    let frame: CGRect
+    let mark: CanvasMark
+    let geometry: CanvasGeometry
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for view in subviews {
-            let size = view.sizeThatFits(ProposedViewSize(bounds.size))
-            let center = CanvasPlace.actions(of: size, beside: frame, in: bounds.size)
-            view.place(at: CGPoint(x: bounds.minX + center.x, y: bounds.minY + center.y), anchor: .center, proposal: ProposedViewSize(size))
-        }
+        guard let buttons = subviews.first else { return }
+        let size = buttons.sizeThatFits(.unspecified)
+        let word = subviews.count > 1 ? CanvasValue.plate(for: subviews[1].sizeThatFits(.unspecified)) : nil
+        guard let place = CanvasPlace.buttons(size, value: word, beside: mark, in: geometry) else { return }
+        buttons.place(at: CGPoint(x: bounds.minX + place.midX, y: bounds.minY + place.midY), anchor: .center, proposal: ProposedViewSize(size))
+        if subviews.count > 1 { subviews[1].place(at: bounds.origin, proposal: .unspecified) }
     }
 }

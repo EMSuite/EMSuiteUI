@@ -18,6 +18,8 @@ public final class CanvasModel {
     /// The picture in pixels.
     public private(set) var image: CGSize
     public private(set) var pane: CGSize = .zero
+    private var fit: CGRect?
+    private var clear: CGRect?
     /// A pointer or the Pencil hovering over the picture; nil beside it.
     public private(set) var hover: CanvasHover?
     /// Called when a gesture, a key or an action has changed the marks: the place for undo and saving.
@@ -63,9 +65,12 @@ public final class CanvasModel {
         set { touch.fingersDraw = newValue }
     }
 
-    public func setPane(_ size: CGSize) {
-        guard size != pane else { return }
+    /// The view's size, with the places in it as `CanvasGeometry` takes them. `PictureCanvas` calls it.
+    public func setPane(_ size: CGSize, fit: CGRect? = nil, clear: CGRect? = nil) {
+        guard size != pane || fit != self.fit || clear != self.clear else { return }
         pane = size
+        self.fit = fit
+        self.clear = clear
         zoom.box = geometry.box
         zoom.update { $0.settle(in: geometry.box) }
         pictureMoved()
@@ -73,7 +78,7 @@ public final class CanvasModel {
 
     // MARK: What the app reads
 
-    public var geometry: CanvasGeometry { CanvasGeometry(image: image, pane: pane, zoom: zoom.state) }
+    public var geometry: CanvasGeometry { CanvasGeometry(image: image, pane: pane, fit: fit, clear: clear, zoom: zoom.state) }
 
     /// The image point the touch works on, or the one under a hovering pointer: what a readout shows.
     public var focus: CGPoint? { touch.focus(in: geometry) ?? hover.flatMap { geometry.pixel(at: $0.location) } }
@@ -156,7 +161,7 @@ public final class CanvasModel {
         let pixel = next.flatMap { geometry.pixel(at: $0.location) }
         let over = pixel.map { CGRect(origin: .zero, size: image).contains($0) } ?? false
         hover = over ? next : nil
-        zoom.pointer = next.map { CGPoint(x: $0.location.x - (pane.width - geometry.box.width) / 2, y: $0.location.y - (pane.height - geometry.box.height) / 2) }
+        zoom.pointer = next.map { geometry.inBox($0.location) }
     }
 
     /// The zoom changed by a button, a key, the wheel or a trackpad.
@@ -166,7 +171,7 @@ public final class CanvasModel {
 
     private func moveFingers() {
         let before = zoom.state
-        fingers.apply(to: zoom, drawing: touch.contact?.id, box: geometry.box, pane: pane)
+        fingers.apply(to: zoom, drawing: touch.contact?.id, geometry: geometry)
         if zoom.state != before { pictureMoved() }
     }
 
@@ -208,7 +213,8 @@ nonisolated struct CanvasFingers {
 
     /// Each time a finger lands or lifts, what is shown is kept and the fingers there now take hold anew, so the picture never jumps.
     @MainActor
-    mutating func apply(to model: PaneZoomModel, drawing: Int?, box: CGSize, pane: CGSize) {
+    mutating func apply(to model: PaneZoomModel, drawing: Int?, geometry: CanvasGeometry) {
+        let box = geometry.box
         // Only the first two count: a third finger must not shift the middle.
         var ids = Set(locations.keys.filter { $0 != drawing }.sorted().prefix(2))
         if ids.count == 1, !resting.isDisjoint(with: ids) { ids = [] }
@@ -229,8 +235,7 @@ nonisolated struct CanvasFingers {
             grip = Grip(ids: ids, middle: middle, spread: spread, holds: true)
             return
         }
-        // The picture and its box share the pane's centre.
-        let anchor = CGPoint(x: held.middle.x - pane.width / 2, y: held.middle.y - pane.height / 2)
+        let anchor = geometry.anchor(for: held.middle)
         let magnification = held.spread > 0 && spread > 0 ? spread / held.spread : 1
         model.update {
             $0.touch(magnification: magnification, anchor: anchor,
