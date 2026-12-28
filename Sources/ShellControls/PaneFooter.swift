@@ -6,7 +6,7 @@ import SwiftUI
 /// the colour legend at the trailing edge.
 ///
 /// On a tall, narrow pane there is not enough width for both: the legend is
-/// 146pt wide before its label, and the bar is quantized to ~70pt of *drawn*
+/// 156pt wide or more, and the bar is quantized to ~70pt of *drawn*
 /// length plus its own caption, so a collision is a property of the width of
 /// the **drawn image box** — `LayoutPolicy.fitted(in:aspect:)`, which this
 /// overlay sits inside — and NOT of the pane. For a square pattern in a pane
