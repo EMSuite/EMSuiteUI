@@ -52,7 +52,9 @@ at `github.com/EMSuite/...` (the old org address only redirected).
 - The shared EDS room (`ShellEDXModel` and `EDXRoom` in `ShellSpectroscopy`, 0.4.0): the model and session (`EDXSession`, regions,
   pins, maps, exports) that both apps showed as copies; each app passes `EDXRoomHost`, `EDXRoomActions` and its Open panel
   extensions. Results name the kept region, carry the whole value and its sigma, and say no "unvalidated"; the typed-k and
-  factors sheets read either decimal separator and keep their accessibility identifiers. An app can mark a spectrum
+  factors sheets read either decimal separator and keep their accessibility identifiers. The wt%, at% and thickness maps are drawn
+  from the net counts pooled by the display filter, so few counts do not turn a map around, and too few stay dark; the readout and the exported
+  tables keep each pixel's own value (#357). An app can mark a spectrum
   intensities-only (`setIntensitiesOnly`, an SEM spectrum as exSpy treats it): the fit shows net counts and no at%.
   `EDXSession.work` is what a person did on a file (elements, regions, lines, settings; no results) as a Codable value, and
   `open(url:restoring:)` or `restore(_:on:)` starts the room on it; `onBind` tells the app of each image the room begins on, whichever
