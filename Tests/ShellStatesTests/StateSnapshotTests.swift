@@ -1,7 +1,7 @@
 //
 //  StateSnapshotTests.swift
 //  Plan 2.22: the loading, empty, error and "too large" screens in light and dark, in a short pane and in large type. Compared where SNAPSHOTS=1
-//  is set (CI's snapshot leg). A wait with no count is left out: its spinner turns.
+//  is set (CI's snapshot leg). A test has no screen and cannot draw a material, so the panel is drawn as with Reduce Transparency. A wait with no count is left out: its spinner turns.
 //
 
 import Foundation
@@ -74,15 +74,22 @@ nonisolated final class StateSnapshotTests: XCTestCase {
                                                            ("grid 2.dm4", CocoaError(.fileReadNoPermission))]
         let several = try XCTUnwrap(Problem(files: refused, opened: 3))
         let picture = LinearGradient(colors: [.black, .gray, .white], startPoint: .topLeading, endPoint: .bottomTrailing)
-        try check(picture.problemPanel(.constant(several), actions: everyWay), "problem-panel")
+        let pane = picture.problemPanel(.constant(several), actions: everyWay).environment(\.stateIsOpaque, true)
+        try check(pane, "problem-panel")
+        try check(pane, "problem-panel-narrow", size: CGSize(width: 340, height: 560), appearances: [.dark])
     }
 
     @MainActor func testTooLarge() throws {
-        let gigabyte: Int64 = 1 << 30
-        let scan = Oversize(name: "Al-Cu overview.h5", needed: 184 * gigabyte / 10, available: 53 * gigabyte / 10, ways: [
+        let gigabyte: Int64 = 1 << 30, free = 55 * gigabyte / 10
+        let scan = Oversize(name: "Al-Cu overview.h5", needed: 184 * gigabyte / 10, available: free, ways: [
             .init(id: "bin2", title: "Every second detector pixel", note: "Half the resolution in the patterns", bytes: 46 * gigabyte / 10),
             .init(id: "stream", title: "Read from the drive", note: "Every calculation takes longer", bytes: nil),
         ])
-        try check(OversizeScreen(scan, choose: { _ in }, close: {}), "too-large")
+        let screen = OversizeScreen(scan, choose: { _ in }, close: {})
+        try check(screen, "too-large")
+        #if !os(macOS)
+        // The Mac has no text size setting.
+        try check(screen.dynamicTypeSize(.accessibility3), "too-large-large-type", size: CGSize(width: 760, height: 900), appearances: [.light])
+        #endif
     }
 }

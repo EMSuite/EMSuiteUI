@@ -16,6 +16,7 @@ nonisolated enum StateMetrics {
     static let panelRadius: CGFloat = 16
     static let panelPadding: CGFloat = 16
     static let rowRadius: CGFloat = 12
+    static let rowPadding: CGFloat = 10
     #else
     static let columnWidth: CGFloat = 520
     static let textWidth: CGFloat = 440
@@ -24,6 +25,7 @@ nonisolated enum StateMetrics {
     static let panelRadius: CGFloat = 28
     static let panelPadding: CGFloat = 22
     static let rowRadius: CGFloat = 20
+    static let rowPadding: CGFloat = 14
     #endif
     static let margin: CGFloat = 24
     /// The least side of a touch target (HIG, Layout).
@@ -33,12 +35,30 @@ nonisolated enum StateMetrics {
     static func drawingWidth(inPane width: CGFloat) -> CGFloat { min(max(width * 0.28, 150), 300) }
 }
 
+enum StateLook {
+    /// Under white words, as the iPad frame's blue verb: a step deeper than the system's blue, on which small white words miss the 4.5 to 1
+    /// contrast; the same in light and dark.
+    static let blue = Color(red: 0, green: 0.431, blue: 0.922)
+
+    /// The ground of a panel that lets nothing through.
+    static func opaquePanel(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0.114, green: 0.114, blue: 0.125) : Color(red: 0.976, green: 0.976, blue: 0.984)
+    }
+}
+
+extension EnvironmentValues {
+    /// The look of Reduce Transparency, for a picture drawn without a screen: a material and the words on it come out in wrong colours there.
+    @Entry var stateIsOpaque = false
+}
+
 /// The centred column. `art` stands over the words while there is height for both.
 struct StateColumn<Art: View, Words: View>: View {
     @ViewBuilder let art: (_ width: CGFloat) -> Art
     @ViewBuilder let words: Words
 
     var body: some View {
+        // The words keep their full height: offered the pane's, a column would press its rows down to their least height first.
+        let words = self.words.fixedSize(horizontal: false, vertical: true)
         GeometryReader { pane in
             let width = max(min(pane.size.width - 2 * StateMetrics.margin, StateMetrics.columnWidth), 0)
             ViewThatFits(in: .vertical) {
@@ -101,9 +121,14 @@ struct StateButton: View {
     var body: some View {
         Group {
             if isNextStep {
-                Button(action: perform) { label }.buttonStyle(.borderedProminent)
+                Button(action: perform) { label }
+                    .buttonStyle(.borderedProminent)
+                    #if !os(macOS)
+                    .tint(StateLook.blue)
+                    #endif
             } else {
-                Button(action: perform) { label }.buttonStyle(.bordered)
+                // In the window's ink: the system writes a plain button on iPad in blue, and blue is the next step's.
+                Button(action: perform) { label.foregroundStyle(Color.primary) }.buttonStyle(.bordered)
             }
         }
         .buttonBorderShape(.capsule)

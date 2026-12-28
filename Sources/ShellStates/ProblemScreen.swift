@@ -129,20 +129,33 @@ private struct ProblemPanelModifier: ViewModifier {
 struct ProblemPanel: View {
     let problem: Problem
     let actions: [WayOut: () -> Void]
+    @Environment(\.accessibilityReduceTransparency) private var reducesTransparency
+    @Environment(\.stateIsOpaque) private var isDrawnOpaque
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            words
-            ScrollView { words }
+        // Two branches: words on a material are drawn differently from words on a colour. The setting hardly ever changes.
+        Group {
+            if reducesTransparency || isDrawnOpaque {
+                plate.background(StateLook.opaquePanel(colorScheme), in: shape)
+            } else {
+                plate.background(.regularMaterial, in: shape)
+            }
         }
-        .frame(maxWidth: StateMetrics.panelWidth)
-        .background(.regularMaterial, in: shape)
         .overlay { shape.strokeBorder(.separator, lineWidth: 0.5) }
         .clipShape(shape)
         .shadow(color: .black.opacity(0.2), radius: 14, y: 6)
         .modifier(SpokenProblem(problem: problem))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("state.problemPanel")
+    }
+
+    private var plate: some View {
+        ViewThatFits(in: .vertical) {
+            words
+            ScrollView { words }
+        }
+        .frame(maxWidth: StateMetrics.panelWidth)
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: StateMetrics.panelRadius, style: .continuous) }
@@ -166,6 +179,7 @@ struct ProblemPanel: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(StateMetrics.panelPadding)
     }
 }

@@ -102,16 +102,13 @@ private struct OversizeRow: View {
 private struct OversizeRowStyle: ButtonStyle {
     let isNextStep: Bool
 
-    /// The system's blue, a shade darker: white words of the small size need 4.5 to 1.
-    private static let blue = Color.blue.mix(with: .black, by: 0.2, in: .device)
-
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(isNextStep ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.vertical, StateMetrics.rowPadding)
             .frame(maxWidth: .infinity, minHeight: StateMetrics.target)
-            .background(isNextStep ? AnyShapeStyle(Self.blue) : AnyShapeStyle(.quaternary), in: shape)
+            .background(isNextStep ? AnyShapeStyle(StateLook.blue) : AnyShapeStyle(.quaternary), in: shape)
             .contentShape(shape)
             .opacity(configuration.isPressed ? 0.7 : 1)
             #if !os(macOS)
