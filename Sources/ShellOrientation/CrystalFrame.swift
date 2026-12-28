@@ -64,7 +64,8 @@ public nonisolated struct CrystalFrame: Sendable {
     }
 
     /// Refuses a cell that lacks the Laue group's symmetry in this frame: turned about axes the cell does not have, its planes would land where
-    /// the crystal has none. Up to 2 % is taken as the cell's measuring error.
+    /// the crystal has none. Up to 2 % is taken as the cell's measuring error, so a
+    /// cell 20 times longer one way than another can pass a few degrees off a right angle.
     func check(_ lattice: CrystalLattice) throws {
         for plane in [SIMD3(1.0, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)] {
             let normal = Miller(hkl: [plane], lattice: lattice).xyz[0]

@@ -170,8 +170,9 @@ nonisolated struct FigurePlacement: Sendable, Equatable {
             (self.fit, listsNames, self.height) = (whole, false, whole.used.height + 2 * Self.margin)
             return
         }
-        // The list comes on top of a figure as high as it likes, and takes its share of a given height, at most half.
-        let bare = isHighAsNeeded ? whole : fit(max(height - list.height - Self.listGap, height / 2), named: false)
+        // The list comes on top of a figure as high as it likes. In a given height the figure keeps a third, below which it shows nothing; a
+        // list that needs more than the rest runs over, and the caller gives such a figure more height.
+        let bare = isHighAsNeeded ? whole : fit(max(height - list.height - Self.listGap, height / 3), named: false)
         (self.fit, listsNames, self.height) = (bare, true, bare.used.height + 2 * Self.margin + Self.listGap + list.height)
     }
 }

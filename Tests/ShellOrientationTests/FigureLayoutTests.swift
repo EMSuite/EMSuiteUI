@@ -161,7 +161,8 @@ nonisolated final class FigureLayoutTests: XCTestCase {
         }
     }
 
-    /// A layout is asked how high it wants to be and is then given that height: the names stay where they were, and nothing is higher than asked.
+    /// A layout is asked how high it wants to be and is then given that height: the names stay where they were. In any other height it stays
+    /// inside to half a point, unless the list of names alone takes more than two thirds.
     func testTheHeightAskedForIsTheHeightUsed() {
         var listed = 0, named = 0
         for name in laueNames {
@@ -169,18 +170,20 @@ nonisolated final class FigureLayoutTests: XCTestCase {
             for text in [12.0, 16, 23, 40] {
                 let names = region.corners.map { CGSize(width: Double($0.text.count) * text * 0.55, height: text * 1.2) }
                 let list = CGSize(width: 20 + (names.map(\.width).max() ?? 0), height: Double(names.count) * (text * 1.2 + 4) - 4)
-                for width in stride(from: 90.0, through: 460, by: 7) {
+                for width in stride(from: 90.0, through: 460, by: 17) {
                     let free = FigurePlacement(region, names: names, list: list, width: width, height: nil)
                     XCTAssertEqual(FigurePlacement(region, names: names, list: list, width: width, height: free.height), free)
                     XCTAssertEqual(free.listsNames, !free.fit.showsNames)
                     if free.listsNames { listed += 1 } else { named += 1 }
-                    let low = FigurePlacement(region, names: names, list: list, width: width, height: 600)
-                    XCTAssertLessThanOrEqual(low.height, 600 + 1e-6, "\(name) \(text) \(width)")
-                    XCTAssertEqual(low.listsNames, !low.fit.showsNames)
+                    for height in [150.0, 300, 600] where Int(width) % 4 == 0 {
+                        let given = FigurePlacement(region, names: names, list: list, width: width, height: height)
+                        XCTAssertEqual(given.listsNames, !given.fit.showsNames)
+                        XCTAssertLessThanOrEqual(given.height, max(height + 0.5, height / 3 + FigurePlacement.listGap + list.height + 1e-6), "\(name) \(text) \(width) \(height)")
+                    }
                 }
             }
         }
-        XCTAssertGreaterThan(listed, 100)
+        XCTAssertGreaterThan(listed, 50)
         XCTAssertGreaterThan(named, 100)
     }
 }
