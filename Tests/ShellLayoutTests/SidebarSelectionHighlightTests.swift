@@ -1,3 +1,5 @@
+// Mac only: it reads the highlight from the table AppKit draws a list with.
+#if os(macOS)
 // The rooms list as the table draws it (MacEMUI#49): a room row whose selection is disabled must not keep its highlight
 // when the selection moves to another room. SwiftUI's own selection state does not show the fault, so these tests host the
 // list in a window and read the table's selected rows, which is what the sidebar paints.
@@ -110,3 +112,4 @@ nonisolated final class SidebarSelectionHighlightTests: XCTestCase {
         XCTAssertEqual(host.highlighted, ["image"])
     }
 }
+#endif

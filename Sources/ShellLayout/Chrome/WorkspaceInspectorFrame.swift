@@ -116,12 +116,15 @@ public struct WorkspaceInspectorFrame<Settings: View, Info: View>: View {
         // The one inspector toggle, in the inspector's own toolbar section:
         // it stays in the toolbar, once, while the column is hidden
         // (measured 2026-09-22), so it needs no fallback and a fallback
-        // doubles it.
+        // doubles it. iPad does not show a toolbar declared in here, so there the
+        // window declares the toggle (`ShellWindow`).
+        #if os(macOS)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 InspectorToggleButton(navigation: navigation)
             }
         }
+        #endif
     }
 }
 

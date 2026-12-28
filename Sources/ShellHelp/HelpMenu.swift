@@ -48,7 +48,8 @@ public struct HelpCommands: Commands {
     }
 }
 
-/// The Report a Problem window: one window, never restored at launch.
+/// The Report a Problem window: one window, never restored at launch. On the iPad a `WindowGroup`, since there is no `Window` there; the
+/// system may restore it, empty.
 public struct FeedbackWindow: Scene {
     public nonisolated static let id = "emsuite.feedback"
     public nonisolated static let title = "Report a Problem"
@@ -57,12 +58,18 @@ public struct FeedbackWindow: Scene {
     public init(_ links: HelpLinks) { self.links = links }
 
     public var body: some Scene {
+        #if os(macOS)
         Window(Self.title, id: Self.id) {
             FeedbackView(links: links)
         }
         .windowResizability(.contentMinSize)
         .defaultPosition(.center)
         .restorationBehavior(.disabled)
+        #else
+        WindowGroup(Self.title, id: Self.id) {
+            ScrollView { FeedbackView(links: links) }
+        }
+        #endif
     }
 }
 
@@ -73,7 +80,12 @@ struct FeedbackView: View {
     let links: HelpLinks
     @State private var message = ""
     @State private var summary: DiagnosticsSummary
-    /// The crash and hang reports kept on this Mac (`DiagnosticReportCollector`), read when the window opens.
+    #if os(macOS)
+    nonisolated static let device = "Mac"
+    #else
+    nonisolated static let device = "iPad"
+    #endif
+    /// The crash and hang reports kept on this device (`DiagnosticReportCollector`), read when the window opens.
     @State private var reports: [URL]
     private let reportFolder: URL?
     @Environment(\.openURL) private var openURL
@@ -90,8 +102,8 @@ struct FeedbackView: View {
     nonisolated static func reportsLine(count: Int) -> String? {
         switch count {
         case 0: nil
-        case 1: "1 crash or hang report is kept on this Mac. Attach it to your email if you like."
-        default: "\(count) crash or hang reports are kept on this Mac. Attach any of them to your email if you like."
+        case 1: "1 crash or hang report is kept on this \(device). Attach it to your email if you like."
+        default: "\(count) crash or hang reports are kept on this \(device). Attach any of them to your email if you like."
         }
     }
 
@@ -124,9 +136,14 @@ struct FeedbackView: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(line).font(.callout).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
+                    #if os(macOS)
                     Button("Show in Finder") { openURL(folder) }
                         .help("Opens the folder that holds the reports")
                         .accessibilityIdentifier("feedback.reports")
+                    #else
+                    ShareLink("Share Reports", items: reports)
+                        .accessibilityIdentifier("feedback.reports")
+                    #endif
                 }
             }
             Text(Self.privacyNote)

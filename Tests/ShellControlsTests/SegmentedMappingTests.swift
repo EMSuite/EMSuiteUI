@@ -52,8 +52,10 @@ nonisolated final class SegmentedMappingTests: XCTestCase {
                        "MLLS off: the fit arrives later. Polygon off: no map yet")
     }
 
+    #if os(macOS)
     func testControlSizesMapOneToOne() {
         XCTAssertEqual(SegmentedControl.controlSize(.small), .small)
         XCTAssertEqual(SegmentedControl.controlSize(.large), .large)
     }
+    #endif
 }

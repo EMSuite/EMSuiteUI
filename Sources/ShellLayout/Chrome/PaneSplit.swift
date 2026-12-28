@@ -117,10 +117,7 @@ public struct PaneSplit<Leading: View, Trailing: View>: View {
 
     private func divider(usable: CGFloat, smallest: CGFloat) -> some View {
         Divider()
-            // The drawn line is 1 pt; the grab zone is the system's 9.
-            .contentShape(
-                Rectangle().inset(by: -LayoutPolicy.dividerGrabWidth / 2)
-            )
+            .modifier(DividerGrabZone())
             .modifier(ResizePointer(axis: .column))
             // `.global` for the same reason as the infobar's gesture: the
             // divider moves with the drag, and a local translation lags it.
@@ -151,7 +148,7 @@ public struct PaneSplit<Leading: View, Trailing: View>: View {
             // `.activate`: a keyboard-navigation stop only (Full Keyboard Access), never a click target, so dragging the
             // divider leaves focus on the panes and their arrow keys keep working (mac4DSTEM: stepping the scan position).
             .focusable(interactions: .activate)
-            .onMoveCommand { direction in
+            .onArrowKey { direction in
                 switch direction {
                 case .right: nudge(DividerNudge.step, usable: usable, smallest: smallest)
                 case .left: nudge(-DividerNudge.step, usable: usable, smallest: smallest)
@@ -164,6 +161,40 @@ public struct PaneSplit<Leading: View, Trailing: View>: View {
         fraction = DividerNudge.paneFraction(from: fraction, by: points, usable: usable, smallest: smallest)
     }
 }
+
+/// Where a divider can be taken hold of.
+private struct DividerGrabZone: ViewModifier {
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        // The drawn line is 1 pt; the grab zone is the system's 9.
+        content.contentShape(
+            Rectangle().inset(by: -LayoutPolicy.dividerGrabWidth / 2)
+        )
+        #else
+        // No pointer shows on a touch screen that the line moves, so a handle does. Above the trailing pane, which would take the touches
+        // on its half of the zone.
+        content
+            .overlay {
+                Capsule().fill(.secondary)
+                    .frame(width: LayoutPolicy.dividerHandleSize.width, height: LayoutPolicy.dividerHandleSize.height)
+            }
+            .contentShape(DividerTouchZone())
+            .zIndex(1)
+        #endif
+    }
+}
+
+#if !os(macOS)
+/// A narrow band along the line, wide around the handle at its middle.
+struct DividerTouchZone: Shape {
+    nonisolated func path(in rect: CGRect) -> Path {
+        let line = LayoutPolicy.touchDividerGrabWidth, handle = LayoutPolicy.dividerHandleZone
+        var path = Path(CGRect(x: rect.midX - line / 2, y: rect.minY, width: line, height: rect.height))
+        path.addRect(CGRect(x: rect.midX - handle.width / 2, y: rect.midY - handle.height / 2, width: handle.width, height: handle.height))
+        return path
+    }
+}
+#endif
 
 /// A double click on a divider puts it back at its default, and VoiceOver gets the same as a named action ("Reset").
 /// With no default the divider is left exactly as it was: no gesture, no action.
@@ -191,10 +222,14 @@ struct ResizePointer: ViewModifier {
     let axis: Axis
 
     func body(content: Content) -> some View {
+        #if os(macOS)
         switch axis {
         case .column: content.pointerStyle(.columnResize)
         case .row: content.pointerStyle(.rowResize)
         }
+        #else
+        content   // iPadOS draws no resize pointer; the divider's handle says it moves
+        #endif
     }
 }
 
@@ -218,7 +253,7 @@ public struct ProcessPaneHeader<Action: View>: View {
             Spacer(minLength: 8)
             action
         }
-        .controlSize(.small)
+        .controlSize(LayoutPolicy.stripControlSize)
         .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding)
         .frame(height: LayoutPolicy.bottomTabBarHeight)
         .overlay(alignment: .bottom) { Divider() }

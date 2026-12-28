@@ -213,7 +213,7 @@ public struct WorkspaceColumn<Canvas: View, Run: View, Glance: View>: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
-                .controlSize(.small)
+                .controlSize(LayoutPolicy.stripControlSize)
                 .accessibilityLabel("Bottom area")
                 .accessibilityIdentifier("process.tabs")
             }
@@ -324,6 +324,7 @@ struct Infobar<Run: View, Glance: View>: View {
         ForEach(tabs, id: \.id) { tab in
             Toggle(isOn: paneBinding(tab.id)) {
                 Image(systemName: tab.systemImage)
+                    .frame(minHeight: LayoutPolicy.stripToggleLabelHeight)
             }
             .toggleStyle(.button)
             .help("\(tab.title) pane")
@@ -381,6 +382,7 @@ struct Infobar<Run: View, Glance: View>: View {
                     if processAreaStyle == .panes { paneToggles }
                     Toggle(isOn: processAreaToggleBinding) {
                         Image(systemName: "rectangle.bottomthird.inset.filled")
+                            .frame(minHeight: LayoutPolicy.stripToggleLabelHeight)
                     }
                     .toggleStyle(.button)
                     .help(navigation.showProcessArea
@@ -392,9 +394,13 @@ struct Infobar<Run: View, Glance: View>: View {
                 .layoutPriority(2)
             }
         }
-        .controlSize(.small)
+        .controlSize(LayoutPolicy.stripControlSize)
         .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding)
         .frame(height: LayoutPolicy.statusStripHeight)
+        #if !os(macOS)
+        // One line of a fixed height, like a toolbar: past this text size its buttons would overprint each other.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        #endif
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .top) { Divider() }
         .overlay(alignment: .bottom) { Divider() }
@@ -409,7 +415,7 @@ struct Infobar<Run: View, Glance: View>: View {
         .accessibilityAction(named: "Make the bottom pane taller") { nudgeProcessArea(taller: true) }
         .accessibilityAction(named: "Make the bottom pane shorter") { nudgeProcessArea(taller: false) }
         .focusable(interactions: .activate)   // a keyboard-navigation stop only; see `PaneSplit.divider` for why not a click target
-        .onMoveCommand { direction in
+        .onArrowKey { direction in
             switch direction {
             case .up: nudgeProcessArea(taller: true)
             case .down: nudgeProcessArea(taller: false)
@@ -423,6 +429,17 @@ struct Infobar<Run: View, Glance: View>: View {
         navigation.processFraction = DividerNudge.processFraction(
             from: navigation.processFraction, taller: taller,
             last: navigation.lastProcessFraction, available: availableHeight)
+    }
+}
+
+extension View {
+    /// The label of a button in the strip, on iPad at least 44 pt each way; on the Mac as it is.
+    @ViewBuilder fileprivate func stripTarget() -> some View {
+        if let side = LayoutPolicy.stripTarget {
+            frame(minWidth: side, minHeight: side).contentShape(Rectangle())
+        } else {
+            self
+        }
     }
 }
 
@@ -486,7 +503,7 @@ public struct InfobarRunReadout: View {
                     // it collapsed to a blank ~9pt pill with a zero-width
                     // label when the metrics text was near its own longest
                     // content.
-                    Button("Cancel", role: .cancel, action: onCancel)
+                    Button(role: .cancel, action: onCancel) { Text("Cancel").stripTarget() }
                         .fixedSize()
                         .layoutPriority(1)
                         .accessibilityLabel("Cancel \(operation ?? "the running operation")")
