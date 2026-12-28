@@ -130,11 +130,11 @@ public enum EDXDisplayAgentTools {
                 return .json(display(s, state))
             },
             AgentTool(name: "read_eds_point", title: "EDS pixel and energy",
-                      summary: "Reads the EDS room at one pixel and at one energy, as a tap on a map and on the spectrum does on iPad: x and y mark "
-                          + "a scan pixel on every map and give each shown map's own value there (before the display filter); energy_kev "
-                          + "gives the counts of the plotted spectrum (the region named in the answer, not the pixel) in that channel and "
-                          + "the lines it may be, the likeliest first, the others too near to tell apart. The marks stay in the room; "
-                          + "clear takes both away first. Without arguments it says what is marked now.",
+                      summary: "Reads the EDS room at one pixel and at one energy: x and y give each shown map's own value at a scan pixel (before "
+                          + "the display filter); energy_kev gives the counts of the plotted spectrum (the region named in the answer, not the "
+                          + "pixel) in the channel at exactly that energy (a finger's tap goes to the peak beside it) and the lines it may be, "
+                          + "the likeliest first, the others too near to tell apart. On iPad both stay marked in the room, as after a tap. "
+                          + "clear takes both away first. Without arguments it says what was read last.",
                       input: .window,
                       parameters: [
                           AgentParameter("x", .integer(0...1_000_000), summary: "The pixel's column, from 0; with y."),
@@ -149,6 +149,9 @@ public enum EDXDisplayAgentTools {
                 case .success(let found): r = found
                 }
                 let s = r.session, state = r.state, a = call.arguments
+                guard !s.isOpening, !s.isRefreshing else {
+                    return .refusal(status: 409, message: "The spectrum and the maps are being computed; wait until get_eds says not busy.")
+                }
                 let x = a["x"].flatMap { Int($0) }, y = a["y"].flatMap { Int($0) }, energy = a["energy_kev"].flatMap { Double($0) }
                 guard (x == nil) == (y == nil) else { return .refusal(status: 400, message: "Give x and y together.") }
                 if let x, let y {

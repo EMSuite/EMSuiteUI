@@ -88,7 +88,8 @@ public struct EDXRoom: View {
             }
         }
         .onChange(of: state.importRequest) { showImporter = true }
-        .onChange(of: session.fileName) { state.resetForNewFile() }
+        // The image, not its name: two folders hold files of one name.
+        .onChange(of: session.source.map { ObjectIdentifier($0) }) { state.resetForNewFile() }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: Self.importTypes(for: openExtensions), allowsMultipleSelection: false) { result in
             switch result {
             case .success(let urls): if let url = urls.first { actions.openPicked(url, in: session) }
@@ -199,6 +200,9 @@ private struct EDXHoverSpectrum: View {
     @State private var hover: EDXHoverSpectrumValue?
     @Environment(\.roomyControls) private var isRoomy
 
+    /// A pixel an agent marked is drawn only where the maps show the mark and the header takes it away.
+    private var readPixel: EDXHoverPixel? { isRoomy ? state.readPixel : state.hoverPixel }
+
     private var bands: [EDXSpectrumBand] {
         let shown = Set(EDXMapsComposition.selection(state.appearance.mix, scan: session.source?.scanImage, tiles: session.shownTiles))
         return session.lineBands.filter { shown.contains($0.symbol) }.map {
@@ -207,19 +211,20 @@ private struct EDXHoverSpectrum: View {
     }
 
     var body: some View {
-        let pixel = EDXHoverSpectrumValue.shown(hover, for: state.readPixel)
+        let pixel = EDXHoverSpectrumValue.shown(hover, for: readPixel)
         let layers = EDXRegionBridge.layers(session, pixel: pixel, plot: session.plot)
         VStack(spacing: 0) {
             if isRoomy { EDXSpectrumHeader(session: session, plot: session.plot, markers: session.markers, state: state) }
-            EDXSpectrumView(plot: session.plot, markers: session.markers, hasFit: session.fit != nil, layers: layers, bands: isRoomy ? bands : [], state: state)
+            EDXSpectrumView(plot: session.plot, markers: session.markers, hasFit: session.fit != nil, layers: layers, bands: isRoomy ? bands : [], state: state,
+                            spectrumName: state.probePixel == nil ? nil : session.regionName)
                 .overlay(alignment: .topLeading) {
                     SpectrumLayerLegend(layers: layers.filter { !$0.isTemporary }).padding(.leading, 56).padding(.top, 2)
                         .allowsHitTesting(false)
                 }
                 .dynamicTypeSize(...SpectrumType.plot)
         }
-            .task(id: state.readPixel) {
-                guard let at = state.readPixel, let source = session.source else { hover = nil; return }
+            .task(id: readPixel) {
+                guard let at = readPixel, let source = session.source else { hover = nil; return }
                 let (x, y) = (at.x, at.y)
                 let spectrum = await Task.detached(priority: .userInitiated) { EDXSession.pixelSpectrum(of: source, x: x, y: y) }.value
                 guard !Task.isCancelled else { return }

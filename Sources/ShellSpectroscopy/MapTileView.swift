@@ -151,7 +151,7 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
             .dynamicTypeSize(...PictureLook.largestType)
             .padding(6)
             // The corner buttons' room, so a long name ends before them.
-            .padding(.trailing, touchProbe == nil ? 0 : PictureControlMetrics.target)
+            .padding(.trailing, touchProbe == nil ? 0 : CGFloat(cornerButtonCount) * PictureControlMetrics.target)
             .allowsHitTesting(false)
         }
         .frame(width: size.width, height: size.height)
@@ -215,6 +215,12 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
     }
 
     /// What the keyboard and the click do on a Mac, as buttons: the mix, the polygon in hand, the selected region.
+    /// How many of `cornerButtons` stand side by side.
+    private var cornerButtonCount: Int {
+        guard onToggleMix == nil, let regions else { return 1 }
+        return regions.tool == .polygon && !sketch.isEmpty ? 3 : regions.set.selected == nil ? 1 : 2
+    }
+
     @ViewBuilder private var cornerButtons: some View {
         if let onToggleMix {
             PictureButton(inMix == true ? "checkmark.circle.fill" : "circle", label: "Show in the colour mix", action: onToggleMix)

@@ -39,7 +39,7 @@ nonisolated final class EDXProbePixelTests: XCTestCase {
             EDXMapTile(symbol: symbol, width: net.count, height: 1, values: net, version: 1, line: symbol, note: nil)
         }
         // Fe is the strongest in one pixel, not in the scan.
-        let maps = [map("O", 300, 300), map("Cr", 700, -5), map("Fe", 90, .nan), map("Ni", 1000, 2000)]
+        let maps = [map("O", 300, 300), map("Cr", 700, .nan), map("Fe", 5000, -4900), map("Ni", 1000, 2000)]
         XCTAssertEqual(EDXMapsComposition.strongest(maps, among: ["O", "Cr", "Fe", "Ni"]), ["O", "Cr", "Ni"])
         XCTAssertEqual(EDXMapsComposition.strongest(maps, among: ["O", "Cr", "Ni"]), [], "three are all in")
 

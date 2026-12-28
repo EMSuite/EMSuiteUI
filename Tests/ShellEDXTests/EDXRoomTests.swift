@@ -178,7 +178,9 @@ nonisolated final class EDXRoomTests: XCTestCase {
         let block = squeezed(try source("Sources/ShellSpectroscopy/EDX/EDXMapsBlock.swift"))
         XCTAssertTrue(block.contains(".onKeyPress(.return) { EDXRegionBridge.drawByKeyboard(in: session, state: state) ? .handled : .ignored }"))
         XCTAssertTrue(block.contains(".onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow])"))
-        XCTAssertTrue(block.contains("EDXRegionBridge.nudgeSelected(dx: step.dx, dy: step.dy, in: session, state: state)"))
+        XCTAssertTrue(block.contains("if isRoomy, state.stepProbe(dx: step.dx, dy: step.dy, width: nx, height: ny) { return .handled } "
+            + "return EDXRegionBridge.nudgeSelected(dx: step.dx, dy: step.dy, in: session, state: state)"),
+            "a marked pixel takes the arrows before the region, which has no undo")
     }
 
     // MARK: Fit to
@@ -475,7 +477,7 @@ nonisolated final class EDXRoomTests: XCTestCase {
         let row = EDXPins.Row(pin: EDXPin(name: "Region 1", region: .wholeMap), pixels: 208, counts: 45213, elements: ["Mg", "Al"], net: [8928, nil],
                               weightPercent: nil, atomicPercent: [25.44, 74.56])
         let numbers = EDXRegionStack.numbers(of: row, locale: Locale(identifier: "de_DE"))
-        XCTAssertEqual(numbers.map(\.name), ["Pixels", "Counts", "Mg net", "Al net", "Mg at%", "Al at%"])
-        XCTAssertEqual(numbers.map(\.value), ["208", "45213", "8928", "–", "25,4", "74,6"])
+        XCTAssertEqual(numbers.map(\.name), ["Pixels", "Counts", "Mg at%", "Al at%", "Mg net", "Al net"])
+        XCTAssertEqual(numbers.map(\.value), ["208", "45213", "25,4", "74,6", "8928", "–"])
     }
 }

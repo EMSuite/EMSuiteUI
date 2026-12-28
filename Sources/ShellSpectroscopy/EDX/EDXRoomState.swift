@@ -89,10 +89,11 @@ public final class EDXRoomState {
     /// Puts the region tools beside the maps instead of in the inspector (EMSuiteUI#314), with zoom buttons under them. On the Mac off unless the app sets it when
     /// it makes the window's state; on iPad on, where the zoom buttons are what there is beside the pinch. The strip shows the keys ⌃⌘0 to
     /// ⌃⌘4 and leaves them to the app's menu.
+    public var toolsBesideMaps = EDXRoomState.toolsStartBesideMaps
     #if os(iOS)
-    public var toolsBesideMaps = true
+    private nonisolated static let toolsStartBesideMaps = true
     #else
-    public var toolsBesideMaps = false
+    private nonisolated static let toolsStartBesideMaps = false
     #endif
     /// Whether the inspector has its Export section (EMSuiteUI#316). An app whose own menu lists the room's files turns it off when it makes
     /// the window's state, and draws the switches of the maps figure from `exportScaleBar` and `exportRegions`.

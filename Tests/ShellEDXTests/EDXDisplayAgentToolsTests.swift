@@ -144,11 +144,21 @@ nonisolated final class EDXDisplayAgentToolsTests: XCTestCase {
         XCTAssertEqual((energy["lines"] as? [[String: Any]])?.first?["element"] as? String, "Al")
         XCTAssertEqual(window.state.probePixel, EDXHoverPixel(x: 1, y: 0), "marked in the room")
 
-        for refused in [["x": 1], ["x": 1, "y": 100_000], ["energy_kev": 999]] as [[String: Any]] {
+        for refused in [["clear": true, "x": 1], ["x": 1, "y": 100_000], ["x": 0, "y": 0, "energy_kev": 999]] as [[String: Any]] {
             XCTAssertTrue(try call(door, "read_eds_point", refused).refused, "\(refused)")
         }
-        XCTAssertNotNil(window.state.probePixel, "a refused call changes nothing")
-        XCTAssertTrue(try call(door, "read_eds_point", ["clear": true]).json.isEmpty)
+        XCTAssertEqual(window.state.probePixel, EDXHoverPixel(x: 1, y: 0), "a refused call changes nothing")
+        XCTAssertEqual(window.state.energyCursor, 1.487)
+
+        // The region's name changes at once, its spectrum when it is summed: no counts of the one under the name of the other.
+        XCTAssertFalse(try call(door, "set_eds", ["region": "rectangle", "x0": 0, "y0": 0, "x1": 1, "y1": 1]).refused)
+        XCTAssertTrue(try call(door, "read_eds_point", ["energy_kev": 1.487]).refused, "still the last region's spectrum")
+        await session.settled()
+
+        let cleared = try call(door, "read_eds_point", ["clear": true])
+        XCTAssertFalse(cleared.refused, cleared.text)
+        XCTAssertNil(cleared.json["pixel"])
+        XCTAssertNil(window.state.probePixel)
         XCTAssertNil(window.state.energyCursor)
         withExtendedLifetime(window) {}
     }

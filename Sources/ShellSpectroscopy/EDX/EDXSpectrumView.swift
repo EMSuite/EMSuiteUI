@@ -149,6 +149,8 @@ struct EDXSpectrumView: View {
     /// The energies the shown maps are summed over, in the elements' colours (iPad).
     var bands: [EDXSpectrumBand] = []
     @Bindable var state: EDXRoomState
+    /// Whose spectrum it is, where VoiceOver must say it with the counts (a pixel is marked beside it).
+    var spectrumName: String? = nil
 
     @State private var pinchStart: ClosedRange<Double>?
     @State private var panStart: ClosedRange<Double>?
@@ -213,7 +215,7 @@ struct EDXSpectrumView: View {
                 .onKeyPress(.rightArrow) { step(.panToHigher, from: w); return .handled }
                 .accessibilityElement()
                 .accessibilityLabel(spoken(w))
-                .modifier(EnergyByVoiceOver(plot: plot, window: w, state: state))
+                .modifier(EnergyByVoiceOver(plot: plot, window: w, state: state, spectrumName: spectrumName))
                 .accessibilityIdentifier("edx.spectrum")
                 .accessibilityAction(named: EDXSpectrumWindow.Step.zoomIn.name) { step(.zoomIn, from: w) }
                 .accessibilityAction(named: EDXSpectrumWindow.Step.zoomOut.name) { step(.zoomOut, from: w) }
@@ -498,11 +500,12 @@ private struct EnergyByVoiceOver: ViewModifier {
     let plot: EDXPlot
     let window: ClosedRange<Double>
     let state: EDXRoomState
+    let spectrumName: String?
     @Environment(\.roomyControls) private var isRoomy
 
     @ViewBuilder func body(content: Content) -> some View {
         if isRoomy {
-            let reading = state.energyCursor.flatMap { SpectrumCursor.reading(at: $0, in: plot) }
+            let reading = state.energyCursor.flatMap { SpectrumCursor.reading(at: $0, in: plot, of: spectrumName) }
             content
                 .accessibilityValue(reading.map { "\($0.energy), \($0.counts)" } ?? "No energy read")
                 .accessibilityAdjustableAction { direction in

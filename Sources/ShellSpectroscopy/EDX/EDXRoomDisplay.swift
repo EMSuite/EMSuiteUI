@@ -75,7 +75,7 @@ extension EDXRoomState {
 
     @MainActor package func pointReading(of session: EDXSession) -> PointReading {
         var out = PointReading()
-        if let pixel = probePixel, let source = session.source {
+        if let pixel = probePixel, let source = session.source, pixel.x < source.nx, pixel.y < source.ny {
             out.pixel = (pixel.x, pixel.y)
             let i = pixel.y * source.nx + pixel.x
             if let scan = source.scanImage { out.values.append((id: "haadf", unit: "intensity", value: scan.indices.contains(i) ? Double(scan[i]) : .nan)) }

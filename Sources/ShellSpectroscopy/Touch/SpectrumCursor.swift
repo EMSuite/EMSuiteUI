@@ -48,8 +48,9 @@ nonisolated enum SpectrumCursor {
     }
 
     /// "1.487 keV" and "3582 counts" of the channel nearest to the energy; nil outside the spectrum.
-    static func reading(at energy: Double, in plot: EDXPlot) -> (energy: String, counts: String)? {
-        channel(at: energy, in: plot).map { ("\(Num.sig(energy, 4)) keV", "\(EDXRoomFormat.counts(plot.data[$0])) counts") }
+    /// `name`: whose spectrum it is, said beside a marked pixel, or the counts would be read as the pixel's.
+    static func reading(at energy: Double, in plot: EDXPlot, of name: String? = nil) -> (energy: String, counts: String)? {
+        channel(at: energy, in: plot).map { ("\(Num.sig(energy, 4)) keV", "\(EDXRoomFormat.counts(plot.data[$0])) counts" + (name.map { ", " + $0 } ?? "")) }
     }
 
     /// The channel nearest to the energy; nil outside the spectrum.

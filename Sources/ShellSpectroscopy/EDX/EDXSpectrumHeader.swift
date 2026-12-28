@@ -72,10 +72,9 @@ struct EDXSpectrumHeader: View {
         .accessibilityIdentifier("edx.spectrum.header")
     }
 
-    /// The counts are those of the plot; beside a pixel's name they say whose they are, or they would be read as the pixel's.
     private var energy: (energy: String, counts: String)? {
-        guard let reading = state.energyCursor.flatMap({ SpectrumCursor.reading(at: $0, in: plot) }) else { return nil }
-        return state.probePixel == nil ? reading : (reading.energy, "\(reading.counts), \(session.regionName)")
+        let name = state.probePixel == nil ? nil : session.regionName
+        return state.energyCursor.flatMap { SpectrumCursor.reading(at: $0, in: plot, of: name) }
     }
     private var hasEnergy: Bool { energy != nil }
 

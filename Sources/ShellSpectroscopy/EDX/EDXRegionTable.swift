@@ -44,8 +44,8 @@ struct EDXRegionStack: View {
     /// The table's columns, in its order.
     nonisolated static func numbers(of row: EDXPins.Row, locale: Locale = .autoupdatingCurrent) -> [Number] {
         var out = [Number(name: "Pixels", value: "\(row.pixels)"), Number(name: "Counts", value: EDXRoomFormat.counts(Double(row.counts)))]
-        for (symbol, net) in zip(row.elements, row.net) { out.append(Number(name: "\(symbol) net", value: net.map { EDXRoomFormat.counts($0) } ?? "–")) }
         for (symbol, percent) in zip(row.elements, row.atomicPercent ?? []) { out.append(Number(name: "\(symbol) at%", value: EDXRoomFormat.regionPercent(percent, locale: locale))) }
+        for (symbol, net) in zip(row.elements, row.net) { out.append(Number(name: "\(symbol) net", value: net.map { EDXRoomFormat.counts($0) } ?? "–")) }
         return out
     }
 }
@@ -67,6 +67,7 @@ struct EDXRegionTable: View {
                 if axes.contains(.vertical) { ScrollView(.vertical) { fitted } } else { fitted }
             }
             .scrollBounceBehavior(.basedOnSize)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("edx.regionTable")
         }
     }
@@ -87,8 +88,9 @@ struct EDXRegionTable: View {
             GridRow {
                 Text("Region").gridColumnAlignment(.leading)
                 Text("Pixels"); Text("Counts")
-                ForEach(elements, id: \.self) { Text("\($0) net") }
+                // The composition first: in a narrow pane the net counts are the ones to scroll to.
                 if hasComposition { ForEach(elements, id: \.self) { Text("\($0) at%") } }
+                ForEach(elements, id: \.self) { Text("\($0) net") }
             }
             .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             Divider().gridCellUnsizedAxes(.horizontal)
@@ -111,13 +113,6 @@ struct EDXRegionTable: View {
                     Text(EDXRoomFormat.counts(Double(row.counts))).monospacedDigit()
                         .accessibilityLabel("\(row.pin.name) counts").accessibilityValue("\(row.counts)")
                         .accessibilityIdentifier("edx.regionTable.\(row.pin.name).counts")
-                    ForEach(Array(elements.enumerated()), id: \.offset) { i, symbol in
-                        let net = row.net[i]
-                        Text(net.map { EDXRoomFormat.counts($0) } ?? "–").monospacedDigit()
-                            .accessibilityLabel("\(row.pin.name) \(symbol) net counts")
-                            .accessibilityValue(net.map { String(format: "%.0f", $0) } ?? "")
-                            .accessibilityIdentifier("edx.regionTable.\(row.pin.name).\(symbol).net")
-                    }
                     if hasComposition {
                         ForEach(Array(elements.enumerated()), id: \.offset) { i, symbol in
                             let at = row.atomicPercent?[i]
@@ -126,6 +121,13 @@ struct EDXRegionTable: View {
                                 .accessibilityValue(at.map { $0 > 0 ? String(format: "%.1f", $0) : EDXRoomFormat.notDetected } ?? "")
                                 .accessibilityIdentifier("edx.regionTable.\(row.pin.name).\(symbol).at")
                         }
+                    }
+                    ForEach(Array(elements.enumerated()), id: \.offset) { i, symbol in
+                        let net = row.net[i]
+                        Text(net.map { EDXRoomFormat.counts($0) } ?? "–").monospacedDigit()
+                            .accessibilityLabel("\(row.pin.name) \(symbol) net counts")
+                            .accessibilityValue(net.map { String(format: "%.0f", $0) } ?? "")
+                            .accessibilityIdentifier("edx.regionTable.\(row.pin.name).\(symbol).net")
                     }
                 }
                 .font(.callout)

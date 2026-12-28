@@ -192,12 +192,13 @@ struct EDXMapTileHost: View {
                         if let overlay { overlay(tileID ?? EDXGridItem.mixID, context) }
                     })
             // The keyboard route to a region, heard on the tile itself (it has the focus after a click, or by Tab), never by the split's divider beside it:
-            // Return draws the chosen tool's shape in the middle of the scan, the arrows move the selected region a pixel (shift: ten).
+            // Return draws the chosen tool's shape in the middle of the scan, the arrows move the selected region a pixel (shift: ten). A pixel
+            // marked by a tap goes first: the tap leaves the region selected, and a region has no undo.
             .onKeyPress(.return) { EDXRegionBridge.drawByKeyboard(in: session, state: state) ? .handled : .ignored }
             .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
                 guard let step = EDXRegionBridge.arrowStep(press.key, shift: press.modifiers.contains(.shift)) else { return .ignored }
-                if EDXRegionBridge.nudgeSelected(dx: step.dx, dy: step.dy, in: session, state: state) { return .handled }
-                return state.stepProbe(dx: Int(step.dx), dy: Int(step.dy), width: nx, height: ny) ? .handled : .ignored
+                if isRoomy, state.stepProbe(dx: step.dx, dy: step.dy, width: nx, height: ny) { return .handled }
+                return EDXRegionBridge.nudgeSelected(dx: step.dx, dy: step.dy, in: session, state: state) ? .handled : .ignored
             }
             // Busy is said, not only dimmed (EMSuiteUI Q8): a word on the tile beside the faded picture.
             .opacity(mapsState == .running ? 0.5 : 1)
