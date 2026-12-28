@@ -16,6 +16,16 @@ public nonisolated enum PadTrayTab: String, CaseIterable, Identifiable, Sendable
     public var title: String { self == .results ? "Results" : "Settings" }
 }
 
+/// What the tray shows for a step.
+public nonisolated enum PadResults: Equatable, Sendable {
+    /// Nothing: the bottom line has only its sentence and its verb.
+    case none
+    /// Numbers or a table: the tray is as high as they are, up to its limit, and scrolls then.
+    case fitting
+    /// A plot: it gets the whole height the tray may have, and does not scroll.
+    case filling
+}
+
 /// What a press on the line or on Settings depends on: the window, and whether the step has results to show in the tray.
 public nonisolated struct PadSituation: Equatable, Sendable {
     public var window: CGSize
@@ -41,6 +51,7 @@ public final class PadFrameState {
     private var isTrayOpen = false
     private var trayTab = PadTrayTab.results
     private var isSettingsPanelOpen = true
+    /// Set by the Library button. The app binds the library's panel to it.
     public var isLibraryOpen = false
     /// The picture last touched, which the zoom buttons act on.
     private var touchedPicture: String?

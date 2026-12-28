@@ -21,8 +21,6 @@ public nonisolated struct PadIdentifiers: Equatable, Sendable {
     public var tray = "pad.tray"
     public var trayTabs = "pad.trayTabs"
     public var settingsPanel = "pad.settingsPanel"
-    public var libraryPanel = "pad.libraryPanel"
-    public var closeLibrary = "pad.closeLibrary"
     public var zoomOut = "pad.zoomOut"
     public var zoomFit = "pad.zoomFit"
     public var zoomIn = "pad.zoomIn"

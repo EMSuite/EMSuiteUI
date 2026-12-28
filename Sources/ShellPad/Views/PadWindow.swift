@@ -24,6 +24,9 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
     @State private var bottomInset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// A headline over a subheadline, with a point between.
+    @ScaledMetric(relativeTo: .headline) private var sentenceHeight: CGFloat = 43
+    @State private var start: PadStepStart<StepID>?
 
     var body: some View {
         ZStack {
@@ -37,7 +40,10 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
                 let safe = proxy.safeAreaInsets
                 let window = CGSize(width: proxy.size.width + safe.leading + safe.trailing, height: proxy.size.height + safe.top + safe.bottom)
                 let situation = PadSituation(window: window, hasResults: content.stage.results != .none)
-                parts(layout: layout(window: window, safe: safe, situation: situation), situation: situation, safeTop: safe.top)
+                let isOpen = state.showsTray(in: situation)
+                parts(layout: layout(window: window, safe: safe, situation: situation), situation: situation, safeTop: safe.top,
+                      moment: PadTrayHeights.Moment(step: content.step.wrappedValue, document: content.document?.name, width: window.width,
+                                                    textSize: typeSize, isOpen: isOpen))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .ignoresSafeArea()
                     .modifier(PadTopBar(content: content, state: state, situation: situation, windowControls: windowControls, export: export))
@@ -50,6 +56,8 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
                         heights.restartLine()
                     }
                     .onChange(of: typeSize) { heights.restartLine() }
+                    .onChange(of: PadStepStart(content), initial: true) { start = PadStepStart(content, hasVerb: content.verb() != nil) }
+                    .onChange(of: isOpen) { if !isOpen { heights.trayClosed() } }
             }
             // The picture does not shrink for a keyboard; the settings rise above it (`PadFrameLayout`).
             .ignoresSafeArea(.keyboard)
@@ -66,17 +74,27 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
         input.trayShowsSettings = tab == .settings
         input.isSettingsPanelOpen = situation.placement == .panel && state.showsSettings(in: situation)
         input.lineHeight = heights.line
-        input.trayNaturalHeight = heights.natural(tab: tab, results: content.stage.results, hasTabs: situation.hasTabs)
+        let isLarge = typeSize.isAccessibilitySize, isStacked = isLarge || window.width < PadMetrics.verbBesideSentenceLeastWidth
+        input.restingLineHeight = PadTrayHeights.restingLine(words: sentenceHeight, isLarge: isLarge, hasVerbRow: isStacked && startsWithVerb)
+        input.trayBodyHeight = heights.body(tab: tab, results: content.stage.results, hasTabs: situation.hasTabs)
         input.hasKey = content.stage.hasColourKey && !content.stage.panes.isEmpty
         return PadFrameLayout(input)
     }
 
-    private func parts(layout: PadFrameLayout, situation: PadSituation, safeTop: CGFloat) -> some View {
+    /// Whether the step had a verb when it opened: the picture has made room for it since. One that comes later stands over the picture.
+    private var startsWithVerb: Bool {
+        if let start, start == PadStepStart(content) { return start.hasVerb }
+        return content.verb() != nil
+    }
+
+    private func parts(layout: PadFrameLayout, situation: PadSituation, safeTop: CGFloat, moment: PadTrayHeights.Moment) -> some View {
         let stage = content.stage, pictures = stage.panes.map(\.picture)
         let isSwappable = PadFrameState.swappable(pictures) != nil
         let buttons = CGSize(width: PadMetrics.zoomWidth + (isSwappable ? PadMetrics.swapWidth : 0), height: PadMetrics.target)
         let arrangement = PadPictureLayout.arrange(state.ordered(pictures), keyed: pictures.first?.id, buttons: buttons, in: layout)
         let slots = arrangement.slots
+        // Over a line that has grown the buttons stand higher; the picture under them stays.
+        let zoomButtons = arrangement.zoomButtons.raised(to: layout.glassBottom)
         let active = state.activePicture(of: pictures).flatMap { picture in stage.panes.first { $0.id == picture.id } }
         return ZStack(alignment: .topLeading) {
             // A press animates what it changes, inside `withAnimation` where it is taken, so nothing moves when a window opens, turns or is
@@ -87,16 +105,16 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
             PadGround(topFade: safeTop + 28)
             // The key goes with the step's main picture, also where that has changed places with the second.
             if layout.key != nil, let main = stage.panes.first, let slot = slots.first(where: { $0.id == main.id }) {
-                PadColourKeyPlace(slot: slot, zoom: main.zoom, layout: layout, key: colourKey)
+                PadColourKeyPlace(slot: slot, slots: slots, zoom: main.zoom, layout: layout, key: colourKey)
                     .animation(nil, value: slots)
             }
-            notice.placed(in: layout.free, alignment: .bottom)
+            notice.placed(in: layout.free.cut(at: layout.glassBottom), alignment: .bottom)
             if let strip = layout.strip, let tool = stage.tool {
                 PadToolStrip(tools: stage.tools, tool: tool, answersShortcuts: stage.answersShortcuts, axis: layout.toolAxis, size: strip.size,
                              identifierPrefix: content.identifiers.toolPrefix)
                     .offset(x: strip.minX, y: strip.minY)
             }
-            PadZoomRow(active: active, slots: slots, place: arrangement.zoomButtons, isSwappable: isSwappable,
+            PadZoomRow(active: active, slots: slots, place: zoomButtons, isSwappable: isSwappable,
                        identifiers: content.identifiers) { state.swap(pictures) }
             if let panel = layout.settings {
                 PadSettingsPanel(settings: settings, identifier: content.identifiers.settingsPanel)
@@ -104,11 +122,26 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
             PadTray(layout: layout, state: state, situation: situation, resultsKind: stage.results, sentence: content.sentence, verb: content.verb,
-                    identifiers: content.identifiers, heights: $heights, results: results, settings: settings)
+                    identifiers: content.identifiers, heights: $heights, moment: moment, results: results, settings: settings)
         }
     }
 
     private var motion: Animation? { reducesMotion ? nil : .pad }
+}
+
+/// A step of a file as it opened. Equal to another one of the same step and file, whatever its verb.
+private struct PadStepStart<StepID: Hashable>: Equatable {
+    let step: StepID
+    let document: String?
+    let hasVerb: Bool
+
+    init(_ content: PadFrameContent<StepID, some Hashable>, hasVerb: Bool = false) {
+        step = content.step.wrappedValue
+        document = content.document?.name
+        self.hasVerb = hasVerb
+    }
+
+    static func == (one: Self, other: Self) -> Bool { one.step == other.step && one.document == other.document }
 }
 
 /// The step's pictures in their places. With several, the one last touched has a thin outline, and the zoom buttons act on it.
@@ -134,8 +167,7 @@ private struct PadPictures<Picture: View>: View {
                         .frame(width: slot.cell.width, height: slot.cell.height)
                         .modifier(PadPictureEdge(context: context, isLinked: isLinked))
                         .contentShape(Rectangle())
-                        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in state.touch(slot.id) },
-                                             isEnabled: isLinked && !pane.picture.isStill)
+                        .modifier(PadTouchNotice { if isLinked, !pane.picture.isStill { state.touch(slot.id) } })
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel(pane.picture.name)
                         .accessibilityIdentifier(identifierPrefix + slot.id)
@@ -182,15 +214,15 @@ private struct PadZoomRow: View {
 /// The colour key in its place. Its own view, so a pinch moves the key and re-evaluates nothing else.
 private struct PadColourKeyPlace<Key: View>: View {
     let slot: PadPictureSlot
+    let slots: [PadPictureSlot]
     let zoom: PaneZoomModel
     let layout: PadFrameLayout
     let key: Key
 
     var body: some View {
         // Its place is one line high at every text size.
-        key.dynamicTypeSize(...DynamicTypeSize.xxxLarge).placed(in: PadPictureLayout.key(above: slot, zoom: zoom.state.drawZoom,
-                                                                                                offset: zoom.state.effectiveOffset, in: layout),
-                                                                 alignment: .trailing)
+        let place = PadPictureLayout.key(above: slot, among: slots, zoom: zoom.state.drawZoom, offset: zoom.state.effectiveOffset, in: layout)
+        key.dynamicTypeSize(...DynamicTypeSize.xxxLarge).placed(in: place, alignment: .trailing)
     }
 }
 

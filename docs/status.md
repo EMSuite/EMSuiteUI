@@ -23,9 +23,10 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   has no Export section.
 - The iPad frame (`ShellPad`, unreleased, iPad only on screen): one window for both iPad apps. `PadFrame` takes values and views and puts the
   picture edge to edge under the system toolbar (library, name, steps or a steps menu, Undo, Redo, Export, Settings), the tool strip, the
-  bottom line with its sentence, verb and tray, the settings (a panel, or the tray's second tab), the library and the zoom buttons; one
+  bottom line with its sentence, verb and tray, the settings (a panel, or the tray's second tab) and the zoom buttons; one
   picture, or a main one with an equal, a small one in its corner, a strip under it or a spectrum (`PadPane`,
-  `PadPictureView`, `padPictureCorner`). `PadFrameLayout` holds every place as arithmetic on the window's size; `PadFrameState` holds what is open; `PadIdentifiers` names the controls for UI tests.
+  `PadPictureView`, `padPictureCorner`). The picture moves only when the tray opens or closes, the window changes or another step is taken, never
+  because words or a table change. `PadFrameLayout` holds every place as arithmetic on the window's size; `PadFrameState` holds what is open; `PadIdentifiers` names the controls for UI tests.
 - The Metal image view (`ShellMetal`): `MetalEngine`, `MetalImageView` (raw pixels at their own bit depth, a linear or log
   display transfer drawn in the shader; `sampling: .linear` draws a coarse simulated scan smooth, its values blended
   bilinearly in the shader, while recorded data stay `.nearest`, the default; RGBA and figure exports stay nearest), `MetalDisplayTransform`, the shared colormaps and their shader (compiled from source

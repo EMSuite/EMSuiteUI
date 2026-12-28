@@ -1,6 +1,6 @@
 //
 //  PadPanels.swift
-//  Role: the settings panel on the right, the settings' scrolling content for the panel and the tray, and the library over the window.
+//  Role: the settings panel on the right, and the settings' scrolling content for the panel and the tray.
 //
 
 import ShellInspector
@@ -9,14 +9,18 @@ import SwiftUI
 /// The step's settings in touch-sized rows, scrolling, for the panel and the tray's second tab.
 struct PadSettingsContent<Settings: View>: View {
     let settings: Settings
-    var measured: ((CGFloat) -> Void)?
+    /// For the tray, which is as high as they are; nil in the panel.
+    var moment: PadTrayHeights.Moment?
+    var measured: ((PadMeasured) -> Void)?
 
     var body: some View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 0) { settings }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured?($0) }
+                .onGeometryChange(for: PadMeasured?.self) { [moment] proxy in
+                    moment.map { PadMeasured(height: proxy.size.height, moment: $0) }
+                } action: { if let height = $0 { measured?(height) } }
                 .padding(.bottom, PadTrayHeights.bottomPadding)
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -39,70 +43,4 @@ struct PadSettingsPanel<Settings: View>: View {
             .accessibilityLabel("Settings")
             .accessibilityIdentifier(identifier)
     }
-}
-
-/// Behind the open library: a press closes it.
-struct PadLibraryDimmer: View {
-    let state: PadFrameState
-
-    var body: some View {
-        Color.black.opacity(0.22)
-            .ignoresSafeArea()
-            .contentShape(Rectangle())
-            .onTapGesture { state.isLibraryOpen = false }
-            .accessibilityHidden(true)
-    }
-}
-
-/// The library over the window from its left edge, the top row included.
-struct PadLibraryPanel<Library: View>: View {
-    let state: PadFrameState
-    let identifiers: PadIdentifiers
-    /// How far down from the safe area the window's own buttons reach.
-    let topClearance: CGFloat
-    let library: Library
-    private static var width: CGFloat { 348 }
-    private static var margin: CGFloat { 12 }
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: PadLook.libraryRadius, style: .continuous)
-        VStack(spacing: 0) {
-            HStack {
-                Text("Library")
-                    .font(.title2.bold())
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                Button(action: close) {
-                    // The size is the label's: a plain button answers only where its label is.
-                    Image(systemName: "xmark")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.padSecondary)
-                        .frame(width: PadMetrics.target, height: PadMetrics.target)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close")
-                .keyboardShortcut(.cancelAction)
-                .padPointer()
-                .accessibilityIdentifier(identifiers.closeLibrary)
-            }
-            .padding(.leading, 22)
-            .padding(.trailing, 12)
-            .padding(.top, 12)
-            library
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        }
-        .clipShape(shape)
-        .padSurface(shape, isDense: true)
-        .frame(maxWidth: Self.width)
-        .padding(Self.margin)
-        .padding(.top, topClearance)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Library")
-        .accessibilityIdentifier(identifiers.libraryPanel)
-        .accessibilityAddTraits(.isModal)
-        .accessibilityAction(.escape, close)
-    }
-
-    private func close() { state.isLibraryOpen = false }
 }

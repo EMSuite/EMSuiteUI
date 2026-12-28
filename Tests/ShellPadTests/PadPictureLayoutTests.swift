@@ -185,6 +185,10 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
                             XCTAssertLessThanOrEqual(slot.fit.width, other.fit.width / 2, what)
                         }
                     }
+                    // With a key and the open tray of a low window there may be no such place for 198 points of buttons: three pictures have three
+                    // bars, and 375 points are too narrow for two.
+                    let isCramped = layout.free.height < PadMetrics.zoomRowLeastArea && hasKey && (step.count == 3 || window.width < 400)
+                    if !isCramped { checkBars(slots, clearOf: zoom, what) }
                     guard hasKey, step[0].kind == .image, let keyed = slots.first(where: { $0.id == step[0].id }) else { continue }
                     checkKey(over: keyed, among: slots, in: layout, what)
                 }
@@ -192,11 +196,25 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
         }
     }
 
+    /// A scale bar stands in the lower left corner of what can be seen of its picture, wherever a pinch has brought that.
+    private func checkBars(_ slots: [PadPictureSlot], clearOf buttons: CGRect, _ what: String) {
+        for slot in slots where slot.kind != .spectrum {
+            for zoom in [1, 1.1, 1.3, 1.7, 2.5, 6, 20] as [CGFloat] {
+                let seen = slot.visible(zoom: zoom)
+                let bar = CGRect(x: seen.minX, y: seen.maxY - 54, width: min(112, seen.width), height: 54)
+                XCTAssertTrue(bar.isApart(from: buttons), "buttons on the bar of \(slot.id) at \(zoom): \(what)")
+            }
+        }
+    }
+
     /// A key is as wide as its words and bar, which may be wider than its picture: no part of it lies on another one, at any zoom.
     private func checkKey(over keyed: PadPictureSlot, among slots: [PadPictureSlot], in layout: PadFrameLayout, _ what: String) {
         for zoom in [0.25, 1, 3, 20] as [CGFloat] {
-            let place = PadPictureLayout.key(above: keyed, zoom: zoom, in: layout)
-            let words = CGRect(x: place.maxX - 280, y: place.minY, width: 280, height: place.height)
+            let place = PadPictureLayout.key(above: keyed, among: slots, zoom: zoom, in: layout), width = min(280, place.width)
+            let words = CGRect(x: place.maxX - width, y: place.minY, width: width, height: place.height)
+            // A pinch may end the key where its neighbour starts; only a phone-sized window leaves it less than it needs.
+            if layout.window != CGSize(width: 375, height: 667) { XCTAssertGreaterThanOrEqual(place.width, 280 - 1e-6, "\(zoom): \(what)") }
+            XCTAssertLessThanOrEqual(place.maxX, layout.free.maxX + 1e-6, what)
             XCTAssertGreaterThanOrEqual(place.minY, 78, what)
             for other in slots where other.id != keyed.id { XCTAssertTrue(words.isApart(from: other.fit), "key on \(other.id) at \(zoom): \(what)") }
         }
@@ -221,6 +239,31 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
         let beside = PadPictureLayout.slots([mean, small], in: layout(CGSize(width: 1210, height: 834)))
         XCTAssertTrue(beside[0].cell.isApart(from: beside[1].cell))
         XCTAssertEqual(beside[1].fit.minY, layout(CGSize(width: 1210, height: 834)).free.minY)
+    }
+
+    func testAPictureTooLowForAFingerIsNoSmallOne() {
+        let wide = PadPicture(id: "wide", name: "Phase", size: CGSize(width: 400, height: 60), place: .inset)
+        for window in [CGSize(width: 1376, height: 1032), CGSize(width: 1210, height: 834), CGSize(width: 1376, height: 700)] {
+            let slots = PadPictureLayout.slots([mean, wide], in: layout(window))
+            XCTAssertGreaterThanOrEqual(slots[1].fit.height, 44, "\(window)")
+            XCTAssertTrue(slots[0].cell.isApart(from: slots[1].cell))
+        }
+    }
+
+    func testAZoomedStripHasTheGroundUnderIt() {
+        let layout = layout(CGSize(width: 834, height: 1210)), slots = PadPictureLayout.slots([flat, overview], in: layout)
+        XCTAssertEqual(slots[1].cell.maxY, layout.free.maxY, accuracy: 1e-6)
+        XCTAssertGreaterThan(slots[1].visible(zoom: 3).height, 1.5 * slots[1].fit.height)
+        XCTAssertGreaterThanOrEqual(slots[1].visible(zoom: 3).minY, slots[0].cell.maxY)
+    }
+
+    func testANarrowMainPictureStandsRightUnderItsWideKey() {
+        let upright = PadPicture(id: "upright", name: "Scan", size: CGSize(width: 50, height: 200))
+        let layout = layout(CGSize(width: 1210, height: 834), key: true), slots = PadPictureLayout.slots([upright, map], in: layout)
+        let key = PadPictureLayout.key(above: slots[0], among: slots, in: layout)
+        XCTAssertGreaterThanOrEqual(key.width, 280 - 1e-6)
+        XCTAssertEqual(key.maxY, slots[0].fit.minY, accuracy: 1e-6)
+        XCTAssertTrue(key.isApart(from: slots[1].cell))
     }
 
     func testAFlatPictureIsNotCoveredByASmallOne() {

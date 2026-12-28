@@ -33,7 +33,8 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
                         [0, 2, 7].flatMap { tools in
                             [PadMetrics.lineHeight, 132].map { line in
                                 input(window) {
-                                    $0.isTrayOpen = tray; $0.isSettingsPanelOpen = panel; $0.hasKey = key; $0.toolCount = tools; $0.lineHeight = line
+                                    $0.isTrayOpen = tray; $0.isSettingsPanelOpen = panel; $0.hasKey = key; $0.toolCount = tools
+                                    $0.lineHeight = line; $0.restingLineHeight = line
                                 }
                             }
                         }
@@ -102,7 +103,7 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
     func testTheTrayIsAsHighAsItsContentUpToItsShareOfTheWindow() {
         let wide = CGSize(width: 1210, height: 834), upright = CGSize(width: 834, height: 1210)
         func height(_ window: CGSize, natural: CGFloat?) -> CGFloat {
-            PadFrameLayout(input(window) { $0.isTrayOpen = true; $0.trayNaturalHeight = natural }).tray.height
+            PadFrameLayout(input(window) { $0.isTrayOpen = true; $0.trayBodyHeight = natural.map { $0 - 60 } }).tray.height
         }
         XCTAssertEqual(height(wide, natural: 200), 200)
         XCTAssertEqual(height(wide, natural: 2000), 834 * 0.34, accuracy: 1e-9)
@@ -119,6 +120,80 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
         XCTAssertEqual(layout.closedTrayHeight, 220)
         XCTAssertEqual(layout.openTrayHeight, 340)
         XCTAssertEqual(PadFrameLayout(input(CGSize(width: 1376, height: 1032)) { $0.lineHeight = 0 }).tray.height, 60)
+    }
+
+    /// Only opening or closing the tray moves the picture: no sentence, verb or run does, and no table that grows.
+    func testNoWordsMoveThePicture() {
+        for window in Self.windows {
+            for tray in [false, true] {
+                for tools in [0, 5] {
+                    let resting = PadFrameLayout(input(window) { $0.isTrayOpen = tray; $0.toolCount = tools; $0.trayBodyHeight = 180 })
+                    for line in stride(from: 40, through: 200, by: 7) as StrideThrough<CGFloat> {
+                        let layout = PadFrameLayout(input(window) {
+                            $0.isTrayOpen = tray; $0.toolCount = tools; $0.trayBodyHeight = 180; $0.lineHeight = line
+                        })
+                        XCTAssertEqual(layout.free, resting.free, "\(window), line \(line)")
+                        // The line reaches up over the picture, and a row of tools goes with it.
+                        XCTAssertGreaterThanOrEqual(layout.tray.height, line)
+                        XCTAssertLessThanOrEqual(layout.glassBottom, layout.tray.minY - 12 + 1e-9)
+                        XCTAssertLessThanOrEqual(layout.glassBottom, layout.free.maxY)
+                        if let strip = layout.strip {
+                            XCTAssertLessThanOrEqual(strip.maxY, layout.tray.minY - 12 + 1e-9, "\(window), line \(line)")
+                            if layout.toolAxis == .column, let rest = resting.strip, rest.maxY <= layout.tray.minY - 12 { XCTAssertEqual(strip, rest) }
+                        }
+                        if let strip = layout.strip, layout.toolAxis == .row { XCTAssertEqual(strip.maxY, layout.tray.minY - 12, accuracy: 1e-9) }
+                    }
+                }
+            }
+        }
+    }
+
+    func testTheRestingLineIsTwoRowsOfWordsAndTheVerbsRow() {
+        XCTAssertEqual(PadTrayHeights.restingLine(words: 43, isLarge: false, hasVerbRow: false), 60)
+        XCTAssertEqual(PadTrayHeights.restingLine(words: 43, isLarge: false, hasVerbRow: true), 119)
+        XCTAssertEqual(PadTrayHeights.restingLine(words: 120, isLarge: true, hasVerbRow: true), 200)
+        let layout = PadFrameLayout(input(CGSize(width: 375, height: 1032)) { $0.restingLineHeight = 119 })
+        XCTAssertEqual(layout.free.maxY, PadFrameLayout(input(CGSize(width: 375, height: 1032))).free.maxY - 59, accuracy: 1e-9)
+    }
+
+    func testAnOpenTrayKeepsTheHeightItOpenedWith() {
+        func moment(_ step: String = "Measure", _ document: String = "a", width: CGFloat = 800, textSize: Int = 3) -> PadTrayHeights.Moment {
+            PadTrayHeights.Moment(step: step, document: document, width: width, textSize: textSize, isOpen: true)
+        }
+        var heights = PadTrayHeights()
+        func body() -> CGFloat? { heights.body(tab: .results, results: .fitting, hasTabs: false) }
+        XCTAssertNil(body(), "not measured yet: all it may have")
+        heights.measure(150, of: .results, at: moment())
+        XCTAssertEqual(body(), 166)
+        // The table grows, and scrolls.
+        heights.measure(400, of: .results, at: moment())
+        XCTAssertEqual(body(), 166)
+        // Closed and opened again, it is as high as the table is now.
+        heights.trayClosed()
+        heights.measure(400, of: .results, at: moment())
+        XCTAssertEqual(body(), 416)
+        // So it is in another step, at another width and in another text size.
+        for (index, other) in [moment("FFT"), moment(width: 700), moment(textSize: 9), moment("Measure", "b")].enumerated() {
+            heights.measure(200 + CGFloat(index), of: .results, at: other)
+            XCTAssertEqual(body(), 216 + CGFloat(index))
+        }
+        // An empty table opens with room for two rows, and a plot takes all there is.
+        heights.trayClosed()
+        heights.measure(0, of: .results, at: moment())
+        XCTAssertEqual(body(), 104)
+        XCTAssertNil(heights.body(tab: .results, results: .filling, hasTabs: false))
+    }
+
+    func testTheLineGrowsWithItsWordsAndShrinksOnlyInAnotherStep() {
+        var heights = PadTrayHeights()
+        for (measured, line) in [(60, 60), (82, 82), (60, 82), (70, 82)] as [(CGFloat, CGFloat)] {
+            heights.measure(line: measured)
+            XCTAssertEqual(heights.line, line)
+        }
+        heights.restartLine()
+        XCTAssertEqual(heights.line, 70)
+        heights.measure(line: 60)
+        XCTAssertEqual(heights.line, 60)
     }
 
     func testTheClosedLineKnowsTheOpenHeight() {

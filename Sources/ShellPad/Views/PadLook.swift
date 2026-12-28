@@ -12,7 +12,6 @@ nonisolated enum PadLook {
     static let settingsRadius: CGFloat = 30
     static let stripRadius: CGFloat = 26
     static let toolRadius: CGFloat = 21
-    static let libraryRadius: CGFloat = 32
     static let pictureRadius: CGFloat = 12
 
     /// Behind the pictures: near black, or a light grey a white picture stands out from.

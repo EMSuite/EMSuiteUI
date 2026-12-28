@@ -26,16 +26,6 @@ public struct PadPane: Identifiable {
     }
 }
 
-/// What the tray shows for a step.
-public nonisolated enum PadResults: Equatable, Sendable {
-    /// Nothing: the bottom line has only its sentence and its verb.
-    case none
-    /// Numbers or a table: the tray is as high as they are, up to its limit, and scrolls then.
-    case fitting
-    /// A plot: it gets the whole height the tray may have, and does not scroll.
-    case filling
-}
-
 /// What one step puts into the frame.
 public struct PadStage<ToolID: Hashable> {
     /// The step's main picture, and up to two linked ones: a second (`.equal` or `.inset`) and a `.strip`. None before a file is open.

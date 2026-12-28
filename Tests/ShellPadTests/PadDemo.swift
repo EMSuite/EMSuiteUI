@@ -59,8 +59,6 @@ struct PadDemo: View {
                 InspectorValueRow("Colour range", "±2 %")
                 InspectorValueRow("Contrast", "Automatic")
             }
-        } library: {
-            Text("Recent files").foregroundStyle(.secondary).padding()
         } export: {
             Button("Picture…") {}
         }

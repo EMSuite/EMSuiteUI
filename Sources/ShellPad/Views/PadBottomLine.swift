@@ -25,7 +25,7 @@ struct PadBottomLine: View {
         // The verb goes under the sentence in a narrow window and at the largest text sizes, where both beside each other would leave a word
         // a line.
         let isLarge = typeSize.isAccessibilitySize, isStacked = isLarge || isNarrow
-        let layout = isStacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        let layout = isStacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: PadTrayHeights.verbGap)) : AnyLayout(HStackLayout(spacing: 8))
         layout {
             say(sentence, hasVerb: verb != nil)
             if let verb {
@@ -35,7 +35,7 @@ struct PadBottomLine: View {
         }
         .padding(.leading, isStacked ? 16 : 20)
         .padding(.trailing, isStacked && verb != nil ? 16 : 6)
-        .padding(.vertical, isLarge ? 12 : isStacked && verb != nil ? 10 : 6)
+        .padding(.vertical, PadTrayHeights.linePadding(isLarge: isLarge, hasVerbRow: isStacked && verb != nil))
         .frame(maxWidth: .infinity)
         // At its own height, not the tray's: that follows this one.
         .fixedSize(horizontal: false, vertical: true)
@@ -103,8 +103,7 @@ private struct PadSentenceText: View {
         }
         .monospacedDigit()
         .multilineTextAlignment(.leading)
-        // Three lines stay clear of the tray's handle.
-        .padding(.vertical, 5)
+        .padding(.vertical, PadTrayHeights.wordPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

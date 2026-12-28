@@ -130,9 +130,9 @@ public nonisolated enum PadPictureLayout {
     }
 
     private static func two(_ main: PadPicture, _ second: PadPicture, in free: CGRect, key: Key?, hasStrip: Bool = false) -> [PadPictureSlot] {
-        if main.kind == .spectrum || second.kind == .spectrum { return withSpectrum(main, second, in: free) }
+        if main.kind == .spectrum || second.kind == .spectrum { return withSpectrum(main, second, in: free, hasKey: key != nil) }
         if second.place == .inset { return withInset(main, second, in: free, key: key, mayStack: !hasStrip) }
-        return pair(main, second, in: free, keyOverSecond: key?.overSecond)
+        return pair(main, second, in: free, key: key)
     }
 
     /// The strip under the others, as wide as the area and at most a good quarter of its height. A scan that is not wide is no strip, and a low area
@@ -149,7 +149,7 @@ public nonisolated enum PadPictureLayout {
             return two(main, second, in: rest, key: key, hasStrip: true) + [slot(strip, place, place)]
         }
         if second == nil, isLow || strip.size.width < 1.25 * strip.size.height {
-            return isLow ? pair(main, strip, in: free) : withInset(main, strip, in: free, key: key)
+            return isLow ? pair(main, strip, in: free, key: key) : withInset(main, strip, in: free, key: key)
         }
         let size = strip.fitted(in: CGSize(width: free.width, height: 0.275 * free.height))
         let place = CGRect(x: free.midX - size.width / 2, y: free.maxY - size.height, width: size.width, height: size.height)
@@ -170,6 +170,8 @@ public nonisolated enum PadPictureLayout {
         let side = min(max(0.3 * min(free.width, free.height), 96), 300, free.width, free.height)
         let small = inset.fitted(in: CGSize(width: side, height: side)), whole = main.fitted(in: free.size)
         let edge = PadMetrics.cornerInset, needed = small.height + PadMetrics.target + 2 * edge
+        // As two equals where the small one would be too low for a finger, or has no corner to lie in.
+        guard min(small.width, small.height) >= min(PadMetrics.target, side) else { return pair(main, inset, in: free, key: key) }
         let besideWidth = max(0, free.width - small.width - gap)
         if main.kind == .image, besideWidth >= 0.92 * whole.width, needed <= free.height {
             let beside = CGRect(x: free.minX, y: free.minY, width: besideWidth, height: free.height)
@@ -179,7 +181,7 @@ public nonisolated enum PadPictureLayout {
         // In the corner of what is drawn, clear of its edge; a key above the small one stands on the ground, so that one starts at the top.
         let fit = centred(whole, in: free), top = key?.isOverSecond == true ? free.minY : fit.minY + edge
         guard needed + edge <= whole.height, small.width + 2 * edge <= 0.5 * whole.width else {
-            return pair(main, inset, in: free, keyOverSecond: key?.overSecond)
+            return pair(main, inset, in: free, key: key)
         }
         let place = CGRect(x: fit.maxX - edge - small.width, y: top, width: small.width, height: small.height)
         return [slot(main, free, fit), slot(inset, place, place)]
@@ -217,8 +219,8 @@ public nonisolated enum PadPictureLayout {
 
     /// A spectrum with a picture, in the order given: one above the other, the spectrum with a third of the height at least; side by side in a
     /// low and wide area.
-    private static func withSpectrum(_ first: PadPicture, _ second: PadPicture, in free: CGRect) -> [PadPictureSlot] {
-        guard let picture = [first, second].first(where: { $0.kind != .spectrum }) else { return pair(first, second, in: free) }
+    private static func withSpectrum(_ first: PadPicture, _ second: PadPicture, in free: CGRect, hasKey: Bool) -> [PadPictureSlot] {
+        guard let picture = [first, second].first(where: { $0.kind != .spectrum }) else { return pair(first, second, in: free, key: nil) }
         let isBeside = free.height < max(free.width > 560 ? 430 : 0, 0.5 * free.width)
         let box = isBeside ? CGSize(width: 0.52 * free.width, height: free.height) : CGSize(width: free.width, height: 0.66 * free.height - gap)
         let size = picture.fitted(in: CGSize(width: box.width, height: max(0, box.height)))
@@ -231,14 +233,22 @@ public nonisolated enum PadPictureLayout {
             one = CGRect(x: free.minX, y: isFirst ? free.minY : free.maxY - size.height, width: free.width, height: size.height)
             other = CGRect(x: free.minX, y: isFirst ? one.maxY + gap : free.minY, width: free.width, height: max(0, free.height - size.height - gap))
         }
-        return [first, second].map { $0.id == picture.id ? slot($0, one, centred(size, in: one)) : slot($0, other, other) }
+        // Beside the spectrum under its key at the area's top: halfway down, a wide key would lie on the curve.
+        let fit = centred(size, in: one), drawn = isBeside && hasKey ? fit.offsetBy(dx: 0, dy: one.minY - fit.minY) : fit
+        return [first, second].map { $0.id == picture.id ? slot($0, one, drawn) : slot($0, other, other) }
     }
 
-    /// Where the colour key stands: on the ground right above the part of its picture that can be seen, ending where that ends. A picture zoomed
-    /// smaller than its place leaves the key where it was.
-    public static func key(above slot: PadPictureSlot, zoom: CGFloat = 1, offset: CGSize = .zero, in layout: PadFrameLayout) -> CGRect {
+    /// Where the colour key stands: on the ground right above the part of its picture that can be seen, ending where that ends, or further
+    /// right where a narrow picture leaves less than a key needs, up to a neighbour. A picture zoomed smaller than its place leaves the key
+    /// where it was.
+    public static func key(above slot: PadPictureSlot, among slots: [PadPictureSlot] = [], zoom: CGFloat = 1, offset: CGSize = .zero,
+                           in layout: PadFrameLayout) -> CGRect {
         let seen = slot.visible(zoom: max(zoom, 1), offset: zoom < 1 ? .zero : offset)
-        return CGRect(x: layout.free.minX, y: seen.minY - PadMetrics.keyHeight, width: max(0, seen.maxX - layout.free.minX), height: PadMetrics.keyHeight)
+        let top = seen.minY - PadMetrics.keyHeight
+        let neighbour = slots.filter { $0.id != slot.id && $0.cell.minX >= slot.fit.maxX && $0.cell.minY < seen.minY - 1 && $0.cell.maxY > top }
+            .map { $0.cell.minX - gap }.min()
+        let end = max(seen.maxX, min(neighbour ?? .infinity, layout.free.maxX, layout.free.minX + PadMetrics.keyWidth))
+        return CGRect(x: layout.free.minX, y: top, width: max(0, end - layout.free.minX), height: PadMetrics.keyHeight)
     }
 
     /// The places of a step's pictures and of the zoom buttons over them.
@@ -265,12 +275,14 @@ public nonisolated enum PadPictureLayout {
         }
         if main.kind == .spectrum { return Arrangement(slots: slots, zoomButtons: place(in: main.fit, atTop: true)) }
 
-        // Never covered: numbers, which are the scale bars and the key's.
-        let bars = slots.filter { $0.kind == .image }.map { slot in
-            CGRect(x: slot.fit.minX, y: slot.fit.maxY - PadMetrics.scaleBar.height, width: PadMetrics.scaleBar.width, height: PadMetrics.scaleBar.height)
+        // Never covered: numbers, which are the scale bars and the key's. A bar goes with the picture's visible corner, from the fitted
+        // picture's to the cell's.
+        let bars = slots.filter { $0.kind != .spectrum }.map { slot in
+            let last = slot.kind == .image ? slot.clear : slot.fit, top = slot.fit.maxY - PadMetrics.scaleBar.height
+            return CGRect(x: last.minX, y: top, width: slot.fit.minX - last.minX + PadMetrics.scaleBar.width, height: last.maxY - top)
         }
         let keys = slots.filter { layout.key != nil && $0.id == keyed ?? main.id }.map { slot in
-            let row = key(above: slot, in: layout)
+            let row = key(above: slot, among: slots, in: layout)
             return CGRect(x: row.maxX - PadMetrics.keyWidth, y: row.minY, width: PadMetrics.keyWidth, height: row.height)
         }
         func isRoomy(_ slot: PadPictureSlot) -> Bool {
@@ -288,12 +300,17 @@ public nonisolated enum PadPictureLayout {
             let row = CGRect(x: corner.minX, y: free.maxY - buttons.height, width: buttons.width, height: buttons.height)
             return Arrangement(slots: Self.slots(pictures, keyed: keyed, in: layout.withFree(to: row.minY - edge)), zoomButtons: row)
         }
-        // The open tray of a low window leaves no height for a row: the corner that covers least of the numbers.
+        // The open tray of a low window leaves no height for a row: at an edge of the area or right beside the numbers, where it covers least
+        // of them.
+        let numbers = bars + keys
         func covered(_ place: CGRect) -> CGFloat {
-            (bars + keys).map { $0.intersection(place) }.reduce(0) { $1.isNull ? $0 : $0 + $1.width * $1.height }
+            numbers.map { $0.intersection(place) }.reduce(0) { $1.isNull ? $0 : $0 + $1.width * $1.height }
         }
-        let corners = [place(in: free, atTop: true), corner, onMain, place(in: main.fit, atTop: true)]
-        return Arrangement(slots: slots, zoomButtons: corners.min { covered($0) < covered($1) } ?? corner)
+        let xs = [corner.minX, free.minX + edge] + numbers.flatMap { [$0.maxX, $0.minX - buttons.width] }
+        let ys = [free.minY + edge, corner.minY] + numbers.flatMap { [$0.minY - buttons.height, $0.maxY] }
+        let places = ys.flatMap { y in xs.map { x in CGRect(origin: CGPoint(x: x, y: y), size: buttons) } }
+            .filter { $0.minX >= free.minX && $0.maxX <= free.maxX && $0.minY >= free.minY && $0.maxY <= free.maxY }
+        return Arrangement(slots: slots, zoomButtons: places.min { covered($0) < covered($1) } ?? corner)
     }
 
     /// The pan of a zoomed picture whose fitted size has changed from `old` to `new` (the tray opened, the window turned), so the same part
@@ -306,11 +323,11 @@ public nonisolated enum PadPictureLayout {
     /// Two pictures: every split of the area is tried, side by side and one above the other, and the one that shows most wins.
     ///
     /// - Parameters:
-    ///   - keyOverSecond: The key's strip above `free`, when the key belongs to the second picture. One above the other, the key then stands
-    ///     between the two, and the first picture gets the strip.
-    private static func pair(_ main: PadPicture, _ second: PadPicture, in free: CGRect, keyOverSecond: CGRect? = nil) -> [PadPictureSlot] {
-        func area(_ isStacked: Bool) -> CGRect { isStacked ? keyOverSecond.map(free.union) ?? free : free }
-        func gap(_ isStacked: Bool) -> CGFloat { isStacked ? keyOverSecond?.height ?? Self.gap : Self.gap }
+    ///   - key: The key's row above `free`. When it belongs to the second picture and that stands under the first, the key is between the two,
+    ///     and the first picture gets the row.
+    private static func pair(_ main: PadPicture, _ second: PadPicture, in free: CGRect, key: Key?) -> [PadPictureSlot] {
+        func area(_ isStacked: Bool) -> CGRect { isStacked ? key?.overSecond.map(free.union) ?? free : free }
+        func gap(_ isStacked: Bool) -> CGFloat { isStacked ? key?.overSecond?.height ?? Self.gap : Self.gap }
         struct Split { var isStacked: Bool; var main, second: CGSize }
         let secondCap = second.kind != .image ? free.size : CGSize(width: second.size.width * secondPointsPerPixel, height: second.size.height * secondPointsPerPixel)
 
@@ -339,11 +356,13 @@ public nonisolated enum PadPictureLayout {
         let free = area(best.isStacked), gap = gap(best.isStacked)
         if best.isStacked { return stack((main, best.main), (second, best.second), gap: gap, in: free) }
         let spare = max(0, free.width - best.main.width - best.second.width - gap) / 2
-        // Under its key at the area's top: halfway down, a key wider than its picture would lie on the main one.
-        let secondTop = keyOverSecond == nil ? free.midY - best.second.height / 2 : free.minY
         let first = CGRect(x: free.minX, y: free.minY, width: spare + best.main.width, height: free.height)
         let last = CGRect(x: first.maxX + gap, y: free.minY, width: max(0, free.maxX - first.maxX - gap), height: free.height)
-        return [slot(main, first, CGRect(x: first.maxX - best.main.width, y: free.midY - best.main.height / 2, width: best.main.width, height: best.main.height)),
+        // A picture that may be narrower than its key stands at the area's top: halfway down, the key would lie on the other picture.
+        let isMainKeyed = key.map { !$0.isOverSecond } ?? false
+        let mainTop = isMainKeyed && first.maxX - free.minX < PadMetrics.keyWidth ? free.minY : free.midY - best.main.height / 2
+        let secondTop = key?.isOverSecond == true ? free.minY : free.midY - best.second.height / 2
+        return [slot(main, first, CGRect(x: first.maxX - best.main.width, y: mainTop, width: best.main.width, height: best.main.height)),
                 slot(second, last, CGRect(x: last.minX, y: secondTop, width: best.second.width, height: best.second.height))]
     }
 

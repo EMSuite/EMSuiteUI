@@ -6,39 +6,6 @@
 import ShellControls
 import SwiftUI
 
-/// What the frame has measured of the tray's content, so the open tray is as high as what it shows.
-struct PadTrayHeights: Equatable {
-    /// The line's height in this step and window: it grows with its words and does not shrink again, so a number that loses a digit under the
-    /// finger does not make the picture larger.
-    private(set) var line = PadMetrics.lineHeight
-    private var measuredLine = PadMetrics.lineHeight
-    var results: CGFloat?
-    var settings: CGFloat?
-
-    static let tabs: CGFloat = 56
-    static let bottomPadding: CGFloat = 16
-
-    private var startsAgain = false
-
-    mutating func measure(line height: CGFloat) {
-        measuredLine = height
-        line = max(startsAgain ? PadMetrics.lineHeight : line, height)
-        startsAgain = false
-    }
-
-    /// Another step, window or text size: the line starts again, at the height it has or, where it is measured only after this, will have.
-    mutating func restartLine() {
-        line = max(PadMetrics.lineHeight, measuredLine)
-        startsAgain = true
-    }
-
-    /// The height the tray would like; nil for all it may have.
-    func natural(tab: PadTrayTab, results kind: PadResults, hasTabs: Bool) -> CGFloat? {
-        let body: CGFloat? = tab == .settings ? settings : kind == .fitting ? results : nil
-        return body.map { line + (hasTabs ? Self.tabs : 0) + $0 + Self.bottomPadding }
-    }
-}
-
 struct PadTray<Results: View, Settings: View>: View {
     let layout: PadFrameLayout
     let state: PadFrameState
@@ -48,6 +15,7 @@ struct PadTray<Results: View, Settings: View>: View {
     let verb: () -> PadVerb?
     let identifiers: PadIdentifiers
     @Binding var heights: PadTrayHeights
+    let moment: PadTrayHeights.Moment
     let results: Results
     let settings: Settings
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
@@ -112,7 +80,7 @@ struct PadTray<Results: View, Settings: View>: View {
             }
             switch state.tab(in: situation) {
             case .settings:
-                PadSettingsContent(settings: settings) { height in settle { heights.settings = height } }
+                PadSettingsContent(settings: settings, moment: moment) { measured in settle(measured, of: .settings) }
             case .results where resultsKind == .filling:
                 results
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -123,7 +91,7 @@ struct PadTray<Results: View, Settings: View>: View {
                     results
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 20)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in settle { heights.results = height } }
+                        .onGeometryChange(for: PadMeasured.self) { [moment] in PadMeasured(height: $0.size.height, moment: moment) } action: { settle($0, of: .results) }
                         .padding(.bottom, PadTrayHeights.bottomPadding)
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -136,5 +104,13 @@ struct PadTray<Results: View, Settings: View>: View {
     private var motion: Animation? { reducesMotion ? nil : .pad }
 
     /// A height that is known only now that its content is there: the opening tray goes on to it instead of jumping.
-    private func settle(_ change: () -> Void) { withAnimation(motion, change) }
+    private func settle(_ measured: PadMeasured, of tab: PadTrayTab) {
+        withAnimation(motion) { heights.measure(measured.height, of: tab, at: measured.moment) }
+    }
+}
+
+/// A height with its moment, so it is reported again when only the moment has changed.
+nonisolated struct PadMeasured: Equatable, Sendable {
+    let height: CGFloat
+    let moment: PadTrayHeights.Moment
 }
