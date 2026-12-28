@@ -10,6 +10,7 @@ import ShellControls
 import ShellEDXModel
 import SpectroCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The colour mix with its regions, without the elements above it and without tools beside it.
 public struct EDXMixPicture: View {
