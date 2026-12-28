@@ -45,7 +45,7 @@ public nonisolated enum CrystalStyle: String, CaseIterable, Codable, Sendable, I
 
     /// The line under the Style control for a structure without polyhedra. It speaks of the bonds, because the table of cut-offs has none
     /// for some compounds with full shells (GaAs, PbTe). `chosen`: the style is on, from a phase before.
-    static func noPolyhedra(chosen: Bool) -> String {
+    public static func noPolyhedra(chosen: Bool) -> String {
         chosen ? "Drawn as ball and stick: the bonds drawn here enclose no cation."
             : "No polyhedra: the bonds drawn here enclose no cation."
     }

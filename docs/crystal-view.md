@@ -65,8 +65,9 @@ a key light from the upper left with a shadow and a fill from the lower right, b
 
 `CrystalAppearance` holds the reader's two choices as plain data: the style and `perspective`. The files are in
 `Sources/ShellCrystal/Styles/`. `CrystalPicture.image` draws any of them at any width and height with no window;
-`CrystalStylePicker` and `CrystalPerspectiveToggle` are the controls both apps use. The pane (`CrystalStyledPane`) is not yet
-connected to `CrystalView`, which draws ball and stick in parallel projection as before.
+`CrystalStylePicker` and `CrystalPerspectiveToggle` are the controls both apps use. `CrystalView` draws them with its second
+initialiser, which takes a `CrystalCoordination` and an appearance; with a plain `CrystalScene` it draws ball and stick in parallel
+projection as before.
 
 - **Ball and stick**: the radii of the view as it was, every bond.
 - **Space filling**: covalent radii (Cordero 2008) times one factor per structure, so that the closest pair of neighbours just
