@@ -118,6 +118,10 @@ nonisolated extension OrientationFigure {
         var own: [[SIMD2<Double>]] = []
         /// The parts its copies add.
         var copies: [[SIMD2<Double>]] = []
+        /// Where the handle belongs: on `own`, or at the farthest place of the probe's part of the figure when the ring lies round all of it.
+        var handle: SIMD2<Double>?
+        /// Whether `handle` lies on `own`.
+        var isHandleOnRing = false
     }
 
     /// The limit of the places within `radius` degrees of a place of the figure or of a copy of it.
@@ -128,13 +132,47 @@ nonisolated extension OrientationFigure {
         for (n, one) in all.enumerated() {
             let others = all.indices.filter { $0 != n }.map { all[$0] }
             let parts = region.circle(round: one, radius: radius, outside: others)
-            if Vector3.dot(one, middle) > 1 - 1e-12 { ring.own += parts } else { ring.copies += parts }
+            if Vector3.dot(one, middle) > 1 - 1e-12 {
+                ring.own += parts
+                let end = region.handleWay(from: one, others: others), far = Vector3.angle(one, end), angle = radius * .pi / 180
+                ring.isHandleOnRing = angle <= far + 1e-9
+                let along = Vector3.unit(end - Vector3.dot(end, one) * one), at = min(angle, far)
+                let on: SIMD3<Double> = cos(at) * one + sin(at) * along
+                ring.handle = SphereRegion.place(of: on)
+            } else {
+                ring.copies += parts
+            }
         }
         return ring
     }
 }
 
 nonisolated extension SphereRegion {
+    /// Where the handle of a ring round `middle` goes as the ring grows: a way that depends on the middle alone, so the handle glides. Level to the
+    /// left or right, whichever has more room, if the largest ring still shows there; else to the farthest corner of the part of the region
+    /// that is nearer to `middle` than to any of `others`, where the ring shows last. That part is convex, so the ring shows all along the way.
+    func handleWay(from middle: SIMD3<Double>, others: [SIMD3<Double>]) -> SIMD3<Double> {
+        let edges = normals + others.map { Vector3.unit(middle - $0) }
+        func isOwn(_ direction: SIMD3<Double>) -> Bool { edges.allSatisfy { Vector3.dot($0, direction) > -1e-9 } }
+        let place = Self.place(of: middle), largest = OrientationFigure.ringRange.upperBound * .pi / 180
+        for way in place.x > (x.lowerBound + x.upperBound) / 2 ? [-1.0, 1] : [1.0, -1] {
+            let beside = Self.anyDirection(at: place + SIMD2(way * 1e-4, 0)), along = Vector3.unit(beside - Vector3.dot(beside, middle) * middle)
+            let end: SIMD3<Double> = cos(largest) * middle + sin(largest) * along
+            if isOwn(end) { return end }
+        }
+        var best = middle, least = 1.0
+        for (n, one) in edges.enumerated() {
+            for other in edges.dropFirst(n + 1) {
+                let cross = Vector3.cross(one, other)
+                guard Vector3.dot(cross, cross) > 1e-12 else { continue }
+                for corner in [Vector3.unit(cross), -Vector3.unit(cross)] where Vector3.dot(corner, middle) < least && isOwn(corner) {
+                    (best, least) = (corner, Vector3.dot(corner, middle))
+                }
+            }
+        }
+        return best
+    }
+
     /// The parts of the circle of `radius` degrees round `middle` that lie in the region and no closer than that to one of `others`; a whole one
     /// ends where it starts.
     func circle(round middle: SIMD3<Double>, radius: Double, outside others: [SIMD3<Double>] = []) -> [[SIMD2<Double>]] {
@@ -196,22 +234,14 @@ nonisolated struct RingHandle: Equatable {
 
     /// - Parameters:
     ///   - probe: The ring's middle.
-    ///   - ring: The parts of the probe's own circle that show.
-    ///   - outline: The figure's, for a ring round all of it, which does not show.
-    init(probe: CGPoint, ring: [[CGPoint]], outline: [CGPoint]) {
-        let across = outline.map(\.x)
-        // The side of the probe where more of the figure is.
-        let way: CGFloat = probe.x > ((across.min() ?? 0) + (across.max() ?? 0)) / 2 ? -1 : 1
-        func distance(_ point: CGPoint) -> CGFloat { hypot(point.x - probe.x, point.y - probe.y) }
-        func level(_ point: CGPoint) -> CGFloat { way * (point.x - probe.x) / max(distance(point), 0.01) }
-        // Round the whole figure the ring was last seen at the farthest place of the outline, so the handle stays there.
-        let shown = ring.joined().max { level($0) < level($1) }, on = shown ?? outline.max { distance($0) < distance($1) } ?? probe
-        from = ring.isEmpty ? probe : on
-        let reach = distance(on)
-        hidesMiddle = !ring.isEmpty && reach < 10
-        guard reach < Self.apart else { place = on; return }
+    ///   - handle: `OrientationFigure.Ring.handle`.
+    init(probe: CGPoint, handle: CGPoint, isOnRing: Bool) {
+        let reach = hypot(handle.x - probe.x, handle.y - probe.y)
+        from = isOnRing ? handle : probe
+        hidesMiddle = isOnRing && reach < 10
+        guard reach < Self.apart else { place = handle; return }
         // Too close to the probe to be told from it: further out the same way.
         let stretch = Self.apart / max(reach, 0.01)
-        place = CGPoint(x: probe.x + (on.x - probe.x) * stretch, y: probe.y + (on.y - probe.y) * stretch)
+        place = CGPoint(x: probe.x + (handle.x - probe.x) * stretch, y: probe.y + (handle.y - probe.y) * stretch)
     }
 }

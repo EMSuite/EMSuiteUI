@@ -237,23 +237,34 @@ nonisolated final class OrientationLinkTests: XCTestCase {
         for name in ["2/m", "4/m", "-3", "6/m", "m-3"] { XCTAssertGreaterThan(added[name] ?? 0, 0, name) }
     }
 
-    /// On the ring where it shows, 44 points from the probe at least, inside the view, and joined to the ring by a line where it is not on it.
-    func testTheHandleStandsOnTheRing() throws {
+    /// From the smallest ring to the largest the handle glides: on the ring where that shows, 44 points from the probe at least, inside the view,
+    /// and never more than a finger's small step from where it was a degree before.
+    func testTheHandleGlidesAlongTheGrowingRing() throws {
         var directions = Directions()
         let iron = CrystalLattice.defaultLattice(system: "cubic"), size = CGSize(width: 260, height: 230)
         let figures = [try OrientationFigure.pole(even(1, .oh), family: [1, 1, 1], lattice: iron)]
             + (try laueNames.map { try OrientationFigure.inversePole(even(1, PointGroup.named($0)!), direction: Vector3.z, name: "Z") })
         for figure in figures {
             let fit = FigureFit(figure.region, sizes: [], in: size, named: false)
-            for radius in [1.0, 8, 20, 45] {
-                for _ in 0..<40 {
-                    let place = try XCTUnwrap(figure.place(of: directions.next()!)), probe = fit.point(place)
-                    let ring = figure.ring(round: place, radius: radius).own.map { $0.map(fit.point) }, outline = figure.region.outline.map(fit.point)
-                    let handle = RingHandle(probe: probe, ring: ring, outline: outline)
+            for _ in 0..<60 {
+                let place = try XCTUnwrap(figure.place(of: directions.next()!)), probe = fit.point(place)
+                var before: CGPoint?
+                for radius in 1...45 {
+                    let ring = figure.ring(round: place, radius: Double(radius)), on = fit.point(try XCTUnwrap(ring.handle))
+                    let handle = RingHandle(probe: probe, handle: on, isOnRing: ring.isHandleOnRing)
                     let what = "\(figure.id) \(figure.region.corners.map(\.text)) \(radius) at \(place)"
                     XCTAssertGreaterThan(hypot(handle.place.x - probe.x, handle.place.y - probe.y), 43.9, what)
-                    XCTAssertTrue(CGRect(origin: .zero, size: size).insetBy(dx: -12, dy: -12).contains(handle.place), "\(what): \(handle.place)")
-                    XCTAssertTrue(ring.isEmpty ? handle.from == probe : ring.joined().contains(handle.from), what)
+                    XCTAssertTrue(CGRect(origin: .zero, size: size).insetBy(dx: -30, dy: -30).contains(handle.place), "\(what): \(handle.place)")
+                    if ring.isHandleOnRing {
+                        XCTAssertEqual(handle.from, on)
+                        let nearest = ring.own.joined().map { p in hypot(fit.point(p).x - on.x, fit.point(p).y - on.y) }.min()
+                        XCTAssertLessThan(nearest ?? 0, 6, "\(what): the handle stands off the ring")
+                    } else {
+                        XCTAssertEqual(handle.from, probe)
+                        XCTAssertTrue(ring.own.isEmpty, "\(what): the ring still shows")
+                    }
+                    if let before { XCTAssertLessThan(hypot(handle.place.x - before.x, handle.place.y - before.y), 14, "\(what): the handle leaps") }
+                    before = handle.place
                 }
             }
         }

@@ -52,7 +52,7 @@ struct SphereFigure: View {
         SphereLayout(region: region) {
             SpherePicture(region: region, drawing: drawing)
                 .overlay { SphereMarks(region: region, circle: circle.own + circle.copies, marks: marks) }
-                .overlay { SphereProbe(region: region, probe: $probe, pointer: $pointer, radius: radius, circle: circle.own) }
+                .overlay { SphereProbe(region: region, probe: $probe, pointer: $pointer, radius: radius, circle: circle) }
             ForEach(region.corners.indices, id: \.self) { n in
                 CornerName(corner: region.corners[n])
             }
@@ -243,7 +243,7 @@ private struct SphereProbe: View {
     @Binding var probe: SIMD2<Double>?
     @Binding var pointer: SIMD2<Double>?
     let radius: Binding<Double>?
-    let circle: [[SIMD2<Double>]]
+    let circle: OrientationFigure.Ring
 
     /// Where the drag on the handle began, and the radius then.
     @State private var held: (start: CGPoint, radius: Double)?
@@ -311,8 +311,8 @@ private struct SphereProbe: View {
 
     // MARK: Its circle
 
-    private func handle(of probe: SIMD2<Double>, _ frame: SphereFrame) -> RingHandle {
-        RingHandle(probe: frame.point(probe), ring: circle.map { $0.map(frame.point) }, outline: region.outline.map(frame.point))
+    private func handle(of probe: SIMD2<Double>, _ frame: SphereFrame) -> RingHandle? {
+        circle.handle.map { RingHandle(probe: frame.point(probe), handle: frame.point($0), isOnRing: circle.isHandleOnRing) }
     }
 
     /// The line to a handle that does not stand on the circle: where that is too small to be told from its middle, or does not show.
