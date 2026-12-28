@@ -12,6 +12,8 @@ nonisolated final class FileNameWordsTests: XCTestCase {
         let cases = [("gold_standard_200kV.dm4", "gold_|standard_|200kV|.dm4"), ("Map 2-a.h5oina", "Map 2-|a|.h5oina"),
                      ("s.mib is not there.", "s|.mib is not there."), ("superconductor", "superconductor"),
                      ("needs 2.4 GB at -0.25 nm, 1.5e-3", "needs 2.4 GB at -0.25 nm, 1.5e-3"),
+                     ("nick-el_600C.h5oina", "nick-|el_|600C|.h5oina"), ("Scan-20240301-0001.dm4", "Scan-|20240301-|0001|.dm4"),
+                     ("2024-03-01-12-30-45.mib", "2024-|03-|01-|12-|30-|45|.mib"), ("fibre-2_-4.dm4", "fibre-|2_|-4|.dm4"),
                      ("Al-Cu overview.h5 is too large to open whole", "Al-|Cu overview|.h5 is too large to open whole")]
         for (name, places) in cases {
             let words = FileNameWords.breakable(name)

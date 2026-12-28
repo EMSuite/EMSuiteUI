@@ -20,8 +20,12 @@ public nonisolated enum FileNameWords {
         for index in text.indices {
             let sign = text[index], next = text.index(after: index)
             let isBeforeDigit = next < text.endIndex && text[next].isNumber
+            // "-0.25" and "1.5e-3", but not "2024-03" or "fibre-2".
+            let before = text[..<index]
+            let isMinus = isBeforeDigit && (before.last.map { !$0.isLetter && !$0.isNumber } ?? true
+                || before.last == "e" && before.dropLast().last?.isNumber == true)
             switch sign {
-            case "-" where isBeforeDigit: part.append(sign)
+            case "-" where isMinus: part.append(sign)
             case "_", "-":
                 endPart()
                 result += String(sign) + gap
