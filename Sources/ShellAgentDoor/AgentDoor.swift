@@ -27,7 +27,9 @@
 //  The sandbox needs `com.apple.security.network.server` for the listener.
 //
 
+#if os(macOS)
 import AppKit
+#endif
 import Foundation
 import Observation
 
@@ -73,8 +75,12 @@ public final class AgentDoor {
     @ObservationIgnored let defaults: UserDefaults
     /// Whether the app's port is held by another copy of this app (the same person's, with the same keys); a test sets its own.
     @ObservationIgnored var anotherCopyRuns: () -> Bool = {
+        #if os(macOS)
         guard let id = Bundle.main.bundleIdentifier else { return false }
         return NSRunningApplication.runningApplications(withBundleIdentifier: id).contains { $0 != .current }
+        #else
+        return false   // iPadOS runs an app once
+        #endif
     }
     @ObservationIgnored private var server: AgentDoorServer?
     @ObservationIgnored private var askedForPreferredPort = false

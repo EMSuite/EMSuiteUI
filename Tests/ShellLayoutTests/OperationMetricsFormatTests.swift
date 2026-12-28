@@ -1,4 +1,4 @@
-import AppKit
+import SwiftUI
 import XCTest
 @testable import ShellLayout
 
@@ -109,9 +109,9 @@ nonisolated final class OperationMetricsFormatTests: XCTestCase {
     /// `.subheadline.monospacedDigit()`, which is what the toolbar's busy line draws in (`ToolbarRunDisplay.busyFont`).
     /// Measured rather than assumed: the constant above is only defensible
     /// against the font that actually renders it.
-    private func statusBarFont() -> NSFont {
-        let base = NSFont.preferredFont(forTextStyle: .subheadline)
-        return NSFont.monospacedDigitSystemFont(
+    private func statusBarFont() -> PlatformFont {
+        let base = PlatformFont.preferredFont(forTextStyle: .subheadline)
+        return PlatformFont.monospacedDigitSystemFont(
             ofSize: base.pointSize, weight: .regular
         )
     }
@@ -143,7 +143,7 @@ nonisolated final class OperationMetricsFormatTests: XCTestCase {
     /// formatter can produce at the infobar's 12-pt monospaced digits must
     /// fit the slot, so a ticking string never resizes its own container.
     func testTheRunReadoutSlotFitsTheLongestRunLine() {
-        let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.preferredFont(forTextStyle: .callout).pointSize, weight: .regular)
+        let font = PlatformFont.monospacedDigitSystemFont(ofSize: PlatformFont.preferredFont(forTextStyle: .callout).pointSize, weight: .regular)
         var widest = (line: "", width: CGFloat(0))
         for unit in ["positions/s", "patterns/s"] {
             for (done, total) in [(0, 144), (1204, 4050), (9_999_999, 9_999_999)] {

@@ -1,16 +1,17 @@
-// Snapshot tests for SwiftUI views, shared by MacEMUI and both apps (suite#137): a view is drawn into a window at a fixed
-// size, in light and in dark, at 2x, and compared with the PNG committed beside its test. A missing or changed picture
-// fails the test and is written to the artifacts folder, which CI attaches to the pull request; the PR picture is then the
+// Snapshot tests for SwiftUI views, shared by MacEMUI and both apps (suite#137), on the Mac and on iPad: a view is drawn into a
+// window at a fixed size, in light and in dark, at 2x, and compared with the PNG committed beside its test. A missing or changed
+// picture fails the test and is written to the artifacts folder, which CI attaches to the pull request; the PR picture is then the
 // snapshot, not a drive of the Mac.
 //
 // Pictures differ between macOS versions and between Macs (fonts, AppKit's controls), so the references are the ones CI
 // draws on GitHub's macos-26 runner, and a test compares only where SNAPSHOTS=1 is set (that CI leg). Anywhere else the
 // check reports `.skipped` and the test skips. No XCTest here, so an app target may link it; the test asserts the result.
 //
-// AppKit: NSHostingView and NSWindow host the view so that AppKit-backed controls (pickers, fields, toggles) draw as they do
-// on screen; SwiftUI's ImageRenderer leaves those out.
+// On iPad the same test compares with a picture of its own (`<name>.ipad.<appearance>.png`), drawn in the iPad Simulator, whose
+// tests read and write this Mac's files. xcodebuild hands a variable to them when it is set as TEST_RUNNER_SNAPSHOTS=1.
+//
+// This file has what both platforms share. The drawing is in SnapshotRender+macOS.swift and SnapshotRender+iPadOS.swift.
 
-import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -20,8 +21,6 @@ import SwiftUI
 public nonisolated enum SnapshotAppearance: String, CaseIterable, Sendable {
     case light
     case dark
-
-    var name: NSAppearance.Name { self == .light ? .aqua : .darkAqua }
 }
 
 /// What one comparison found.
@@ -52,7 +51,7 @@ public nonisolated enum SnapshotResult: Equatable, Sendable {
 
 public enum Snapshot {
     /// True where pictures are compared: SNAPSHOTS=1 (CI's macos-26 leg).
-    public static var isEnabled: Bool { ProcessInfo.processInfo.environment["SNAPSHOTS"] == "1" }
+    public nonisolated static var isEnabled: Bool { ProcessInfo.processInfo.environment["SNAPSHOTS"] == "1" }
 
     /// Where new and changed pictures go: SNAPSHOT_ARTIFACTS, else a folder in the temporary directory.
     public static var artifactsFolder: URL {
@@ -62,8 +61,17 @@ public enum Snapshot {
         return FileManager.default.temporaryDirectory.appendingPathComponent("snapshots", isDirectory: true)
     }
 
-    /// Draws `view` at `size` points in `appearance` and compares it with
-    /// `<folder of testFile>/__Snapshots__/<testFile name>/<name>.<appearance>.png`.
+    /// The picture's file name: `<name>.<appearance>.png` on the Mac, `<name>.ipad.<appearance>.png` on iPad.
+    static func pictureName(_ name: String, appearance: SnapshotAppearance) -> String {
+        #if os(macOS)
+        "\(name).\(appearance.rawValue).png"
+        #else
+        "\(name).ipad.\(appearance.rawValue).png"
+        #endif
+    }
+
+    /// Draws `view` at `size` points in `appearance` and compares it with the picture named `pictureName(_:appearance:)` in
+    /// `<folder of testFile>/__Snapshots__/<testFile name>/`.
     ///
     /// SNAPSHOT_RECORD=1 also writes the new picture over the reference (a deliberate change).
     public static func verify<V: View>(_ view: V, named name: String, size: CGSize, appearance: SnapshotAppearance,
@@ -71,7 +79,7 @@ public enum Snapshot {
         guard isEnabled else { return .skipped("snapshots are compared only where SNAPSHOTS=1 is set") }
         let file = URL(fileURLWithPath: "\(testFile)")
         let group = file.deletingPathExtension().lastPathComponent
-        let fileName = "\(name).\(appearance.rawValue).png"
+        let fileName = pictureName(name, appearance: appearance)
         let reference = file.deletingLastPathComponent().appendingPathComponent("__Snapshots__", isDirectory: true)
             .appendingPathComponent(group, isDirectory: true).appendingPathComponent(fileName)
         let written = artifactsFolder.appendingPathComponent(group, isDirectory: true).appendingPathComponent(fileName)
@@ -79,7 +87,13 @@ public enum Snapshot {
         guard let png = render(view, size: size, appearance: appearance) else {
             return .failed("no bitmap for \(fileName)")
         }
-        let record = ProcessInfo.processInfo.environment["SNAPSHOT_RECORD"] == "1"
+        return check(png, against: reference, writingTo: written,
+                     record: ProcessInfo.processInfo.environment["SNAPSHOT_RECORD"] == "1")
+    }
+
+    /// Compares a drawn picture with the one at `reference`. A new or changed picture is written to `written`, and with `record`
+    /// over the reference too.
+    static func check(_ png: Data, against reference: URL, writingTo written: URL, record: Bool) -> SnapshotResult {
         guard let old = try? Data(contentsOf: reference) else {
             if let problem = write(png, to: written, alsoTo: record ? reference : nil) { return .failed(problem) }
             return .recorded(written: written.path)
@@ -88,40 +102,6 @@ public enum Snapshot {
         guard let detail = compare(png, old) else { return .matched }
         if let problem = write(png, to: written, alsoTo: record ? reference : nil) { return .failed(problem) }
         return .differs(detail, written: written.path)
-    }
-
-    /// The PNG of `view` drawn at `size` points, 2 pixels per point, on the window background of `appearance`.
-    public static func render<V: View>(_ view: V, size: CGSize, appearance: SnapshotAppearance) -> Data? {
-        let appearanceObject = NSAppearance(named: appearance.name)
-        let root = view
-            .frame(width: size.width, height: size.height)
-            .background(Color(nsColor: .windowBackgroundColor))
-            .environment(\.colorScheme, appearance == .dark ? .dark : .light)
-        let host = NSHostingView(rootView: root)
-        host.frame = CGRect(origin: .zero, size: size)
-        host.appearance = appearanceObject
-        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.appearance = appearanceObject
-        window.contentView = host
-        defer { window.close() }
-        // Let SwiftUI apply its updates and AppKit lay out the hosted controls.
-        host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-        host.layoutSubtreeIfNeeded()
-
-        let scale = 2.0
-        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale),
-                                            pixelsHigh: Int(size.height * scale), bitsPerSample: 8, samplesPerPixel: 4,
-                                            hasAlpha: true, isPlanar: false, colorSpaceName: .calibratedRGB,
-                                            bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
-        bitmap.size = size
-        var drawn: Data?
-        appearanceObject?.performAsCurrentDrawingAppearance {
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            drawn = bitmap.representation(using: .png, properties: [:])
-        }
-        return drawn
     }
 
     /// Nil when two PNGs show the same picture: the same size, and no more than 0.1 % of the pixels with a channel more

@@ -86,7 +86,22 @@ public nonisolated enum LayoutPolicy {
     /// image and becomes a smudge.
     public static let imagePaneMinimum: CGFloat = 180
     /// Both science panes' header row, so their images start at one height.
+    #if os(macOS)
     public static let paneHeaderHeight: CGFloat = 26
+    #else
+    public static let paneHeaderHeight: CGFloat = 44   // its controls are touch targets
+    #endif
+    /// The size of the controls in the shell's strips and headers: small under a pointer, regular under a finger.
+    #if os(macOS)
+    static let stripControlSize: ControlSize = .small
+    /// The least side of a button in a strip; nil leaves the button at its own size.
+    static let stripTarget: CGFloat? = nil
+    static let stripToggleLabelHeight: CGFloat? = nil
+    #else
+    static let stripControlSize: ControlSize = .regular
+    static let stripTarget: CGFloat? = 44
+    static let stripToggleLabelHeight: CGFloat? = 30   // the button style adds 7 pt above and below: 44 in all
+    #endif
     /// A centre panel's inset on every side and the gap between its header and its content (`CentrePanel`: mac4DSTEM's
     /// image panes' 8 and 6).
     public static let centrePanelPadding: CGFloat = 8
@@ -115,7 +130,11 @@ public nonisolated enum LayoutPolicy {
     /// — a hundred hours in both fields. The toolbar's busy line draws the
     /// clock in a slot of this width (`ToolbarRunDisplay`). It was 116, measured
     /// on 2026-09-12 in the old status strip's 10 pt `caption2`.
+    #if os(macOS)
     public static let operationReadoutWidth: CGFloat = 124
+    #else
+    public static let operationReadoutWidth: CGFloat = 164   // the same line in iPad's larger subheadline: 161.8 pt
+    #endif
 
     /// About six digits. A numeric field is never as wide as its row.
     public static let numericFieldWidth: CGFloat = NumericFieldMetrics.width   // one value: ShellControls owns it, this forwards
@@ -125,12 +144,20 @@ public nonisolated enum LayoutPolicy {
     // fixed point in that surface is named here.
 
     /// The header row of each process pane (Output · Lineage).
+    #if os(macOS)
     public static let bottomTabBarHeight: CGFloat = 26
+    #else
+    public static let bottomTabBarHeight: CGFloat = 44   // its action is a touch target
+    #endif
 
     /// The permanent status strip — the infobar. Phase 1 made this row the centre column's own divider. 34 pt is what
     /// it takes to hold the Run tab's live numbers at 12-pt text with a
     /// Stop button.
+    #if os(macOS)
     public static let statusStripHeight: CGFloat = 34
+    #else
+    public static let statusStripHeight: CGFloat = 44   // its buttons, and the strip as the bottom pane's divider, are touch targets
+    #endif
     public static let infobarHorizontalPadding: CGFloat = 10
     public static let infobarItemSpacing: CGFloat = 12
     public static let infobarProgressSpacing: CGFloat = 8
@@ -188,7 +215,11 @@ public nonisolated enum LayoutPolicy {
     /// The glance's floor: its `memorychip` icon at the callout font (15 pt) and the label spacing: AX measured the icon-only glance at 22 pt (2026-11-14), plus 2. A constant, so no figure
     /// moves it (the constraint-loop rule). It was `compressibleSlotMinimum` (0): the infobar then gave the run slot the width the
     /// icon still drew in, and the icon lay under the run's Cancel at a narrow window (#139).
+    #if os(macOS)
     public static let statusGlanceMinimumWidth: CGFloat = 24
+    #else
+    public static let statusGlanceMinimumWidth: CGFloat = 32   // the icon at the largest text size the strip takes (`Infobar`)
+    #endif
 
     /// The infobar's give-way order (Paul, 2026-11-14): the status words keep their width longest (truncating with … only when
     /// nothing else is left), then the run's numbers, then the memory glance. Idle, the "Last run" line gives way with the glance.
@@ -196,13 +227,22 @@ public nonisolated enum LayoutPolicy {
         isRunning ? (status: 0, run: -1, glance: -2) : (status: 0, run: -1, glance: -1)
     }
 
+    /// The floor of the "Last run" line: the glance's own. While idle the two have one priority, and a stack offers views of one priority equal
+    /// shares; a share under the glance's floor made the row wider than the strip (#330). The line's floor and not the slot's: an app's own buttons
+    /// in that slot keep the width they need.
+    public static let infobarLastRunMinimumWidth: CGFloat = statusGlanceMinimumWidth
+
     /// The live run's readout in the infobar — done / total · rate · elapsed
     /// · ETA — at 12-pt monospaced digits, the `operationReadoutWidth` rule.
     /// **396, measured 2026-09-22, not chosen:** the widest line
     /// `OperationMetricsFormat.runLine` produces, "9,999,999 / 9,999,999 ·
     /// 9999.9 positions/s · 5999:59 · ETA 5999:59", is 390.5 pt at the
     /// callout font's monospaced digits; `StatusBarMetricsTests` sweeps it.
+    #if os(macOS)
     public static let runReadoutWidth: CGFloat = 396
+    #else
+    public static let runReadoutWidth: CGFloat = 510   // the same line in iPad's larger callout: 504.5 pt
+    #endif
 
     /// The inspector's rhythm (labels take their own width — no label column).
     public static let inspectorRowSpacing: CGFloat = 6
@@ -217,7 +257,11 @@ public nonisolated enum LayoutPolicy {
     /// the inset of the segments inside the glass capsule, and a segment's
     /// vertical padding.
     public static let inspectorTabInset: CGFloat = 3
+    #if os(macOS)
     public static let inspectorTabVerticalPadding: CGFloat = 4
+    #else
+    public static let inspectorTabVerticalPadding: CGFloat = 12   // a segment at least 44 pt high
+    #endif
 
     /// The editable value field beside an `AdjustmentSlider`.
     public static let adjustmentValueWidth: CGFloat = 64
@@ -245,6 +289,29 @@ public nonisolated enum LayoutPolicy {
     /// 1 pt zone put the drag on the focus ring (owner finding (c)); this
     /// is the same 9 pt the AppKit columns use.
     public static let dividerGrabWidth: CGFloat = 9
+
+    #if !os(macOS)
+    /// The iPad's divider: a finger needs 44 pt, and a zone that wide along the whole line would take drags meant for the images on
+    /// both sides. So the wide zone is only where the handle is drawn, and the rest of the line keeps a narrower one.
+    static let touchDividerGrabWidth: CGFloat = 20
+    static let dividerHandleSize = CGSize(width: 5, height: 40)
+    static let dividerHandleZone = CGSize(width: 44, height: 100)
+    #endif
+
+    /// The height of a `SteadyRow`: two lines of `callout`, or a button a finger can hit.
+    static let steadyRowHeight: CGFloat = 44
+
+    /// Where a fitted picture stands in its pane: at the top, centred across. The bottom area, the status strip and the divider above them
+    /// take their height from a pane's bottom edge; a picture centred in its pane moves by half of every such change, this one only once
+    /// there is no room left under it. Meant for every picture pane of both apps.
+    public static let pictureAlignment = Alignment.top
+
+    /// A fitted picture's rectangle in a pane of `size`, by `fitted(in:aspect:)` and `pictureAlignment`: for marks and shaders that are
+    /// laid out over the whole pane.
+    public static func pictureFrame(in size: CGSize, aspect: CGFloat) -> CGRect {
+        let box = fitted(in: size, aspect: aspect)
+        return CGRect(origin: CGPoint(x: (size.width - box.width) / 2, y: 0), size: box)
+    }
 
     /// Largest box with `aspect` (width / height) that fits inside `size`.
     /// Letterboxing is the pane's job everywhere an image is drawn: a
