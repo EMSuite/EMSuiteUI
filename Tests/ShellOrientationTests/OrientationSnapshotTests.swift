@@ -1,6 +1,6 @@
-// Snapshots of the orientation figures: pole figures with a probe, an inverse pole figure of single orientations, three colour keys and the
-// misorientation chart, at the usual text size and at the largest. They compare only on CI's macos-26 leg (SNAPSHOTS=1), as the shared
-// views' do. The data are the synthetic textures of `Reference`.
+// Snapshots of the orientation figures: pole figures with a probe, an inverse pole figure of single orientations, figures linked to a map, five
+// colour keys and the misorientation chart; on the iPad the pole figures at the largest text size too. They compare only on CI's macos-26 leg
+// (SNAPSHOTS=1), as the shared views' do. The data are the synthetic textures of `Reference`.
 
 import DiffractoOrientation
 import ShellMetal
@@ -43,7 +43,10 @@ nonisolated final class OrientationSnapshotTests: XCTestCase {
             DensityBar(top: top, colormap: .inferno)
         }
         check(view, "pole-figures", CGSize(width: 1000, height: 460))
+        // The Mac draws text at one size whatever this says.
+        #if os(iOS)
         check(view.dynamicTypeSize(.accessibility3), "pole-figures-large-text", CGSize(width: 1000, height: 560))
+        #endif
     }
 
     /// Linked to a map whose X runs down: a wide circle at the rim that comes in on the other side, a small one with its handle beside it, one
@@ -72,15 +75,15 @@ nonisolated final class OrientationSnapshotTests: XCTestCase {
             }
         }
         check(view, "keys", CGSize(width: 1000, height: 320))
-        // On a small plate with large text the names stand in a list under the key.
+        // On a plate too narrow for names beside the key they stand in a list under it.
         let small = OrientationKey(PointGroup.named("m-3")!)
-        check(OrientationKeyView(small, title: nil, selected: nil, drawing: SphereDrawing(raster: small.raster(side: 640))).dynamicTypeSize(.accessibility3),
-              "key-small", CGSize(width: 140, height: 440))
+        check(OrientationKeyView(small, title: nil, selected: nil, drawing: SphereDrawing(raster: small.raster(side: 640))), "key-small",
+              CGSize(width: 116, height: 300))
     }
 
     @MainActor func testMisorientations() throws {
         try skipUnlessCompared()
-        // Bell-shaped by adding even numbers: a peak at 45 and a shoulder of small angles.
+        // Bell-shaped by adding even numbers: a peak at 42 and a shoulder of small angles.
         var directions = Directions()
         let random = (0..<4000).map { _ in 42 + 10 * (directions.next()!.z + directions.next()!.z) }
         let measured = random.prefix(2500).map { $0 } + (0..<900).map { _ in 2 + 6 * abs(directions.next()!.z) }
