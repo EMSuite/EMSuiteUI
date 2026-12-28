@@ -192,13 +192,13 @@ private struct PictureControlButtonStyle: ButtonStyle {
 public struct PictureToolLine: View {
     private let name: String
     private let instruction: String
-    private let lines: Int
+    private let lines: Int?
 
     public init(name: String, instruction: String) {
         self.init(name: name, instruction: instruction, lines: 1)
     }
 
-    private init(name: String, instruction: String, lines: Int) {
+    private init(name: String, instruction: String, lines: Int?) {
         self.name = name
         self.instruction = instruction
         self.lines = lines
@@ -209,8 +209,8 @@ public struct PictureToolLine: View {
         self.init(tool, lines: 1)
     }
 
-    /// The same on up to `lines` lines, for a place that gives it the height.
-    package init<ID>(_ tool: PictureTool<ID>, lines: Int) {
+    /// The same on up to `lines` lines, nil for as many as it needs, for a place that gives it the height.
+    package init<ID>(_ tool: PictureTool<ID>, lines: Int?) {
         self.init(name: tool.name, instruction: tool.disabledReason ?? tool.instruction, lines: lines)
     }
 
@@ -263,6 +263,7 @@ public struct PictureZoomControl: View {
     private var zoomOut: some View {
         Button { model.stepAboutCentre(1 / ZoomPan.accessibilityStepFactor) } label: { Image(systemName: "minus") }
             .disabled(!model.canZoomOut(to: minimumZoom))
+            .accessibilityShowsLargeContentViewer { Label("Zoom Out", systemImage: "minus") }
             .help("Zoom Out")
             .accessibilityLabel("Zoom Out")
             .accessibilityIdentifier("picture.zoomOut")
@@ -271,6 +272,7 @@ public struct PictureZoomControl: View {
     private var fit: some View {
         Button("Fit") { resetZoom(model: model, reduceMotion: reduceMotion) }
             .disabled(model.isFitted)
+            .accessibilityShowsLargeContentViewer { Text("Fit") }
             .help("Zoom to Fit")
             .accessibilityLabel("Zoom to Fit")
             .accessibilityIdentifier("picture.zoomToFit")
@@ -279,6 +281,7 @@ public struct PictureZoomControl: View {
     private var zoomIn: some View {
         Button { model.stepAboutCentre(ZoomPan.accessibilityStepFactor) } label: { Image(systemName: "plus") }
             .disabled(!model.canZoomIn)
+            .accessibilityShowsLargeContentViewer { Label("Zoom In", systemImage: "plus") }
             .help("Zoom In")
             .accessibilityLabel("Zoom In")
             .accessibilityIdentifier("picture.zoomIn")

@@ -48,7 +48,7 @@ extension View {
     }
 }
 
-/// The tool in hand over the maps. Under a finger there is no tooltip to read the rest of the sentence in, so it takes a second line where
+/// The tool in hand over the maps. Under a finger there is no tooltip to read the rest of the sentence in, so it takes more lines where
 /// the window is narrow or the type is large, and the height the longest tool needs: a change of tool must not move the maps.
 private struct RegionToolLine: View {
     let tool: RegionTool
@@ -64,7 +64,7 @@ private struct RegionToolLine: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, minHeight: LayoutPolicy.paneHeaderHeight, alignment: .leading)
             .padding(.trailing, LayoutPolicy.centrePanelPadding)
-            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         } else {
             PictureToolLine(tool.pictureTool(room: room))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -73,6 +73,6 @@ private struct RegionToolLine: View {
     }
 
     private func line(_ tool: RegionTool) -> some View {
-        PictureToolLine(tool.pictureTool(room: room), lines: 3)
+        PictureToolLine(tool.pictureTool(room: room), lines: nil)
     }
 }

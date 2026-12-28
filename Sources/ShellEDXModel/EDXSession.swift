@@ -152,7 +152,7 @@ public final class EDXSession {
     /// The region's summed spectrum as the file stores it (the plot holds the same numbers as Doubles).
     public private(set) var spectrumCounts: [UInt64] = []
     /// The region `spectrumCounts` were summed over; nil before a file's first sum.
-    @ObservationIgnored private var summedRegion: EDXRegion?
+    private var summedRegion: EDXRegion?
     /// Whether the plot is the selected region's: not while another shape is dragged, nor after a Stop before the region was summed.
     package var isPlotOfRegion: Bool { !isPreviewing && summedRegion == region }
     /// The plot's region by name, for words beside its counts: the selected region's name changes before its spectrum is summed.
@@ -221,7 +221,7 @@ public final class EDXSession {
     @ObservationIgnored private var previewTask: Task<Void, Never>?
     @ObservationIgnored private var pendingPreview: EDXRegion?
     @ObservationIgnored private var previewDone = true
-    @ObservationIgnored private var isPreviewing = false
+    private var isPreviewing = false
     @ObservationIgnored private var checkTask: Task<Void, Never>?
     /// The unlisted-line check in flight after a fit (the at% is held until it lands); a window that records the Quantify step
     /// waits on it.
