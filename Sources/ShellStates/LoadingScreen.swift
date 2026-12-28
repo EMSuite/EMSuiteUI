@@ -27,7 +27,7 @@ public struct LoadingScreen: View {
     ///   - drawing: stands there when the file has no preview.
     ///   - wordsInFrame: the words, the bar and Stop are in the iPad frame's bottom line (`StateLine(waiting:stage:reading:)`); the pane shows
     ///     the picture alone.
-    ///   - answersKeys: Esc stops. On only where the state fills the window: the keys reach it from anywhere in the window,
+    ///   - answersKeys: Esc stops. On only where the state fills the window: its keys work anywhere in the window,
     ///     and beside a picture they are the tools' keys.
     ///   - stop: ends the work. Leave it out only for work that cannot be stopped.
     public init(_ title: String, stage: String? = nil, progress: WaitProgress? = nil, preview: Image? = nil, drawing: StateDrawing = .image,
@@ -60,10 +60,10 @@ public struct LoadingScreen: View {
             // Between two ticks the body runs again with each report, and the tick's date is then in the past.
             let reading = progress?.reading(at: moment ?? max(tick.date, .now), locale: locale)
             if wordsInFrame {
-                art(fraction: reading?.fraction)
+                art(filled: progress?.filled)
             } else {
                 StateColumn { width in
-                    drawingOrPreview(fraction: reading?.fraction).frame(width: width)
+                    drawingOrPreview(filled: progress?.filled).frame(width: width)
                 } words: {
                     words(reading)
                 }
@@ -82,7 +82,7 @@ public struct LoadingScreen: View {
 
     // MARK: The picture
 
-    @ViewBuilder private func drawingOrPreview(fraction: Double?) -> some View {
+    @ViewBuilder private func drawingOrPreview(filled: Double?) -> some View {
         if let preview {
             preview
                 .resizable()
@@ -91,14 +91,14 @@ public struct LoadingScreen: View {
                 .opacity(0.55)
                 .accessibilityHidden(true)
         } else {
-            StateDrawingView(drawing, filled: fraction)
+            StateDrawingView(drawing, filled: filled)
         }
     }
 
     /// Alone in the pane: a preview as large as the picture will be, a drawing at its own size.
-    private func art(fraction: Double?) -> some View {
+    private func art(filled: Double?) -> some View {
         GeometryReader { pane in
-            drawingOrPreview(fraction: fraction)
+            drawingOrPreview(filled: filled)
                 .frame(maxWidth: preview == nil ? StateMetrics.drawingWidth(inPane: pane.size.width) : .infinity)
                 .padding(StateMetrics.margin)
                 .frame(width: pane.size.width, height: pane.size.height)

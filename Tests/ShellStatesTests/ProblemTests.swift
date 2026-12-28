@@ -19,6 +19,7 @@ private nonisolated struct FormatoCancelled: Error {}
 private nonisolated enum PlainError: Error {
     case cancelled
     case truncated(Int)
+    case notFound(String)
 }
 
 private nonisolated enum DescribedError: Error, CustomStringConvertible {
@@ -123,6 +124,11 @@ nonisolated final class ProblemTests: XCTestCase {
         XCTAssertNil(Problem(.run("Auto ID"), error: PlainError.cancelled))
         XCTAssertNil(Problem(.run("Index"), error: DescribedError.cancelled))
         XCTAssertNil(Problem(.run("Index"), error: DescribedError.stopped, wasStopped: true))
+    }
+
+    func testARealErrorThatOnlyMentionsCancelledIsShown() {
+        XCTAssertNotNil(Problem(.save("a.h5"), error: PlainError.notFound("/runs/cancelled")))
+        XCTAssertNotNil(Problem(.save("a.h5"), error: PlainError.notFound("the writer was already published or cancelled.")))
     }
 
     func testAnErrorWithoutWordsGetsAPlainSentenceAndKeepsItsName() throws {

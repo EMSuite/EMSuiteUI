@@ -130,6 +130,31 @@ nonisolated final class WaitProgressTests: XCTestCase {
         XCTAssertTrue(wait.isStalled(at: at(650)))
     }
 
+    func testAPauseAfterTheFirstReportDoesNotHideTheNextOne() {
+        var wait = WaitProgress(.count("iterations"), total: 100, startedAt: start)
+        wait.advance(to: 1, at: at(5))
+        for turn in 0...5 { wait.advance(to: Double(turn) + 2, at: at(605 + Double(turn) * 5)) }
+        XCTAssertTrue(wait.isStalled(at: at(630 + 120)))
+    }
+
+    func testReportsInBurstsAreMeasuredFromBurstToBurst() {
+        // Eight chunks together every 12 seconds: 240 chunks take 360 seconds.
+        var wait = WaitProgress(.count("chunks"), total: 240, startedAt: start)
+        for burst in 1...12 {
+            for chunk in 0..<8 { wait.advance(to: Double(burst * 8 - 7 + chunk), at: at(Double(burst) * 12 + Double(chunk) * 0.01)) }
+            guard let left = wait.secondsLeft(at: at(Double(burst) * 12 + 3)) else {
+                XCTAssertLessThanOrEqual(burst, 2, "no time until a second burst can be measured")
+                continue
+            }
+            XCTAssertEqual(left, Double(30 - burst) * 12, accuracy: 6)
+        }
+    }
+
+    func testADrawingStartsEmptyWhereTheWholeIsKnown() {
+        XCTAssertEqual(WaitProgress(.bytes, total: 100, startedAt: start).filled, 0)
+        XCTAssertNil(WaitProgress(.bytes, startedAt: start).filled)
+    }
+
     func testCountsAreGroupedAndPercentsKeepTheirLastOne() {
         var wait = WaitProgress(.count("patterns"), total: 262_144, startedAt: start)
         wait.advance(to: 65_536, at: at(1))

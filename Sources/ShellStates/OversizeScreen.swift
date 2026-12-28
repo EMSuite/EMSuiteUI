@@ -16,7 +16,7 @@ public struct OversizeScreen: View {
     /// - Parameters:
     ///   - oversize: the file and the ways that fit.
     ///   - drawing: what the file holds.
-    ///   - answersKeys: Return takes the first way, Esc closes. On only where the state fills the window: the keys reach it from anywhere in the window,
+    ///   - answersKeys: Return takes the first way, Esc closes. On only where the state fills the window: its keys work anywhere in the window,
     ///     and beside a picture they are the tools' keys.
     ///   - choose: opens the file the way picked.
     ///   - close: leaves it.

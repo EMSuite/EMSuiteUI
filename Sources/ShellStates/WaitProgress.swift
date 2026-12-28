@@ -33,10 +33,12 @@ public nonisolated struct WaitProgress: Equatable, Sendable {
 
     /// Counts of the last `window` seconds, oldest first, at most one each `spacing`; the first one may be older than the window.
     private var samples: [Sample]
+    /// When the last sample was begun: it takes in what is reported within `spacing` of it.
+    private var sampledFrom: Date
     var sampleCount: Int { samples.count }
     /// When `done` last grew.
     private var lastGrowth: Date
-    /// The usual time between two reports, the last ones counting most; nil until there were two.
+    /// The usual time between two reports (or bursts of them), the last ones counting most; nil until there were two.
     private var usualGap: TimeInterval?
 
     private static let window: TimeInterval = 15
@@ -46,6 +48,8 @@ public nonisolated struct WaitProgress: Equatable, Sendable {
     private static let minimumShare = 0.02
     /// Nothing arrived for this long: the wait says so.
     private static let stallAfter: TimeInterval = 10
+    /// A first gap longer than this is more likely a pause than the work's own pace.
+    private static let longestFirstGap: TimeInterval = 60
     /// Work that reports seldom (one report for each iteration) is not standing still between two reports.
     private var stallLimit: TimeInterval { max(Self.stallAfter, 3 * (usualGap ?? 0)) }
 
@@ -55,6 +59,7 @@ public nonisolated struct WaitProgress: Equatable, Sendable {
         self.startedAt = startedAt
         samples = [Sample(time: startedAt, done: 0)]
         lastGrowth = startedAt
+        sampledFrom = startedAt
     }
 
     private static func usable(_ total: Double?) -> Double? {
@@ -66,21 +71,26 @@ public nonisolated struct WaitProgress: Equatable, Sendable {
     public mutating func advance(to done: Double, total: Double? = nil, at time: Date = .now) {
         if let total = Self.usable(total) { self.total = total }
         guard done.isFinite, done > self.done else { return }
-        let isFirst = self.done == 0, gap = time.timeIntervalSince(lastGrowth)
-        let stoodStill = gap >= stallLimit
+        let isFirst = self.done == 0, stoodStill = time.timeIntervalSince(lastGrowth) >= stallLimit
         self.done = done
         lastGrowth = max(lastGrowth, time)
-        if !isFirst { usualGap = usualGap.map { 0.7 * $0 + 0.3 * min(gap, stallLimit) } ?? gap }
-        // The time before the first report (a drive that wakes up, a long header) and a pause are not the work's rate: it is measured anew.
-        if isFirst || stoodStill {
-            samples = [Sample(time: time, done: done)]
+        let gap = time.timeIntervalSince(sampledFrom), sample = Sample(time: time, done: done)
+        // Reports close together are one: the last of them stands, so a burst after a silence is work of that silence.
+        if !isFirst, gap < Self.spacing {
+            if gap >= 0 { samples[samples.count - 1] = sample }
             return
         }
-        guard let last = samples.last, time.timeIntervalSince(last.time) >= Self.spacing else { return }
-        samples.append(Sample(time: time, done: done))
+        if !isFirst { usualGap = usualGap.map { 0.7 * $0 + 0.3 * min(gap, stallLimit) } ?? min(gap, Self.longestFirstGap) }
+        sampledFrom = time
+        // The time before the first report (a drive that wakes up, a long header) and a pause are not the work's rate: it is measured anew.
+        if isFirst || stoodStill { samples = [] }
+        samples.append(sample)
         // The newest sample older than the window stays: it is where the window's rate starts.
         while samples.count > 2, time.timeIntervalSince(samples[1].time) >= Self.window { samples.removeFirst() }
     }
+
+    /// The share that stands in a drawing which fills: 0 while the whole is known and nothing has come, nil while the whole is not known.
+    var filled: Double? { total == nil ? nil : fraction ?? 0 }
 
     /// 0...1, or nil while the whole is not known or nothing was reported yet.
     public var fraction: Double? {

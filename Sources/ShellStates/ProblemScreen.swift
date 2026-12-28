@@ -14,7 +14,7 @@ public struct ProblemScreen: View {
 
     /// - Parameters:
     ///   - problem: the error in words.
-    ///   - answersKeys: Return takes the next step, Esc closes. On only where the state fills the window: the keys reach it from anywhere in the window,
+    ///   - answersKeys: Return takes the next step, Esc closes. On only where the state fills the window: its keys work anywhere in the window,
     ///     and beside a picture they are the tools' keys.
     ///   - actions: what the app can do. A way out without an action here is not shown.
     public init(_ problem: Problem, answersKeys: Bool = false, actions: [WayOut: () -> Void]) {

@@ -191,9 +191,9 @@ public nonisolated struct Problem: Equatable, Sendable, Identifiable {
         if error is CancellationError { return true }
         if !isSystem(error) {
             // The kits' own: `FormatoCancelled`, `ProposerError.cancelled`, "The template generation was cancelled." By name, so this target
-            // needs no kit.
+            // needs no kit. Only a full stop is taken off the end: a text or a path held in a case ends in its quote and bracket.
             return [String(describing: type(of: error)), String(describing: error)].contains { name in
-                name.lowercased().trimmingCharacters(in: .punctuationCharacters).hasSuffix("cancelled")
+                name.lowercased().trimmingCharacters(in: ["."]).hasSuffix("cancelled")
             }
         }
         return chain(error).contains { e in
