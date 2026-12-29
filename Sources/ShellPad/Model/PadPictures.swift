@@ -123,16 +123,24 @@ public nonisolated enum PadPictureLayout {
     ///   - keyed: The picture the colour key belongs to, where the layout has a key; nil for the first. No picture starts higher than under its
     ///     key, so the key is never on the data, however far that is zoomed.
     public static func slots(_ pictures: [PadPicture], keyed: PadPicture.ID? = nil, in layout: PadFrameLayout) -> [PadPictureSlot] {
+        slots(pictures, keyed: keyed, form: nil, in: layout)
+    }
+
+    /// How a small picture goes with its main one.
+    private enum InsetForm: CaseIterable { case corner, beside, stacked }
+
+    /// - Parameter form: The way a small picture has to go with the main one; nil for the one that shows most of both.
+    private static func slots(_ pictures: [PadPicture], keyed: PadPicture.ID?, form: InsetForm?, in layout: PadFrameLayout) -> [PadPictureSlot] {
         guard let main = pictures.first else { return [] }
         let further = pictures.dropFirst(), second = further.first { $0.place != .strip }, strip = further.first { $0.place == .strip }
         let free = layout.free, key = layout.key.map { Key(row: $0, isOverSecond: second != nil && keyed == second?.id) }
-        if let strip { return slots(main, second, strip: strip, in: free, key: key) }
+        if let strip { return slots(main, second, strip: strip, in: free, key: key, form: form) }
         guard let second else {
             let top = layout.key == nil ? 0 : layout.free.minY
             let cell = CGRect(x: 0, y: top, width: layout.window.width, height: max(0, layout.window.height - top))
             return [PadPictureSlot(id: main.id, kind: main.kind, cell: cell, clear: layout.free, fit: centred(main.fitted(in: free.size), in: free))]
         }
-        return two(main, second, in: free, key: key)
+        return two(main, second, in: free, key: key, form: form)
     }
 
     /// The row above the free area that is kept for the colour key, and whose key it is.
@@ -142,15 +150,17 @@ public nonisolated enum PadPictureLayout {
         var overSecond: CGRect? { isOverSecond ? row : nil }
     }
 
-    private static func two(_ main: PadPicture, _ second: PadPicture, in free: CGRect, key: Key?, hasStrip: Bool = false) -> [PadPictureSlot] {
+    private static func two(_ main: PadPicture, _ second: PadPicture, in free: CGRect, key: Key?, form: InsetForm?,
+                            hasStrip: Bool = false) -> [PadPictureSlot] {
         if main.kind == .spectrum || second.kind == .spectrum { return withSpectrum(main, second, in: free, hasKey: key != nil) }
-        if second.place == .inset { return withInset(main, second, in: free, key: key, mayStack: !hasStrip) }
+        if second.place == .inset { return withInset(main, second, in: free, key: key, form: form, mayStack: !hasStrip) }
         return pair(main, second, in: free, key: key)
     }
 
     /// The strip under the others, as wide as the area and at most a good quarter of its height. A scan that is not wide is no strip, and a low area
     /// has no height to give: there it stands in the corner or beside the main picture.
-    private static func slots(_ main: PadPicture, _ second: PadPicture?, strip: PadPicture, in free: CGRect, key: Key?) -> [PadPictureSlot] {
+    private static func slots(_ main: PadPicture, _ second: PadPicture?, strip: PadPicture, in free: CGRect, key: Key?,
+                              form: InsetForm?) -> [PadPictureSlot] {
         let isLow = free.height < 0.62 * free.width
         if isLow, let second {
             let width = 0.4 * (free.width - gap)
@@ -159,15 +169,15 @@ public nonisolated enum PadPictureLayout {
             let place = centred(strip.fitted(in: column.size), in: column)
             // The key's row is no wider than what is left for its picture.
             let key = key.map { Key(row: CGRect(x: rest.minX, y: $0.row.minY, width: rest.width, height: $0.row.height), isOverSecond: $0.isOverSecond) }
-            return two(main, second, in: rest, key: key, hasStrip: true) + [slot(strip, place, place)]
+            return two(main, second, in: rest, key: key, form: form, hasStrip: true) + [slot(strip, place, place)]
         }
         if second == nil, isLow || strip.size.width < 1.25 * strip.size.height {
-            return isLow ? pair(main, strip, in: free, key: key) : withInset(main, strip, in: free, key: key)
+            return isLow ? pair(main, strip, in: free, key: key) : withInset(main, strip, in: free, key: key, form: form)
         }
         let size = strip.fitted(in: CGSize(width: free.width, height: 0.275 * free.height))
         let place = CGRect(x: free.midX - size.width / 2, y: free.maxY - size.height, width: size.width, height: size.height)
         let rest = CGRect(x: free.minX, y: free.minY, width: free.width, height: max(0, free.height - size.height - (size.height > 0 ? gap : 0)))
-        let others = second.map { two(main, $0, in: rest, key: key, hasStrip: true) } ?? [slot(main, rest, centred(main.fitted(in: rest.size), in: rest))]
+        let others = second.map { two(main, $0, in: rest, key: key, form: form, hasStrip: true) } ?? [slot(main, rest, centred(main.fitted(in: rest.size), in: rest))]
         // Right under the others, so what is left of a tall area is above and below all of them.
         let bottom = others.map(\.fit.maxY).max() ?? rest.maxY, top = size.height > 0 ? bottom + gap : place.minY
         let upper = CGRect(x: free.minX, y: free.minY, width: free.width, height: bottom - free.minY)
@@ -178,15 +188,16 @@ public nonisolated enum PadPictureLayout {
     /// The main picture over the whole area and a small one in its top right corner. Beside it where that costs the main one next to nothing;
     /// one above the other in a tall area, unless a strip has that height; as two equals where the small one would cover a flat picture or
     /// its zoom buttons.
-    private static func withInset(_ main: PadPicture, _ inset: PadPicture, in free: CGRect, key: Key?, mayStack: Bool = true) -> [PadPictureSlot] {
-        if mayStack, free.height > 1.2 * free.width { return stacked(main, inset, in: free, key: key) }
+    private static func withInset(_ main: PadPicture, _ inset: PadPicture, in free: CGRect, key: Key?, form: InsetForm?,
+                                  mayStack: Bool = true) -> [PadPictureSlot] {
+        if mayStack, form.map({ $0 == .stacked }) ?? (free.height > 1.2 * free.width) { return stacked(main, inset, in: free, key: key) }
         let side = min(max(0.3 * min(free.width, free.height), 96), 300, free.width, free.height)
         let small = inset.fitted(in: CGSize(width: side, height: side)), whole = main.fitted(in: free.size)
         let edge = PadMetrics.cornerInset, needed = small.height + PadMetrics.target + 2 * edge
         // As two equals where the small one would be too low for a finger, or has no corner to lie in.
         guard min(small.width, small.height) >= min(PadMetrics.target, side) else { return pair(main, inset, in: free, key: key) }
         let besideWidth = max(0, free.width - small.width - gap)
-        if main.kind == .image, besideWidth >= 0.92 * whole.width, needed <= free.height {
+        if main.kind == .image, form.map({ $0 == .beside }) ?? (besideWidth >= 0.92 * whole.width), needed <= free.height {
             let beside = CGRect(x: free.minX, y: free.minY, width: besideWidth, height: free.height)
             let place = CGRect(x: free.maxX - small.width, y: free.minY, width: small.width, height: small.height)
             return [slot(main, beside, centred(main.fitted(in: beside.size), in: beside)), slot(inset, place, place)]
@@ -326,9 +337,9 @@ public nonisolated enum PadPictureLayout {
             let distance = max(0, distance - 0.01)
             return !numbers.contains { $0.intersects(place) } && !pictures.contains { $0.fit.intersects(place.insetBy(dx: -distance, dy: -distance)) }
         }
-        func inRow() -> Arrangement {
+        func inRow(_ form: InsetForm? = nil) -> Arrangement {
             let row = CGRect(x: corner.minX, y: free.maxY - buttons.height, width: buttons.width, height: buttons.height)
-            let above = Self.slots(pictures, keyed: keyed, in: layout.withFree(to: row.minY - gap))
+            let above = Self.slots(pictures, keyed: keyed, form: form, in: layout.withFree(to: row.minY - gap))
             // A single picture that is zoomed goes on under the row, down to the glass.
             return arranged(slots.count == 1 ? zip(slots, above).map { $0.fitted(as: $1) } : above, row, isRow: true)
         }
@@ -343,6 +354,14 @@ public nonisolated enum PadPictureLayout {
             // Its resting place: a line that grows over the pictures decides nothing.
             isCheap(row) && !Self.numbers(on: row.slots, keyed: keyed, isZoomed: true, in: layout).contains { $0.intersects(row.place?.rect ?? .zero) }
         }
+        /// The row, where there is one that suits. A little lower, an area can have another way for a small picture that costs the main one more: then
+        /// the ways are tried one by one.
+        func suitingRow() -> Arrangement? {
+            let row = inRow()
+            if suits(row) { return row }
+            guard pictures.dropFirst().contains(where: { $0.place != .equal }) else { return nil }
+            return InsetForm.allCases.lazy.map { inRow($0) }.first(where: suits)
+        }
         /// The bottom right corner of `area`, or its very edge where that keeps them off a picture that ends just beside them.
         func ends(of area: CGRect) -> [CGRect] {
             let corner = place(in: area)
@@ -352,20 +371,22 @@ public nonisolated enum PadPictureLayout {
         // The border between a map and its spectrum moves with the map's proportions: a kept place on the curve is none.
         if let held, !(spectrum?.fit.intersects(held.rect) ?? false) {
             // A row that would cost these pictures more than it may is none for them, unless they have no other place.
-            let row = held.isRow ? inRow() : nil
-            if let row, suits(row) || arrange(pictures, keyed: keyed, buttons: buttons, held: nil, in: layout).place?.isRow == true { return row }
+            if held.isRow {
+                let fresh = arrange(pictures, keyed: keyed, buttons: buttons, held: nil, in: layout)
+                if fresh.place?.isRow == true { return fresh }
+            }
             // Off a scale bar and off a small second picture, and no further.
             let small = slots.dropFirst().filter { $0.kind != .spectrum && !isRoomy($0, for: buttons) }.map { Hindrance(rect: $0.fit, reach: 10_000) }
             return arranged(slots, nearest(to: held.rect, clearOf: numbers, others: small, in: free))
         }
-        if let spectrum {
+        if spectrum != nil {
             // No row between a map and its spectrum: the ground beside the map, where that is wide enough.
             if let beside = ends(of: main.clear).first(where: { isClear($0, of: slots, by: gap) }) { return arranged(slots, beside) }
+            if let beside = ends(of: main.clear).last, isClear(beside, of: slots) { return arranged(slots, beside) }
         } else {
             let ends = ends(of: free)
             if let place = ends.first(where: { isClear($0, of: slots, by: gap) }) { return arranged(slots, place) }
-            let other = inRow()
-            if suits(other) { return other }
+            if let row = suitingRow() { return row }
             if let place = ends.last, isClear(place, of: slots) { return arranged(slots, place) }
         }
         guard slots.count > 1 else {

@@ -16,23 +16,23 @@ final nonisolated class PadZoomPlaces {
         let document: String?
     }
 
-    /// What has to be the same for a place to stay: the area's sides and lower edge, the buttons, and the pictures but for their proportions.
+    /// What has to be the same for a place to stay: the area's sides and lower edge, the buttons, and the pictures but for their proportions
+    /// and for which of them is the large one: Swap stays under the finger that pressed it.
     private struct Shape: Hashable {
         let area: [CGFloat]
-        let pictures: [String]
-        let isSwapped: Bool
+        let places, kinds: [String]
     }
 
     private var moment: Moment?
     private var places: [Shape: PadPictureLayout.ZoomPlace] = [:]
 
     /// `PadPictureLayout.arrange`, with the buttons where they have been since the step opened.
-    func arrange(_ pictures: [PadPicture], keyed: PadPicture.ID?, buttons: CGSize, step: AnyHashable, document: String?, isSwapped: Bool,
+    func arrange(_ pictures: [PadPicture], keyed: PadPicture.ID?, buttons: CGSize, step: AnyHashable, document: String?,
                  in layout: PadFrameLayout) -> PadPictureLayout.Arrangement {
         let now = Moment(step: step, document: document)
         if now != moment { (moment, places) = (now, [:]) }
         let shape = Shape(area: [layout.free.minX, layout.free.maxX, layout.free.maxY, buttons.width, buttons.height],
-                          pictures: pictures.map { "\($0.kind) \($0.place) \($0.isStill)" }, isSwapped: isSwapped)
+                          places: pictures.map { "\($0.place)" }, kinds: pictures.map { "\($0.kind) \($0.isStill)" }.sorted())
         let arrangement = PadPictureLayout.arrange(pictures, keyed: keyed, buttons: buttons, held: places[shape], in: layout)
         // A picture that is still being read has no proportions to decide by.
         if places[shape] == nil, let place = arrangement.place, pictures.allSatisfy({ $0.kind != .image || $0.size.width > 0 && $0.size.height > 0 }) {

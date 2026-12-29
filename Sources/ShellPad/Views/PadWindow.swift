@@ -111,7 +111,7 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
         let stage = content.stage, pictures = stage.panes.map(\.picture)
         let ordered = state.ordered(pictures)
         let arrangement = zoomPlaces.arrange(ordered, keyed: pictures.first?.id, buttons: zoomButtons, step: content.step.wrappedValue,
-                                             document: content.document?.name, isSwapped: ordered.first?.id != pictures.first?.id, in: layout)
+                                             document: content.document?.name, in: layout)
         let slots = arrangement.slots
         let active = state.activePicture(of: pictures).flatMap { picture in stage.panes.first { $0.id == picture.id } }
         return ZStack(alignment: .topLeading) {

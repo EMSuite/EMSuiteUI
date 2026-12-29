@@ -508,6 +508,44 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
         }
     }
 
+    /// The same with the settings open and with a colour key, and for main pictures of every proportion beside a small one, in every window that is not
+    /// low. The area of a row can have another way for the small picture; that must not cost the row.
+    func testARowIsFoundForEveryProportionBesideASmallPicture() {
+        for window in [CGSize(width: 1210, height: 834), CGSize(width: 1376, height: 1032), CGSize(width: 834, height: 1210), CGSize(width: 1032, height: 1376)] {
+            for (settings, hasKey) in [(false, false), (true, false), (false, true), (true, true)] {
+                let layout = layout(window, key: hasKey, settings: settings)
+                for shape in stride(from: 70 as CGFloat, through: 200, by: 5) {
+                    let step = [PadPicture(id: "main", name: "", size: CGSize(width: shape, height: 100)), small]
+                    let arrangement = PadPictureLayout.arrange(step, buttons: buttons, in: layout), whole = PadPictureLayout.slots(step, in: layout)
+                    let what = "\(shape) in \(window), settings \(settings), key \(hasKey): \(arrangement.slots.map(\.fit)) \(arrangement.zoomButtons)"
+                    for slot in arrangement.slots { XCTAssertTrue(arrangement.zoomButtons.isApart(from: slot.fit), what) }
+                    XCTAssertGreaterThanOrEqual(arrangement.slots[0].fit.width, 0.9 * whole[0].fit.width - 1e-6, what)
+                }
+            }
+        }
+    }
+
+    /// Swap stays under the finger that pressed it, unless it would cover a scale bar or a small picture there.
+    func testSwapStaysWhereItIsPressed() {
+        for window in PadFrameLayoutTests.windows where window.height >= 740 {
+            for settings in [false, true] {
+                let layout = layout(window, settings: settings)
+                for step in [[image, mean], [scan, mean], [PadPicture(id: "wide", name: "", size: CGSize(width: 150, height: 100)), mean]] {
+                    let places = PadZoomPlaces(), swapped = [step[1].at(step[0].place), step[0].at(step[1].place)]
+                    func shown(_ step: [PadPicture]) -> PadPictureLayout.Arrangement {
+                        places.arrange(step, keyed: nil, buttons: buttons, step: "a", document: nil, in: layout)
+                    }
+                    let first = shown(step), now = shown(swapped), what = "\(step.map(\.id)) in \(window), settings \(settings)"
+                    let bars = now.slots.map { CGRect(x: $0.fit.minX, y: $0.fit.maxY - 54, width: 126, height: 54) }
+                    if bars.allSatisfy({ $0.isApart(from: first.zoomButtons) }), now.slots.allSatisfy({ $0.fit.width >= 220 && $0.fit.height >= 130 }) {
+                        XCTAssertLessThanOrEqual(abs(now.zoomButtons.midX - first.zoomButtons.midX) + abs(now.zoomButtons.midY - first.zoomButtons.midY), 22, what)
+                    }
+                    XCTAssertEqual(shown(step), first, what)
+                }
+            }
+        }
+    }
+
     /// A switch over the pictures puts another figure in the same place: the buttons stay. Another step or document decides anew.
     func testTheZoomButtonsStayWhenAnotherFigureComes() {
         let wide = PadPicture(id: "wide", name: "", size: CGSize(width: 400, height: 100)), unread = PadPicture(id: "unread", name: "", size: .zero)
@@ -517,7 +555,7 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
                 for figures in [[image, wide, upright], [wide, image, upright], [upright, wide, image]] {
                     let places = PadZoomPlaces()
                     func shown(_ picture: PadPicture, step: String = "a", in layout: PadFrameLayout) -> PadPictureLayout.Arrangement {
-                        places.arrange([picture], keyed: nil, buttons: buttons, step: step, document: nil, isSwapped: false, in: layout)
+                        places.arrange([picture], keyed: nil, buttons: buttons, step: step, document: nil, in: layout)
                     }
                     _ = shown(unread, in: layout)
                     let first = shown(figures[0], in: layout)
@@ -536,7 +574,8 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
                     }
                     // The tray opens and closes over the last figure, and the others come back.
                     let second = shown(figures[1], in: layout)
-                    _ = shown(figures[2], in: self.layout(window, trayOpen: !trayOpen))
+                    let other = self.layout(window, trayOpen: !trayOpen)
+                    XCTAssertEqual(shown(figures[2], in: other), PadPictureLayout.arrange([figures[2]], buttons: buttons, in: other), "the tray decides anew: \(what)")
                     XCTAssertEqual(shown(figures[1], in: layout), second, what)
                     XCTAssertEqual(shown(figures[0], in: layout), first, what)
                     XCTAssertEqual(shown(figures[1], step: "b", in: layout), PadPictureLayout.arrange([figures[1]], buttons: buttons, in: layout), what)
@@ -557,8 +596,8 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
                 for before in pictures {
                     for after in pictures {
                         let places = PadZoomPlaces(), what = "\(before.size) to \(after.size) in \(window), tray \(trayOpen), key \(hasKey)"
-                        _ = places.arrange([before], keyed: nil, buttons: buttons, step: "a", document: nil, isSwapped: false, in: layout)
-                        let now = places.arrange([after], keyed: nil, buttons: buttons, step: "a", document: nil, isSwapped: false, in: layout)
+                        _ = places.arrange([before], keyed: nil, buttons: buttons, step: "a", document: nil, in: layout)
+                        let now = places.arrange([after], keyed: nil, buttons: buttons, step: "a", document: nil, in: layout)
                         let whole = PadPictureLayout.slots([after], in: layout)[0].fit
                         if now.place?.isRow == true { rows += 1 } else { refused += 1 }
                         XCTAssertGreaterThanOrEqual(now.slots[0].fit.width, 0.9 * whole.width - 1e-6, what)
@@ -615,7 +654,7 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
                 for step in [[image], [map, pattern], [image, mean], [mean, small], [mean, small, overview], [flat, small], [map, spectrum], [scan, mean]] {
                     let places = PadZoomPlaces()
                     func drawn() -> PadPictureLayout.Arrangement {
-                        places.arrange(step, keyed: nil, buttons: buttons, step: "a", document: nil, isSwapped: false, in: layout)
+                        places.arrange(step, keyed: nil, buttons: buttons, step: "a", document: nil, in: layout)
                     }
                     let first = drawn(), whole = PadPictureLayout.slots(step, in: layout)[0].fit
                     XCTAssertEqual(drawn(), first, "\(step.map(\.id)) in \(window), tray \(trayOpen)")
@@ -641,8 +680,8 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
                             return small.width >= buttons.width + 20 && small.height >= PadMetrics.zoomPictureLeastHeight ? 0 : shared.width * shared.height / max(1, small.width * small.height)
                         }
                         let places = PadZoomPlaces()
-                        _ = places.arrange([before, second], keyed: nil, buttons: buttons, step: "a", document: nil, isSwapped: false, in: layout)
-                        let now = places.arrange([after, second], keyed: nil, buttons: buttons, step: "a", document: nil, isSwapped: false, in: layout)
+                        _ = places.arrange([before, second], keyed: nil, buttons: buttons, step: "a", document: nil, in: layout)
+                        let now = places.arrange([after, second], keyed: nil, buttons: buttons, step: "a", document: nil, in: layout)
                         let fresh = PadPictureLayout.arrange([after, second], buttons: buttons, in: layout)
                         XCTAssertLessThanOrEqual(hidden(now), hidden(fresh) + 0.02, "\(before.size) to \(after.size) in \(window), tray \(trayOpen)")
                     }
@@ -651,7 +690,7 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
         }
     }
 
-    /// What decides anew: another step, another document, pictures that changed places, and other kinds of pictures. A grown line does not.
+    /// What decides anew: another step, another document, and other kinds of pictures. A grown line does not.
     func testWhatDecidesThePlaceOfTheZoomButtonsAnew() {
         let square = image, wide = PadPicture(id: "wide", name: "", size: CGSize(width: 1000, height: 100))
         let still = PadPicture(id: "wide", name: "", size: CGSize(width: 1000, height: 100), isStill: true)
@@ -659,16 +698,15 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
         for window in PadFrameLayoutTests.windows {
             let layout = layout(window), grown = self.layout(window, line: 180)
             func fresh(_ picture: PadPicture, in layout: PadFrameLayout) -> CGRect { PadPictureLayout.arrange([picture], buttons: buttons, in: layout).zoomButtons }
-            func after(_ picture: PadPicture, document: String? = "a", isSwapped: Bool = false) -> CGRect {
+            func after(_ picture: PadPicture, document: String? = "a") -> CGRect {
                 let places = PadZoomPlaces()
-                _ = places.arrange([square], keyed: nil, buttons: buttons, step: 1, document: "a", isSwapped: false, in: grown)
-                return places.arrange([picture], keyed: nil, buttons: buttons, step: 1, document: document, isSwapped: isSwapped, in: layout).zoomButtons
+                _ = places.arrange([square], keyed: nil, buttons: buttons, step: 1, document: "a", in: grown)
+                return places.arrange([picture], keyed: nil, buttons: buttons, step: 1, document: document, in: layout).zoomButtons
             }
             // Decided under a line that had grown: the place is the resting one all the same.
             XCTAssertEqual(after(square), fresh(square, in: layout), "\(window)")
             if after(wide) != fresh(wide, in: layout) { changed += 1 }
             XCTAssertEqual(after(wide, document: "b"), fresh(wide, in: layout), "\(window)")
-            XCTAssertEqual(after(wide, isSwapped: true), fresh(wide, in: layout), "\(window)")
             XCTAssertEqual(after(still), fresh(still, in: layout), "\(window)")
         }
         XCTAssertGreaterThan(changed, 0, "somewhere the kept place is another than the fresh one, or this test shows nothing")
@@ -687,6 +725,23 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
         }
     }
 
+    /// Ground beside a map that is just wide enough is still better than the curve.
+    func testBesideANarrowMapTheButtonsStandOffTheSpectrum() {
+        let single = CGSize(width: PadMetrics.zoomWidth, height: 44)
+        var just = 0
+        for width in stride(from: 700 as CGFloat, through: 1000, by: 5) {
+            for shape in stride(from: 50 as CGFloat, through: 150, by: 5) {
+                let step = [PadPicture(id: "map", name: "", size: CGSize(width: shape, height: 100)), spectrum]
+                let arrangement = PadPictureLayout.arrange(step, buttons: single, in: layout(CGSize(width: width, height: 744))), map = arrangement.slots[0]
+                let ground = map.clear.maxX - map.fit.maxX - single.width
+                guard ground >= 0.01, arrangement.slots[1].fit.minY >= map.fit.maxY else { continue }
+                if ground < 11.9 { just += 1 }
+                for slot in arrangement.slots { XCTAssertTrue(arrangement.zoomButtons.isApart(from: slot.fit), "\(shape) in \(width): \(slot.id)") }
+            }
+        }
+        XCTAssertGreaterThan(just, 0)
+    }
+
     /// Another map over the same spectrum moves the border between them: the kept buttons never come to stand on the curve.
     func testAKeptPlaceIsNeverOnASpectrum() {
         let maps = [CGSize(width: 100, height: 100), CGSize(width: 400, height: 100), CGSize(width: 133, height: 100), CGSize(width: 60, height: 100)]
@@ -697,8 +752,8 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
                 for before in maps {
                     for after in maps {
                         let places = PadZoomPlaces()
-                        _ = places.arrange([before, spectrum], keyed: nil, buttons: single, step: "a", document: nil, isSwapped: false, in: layout)
-                        let now = places.arrange([after, spectrum], keyed: nil, buttons: single, step: "a", document: nil, isSwapped: false, in: layout)
+                        _ = places.arrange([before, spectrum], keyed: nil, buttons: single, step: "a", document: nil, in: layout)
+                        let now = places.arrange([after, spectrum], keyed: nil, buttons: single, step: "a", document: nil, in: layout)
                         let fresh = PadPictureLayout.arrange([after, spectrum], buttons: single, in: layout)
                         XCTAssertTrue(now.zoomButtons == fresh.zoomButtons || now.zoomButtons.isApart(from: now.slots[1].fit),
                                       "\(before.size) to \(after.size) in \(window), tray \(trayOpen)")
