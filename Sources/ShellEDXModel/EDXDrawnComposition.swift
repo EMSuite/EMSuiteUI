@@ -115,7 +115,7 @@ package nonisolated struct EDXTileDrawing: Sendable {
         case .gaussian1px: "Drawn from counts pooled with a Gaussian of \u{03C3} 1 px"
         }
         let empty = values.count { !$0.isFinite }
-        let alone = mode == .massThickness ? "" : ", one element alone as 100 %"
-        return source + ", negative ones as 0" + alone + (empty > 0 ? "; \(empty) of \(values.count) pixels without a composition \(empty == 1 ? "is" : "are") black" : "")
+        let alone = mode == .massThickness ? "" : ", 100 % where only one element was counted"
+        return source + ", negative counts as 0" + alone + (empty > 0 ? "; \(empty) of \(values.count) pixels without a composition \(empty == 1 ? "is" : "are") black" : "")
     }
 }

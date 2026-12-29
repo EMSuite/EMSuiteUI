@@ -80,7 +80,7 @@ nonisolated final class EDXFigureAsShownTests: XCTestCase {
         XCTAssertEqual(content.colourBar(of: tile)?.high, "50 wt%", "and its scale is theirs")
         content.rasters = ["Al": spec.raster()]
         content.pictureNotes = ["Al": try XCTUnwrap(tile.drawing?.note(.off))]
-        XCTAssertEqual(content.method, "Drawn from each pixel's counts, negative ones as 0, one element alone as 100 % \u{00B7} typed k: unit",
+        XCTAssertEqual(content.method, "Drawn from each pixel's counts, negative counts as 0, 100 % where only one element was counted \u{00B7} typed k: unit",
                        "the gaps of the numbers are not the picture's")
         // The picture reaches 100 %, the numbers only 50: the scale is the picture's.
         var whole = MapAppearance()
