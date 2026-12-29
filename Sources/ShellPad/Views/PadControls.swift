@@ -148,14 +148,20 @@ struct PadZoomControl: View {
     var others: [PadPicture] = []
     var activate: (PadPicture.ID) -> Void = { _ in }
     let identifiers: PadIdentifiers
+    /// Told of every press, before it zooms.
+    let pressed: () -> Void
 
     var body: some View {
         let state = zoom.state
         HStack(spacing: 0) {
             button("Zoom Out", systemImage: "minus", identifier: identifiers.zoomOut, isOff: state.zoom <= ZoomPan.minimumZoom) {
+                pressed()
                 zoom.update { $0.step(by: 1 / ZoomPan.accessibilityStepFactor, in: box) }
             }
-            Button { zoom.fit() } label: {
+            Button {
+                pressed()
+                zoom.fit()
+            } label: {
                 Text(verbatim: ZoomPan.badgeNumber(zoom: state.drawZoom).map { "\($0)×" } ?? "Fit")
                     .font(.subheadline.weight(.medium))
                     .monospacedDigit()
@@ -170,6 +176,7 @@ struct PadZoomControl: View {
             .accessibilityActions { offers }
             .accessibilityIdentifier(identifiers.zoomFit)
             button("Zoom In", systemImage: "plus", identifier: identifiers.zoomIn, isOff: state.zoom >= ZoomPan.maximumZoom) {
+                pressed()
                 zoom.update { $0.step(by: ZoomPan.accessibilityStepFactor, in: box) }
             }
         }

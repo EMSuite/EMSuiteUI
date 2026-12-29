@@ -43,7 +43,8 @@ public struct PadFrame<StepID: Hashable, ToolID: Hashable, Picture: View, Colour
     ///   - colourKey: The key above the main picture, for a stage with `hasColourKey`; 44 pt high at most.
     ///   - notice: What stands over the free area at its bottom edge: a start view, a wait, an error. Empty for nothing.
     ///   - results: The step's results, for the tray.
-    ///   - settings: The step's settings in inspector rows. The frame scrolls them and gives them touch-sized rows.
+    ///   - settings: The step's settings in inspector rows. The frame scrolls them and gives them touch-sized rows. They begin with an
+    ///     `InspectorSection`, whose heading brings the room under the panel's rounded top.
     ///   - export: The items of the Export menu.
     public init(state: PadFrameState, document: PadDocument?, steps: [PadStep<StepID>], step: Binding<StepID>, stage: PadStage<ToolID>,
                 sentence: @autoclosure @escaping () -> PadSentence, verb: @autoclosure @escaping () -> PadVerb? = nil,
