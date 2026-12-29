@@ -599,6 +599,53 @@ nonisolated final class EDXWorkTests: XCTestCase {
         XCTAssertEqual(session.method.background, .empiricalWithAlEdge)
         XCTAssertEqual(session.method.estimator, .leastSquares)
         await session.settled()
+
+        // The estimator alone changed: it stays with the background it was chosen for.
+        await session.bind(EDXSessionTests.source()).value
+        await session.settled()
+        session.changeMethod { $0.estimator = .poissonMaximumLikelihood }
+        let polynomial = await openRoom()
+        polynomial.changeMethod { $0.choose(.wholeRangePolynomial6) }
+        XCTAssertTrue(session.complete(from: try stored(XCTUnwrap(polynomial.work)), on: try XCTUnwrap(session.source)))
+        XCTAssertEqual(session.method.background, .empiricalWithAlEdge)
+        XCTAssertEqual(session.method.estimator, .poissonMaximumLikelihood)
+        await session.settled()
+        await polynomial.settled()
+    }
+
+    /// Work kept before the smooth background names the polynomial, which nobody picked. It is used for its own file, and the next file has the
+    /// room's own again, unless the person picks one there. Mutation: the kept background carried on; the person's own pick dropped.
+    @MainActor func testAKeptBackgroundStaysWithItsFile() async throws {
+        let before = await openRoom()
+        before.changeMethod { $0.choose(.wholeRangePolynomial6) }
+        let kept = try stored(XCTUnwrap(before.work))
+        await before.settled()
+        func other() -> LoadedSpectrumImage {
+            let source = EDXSessionTests.source()
+            var meta = source.metadata
+            meta.filePath = "/data/next.emd"
+            return LoadedSpectrumImage(image: source.image, metadata: meta, energyAxis: source.energyAxis, scanImage: source.scanImage)
+        }
+
+        for isLate in [false, true] {
+            let session = await openRoom(restoring: isLate ? nil : kept)
+            if isLate {
+                session.toggle("Mg")
+                XCTAssertTrue(session.complete(from: kept, on: try XCTUnwrap(session.source)))
+            }
+            XCTAssertEqual(session.method.background, .wholeRangePolynomial6, "its own file is as it was")
+            await session.bind(other()).value
+            await session.settled()
+            XCTAssertEqual(session.method.background, .flexible)
+            XCTAssertEqual(session.method.estimator, .poissonMaximumLikelihood)
+            XCTAssertNil(session.work, "and that is no work")
+        }
+
+        let picked = await openRoom(restoring: kept)
+        picked.changeMethod { $0.choose(.empiricalWithAlEdge) }
+        await picked.bind(other()).value
+        await picked.settled()
+        XCTAssertEqual(picked.method.background, .empiricalWithAlEdge, "the person's own choice goes on")
     }
 
     /// "Typed" chosen on the file before, with no factor typed, is not work on this one: the kept source of the k-factors comes back. Kept

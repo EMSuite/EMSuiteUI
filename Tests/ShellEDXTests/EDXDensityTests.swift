@@ -86,7 +86,7 @@ nonisolated final class EDXDensityTests: XCTestCase {
     }
 
     /// The bottom line has room for one caveat: where the fit misses its spectrum (this planted one, by more than its noise) it is that, not the
-    /// absorption. Red under: other words for it in SpectroKit, which the room looks for.
+    /// absorption. It hangs on the fit's numbers: red under the room looking for the kit's words, which SpectroKit#176 changed.
     @MainActor func testAFitThatMissesTheSpectrumSaysSoFirst() async throws {
         let session = try await openRoom()
         session.changeMethod { $0.thickness = nil }
@@ -96,14 +96,19 @@ nonisolated final class EDXDensityTests: XCTestCase {
         XCTAssertNotNil(EDXRoomFormat.absorptionCaveat(fit))
         let misfit = try XCTUnwrap(EDXRoomFormat.misfitCaveat(fit), "\(fit.warnings)")
         XCTAssertEqual(EDXRoomFormat.caveat(of: fit), misfit, "the line under the results names the same one")
-        let sentence = try XCTUnwrap(EDXRoomFormat.sentenceCaveat(of: fit))
-        XCTAssertEqual(sentence, misfit.prefix { $0 != ":" } + ": the values can be off by more than their σ", "without the advice")
+        XCTAssertTrue(fit.warnings.contains(misfit), "SpectroKit's warning changed, mend EDXRoomFormat.misfitCaveat(_:): \(fit.warnings)")
         let notes = EDXRoomFormat.notes(of: fit)
         XCTAssertEqual(notes.first, misfit)
         XCTAssertTrue(notes.contains(try XCTUnwrap(EDXRoomFormat.absorptionCaveat(fit))), "the second warning is still to be read: \(notes)")
         XCTAssertEqual(Set(notes).count, notes.count, "each once: \(notes)")
         let bad = fit.rows.filter { $0.misfitFactor >= 1.2 }.map(\.element).joined(separator: ", ")
         XCTAssertEqual(EDXRoomFormat.shortCaveat(of: fit), "Poor fit, affects \(bad)")
+        XCTAssertEqual(EDXRoomFormat.sentenceCaveat(of: fit), "the fit misses the spectrum by more than its noise, which concerns \(bad): "
+            + "the values can be off by more than their σ", "without the advice")
+        var good = fit
+        for i in good.rows.indices { good.rows[i].misfitFactor = 1.19 }
+        XCTAssertNil(EDXRoomFormat.misfitCaveat(good))
+        XCTAssertEqual(EDXRoomFormat.sentenceCaveat(of: good), EDXRoomFormat.absorptionCaveat(good), "then the next doubt")
     }
 
     /// A corrected fit whose only doubt is a line nobody listed: the sentence and the line under the results both say so, and the notes say it once.
@@ -112,6 +117,7 @@ nonisolated final class EDXDensityTests: XCTestCase {
         session.changeMethod { $0.densityGPerCm3 = 3.58 }
         await session.settled()
         var fit = try XCTUnwrap(session.fit, session.fitFailure ?? "no fit")
+        for i in fit.rows.indices { fit.rows[i].misfitFactor = 1 }
         fit.warnings = []; fit.unlistedCheck = nil; fit.abundanceCaveat = "unlisted-line check running"
         XCTAssertNil(EDXRoomFormat.caveat(of: fit), "a check that runs is no caveat")
         XCTAssertNil(EDXRoomFormat.shortCaveat(of: fit))

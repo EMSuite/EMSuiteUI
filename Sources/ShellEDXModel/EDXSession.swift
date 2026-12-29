@@ -157,6 +157,13 @@ public final class EDXSession {
     public private(set) var selectedLineID: EDXLine.ID?
     /// The Quantification section's choices. Its `elements` are filled from `picks` when a fit runs.
     public private(set) var method = QuantificationMethod()
+    /// The background that came with the work kept for this file, and the room's own before it. Work from before the smooth curve names the
+    /// polynomial though nobody picked it: it is that file's, and the next file starts with the room's own again (EMSuiteUI#395).
+    @ObservationIgnored private var fileBackground: (file: QuantificationMethod.BackgroundChoice, room: QuantificationMethod.BackgroundChoice)?
+    private var ownBackground: QuantificationMethod.BackgroundChoice {
+        if let fileBackground, method.backgroundChoice == fileBackground.file { return fileBackground.room }
+        return method.backgroundChoice
+    }
 
     // MARK: What the last compute put on screen
 
@@ -383,7 +390,8 @@ public final class EDXSession {
     }
 
     /// Starts the room over on `source`: no elements, the whole map, the method kept (it is the person's choice, not a
-    /// property of the file) but for the specimen's thickness and density, which another file starts without. Auto ID runs on open and its picks are applied (mac4DSTEM ADR 057 item 4); nothing is
+    /// property of the file) but for the specimen's thickness and density, which another file starts without, and a background that came with
+    /// the work kept for the file before. Auto ID runs on open and its picks are applied (mac4DSTEM ADR 057 item 4); nothing is
     /// quantified until the Quantify verb. With `work` (this file's, from `EDXSession.work`) the room starts on that instead: its elements,
     /// regions and settings, those that do not fit the image left out (`workLeftOut`); Auto ID runs only where it had not answered, and
     /// Quantify and the composition maps run again where they had run and were quick (`quickLimit`). `work` is looked up after
@@ -419,7 +427,10 @@ public final class EDXSession {
     private func start(on source: any SpectrumImageSource, restoring work: EDXWork?, intensitiesOnly reason: String? = nil) -> Task<Void, Never> {
         cancelWork()
         // Thickness and density are the specimen's: on another file they would correct the new at% for the old specimen, without a word.
-        if let lastPath, lastPath != source.metadata.filePath { method.thickness = nil; method.densityGPerCm3 = nil }
+        if let lastPath, lastPath != source.metadata.filePath {
+            method.thickness = nil; method.densityGPerCm3 = nil
+            method.backgroundChoice = ownBackground; fileBackground = nil
+        }
         lastPath = source.metadata.filePath
         self.source = source
         scanRange = source.scanImage.flatMap { values in
@@ -519,6 +530,7 @@ public final class EDXSession {
         dose = work.dose
         // A method this build cannot read is not replaced by another one's numbers: the room keeps its own and waits for the verb.
         if let read = QuantificationMethod.decode(work.method) {
+            fileBackground = (read.backgroundChoice, ownBackground)
             method = read
             method.elements = []
             quantifyActive = work.isQuantified
@@ -592,6 +604,7 @@ public final class EDXSession {
             if unreadMethod != nil {
                 isMethodRead = false
             } else if let read = QuantificationMethod.decode(work.method) {
+                if method.backgroundChoice == opened.method.backgroundChoice { fileBackground = (read.backgroundChoice, ownBackground) }
                 method = Self.changes(from: opened.method, to: method, over: read)
                 if case .failed(EDXCompute.autoIDNeedsBeamNote) = autoID, beamEnergy != nil { autoID = .idle }
             } else {
@@ -614,17 +627,17 @@ public final class EDXSession {
     }
 
     /// The kept method with what the person has changed since the file opened. The k-factors with their source are one choice;
-    /// the k that a run fills in for a computed set is none, and "Typed" with no factor typed yet never replaces typed factors. A background
-    /// brings its estimator, also where the opened method had the same one already.
+    /// the k that a run fills in for a computed set is none, and "Typed" with no factor typed yet never replaces typed factors. The background
+    /// with its estimator is one choice too.
     private static func changes(from opened: QuantificationMethod, to now: QuantificationMethod, over kept: QuantificationMethod) -> QuantificationMethod {
         var m = kept
         m.elements = []
         func take<T: Equatable>(_ field: WritableKeyPath<QuantificationMethod, T>) {
             if now[keyPath: field] != opened[keyPath: field] { m[keyPath: field] = now[keyPath: field] }
         }
-        take(\.estimator); take(\.polynomialOrder); take(\.lockEnergyAxis); take(\.fitToKeV)
+        take(\.lockEnergyAxis); take(\.fitToKeV)
         take(\.absorptionCorrection); take(\.thickness); take(\.densityGPerCm3); take(\.beamEnergyKeV); take(\.sigmaK)
-        if now.background != opened.background { m.background = now.background; m.estimator = now.estimator }
+        take(\.backgroundChoice)
         let isKKept = switch now.kFactorSource {
         case .computed: opened.kFactorSource == .computed && kept.kFactorSource == .typed && !kept.typedK.isEmpty
         case .typed where now.typedK.isEmpty: kept.kFactorSource == .typed || (opened.kFactorSource == .typed && opened.typedK.isEmpty)

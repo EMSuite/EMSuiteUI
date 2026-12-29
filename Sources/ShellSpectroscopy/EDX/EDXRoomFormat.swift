@@ -259,7 +259,9 @@ public nonisolated enum EDXRoomFormat {
 
     /// `caveat` as the window's sentence has it: a misfit with what it means for the numbers, its advice stands among the notes of the results.
     static func sentenceCaveat(of fit: PooledQuantification) -> String? {
-        misfitCaveat(fit).map { $0.prefix { $0 != ":" } + ": the values can be off by more than their σ" } ?? caveat(of: fit)
+        let poor = misfitElements(fit)
+        return poor.isEmpty ? caveat(of: fit)
+            : "the fit misses the spectrum by more than its noise, which concerns \(poor.joined(separator: ", ")): the values can be off by more than their σ"
     }
 
     /// Lines in the spectrum that no listed element explains, once the check for them has landed ("check running" is no caveat), or that the
@@ -290,11 +292,9 @@ public nonisolated enum EDXRoomFormat {
 
     /// `caveat` in the few words that the line under the results has room for.
     static func shortCaveat(of fit: PooledQuantification, locale: Locale = .autoupdatingCurrent) -> String? {
-        if let misfit = misfitCaveat(fit) {
-            // The kit names the elements whose values it affects after "which concerns"; the misfit itself can lie elsewhere in the spectrum.
-            let words = misfit.prefix { $0 != ":" }
-            return words.range(of: "which concerns ").map { "Poor fit, affects " + words[$0.upperBound...] } ?? "Poor fit"
-        }
+        // The elements whose values it affects; the misfit itself can lie elsewhere in the spectrum.
+        let poor = misfitElements(fit)
+        guard poor.isEmpty else { return "Poor fit, affects " + poor.joined(separator: ", ") }
         return absorptionCaveat(fit).map(shortAbsorptionCaveat) ?? shortDensityCaveat(fit, locale: locale)
             ?? unlistedCaveat(fit).map { _ in
                 if let check = fit.unlistedCheck, check.candidates.isEmpty { return "Unlisted lines not checked" }
@@ -306,8 +306,16 @@ public nonisolated enum EDXRoomFormat {
 
     /// The kit's warning that the fit misses the spectrum by more than its noise, or nil.
     static func misfitCaveat(_ fit: PooledQuantification) -> String? {
-        guard fit.hasAbundance else { return nil }
-        return fit.warnings.first { $0.hasPrefix("the fit misses the spectrum") }
+        guard !misfitElements(fit).isEmpty else { return nil }
+        // In the kit's words, so that the notes do not say it twice; were they changed, the misfit is still said.
+        return fit.warnings.first { $0.contains("the fit misses the spectrum") } ?? "the fit misses the spectrum by more than its noise: look for a missing element"
+    }
+
+    /// The elements whose error was enlarged so much that the kit warns of it (SpectroKit, `misfitWarnings`: 1.2 times and more); none without
+    /// an at%.
+    static func misfitElements(_ fit: PooledQuantification) -> [String] {
+        guard fit.hasAbundance else { return [] }
+        return fit.rows.filter { $0.failure == nil && $0.misfitFactor >= 1.2 }.map(\.element)
     }
 
     /// The densest element is osmium with 22.6 g/cm³: a larger number is kg/m³, or a slip.

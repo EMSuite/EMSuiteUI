@@ -281,7 +281,7 @@ nonisolated final class EDXSessionTests: XCTestCase {
             await session.settled()
             let fit = try XCTUnwrap(session.fit, session.fitFailure ?? "no fit")
             XCTAssertEqual(fit.method.background, background)
-            XCTAssertEqual(fit.method.estimator, .leastSquares, "as exSpy fits it")
+            XCTAssertEqual(fit.method.estimator, .leastSquares)
             XCTAssertFalse(areas.contains(fit.rows.map(\.net)), "the choice reaches the fit")
             areas.append(fit.rows.map(\.net))
         }

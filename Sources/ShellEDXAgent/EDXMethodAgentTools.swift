@@ -20,7 +20,7 @@ extension EDXAgentTools {
     static var methodParameters: [AgentParameter] {
         [
             AgentParameter("continuum", .choice(backgrounds.map(\.name)),
-                           summary: "The background: smooth (a smooth curve on Kramers' law, the default), polynomial (exSpy's) or al_k_edge (a fitted continuum with a step at the Al K edge). Each brings its estimator: poisson with smooth, least_squares with the others."),
+                           summary: "The background: smooth (a smooth curve on Kramers' law, the default), polynomial (exSpy's; a little Mg beside much Al reads far too high) or al_k_edge (a fitted continuum with a step at the Al K edge; such Mg reads too low). Each brings its estimator: poisson with smooth, least_squares with the others."),
             AgentParameter("beam_energy_kev", .number(0...1000), summary: "The beam energy; 0 goes back to the file's."),
             AgentParameter("absorption", .boolean, summary: "The absorption correction; it also needs the thickness."),
             AgentParameter("thickness_nm", .number(0...1_000_000), summary: "The specimen's thickness; 0 clears it."),

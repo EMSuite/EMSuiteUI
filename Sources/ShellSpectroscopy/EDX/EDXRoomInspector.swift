@@ -212,7 +212,7 @@ private struct EDXQuantificationSection: View {
         let method = session.method
         let fit = session.fit
         InspectorSection("Quantification") {
-            InspectorRow("Continuum", help: "Smooth: a smooth curve on Kramers' law, the default. Polynomial: exSpy's sixth-order polynomial; it reads a little Mg beside much Al far too high. Al K edge: a fitted continuum with a step at the Al K edge, for specimens that contain Al. Each sets the estimator it was checked with, which you can change under Fitting.") {
+            InspectorRow("Continuum", help: "Smooth: a smooth curve on Kramers' law, the default. Polynomial: exSpy's sixth-order polynomial; a little Mg beside much Al reads far too high with it. Al K edge: a fitted continuum with a step at the Al K edge; a little Mg beside much Al reads too low with it. Each sets the estimator it was checked with, which you can change under Fitting.") {
                 Picker("Continuum", selection: Binding(get: { method.background }, set: { new in session.changeMethod { $0.choose(new) } })) {
                     Text("Smooth").tag(QuantificationMethod.Background.flexible)
                     Text("Polynomial").tag(QuantificationMethod.Background.wholeRangePolynomial6)
@@ -322,7 +322,7 @@ private struct EDXQuantificationSection: View {
         }
         // Fitting: the fit's own knobs as plain rows of their own section (mac4DSTEM's Fitting), not a disclosure inside Quantification.
         InspectorSection("Fitting") {
-            InspectorRow("Estimator", help: "Poisson ML: maximum likelihood for counts, every channel weighs by its own noise; it belongs to the smooth continuum. Least squares: exSpy's default, for the two others.") {
+            InspectorRow("Estimator", help: "Poisson ML: maximum likelihood for counts, every channel weighs by its own noise; it belongs to the smooth continuum. Least squares: exSpy's default; it belongs to the two others.") {
                 Picker("Estimator", selection: binding(\.estimator)) {
                     Text("Least squares").tag(QuantificationMethod.Estimator.leastSquares)
                     Text("Poisson ML").tag(QuantificationMethod.Estimator.poissonMaximumLikelihood)
@@ -348,7 +348,7 @@ private struct EDXQuantificationSection: View {
                     .accessibilityIdentifier("edx.lockAxis")
                     .switchOnTheLine()
             }
-            InspectorRow("Fit to", help: "Upper end of the fitted range. Empty: the default, the axis end or the beam energy but at most 20 keV") {
+            InspectorRow("Fit to", help: "Upper end of the fitted range. Empty: the default, the axis end or the beam energy but at most 20 keV. The smooth continuum ends at 95 % of the beam energy at the latest.") {
                 OptionalNumericField(title: "Fit to", value: method.fitToKeV,
                                      format: FloatingPointFormatStyle<Double>.number.precision(.significantDigits(1...6)), unit: "keV", prompt: "default") { v in
                     let entry = EDXRoomFormat.fitTo(entered: v)
