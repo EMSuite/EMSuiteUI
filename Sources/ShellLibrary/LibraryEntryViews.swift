@@ -361,7 +361,7 @@ struct LibraryRemovedView: View {
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 2) {
-            FileNameText(name, longestPart: LibraryMetrics.longestNamePart).font(.body.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+            FileNameText(name, longestPart: LibraryMetrics.longestNamePart).font(.body.weight(.semibold)).lineLimit(isCard ? 2 : 1).truncationMode(.middle)
             Text(LibraryWords.removed).font(.subheadline)
         }
         .foregroundStyle(LibraryMetrics.second)

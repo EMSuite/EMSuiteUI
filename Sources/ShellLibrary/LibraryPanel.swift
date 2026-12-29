@@ -50,6 +50,11 @@ private struct LibraryPanel: ViewModifier {
         #endif
     }
 
+    /// While a name is changed it brings the old one back and leaves the panel.
+    private func escape() {
+        if naming.id == nil { isPresented = false } else { naming.end(keeping: false) }
+    }
+
     func body(content: Content) -> some View {
         content
             .accessibilityHidden(isPresented)
@@ -78,11 +83,10 @@ private struct LibraryPanel: ViewModifier {
                         .accessibilityLabel(LibraryWords.title)
                         .accessibilityIdentifier("library.panel")
                         .accessibilityAddTraits(.isModal)
-                        .accessibilityAction(.escape) { isPresented = false }
+                        .accessibilityAction(.escape) { escape() }
                         // Escape as a button's key: a panel nobody has clicked in has no focus, and gets no exit command.
                         .background {
-                            // While a name is changed it brings the old one back and leaves the panel.
-                            Button("Close Library") { if naming.id == nil { isPresented = false } else { naming.end(keeping: false) } }
+                            Button("Close Library") { escape() }
                                 .keyboardShortcut(.cancelAction)
                                 .opacity(0)
                                 .accessibilityHidden(true)

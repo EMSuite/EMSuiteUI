@@ -4,6 +4,9 @@
 //        panel's Escape all end the same one.
 //
 
+#if canImport(CoreGraphics)
+    import CoreGraphics
+#endif
 import Foundation
 import Observation
 

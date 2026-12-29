@@ -130,6 +130,8 @@ private struct LibraryContent: View {
             .frame(maxWidth: 1200, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
+        // VoiceOver presses Edit without a tap.
+        .onChange(of: isEditing) { naming.end(keeping: true) }
         .onChange(of: canEdit) { _, canEdit in if !canEdit { isEditing = false } }
     }
 

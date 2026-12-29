@@ -3,6 +3,9 @@
 //  What the app keeps itself, simulations, among the files: the order, opening, a new one, names, and Remove with its Undo.
 //
 
+#if canImport(CoreGraphics)
+    import CoreGraphics
+#endif
 import Foundation
 import Testing
 @testable import ShellLibrary
