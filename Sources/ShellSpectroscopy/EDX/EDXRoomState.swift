@@ -202,6 +202,13 @@ public final class EDXRoomState {
         return true
     }
 
+    /// Esc in the room: it stops a file on its way, else it goes back to the arrow.
+    func escape(in session: EDXSession) {
+        if session.isOpening { session.stop() } else { escape() }
+    }
+
+    func answersEscape(in session: EDXSession) -> Bool { session.isOpening || tool != .pointer }
+
     /// Makes the bytes of `kind` from the session and opens the save panel (or, with `directory`, the UI journeys' export folder, writes the file there
     /// as the other rooms' exports do); says why when there is nothing to write.
     @MainActor public func export(_ kind: EDXExportKind, from session: EDXSession, directory: URL? = nil, report: (String) -> Void) async {

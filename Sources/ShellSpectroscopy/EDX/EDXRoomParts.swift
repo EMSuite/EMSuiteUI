@@ -3,7 +3,8 @@
 //  Role: the EDS room's parts one by one, for a window that brings its own frame (the iPad's `PadFrame`): the colour mix, its elements, the
 //        spectrum, the results and the sentence of the bottom line; the settings are `EDXRoomSettings`, the tools `RegionTool.allCases` on
 //        `EDXRoomState.tool`. `EDXRoom` lays out the same parts in panes. Whoever takes the parts puts `edxRoomLife` on the view that
-//        stays on screen: it opens and exports files, starts the room over with another image and answers Esc.
+//        stays on screen: it opens and exports files, starts the room over with another image and answers Esc. While a file opens and before
+//        there is one, `EDXOpeningScreen` and `EDXEmptyScreen` stand in place of the picture.
 //
 
 import ShellControls
@@ -102,7 +103,8 @@ public nonisolated struct EDXRoomSentence: Equatable, Sendable {
 
     /// What the sentence is made of, as plain values.
     struct Facts {
-        var isOpening = false
+        /// What a file on its way is called: "Opening Si.emd".
+        var opening: String?
         var hasImage = true
         var tool = RegionTool.pointer
         var hint = ""
@@ -129,7 +131,7 @@ public nonisolated struct EDXRoomSentence: Equatable, Sendable {
 
     /// While a shape is drawn its tool speaks; a fit that failed is the headline itself.
     init(_ facts: Facts, locale: Locale = .autoupdatingCurrent) {
-        if facts.isOpening { self.init(.working, "Opening the file")
+        if let opening = facts.opening { self.init(.working, opening)
         } else if !facts.hasImage { self.init(.empty, "Open a spectrum image")
         } else if facts.tool != .pointer { self.init(.empty, facts.hint)
         } else if facts.isFitting { self.init(.working, "\(facts.region): fitting")
@@ -170,7 +172,7 @@ extension EDXRoomState {
     public func sentence(for session: EDXSession) -> EDXRoomSentence {
         let fit = session.fit
         var facts = EDXRoomSentence.Facts()
-        facts.isOpening = session.isOpening; facts.hasImage = session.hasImage; facts.isSumming = session.isRefreshing
+        facts.opening = session.opening.map(EDXRoomFormat.openingTitle); facts.hasImage = session.hasImage; facts.isSumming = session.isRefreshing
         facts.isAutoIDRunning = session.autoID == .running
         if case .failed(let why) = session.autoID { facts.autoIDFailure = why }
         facts.tool = tool; facts.hint = tool.hint; facts.region = session.regionName
@@ -250,11 +252,11 @@ private struct EDXRoomLife: ViewModifier {
         }
         // Esc goes back to the arrow tool wherever the focus is in the window (the tools may be in the inspector, outside this view, and a
         // tile being drawn on holds no focus, so `onExitCommand` here would rarely hear the key). A key equivalent, enabled only while a
-        // drawing tool is chosen, so Esc is left alone otherwise; a text field or a sheet that takes Esc itself still comes first.
+        // drawing tool is chosen or a file opens, which Esc stops, so Esc is left alone otherwise; a text field or a sheet that takes Esc itself still comes first.
         .background {
-            Button("Arrow Tool") { state.escape() }
+            Button("Arrow Tool") { state.escape(in: session) }
                 .keyboardShortcut(.cancelAction)
-                .disabled(state.tool == .pointer)
+                .disabled(!state.answersEscape(in: session))
                 .opacity(0)
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)

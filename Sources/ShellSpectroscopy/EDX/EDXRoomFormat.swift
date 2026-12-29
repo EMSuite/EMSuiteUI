@@ -26,7 +26,7 @@ public nonisolated enum EDXLayout {
     package static let figureColourBarThickness: CGFloat = 8
     /// The particle table sheet's smallest size.
     public static let tableSheetMinimum = CGSize(width: 560, height: 360)
-    /// The opening bar.
+    /// The bar of Electron Microscopy Studio's own rooms while they open a file, until they take `LoadingScreen`.
     public static let openingBarWidth: CGFloat = 260
     /// The lower pane (spectrum and results) is never less than 230 pt, so the maps keep the rest.
     public static let lowerPaneMinimumHeight: CGFloat = 230
@@ -47,6 +47,8 @@ public nonisolated enum EDXRoomFormat {
     }
     package static let atPercentRefusedStatus = "Fitted · at% not computed"
     package static let emptyTitle = "No spectrum image open"
+    /// The file on its way, in the room's centre and in the line of a window with its own frame.
+    package static func openingTitle(_ opening: EDXSession.Opening) -> String { "Opening \(opening.url.lastPathComponent)" }
     package static let noElementsDetail = "Pick elements in the periodic table, or let Auto ID propose them."
 
     /// The header's status text, secondary and never a control (design §2.3): "Quantified · live ✓" once the fit follows every change

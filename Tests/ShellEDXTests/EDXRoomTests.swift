@@ -191,8 +191,23 @@ nonisolated final class EDXRoomTests: XCTestCase {
         }
         XCTAssertTrue(try source("Sources/ShellSpectroscopy/EDX/EDXRoom.swift").contains(".edxRoomLife("))
         let life = squeezed(try source("Sources/ShellSpectroscopy/EDX/EDXRoomParts.swift"))
-        XCTAssertTrue(life.contains("Button(\"Arrow Tool\") { state.escape() } .keyboardShortcut(.cancelAction) .disabled(state.tool == .pointer)"),
-                      "the room routes Esc to it, whatever holds the focus, only while a drawing tool is chosen")
+        XCTAssertTrue(life.contains("Button(\"Arrow Tool\") { state.escape(in: session) } .keyboardShortcut(.cancelAction) .disabled(!state.answersEscape(in: session))"),
+                      "the room routes Esc to it, whatever holds the focus, only while a drawing tool is chosen or a file opens")
+    }
+
+    /// While a file opens Esc stops it, with or without a Stop button in the picture, and leaves the tool alone. Red under: Esc taking the
+    /// tool away while the file goes on opening.
+    @MainActor func testEscapeStopsAFileOnItsWay() {
+        let state = EDXRoomState(), session = EDXSession(host: .test)
+        XCTAssertFalse(state.answersEscape(in: session), "nothing to leave: Esc is somebody else's")
+        state.tool = .rectangle
+        session.open(url: URL(fileURLWithPath: "/data/missing-si.emd"))
+        state.escape(in: session)
+        XCTAssertFalse(session.isOpening)
+        XCTAssertEqual(state.tool, .rectangle)
+        XCTAssertTrue(state.answersEscape(in: session))
+        state.escape(in: session)
+        XCTAssertEqual(state.tool, .pointer)
     }
 
     /// The maps hear Return and the arrows from a focused tile and hand them to the keyboard route (`EDXRegionBridge`, held in `EDXRegionsTests`).

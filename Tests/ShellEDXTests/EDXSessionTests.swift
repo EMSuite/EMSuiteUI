@@ -460,6 +460,27 @@ nonisolated final class EDXSessionTests: XCTestCase {
         XCTAssertFalse(session.isOpening)
     }
 
+    /// The file on its way is known, and one that did not open is known when the app hears of it, so the app can name it.
+    /// Red under: `refusedURL` set after `onFailure`, or kept into the next open.
+    @MainActor func testAFileThatDidNotOpenIsKnownWhenTheAppHearsOfIt() async {
+        struct Damaged: Error {}
+        let host = EDXRoomHost(appName: "Test", roomSource: "Test EDS room", regionsTitle: "Test EDS regions",
+                               readableExtensions: ["emd"]) { _, _ in throw Damaged() }
+        let session = EDXSession(host: host), url = URL(fileURLWithPath: "/data/si.emd")
+        var heard: [URL?] = []
+        session.onFailure = { [weak session] _ in heard.append(session?.refusedURL) }
+        let read = session.open(url: url)
+        XCTAssertEqual(session.opening?.url, url)
+        await read.value
+        XCTAssertNil(session.opening)
+        XCTAssertEqual(heard, [url])
+        session.open(url: URL(fileURLWithPath: "/data/other.emd"))
+        XCTAssertNil(session.refusedURL, "the next open starts anew")
+        session.stop()
+        XCTAssertNil(session.opening, "Stop leaves the room")
+        XCTAssertNil(session.refusedURL, "a stopped open is no refusal")
+    }
+
     /// Quantify with no beam energy fails in the kit's words and leaves no fit and no fitting flag. Red under: the failure swallowed.
     @MainActor func testAFitWithoutABeamEnergyFailsInWords() async {
         let session = EDXSession(host: .test)

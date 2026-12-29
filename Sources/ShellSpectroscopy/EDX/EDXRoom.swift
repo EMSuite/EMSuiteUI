@@ -42,15 +42,7 @@ public struct EDXRoom: View {
     public var body: some View {
         Group {
             if session.isOpening {
-                VStack(spacing: 12) {
-                    ProgressView(value: session.openProgress)
-                        .progressViewStyle(.linear)
-                        .frame(maxWidth: EDXLayout.openingBarWidth)
-                        .accessibilityLabel("Opening spectrum image")
-                    Text("Opening spectrum image").font(.headline)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .accessibilityIdentifier("edx.opening")
+                EDXOpeningScreen(session: session)
             } else if session.hasImage {
                 VStack(spacing: 0) {
                     // No strip above the maps: the file, counts and region are the toolbar's display; the map mode is the inspector's, and so are the tools unless the app puts them beside the maps.
@@ -75,15 +67,7 @@ public struct EDXRoom: View {
                     }
                 }
             } else {
-                ContentUnavailableView {
-                    Label(EDXRoomFormat.emptyTitle, systemImage: "waveform.path.ecg")
-                } description: {
-                    Text(EDXRoomFormat.openPrompt(extensions: openExtensions))
-                } actions: {
-                    Button("Open Spectrum Image…") { state.requestImport() }
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityIdentifier("edx.openImage")
-                }
+                EDXEmptyScreen(state: state, openExtensions: openExtensions)
             }
         }
         .edxRoomLife(session: session, state: state, actions: actions, openExtensions: openExtensions)

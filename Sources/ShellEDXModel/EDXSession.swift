@@ -141,7 +141,15 @@ public final class EDXSession {
     package private(set) var scanRange: ClosedRange<Double>?
     /// The path of the last image, also after `close()`: whether the next one is another file.
     @ObservationIgnored private var lastPath: String?
-    public private(set) var isOpening = false
+    /// The file on its way and since when; nil while none is being read.
+    public nonisolated struct Opening: Hashable, Sendable {
+        public let url: URL
+        public let since: Date
+    }
+    public private(set) var opening: Opening?
+    public var isOpening: Bool { opening != nil }
+    /// The file `onFailure` speaks of: set before it is called, nil again when the next one is opened.
+    public private(set) var refusedURL: URL?
     public private(set) var openProgress = 0.0
 
     // MARK: The choices
@@ -339,7 +347,8 @@ public final class EDXSession {
     public func open(url: URL, restoring work: @autoclosure @escaping @MainActor () -> EDXWork? = nil) -> Task<Void, Never> {
         openTask?.cancel()
         openRun += 1
-        isOpening = true
+        opening = Opening(url: url, since: .now)
+        refusedURL = nil
         openProgress = 0
         onEvent?("Opening \(url.lastPathComponent)…")
         let box = WeakSession(self), host = host, run = openRun
@@ -353,12 +362,15 @@ public final class EDXSession {
                     }
                 }
                 guard let self, !Task.isCancelled else { return }
-                self.isOpening = false
+                self.opening = nil
                 await self.bind(loaded, restoring: work()).value
             } catch {
                 guard let self, !Task.isCancelled else { return }
-                self.isOpening = false
-                if !(error is CancellationError) && !(error is SpectroCancelled) { self.onFailure?(error) }
+                self.opening = nil
+                if !(error is CancellationError) && !(error is SpectroCancelled) {
+                    self.refusedURL = url
+                    self.onFailure?(error)
+                }
             }
         }
         openTask = task
@@ -686,7 +698,7 @@ public final class EDXSession {
         clearQuantMaps(); lastWindows = nil
         plot = EDXPlot(energyStart: 0, energyStep: 0.01, data: [])
         totalCounts = 0; regionPixels = 0; spectrumCounts = []; summedRegion = nil
-        openTask?.cancel(); openTask = nil; isOpening = false
+        openTask?.cancel(); openTask = nil; opening = nil
         // The closed file's maps and spectra go with it (EMSuiteUI#125: the cache, nx · ny · 8 B a map, stayed for the window's life).
         cache = EDXComputeCache()
     }
@@ -708,7 +720,7 @@ public final class EDXSession {
     public func stop() {
         guard isBusy else { return }
         let wasOpening = isOpening
-        openTask?.cancel(); openTask = nil; isOpening = false
+        openTask?.cancel(); openTask = nil; opening = nil
         let fitWasRunning = isFitting || isChecking
         cancelWork()
         isFitting = false; isChecking = false

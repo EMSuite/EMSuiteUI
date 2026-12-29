@@ -82,7 +82,7 @@ let package = Package(
                                .product(name: "ImagoFilters", package: "ImagoKit")],
                 swiftSettings: shellSettings),
         .target(name: "ShellSpectroscopy",
-                dependencies: ["ShellMetal", "ShellControls", "ShellInspector", "ShellLayout", "ShellEDXModel", "ShellExport",
+                dependencies: ["ShellMetal", "ShellControls", "ShellInspector", "ShellLayout", "ShellEDXModel", "ShellExport", "ShellStates",
                                .product(name: "SpectroCore", package: "SpectroKit"),
                                .product(name: "SpectroEDX", package: "SpectroKit")],
                 swiftSettings: shellSettings),

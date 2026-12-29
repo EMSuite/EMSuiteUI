@@ -94,7 +94,7 @@ nonisolated final class EDXRoomPartsTests: XCTestCase {
         XCTAssertEqual(said { $0.size = nil; $0.isSumming = true; $0.hasElements = false }.status, .working, "just opened: Auto ID follows")
         XCTAssertEqual(said { $0.size = nil }, EDXRoomSentence(.check, "Region 1: stopped before its spectrum was summed"), "nothing runs")
         XCTAssertEqual(said { $0.hasImage = false; $0.hasElements = false }, EDXRoomSentence(.empty, "Open a spectrum image"))
-        XCTAssertEqual(said { $0.isOpening = true; $0.composition = [("O", 100)] }, EDXRoomSentence(.working, "Opening the file"))
+        XCTAssertEqual(said { $0.opening = "Opening Si.emd"; $0.composition = [("O", 100)] }, EDXRoomSentence(.working, "Opening Si.emd"))
         XCTAssertEqual(said { $0.hasElements = false; $0.isAutoIDRunning = true }, EDXRoomSentence(.working, "Auto ID is looking for elements"))
         XCTAssertEqual(said { $0.hasElements = false; $0.autoIDFailure = "no beam energy" },
                        EDXRoomSentence(.check, "No beam energy", detail: "Pick elements in the periodic table."), "Auto ID cannot help there")

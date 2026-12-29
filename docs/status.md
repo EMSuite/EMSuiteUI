@@ -77,6 +77,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   each from its own fit once Quantify has run. The regions CSV has these numbers as `fit_net_`, `fit_wt_` and `fit_at_` beside the line windows'
   (which have no composition with computed k-factors), and `get_eds` as `region_rows`. The table never scrolls sideways: in a narrow place it
   lists the numbers downwards with a column for each region, then the regions one under the other.
+- The EDS room names the file it opens, says how far the read is and offers Stop, and an empty room has one next step: `EDXOpeningScreen` and
+  `EDXEmptyScreen`, the shared screens of `ShellStates`. `EDXSession.opening` is the file on its way, `refusedURL` the one that did not open.
 - The shared EDS room (`ShellEDXModel` and `EDXRoom` in `ShellSpectroscopy`, 0.4.0): the model and session (`EDXSession`, regions,
   pins, maps, exports) that both apps showed as copies; each app passes `EDXRoomHost`, `EDXRoomActions` and its Open panel
   extensions. Results name the kept region, carry the whole value and its sigma, and say no "unvalidated"; the typed-k and
@@ -148,7 +150,7 @@ at `github.com/EMSuite/...` (the old org address only redirected).
 - The states of a pane (`ShellStates`, unreleased): `LoadingScreen` (how far, how long still, Stop; the file's preview or a drawing that
   fills as the file arrives, the spectrum's excepted), `EmptyScreen`, `ProblemScreen` and `problemPanel` (an error in words with a way out, in the pane or over data
   that is still good) and `OversizeScreen` (a file larger than the memory, with the ways that fit). `WaitProgress` works out the time
-  left, `Problem` words an error, `StateLine` gives a wait, an error or a file too large as one line for the iPad frame. No room of either app uses them yet.
+  left, `Problem` words an error, `StateLine` gives a wait, an error or a file too large as one line for the iPad frame. The shared EDS room uses the first two.
 - Quick Look (`ShellQuickLook`, unreleased): 4DSTEM Studio's thumbnail pixels and preview card moved here for both apps'
   extensions, the card now with a scale bar from the file's pixel size (the detector step for a pattern) times the frame's
   decimation, through ImagoKit's `ScaleBarMath`. 4DSTEM Studio still builds its own copy until it switches.
