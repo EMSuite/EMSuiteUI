@@ -36,7 +36,10 @@ private enum UndoShared {
 
 /// The undo of one thing in one model: its marks, its FFT box, its detector. Keep it beside the model, as long as the model lives: when
 /// the recorder goes, its steps go. The closures get the model as their argument and must not capture it. Always hand in the same window's
-/// undo manager: with another one, the steps on the first are dropped.
+/// undo manager: with another one, the steps on the first are dropped. Each step is an undo of its own; to make one of several, put them
+/// between the manager's `beginUndoGrouping()` and `endUndoGrouping()`. In the event of such a group, or of anything else the app
+/// registers itself, whatever follows joins it in one undo, a step too. A group in which nothing changes can leave an undo that does
+/// nothing, as the manager has it: open one only for a change.
 // `@MainActor` is the module's default anyway, but without the word Swift 6.2 refuses the `isolated deinit` when a release build imports the module.
 @MainActor
 public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
@@ -249,15 +252,33 @@ public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
     private func put(_ step: Step, on manager: UndoManager) {
         if self.manager !== manager { dropSteps() }
         self.manager = manager
-        manager.registerUndo(withTarget: token) { [token, weak manager] _ in
-            // Undo comes from the menu, a key or a gesture, on the main thread.
-            MainActor.assumeIsolated {
-                guard let manager else { return }
-                token.recorder?.run(step, on: manager)
+        inOwnGroup(on: manager) {
+            manager.registerUndo(withTarget: token) { [token, weak manager] _ in
+                // Undo comes from the menu, a key or a gesture, on the main thread.
+                MainActor.assumeIsolated {
+                    guard let manager else { return }
+                    token.recorder?.run(step, on: manager)
+                }
             }
+            manager.setActionName(step.name.text)
         }
-        manager.setActionName(step.name.text)
         UndoShared.lastStep = step
+    }
+
+    /// Runs `body` in an undo group of its own, closed when it returns. A manager that groups by event keeps the event's group open until
+    /// the run loop turns, so two steps in one event, or two key presses the main thread got late, would be one undo. Inside a group that
+    /// is open already the step goes into that one: the app's around several steps, the manager's while it undoes, or the event's when
+    /// something else registered in this event. None of those is closed here: whoever opened a group ends it, and an app
+    /// whose manager finds its event's group gone when the run loop turns is stopped.
+    private func inOwnGroup(on manager: UndoManager, _ body: () -> Void) {
+        guard manager.isUndoRegistrationEnabled, !manager.isUndoing, !manager.isRedoing, manager.groupingLevel == 0 else { return body() }
+        let groupsByEvent = manager.groupsByEvent
+        // Off until the group is closed: with it on, the manager opens its event's group around this one.
+        manager.groupsByEvent = false
+        manager.beginUndoGrouping()
+        body()
+        manager.endUndoGrouping()
+        manager.groupsByEvent = groupsByEvent
     }
 
     private func run(_ step: Step, on manager: UndoManager) {
