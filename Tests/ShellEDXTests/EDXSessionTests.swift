@@ -332,6 +332,50 @@ nonisolated final class EDXSessionTests: XCTestCase {
         XCTAssertNil(session.intensitiesOnly)
     }
 
+    /// The planted spectrum with the L lines of Sn (Lα 3.444 keV, 60 000 counts) at 130 eV resolution; Sn Kα (25.3 keV) lies past the spectrum.
+    static func withTin() -> LoadedSpectrumImage {
+        let plain = source(), p = planted
+        var (left, right) = spectra()
+        for (energy, counts) in [(3.444, 60_000.0), (3.663, 26_000), (3.750, 4_500), (3.905, 10_000), (4.131, 3_200)] {
+            let sigma = (0.130 * 0.130 + 0.0025 * (energy - 5.895)).squareRoot() / 2.3548
+            for i in left.indices {
+                let away = (p.axis.offset_keV + Double(i) * p.axis.scale_keV - energy) / sigma
+                let more = UInt32((counts * p.axis.scale_keV / (sigma * (2 * Double.pi).squareRoot()) * exp(-away * away / 2)).rounded())
+                left[i] += more; right[i] += more / 2
+            }
+        }
+        return LoadedSpectrumImage(image: DenseSpectrumImage(ny: 1, nx: 2, channels: p.axis.channels, counts: left + right), metadata: plain.metadata,
+                                   energyAxis: plain.energyAxis, scanImage: plain.scanImage)
+    }
+
+    /// Line intensities need no k: in a room marked so, an element found by its L line is offered to Quantify and has its row (EMSuiteUI#407), whether the
+    /// mark comes after Auto ID or before it. Red under: Auto ID judging by the computed k alone, so Sn was added fit only and had no net counts.
+    @MainActor func testAnLLineElementHasItsRowWhereOnlyIntensitiesAreGiven() async throws {
+        for marksFirst in [false, true] {
+            let session = EDXSession(host: .test)
+            await session.bind(Self.withTin()).value
+            await session.settled()
+            let offered = try XCTUnwrap(session.alsoPossible.first { $0.symbol == "Sn" }, "\(session.autoID)")
+            XCTAssertEqual(offered.role, .fitOnly, "with at%, no computed k for Sn L")
+            XCTAssertTrue(offered.reason.contains("fit only (no computed k"), offered.reason)
+            session.setIntensitiesOnly("SEM spectrum")
+            if marksFirst { await session.runAutoID()?.value }
+            await session.settled()
+            let now = try XCTUnwrap(session.alsoPossible.first { $0.symbol == "Sn" })
+            XCTAssertEqual(now.role, .quantify)
+            XCTAssertFalse(now.reason.contains("fit only"), now.reason)
+            session.addPossible("Sn")
+            await session.quantify()?.value
+            await session.settled()
+            let fit = try XCTUnwrap(session.fit, session.fitFailure ?? "")
+            let row = try XCTUnwrap(fit.rows.first { $0.element == "Sn" })
+            XCTAssertEqual(row.groupID, "Sn_La")
+            XCTAssertGreaterThan(row.net, 10 * row.sigma)
+            XCTAssertTrue(fit.rows.allSatisfy { $0.atomicPercent == nil })
+            XCTAssertEqual(session.notQuantified, [])
+        }
+    }
+
     /// Quantify refuses with no quantified element; a fit-only room has no verb. Red under: the verb running on an empty set.
     @MainActor func testTheVerbNeedsAQuantifiedElement() async {
         let session = await openRoom()
@@ -718,6 +762,8 @@ nonisolated final class EDXSessionTests: XCTestCase {
         let sem = try suggestion(beam: 15, axis: EnergyAxis(offset: 0, scale: 0.01, size: 2000))
         XCTAssertEqual(sem.role, .fitOnly, "Y K\u{03B1} at an overvoltage of 1.003 carries no k")
         XCTAssertTrue(sem.reason.contains("above half the 15 kV beam"), sem.reason)
+        XCTAssertEqual(sem.withoutK, try suggestion(beam: 15, axis: EnergyAxis(offset: 0, scale: 0.01, size: 2000), computedK: false), "line intensities need no k (#407)")
+        XCTAssertEqual(tem.withoutK, tem)
 
         let short = try suggestion(beam: 200, axis: EnergyAxis(offset: 0, scale: 0.01, size: 1000))   // 0 to 10 keV
         XCTAssertEqual(short.role, .fitOnly)

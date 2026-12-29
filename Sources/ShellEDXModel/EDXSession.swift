@@ -1202,7 +1202,8 @@ public final class EDXSession {
         }
         autoID = .running
         isAutoIDDue = true
-        let cache = cache, listed = picks.map(\.symbol), computedK = method.kFactorSource == .computed, fitToKeV = method.fitToKeV
+        // Where the room gives line intensities only (an SEM spectrum), no element needs a k: one found by its L or M line has its row too (#407).
+        let cache = cache, listed = picks.map(\.symbol), computedK = method.kFactorSource == .computed && intensitiesOnly == nil, fitToKeV = method.fitToKeV
         let phasePools = EDXCompute.autoIDPools(pools, region: region)
         autoIDRun += 1
         let run = autoIDRun
@@ -1259,7 +1260,8 @@ public final class EDXSession {
         guard run == autoIDRun, case .running = autoID else { return }
         isAutoIDDue = false
         let announce = run == announcedAutoIDRun
-        guard let outcome else {
+        // The mark of an SEM spectrum can come while Auto ID runs (`setIntensitiesOnly`).
+        guard let outcome = intensitiesOnly == nil ? outcome : outcome?.withoutK else {
             autoID = .failed(failure ?? "Auto ID failed.")
             if announce { onEvent?(Self.autoIDStatusLine(added: [], region: keptName, failure: failure ?? "Auto ID failed.")) }
             return
@@ -1424,7 +1426,15 @@ public final class EDXSession {
     public func setIntensitiesOnly(_ reason: String?) {
         guard reason != intensitiesOnly else { return }
         intensitiesOnly = reason
-        if quantifyActive { refresh() } else if mapMode != .net { startMaps() }
+        // The mark can come after Auto ID (a file that is found to be an SEM spectrum): what it added as fit only for the lack of a k gets its row.
+        let picksBefore = picks
+        if reason != nil, case .done(let outcome) = autoID {
+            autoID = .done(outcome.withoutK)
+            for s in outcome.suggestions where s.reasonWithoutK != nil {
+                if let i = picks.firstIndex(where: { $0.symbol == s.symbol && !$0.manual && $0.role == .fitOnly }) { picks[i].role = .quantify }
+            }
+        }
+        if quantifyActive || picks != picksBefore { refresh() } else if mapMode != .net { startMaps() }
     }
 
     /// The composition maps' refusal for an intensities-only spectrum image: no wt%, at% or mass thickness map, as no at% in the table.
