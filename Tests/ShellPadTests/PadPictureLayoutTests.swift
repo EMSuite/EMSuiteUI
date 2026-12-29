@@ -560,6 +560,23 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
         XCTAssertFalse(givesWay([CGPoint(x: 350, y: 420)], isDrawing: true, on: .zero))
     }
 
+    /// A picture is told where the zoom buttons stand on its view, in its own coordinates; one beside them is not.
+    func testAPictureKnowsWhatCoversIt() {
+        let slot = PadPictureSlot(id: "a", kind: .image, cell: CGRect(x: 100, y: 50, width: 400, height: 400), clear: CGRect(x: 100, y: 60, width: 400, height: 380),
+                                  fit: CGRect(x: 150, y: 100, width: 300, height: 300))
+        XCTAssertEqual(slot.covered(by: CGRect(x: 340, y: 390, width: 148, height: 44)), [CGRect(x: 240, y: 340, width: 148, height: 44)])
+        XCTAssertEqual(slot.covered(by: CGRect(x: 340, y: 420, width: 148, height: 44)), [CGRect(x: 240, y: 370, width: 148, height: 20)])
+        XCTAssertEqual(slot.covered(by: CGRect(x: 340, y: 440, width: 148, height: 44)), [])
+        XCTAssertEqual(slot.covered(by: .zero), [])
+        // The clear part ends above a row that was made for them; in the free corner they stand on it, and in the tool row never.
+        for window in PadFrameLayoutTests.windows {
+            let layout = layout(window), arrangement = PadPictureLayout.arrange([image], buttons: buttons, in: layout), isRow = arrangement.place?.isRow == true
+            XCTAssertEqual(arrangement.slots[0].covered(by: arrangement.zoomButtons).count, isRow ? 0 : 1, "\(window)")
+            XCTAssertTrue(!isRow || arrangement.slots[0].clear.maxY <= arrangement.zoomButtons.minY, "\(window)")
+            if let row = layout.strip { XCTAssertEqual(arrangement.slots[0].covered(by: row), []) }
+        }
+    }
+
     /// A view that goes away takes its own marks with it, not those of the one that came in its place.
     @MainActor func testMarksGoWithTheirView() {
         let board = PadMarkBoard(), old = PadMarkBoard.Owner(), new = PadMarkBoard.Owner()

@@ -117,7 +117,8 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
         return ZStack(alignment: .topLeading) {
             // A press animates what it changes, inside `withAnimation` where it is taken, so nothing moves when a window opens, turns or is
             // resized. Only the glass moves: a picture that is drawn again at every step of an animation would stutter.
-            PadPictures(slots: slots, glassBottom: layout.glassBottom, panes: stage.panes, activeID: active?.id, state: state, marks: marks,
+            PadPictures(slots: slots, glassBottom: layout.glassBottom,
+                        zoomButtons: layout.hasRoomForZoomButtons ? arrangement.zoomButtons : .zero, panes: stage.panes, activeID: active?.id, state: state, marks: marks,
                         identifierPrefix: content.identifiers.picturePrefix, picture: picture)
                 .animation(nil, value: slots)
             PadGround(topFade: safeTop + PadMetrics.topGap)
@@ -172,6 +173,7 @@ private struct PadStepStart<StepID: Hashable>: Equatable {
 private struct PadPictures<Picture: View>: View {
     let slots: [PadPictureSlot]
     let glassBottom: CGFloat
+    let zoomButtons: CGRect
     let panes: [PadPane]
     let activeID: String?
     let state: PadFrameState
@@ -188,7 +190,7 @@ private struct PadPictures<Picture: View>: View {
             // By identity, not by place: pictures that change places keep their views.
             ForEach(slots) { slot in
                 if let pane = panes.first(where: { $0.id == slot.id }) {
-                    let context = PadPictureContext(slot: slot, glassBottom: glassBottom, zoom: pane.zoom, isActive: slot.id == activeID,
+                    let context = PadPictureContext(slot: slot, glassBottom: glassBottom, zoomButtons: zoomButtons, zoom: pane.zoom, isActive: slot.id == activeID,
                                                     marks: marks)
                     picture(context)
                         .frame(width: slot.cell.width, height: slot.cell.height)

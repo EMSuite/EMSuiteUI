@@ -82,6 +82,12 @@ public nonisolated struct PadPictureSlot: Identifiable, Equatable, Sendable {
         PadPictureSlot(id: id, kind: kind, cell: cell, clear: clear.cut(at: bottom), fit: fit)
     }
 
+    /// The part of `buttons` that stands on the clear part of the cell, in the cell's coordinates; none for buttons beside it.
+    func covered(by buttons: CGRect) -> [CGRect] {
+        let shared = buttons.part(in: clear)
+        return shared.width > 0 && shared.height > 0 ? [shared.offsetBy(dx: -cell.minX, dy: -cell.minY)] : []
+    }
+
     /// The smallest rectangle with the fitted picture at its centre that covers the cell, for a view that zooms about its own centre
     /// (`ImageViewport(pane:)`): the picture stands off the cell's centre because the glass is not the same on every side.
     public var centredPane: CGRect {

@@ -103,11 +103,14 @@ public struct PadPictureContext: Identifiable {
     /// The smallest rectangle around `fit`, with the same middle, that covers the view: the pane of a view that zooms about its own middle.
     /// It may reach past the view's edges, and the frame clips it.
     public let pane: CGRect
+    /// What stands over `clear` all the same: the zoom buttons, where they have their place on this view. Words and buttons beside a mark belong
+    /// off it (`PictureCanvas(covered:)`). It does not follow the zoom, and stays while the buttons give way to a handle.
+    public let covered: [CGRect]
     private let slot: PadPictureSlot
     private let clearSlot: PadPictureSlot
     let marks: PadMarkBoard
 
-    init(slot: PadPictureSlot, glassBottom: CGFloat = .infinity, zoom: PaneZoomModel, isActive: Bool, marks: PadMarkBoard) {
+    init(slot: PadPictureSlot, glassBottom: CGFloat = .infinity, zoomButtons: CGRect = .zero, zoom: PaneZoomModel, isActive: Bool, marks: PadMarkBoard) {
         self.marks = marks
         let clearSlot = slot.under(glassAt: glassBottom)
         self.id = slot.id
@@ -116,6 +119,7 @@ public struct PadPictureContext: Identifiable {
         self.zoom = zoom
         self.isActive = isActive
         self.size = slot.cell.size
+        self.covered = clearSlot.covered(by: zoomButtons)
         self.clear = clearSlot.clear.offsetBy(dx: -slot.cell.minX, dy: -slot.cell.minY)
         self.fit = slot.fit.offsetBy(dx: -slot.cell.minX, dy: -slot.cell.minY)
         self.pane = slot.centredPane.offsetBy(dx: -slot.cell.minX, dy: -slot.cell.minY)
