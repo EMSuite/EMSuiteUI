@@ -525,25 +525,53 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
         }
     }
 
-    /// Swap stays under the finger that pressed it, unless it would cover a scale bar or a small picture there.
-    func testSwapStaysWhereItIsPressed() {
+    /// Swap stays under the finger that pressed it, and so do the buttons when the main figure changes beside a second one, unless they would
+    /// cover a scale bar or a small picture there. Where a zoomed picture could bring its bar is no reason to go far.
+    func testTheButtonsStayBesideASecondPictureWhenSwappedOrChanged() {
+        func picture(_ shape: CGFloat, _ id: String = "main") -> PadPicture { PadPicture(id: id, name: "", size: CGSize(width: 100 * shape, height: 100)) }
+        var kept = 0
         for window in PadFrameLayoutTests.windows where window.height >= 740 {
-            for settings in [false, true] {
-                let layout = layout(window, settings: settings)
-                for step in [[image, mean], [scan, mean], [PadPicture(id: "wide", name: "", size: CGSize(width: 150, height: 100)), mean]] {
-                    let places = PadZoomPlaces(), swapped = [step[1].at(step[0].place), step[0].at(step[1].place)]
-                    func shown(_ step: [PadPicture]) -> PadPictureLayout.Arrangement {
-                        places.arrange(step, keyed: nil, buttons: buttons, step: "a", document: nil, in: layout)
+            for (trayOpen, hasKey, settings) in [(false, false, false), (true, false, false), (false, true, false), (false, false, true), (true, true, false)] {
+                let layout = layout(window, trayOpen: trayOpen, key: hasKey, settings: settings)
+                for (main, other) in [(1, 0.5), (1.41, 1), (0.45, 1), (0.6, 1), (1, 2), (1.5, 0.7)] as [(CGFloat, CGFloat)] {
+                    let step = [picture(main), picture(other, "second")]
+                    for next in [[step[1], step[0]], [picture(other), step[1]], [picture(main * 1.33), step[1]]] {
+                        let places = PadZoomPlaces()
+                        func shown(_ step: [PadPicture]) -> PadPictureLayout.Arrangement {
+                            places.arrange(step, keyed: nil, buttons: buttons, step: "a", document: nil, in: layout)
+                        }
+                        let first = shown(step), now = shown(next), old = first.zoomButtons
+                        let what = "\(main), \(other) to \(next.map(\.size.width)) in \(window), tray \(trayOpen), key \(hasKey), settings \(settings)"
+                        XCTAssertEqual(shown(step), first, what)
+                        // Its own bars at Fit, a second picture too small for the buttons, and the numbers of the key.
+                        let bars = now.slots.map { CGRect(x: $0.fit.minX, y: $0.fit.maxY - 54, width: 126, height: 54) }
+                        let hasRoom = now.slots.allSatisfy { $0.fit.width >= buttons.width + 24 && $0.fit.height >= 130 || $0.fit.isApart(from: old) }
+                        guard !hasKey, hasRoom, bars.allSatisfy({ $0.isApart(from: old) }) else { continue }
+                        kept += 1
+                        XCTAssertLessThanOrEqual(hypot(now.zoomButtons.minX - old.minX, now.zoomButtons.minY - old.minY), 54, what)
                     }
-                    let first = shown(step), now = shown(swapped), what = "\(step.map(\.id)) in \(window), settings \(settings)"
-                    let bars = now.slots.map { CGRect(x: $0.fit.minX, y: $0.fit.maxY - 54, width: 126, height: 54) }
-                    if bars.allSatisfy({ $0.isApart(from: first.zoomButtons) }), now.slots.allSatisfy({ $0.fit.width >= 220 && $0.fit.height >= 130 }) {
-                        XCTAssertLessThanOrEqual(abs(now.zoomButtons.midX - first.zoomButtons.midX) + abs(now.zoomButtons.midY - first.zoomButtons.midY), 22, what)
-                    }
-                    XCTAssertEqual(shown(step), first, what)
                 }
             }
         }
+        XCTAssertGreaterThan(kept, 300)
+    }
+
+    /// A longer sentence brings the buttons up; it does not send them to another part of the window for a bar that is not there at Fit.
+    func testALongerSentenceDoesNotSendTheButtonsAcross() {
+        let step = [PadPicture(id: "main", name: "", size: CGSize(width: 50, height: 100)), PadPicture(id: "second", name: "", size: CGSize(width: 100, height: 100))]
+        let window = CGSize(width: 744, height: 1133)
+        let resting = PadPictureLayout.arrange(step, buttons: buttons, in: layout(window, key: true)).zoomButtons
+        let risen = PadPictureLayout.arrange(step, buttons: buttons, in: layout(window, key: true, line: 104)).zoomButtons
+        XCTAssertLessThanOrEqual(abs(risen.minX - resting.minX), 54, "\(resting) \(risen)")
+        XCTAssertLessThanOrEqual(risen.minY, resting.minY)
+    }
+
+    /// A narrow picture over a wide one: the ground beside it is better than its corner.
+    func testBesideANarrowPictureOverAWideOneTheButtonsStandOnTheGround() {
+        let layout = layout(CGSize(width: 1366, height: 1024), settings: true)
+        let step = [PadPicture(id: "main", name: "", size: CGSize(width: 100, height: 100)), PadPicture(id: "wide", name: "", size: CGSize(width: 400, height: 100))]
+        let arrangement = PadPictureLayout.arrange(step, buttons: buttons, in: layout)
+        for slot in arrangement.slots { XCTAssertTrue(arrangement.zoomButtons.isApart(from: slot.fit), "\(slot.fit) \(arrangement.zoomButtons)") }
     }
 
     /// A switch over the pictures puts another figure in the same place: the buttons stay. Another step or document decides anew.

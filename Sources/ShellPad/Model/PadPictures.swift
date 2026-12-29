@@ -370,24 +370,24 @@ public nonisolated enum PadPictureLayout {
         let spectrum = slots.first { $0.kind == .spectrum }
         // The border between a map and its spectrum moves with the map's proportions: a kept place on the curve is none.
         if let held, !(spectrum?.fit.intersects(held.rect) ?? false) {
-            // A row that would cost these pictures more than it may is none for them, unless they have no other place.
-            if held.isRow {
-                let fresh = arrange(pictures, keyed: keyed, buttons: buttons, held: nil, in: layout)
-                if fresh.place?.isRow == true { return fresh }
-            }
+            // Their own place where that is the same: also a row, which is none for pictures that it would cost more than it may.
+            let fresh = arrange(pictures, keyed: keyed, buttons: buttons, held: nil, in: layout)
+            if fresh.place == held { return fresh }
             // Off a scale bar and off a small second picture, and no further.
             let small = slots.dropFirst().filter { $0.kind != .spectrum && !isRoomy($0, for: buttons) }.map { Hindrance(rect: $0.fit, reach: 10_000) }
-            return arranged(slots, nearest(to: held.rect, clearOf: numbers, others: small, in: free))
+            return arranged(slots, calm(near: held.rect, over: slots, keyed: keyed, others: small, barReach: 100_000, in: free, of: layout))
         }
         if spectrum != nil {
             // No row between a map and its spectrum: the ground beside the map, where that is wide enough.
             if let beside = ends(of: main.clear).first(where: { isClear($0, of: slots, by: gap) }) { return arranged(slots, beside) }
             if let beside = ends(of: main.clear).last, isClear(beside, of: slots) { return arranged(slots, beside) }
         } else {
-            let ends = ends(of: free)
-            if let place = ends.first(where: { isClear($0, of: slots, by: gap) }) { return arranged(slots, place) }
+            let corners = ends(of: free)
+            if let place = corners.first(where: { isClear($0, of: slots, by: gap) }) { return arranged(slots, place) }
             if let row = suitingRow() { return row }
-            if let place = ends.last, isClear(place, of: slots) { return arranged(slots, place) }
+            if let place = corners.last, isClear(place, of: slots) { return arranged(slots, place) }
+            // Beside a narrow picture that stands over a wide one.
+            if slots.count > 1, let place = ends(of: main.clear).first(where: { isClear($0, of: slots, by: gap) }) { return arranged(slots, place) }
         }
         guard slots.count > 1 else {
             // Not half on the picture's edge: a picture that ends under them has them in its own corner.
@@ -412,9 +412,17 @@ public nonisolated enum PadPictureLayout {
         guard free.height < layout.free.height, slots.first?.kind != .spectrum else { return raised }
         let shown = slots.map { $0.under(glassAt: layout.glassBottom) }
         let small = slots.filter { $0.kind != .spectrum && !isRoomy($0, for: buttons.size) }.map { Hindrance(rect: $0.fit, reach: 3 * buttons.height) }
-        // Where a zoomed picture may bring its bar: a corner of that is no reason to go far.
-        let zoomed = numbers(on: shown, keyed: keyed, isZoomed: true, in: layout).map { Hindrance(rect: $0, reach: 1500) }
-        return nearest(to: raised, clearOf: numbers(on: shown, keyed: keyed, isZoomed: false, in: layout), others: small + zoomed, in: free)
+        return calm(near: raised, over: shown, keyed: keyed, others: small, barReach: 1500, in: free, of: layout)
+    }
+
+    /// The place near `wanted` off the numbers and the `others`. Where a zoomed picture may bring its bar is empty at Fit: the buttons step aside
+    /// for that by a bar's height at the most, and do not go to another part of the window.
+    private static func calm(near wanted: CGRect, over slots: [PadPictureSlot], keyed: PadPicture.ID?, others: [Hindrance], barReach: CGFloat,
+                             in free: CGRect, of layout: PadFrameLayout) -> CGRect {
+        let numbers = numbers(on: slots, keyed: keyed, isZoomed: false, in: layout), place = nearest(to: wanted, clearOf: numbers, others: others, in: free)
+        let bars = Self.numbers(on: slots, keyed: keyed, isZoomed: true, in: layout).map { Hindrance(rect: $0, reach: barReach) }
+        let aside = nearest(to: wanted, clearOf: numbers, others: others + bars, in: free)
+        return hypot(aside.minX - place.minX, aside.minY - place.minY) <= PadMetrics.scaleBar.height ? aside : place
     }
 
     /// Whether a picture is large enough to carry the zoom buttons.
