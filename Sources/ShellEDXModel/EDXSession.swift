@@ -572,7 +572,8 @@ public final class EDXSession {
     @discardableResult
     public func complete(from work: EDXWork, on image: any SpectrumImageSource) -> Bool {
         guard let source, source === image else { return false }
-        guard self.work != nil else { return restore(work, on: image) != nil && work.version == EDXWork.currentVersion }
+        // Polynomial and back to smooth is a choice too, though nothing differs from the opened settings.
+        guard self.work != nil || backgroundOrigin == .picked else { return restore(work, on: image) != nil && work.version == EDXWork.currentVersion }
         guard work.version == EDXWork.currentVersion else {
             onEvent?("The work kept with this file is from a newer version of \(host.appName) and is not used.")
             return false
@@ -1169,19 +1170,33 @@ public final class EDXSession {
 
     // MARK: Method
 
-    /// Writes a Quantification control into the method; after the verb has run the fit follows. A `background` brings the estimator that belongs to
-    /// it, unless `edit` sets another. Picked here it is the person's own and goes on to the next file, also where the file's work named the same.
+    /// Writes a Quantification control into the method; after the verb has run the fit follows. A new `background` brings the estimator that belongs
+    /// to it, unless `edit` sets another; the one that is there already changes nothing here. Picked, it is the person's own and goes on to the next
+    /// file, also where the file's work named the same: the background, not the estimator and the order that came with that file.
     public func changeMethod(background: QuantificationMethod.Background? = nil, _ edit: (inout QuantificationMethod) -> Void = { _ in }) {
         let before = method
         var m = method
-        if let background {
-            if backgroundOrigin == .file, background != before.background { m.polynomialOrder = roomBackground.polynomialOrder }
+        let isFromFile = backgroundOrigin == .file
+        if let background, background != before.background {
+            if isFromFile { m.polynomialOrder = roomBackground.polynomialOrder }
             m.choose(background)
         }
         edit(&m)
         if background != nil || m.background != before.background { backgroundOrigin = .picked }
         // The estimator or the order alone, changed on what came with the file, are that file's.
-        if backgroundOrigin != .file { roomBackground = m.backgroundChoice }
+        if backgroundOrigin != .file {
+            if m.background != before.background {
+                roomBackground = m.backgroundChoice
+            } else {
+                // Only what was changed here goes on: the rest may be the file's.
+                if isFromFile, roomBackground.background != m.background {
+                    roomBackground.background = m.background
+                    roomBackground.estimator = m.background.estimator
+                }
+                if m.estimator != before.estimator { roomBackground.estimator = m.estimator }
+                if m.polynomialOrder != before.polynomialOrder { roomBackground.polynomialOrder = m.polynomialOrder }
+            }
+        }
         guard m != before else { return }
         let beamBefore = beamEnergy
         method = m

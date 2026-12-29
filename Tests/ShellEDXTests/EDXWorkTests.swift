@@ -708,6 +708,30 @@ nonisolated final class EDXWorkTests: XCTestCase {
             XCTAssertEqual(session.method.background, background)
             XCTAssertEqual(session.method.estimator, .leastSquares)
         }
+
+        // Naming the file's background again changes nothing on that file, and its order and estimator stay with it.
+        let poisson = await openRoom()
+        poisson.changeMethod(background: .wholeRangePolynomial6) { $0.polynomialOrder = 8; $0.estimator = .poissonMaximumLikelihood }
+        let again = await openRoom(restoring: try stored(XCTUnwrap(poisson.work)))
+        again.changeMethod(background: .wholeRangePolynomial6) { $0.fitToKeV = 15 }
+        XCTAssertEqual(again.method.polynomialOrder, 8)
+        XCTAssertEqual(again.method.estimator, .poissonMaximumLikelihood)
+        again.changeMethod { $0.sigmaK = 0.1 }
+        await again.bind(next()).value
+        await again.settled()
+        XCTAssertEqual(again.method.background, .wholeRangePolynomial6)
+        XCTAssertEqual(again.method.estimator, .leastSquares)
+        XCTAssertNil(again.method.polynomialOrder)
+
+        // Polynomial and back to smooth before the file's record is read: the person has chosen, although nothing differs from the opened settings.
+        let early = await openRoom()
+        early.changeMethod(background: .wholeRangePolynomial6)
+        early.changeMethod(background: .flexible)
+        XCTAssertNil(early.work)
+        XCTAssertTrue(early.complete(from: kept, on: try XCTUnwrap(early.source)))
+        XCTAssertEqual(early.method.background, .flexible)
+        XCTAssertEqual(early.method.estimator, .poissonMaximumLikelihood)
+        await early.settled()
     }
 
     /// "Typed" chosen on the file before, with no factor typed, is not work on this one: the kept source of the k-factors comes back. Kept

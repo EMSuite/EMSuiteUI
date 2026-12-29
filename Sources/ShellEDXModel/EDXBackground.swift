@@ -27,7 +27,7 @@ nonisolated extension QuantificationMethod {
     }
 
     /// What is fitted under the lines and how: a background goes from file to file, and over kept work, with these.
-    struct BackgroundChoice: Equatable, Sendable {
+    nonisolated struct BackgroundChoice: Equatable, Sendable {
         var background: Background
         var estimator: Estimator
         var polynomialOrder: Int?
