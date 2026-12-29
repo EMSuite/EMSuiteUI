@@ -22,7 +22,7 @@ public nonisolated enum PadResults: Equatable, Sendable {
     case none
     /// Numbers or a table: the tray is as high as they are, up to its limit, and scrolls then.
     case fitting
-    /// A plot: it gets the whole height the tray may have, and does not scroll.
+    /// A plot: it gets the whole height the tray may have, and scrolls only under the sentence's words at the accessibility sizes.
     case filling
 }
 
@@ -155,11 +155,13 @@ public final class PadFrameState {
     public func swap(_ pictures: [PadPicture]) {
         guard Self.swappable(pictures) != nil else { return }
         swapped.formSymmetricDifference([Self.step(of: pictures)])
+        // The one that is large now is the one to look at.
+        touchedPicture = nil
     }
 
-    /// The picture the zoom buttons act on: the one last touched, else the first; never one that does not zoom.
+    /// The picture the zoom buttons act on: the one last touched, else the large one; never one that does not zoom.
     public func activePicture(of pictures: [PadPicture]) -> PadPicture? {
-        let zoomed = pictures.filter { !$0.isStill }
+        let zoomed = ordered(pictures).filter { !$0.isStill }
         return zoomed.first { $0.id == touchedPicture } ?? zoomed.first
     }
 
