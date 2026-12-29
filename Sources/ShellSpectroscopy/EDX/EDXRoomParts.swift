@@ -210,7 +210,7 @@ extension EDXRoomState {
 }
 
 extension View {
-    /// What the room does whatever its layout: its open and save panels, another image starting it over, Esc back to the arrow. `EDXRoom` has
+    /// What the room does whatever its layout: its open and save panels, another image starting it over, Esc, which stops a file on its way, else goes back to the arrow. `EDXRoom` has
     /// it; a window built from the parts puts it on once, on the view that stays while the parts come and go.
     public func edxRoomLife(session: EDXSession, state: EDXRoomState, actions: EDXRoomActions, openExtensions: [String]) -> some View {
         modifier(EDXRoomLife(session: session, state: state, actions: actions, openExtensions: openExtensions))
