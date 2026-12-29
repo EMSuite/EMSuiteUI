@@ -1,8 +1,9 @@
 # The crystal view (`ShellCrystal`)
 
-The phase in 3D beside its pattern: atoms, bonds, the unit cell and an a, b, c triad, seen down the beam with a parallel
-projection, so the atom columns line up the way the pattern is indexed. Shared by the Simulation window, the Diffraction
-room after Index and the Add Phase preview (plan 5.1, design 5.4). EMSuiteUI issue #193.
+The phase in 3D beside its pattern: atoms, bonds, the unit cell and an a, b, c triad, seen down the beam with a
+parallel projection, so the atom columns line up the way the pattern is indexed; perspective is a choice
+(`CrystalAppearance`). Shared by the Simulation window, the Diffraction room after Index and the Add Phase preview
+(plan 5.1, design 5.4). EMSuiteUI issue #193.
 
 ## What goes in and out
 
@@ -11,6 +12,7 @@ room after Index and the Add Phase preview (plan 5.1, design 5.4). EMSuiteUI iss
   `CrystalBondInput`s, and `CrystalScene.unitCell(cell:sites:bonds:repeats:)` lays out one cell the way VESTA draws it:
   a site on a face, edge or corner appears on each one it touches (diamond Si 18 atoms and 16 bonds, fcc Al 14), and a bond
   is drawn where both of its ends are drawn. The view computes no number a user reads.
+- `CrystalCoordination`: a scene with the polyhedra its bonds span, for the view that draws styles (`CrystalAppearance`).
 - The orientation is a `simd_double3x3` in py4DSTEM's convention, the value DiffractoKit's `CrystalOrientation` holds:
   its columns are the view x, y and z axes written in the crystal frame, z from the sample towards the source, so the beam
   runs into the screen. A crystal vector v appears on screen at Mᵀv. The camera never moves; the crystal turns.

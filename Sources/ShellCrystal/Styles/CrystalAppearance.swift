@@ -46,8 +46,8 @@ public nonisolated enum CrystalStyle: String, CaseIterable, Codable, Sendable, I
     /// `help`, and why polyhedra are off where they are: a dimmed menu item says nothing itself.
     func help(noPolyhedra reason: String?) -> String { reason.map { help + " " + $0 } ?? help }
 
-    /// The line under the Style control for a structure without polyhedra. It speaks of the bonds, because the table of cut-offs has none
-    /// for some compounds with full shells (GaAs, PbTe). `chosen`: the style is on, from a phase before.
+    /// The line under the Style control for a structure without polyhedra. It speaks of the bonds, because some of the table's cut-offs
+    /// are shorter than the bonds of a compound with full shells (GaAs, PbTe). `chosen`: the style is on, from a phase before.
     public static func noPolyhedra(chosen: Bool) -> String {
         chosen ? "Drawn as ball and stick: the bonds drawn here enclose no cation."
             : "No polyhedra: the bonds drawn here enclose no cation."
