@@ -17,7 +17,8 @@ nonisolated struct NumberRefusal: Equatable, Identifiable, Sendable {
 
     var headline: String {
         let shown = typed.count > 24 ? typed.prefix(24) + "…" : typed[...]
-        return "“\(shown)” is not a \(isWhole ? "whole number" : "number")."
+        // A whole number can also be too large for the field.
+        return isWhole ? "“\(shown)” can’t be used as a whole number." : "“\(shown)” is not a number."
     }
 
     var detail: String { kept.map { "The value is still \($0)." } ?? "No value is set." }
@@ -61,6 +62,8 @@ struct NumberRefusalNote: View {
             Text(verbatim: refusal.headline).font(.callout.weight(.semibold))
             Text(verbatim: refusal.detail).font(.callout)
         }
+        // Two sentences in a narrow note: larger, they would not fit beside the keyboard of a low window.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .foregroundStyle(.primary)
         .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)

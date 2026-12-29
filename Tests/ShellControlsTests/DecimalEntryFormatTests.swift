@@ -126,7 +126,7 @@ nonisolated final class NumberEntryCommitRuleTests: XCTestCase {
         let refusal = NumberRefusal(typed: "254,7250,5", kept: "254,7")
         XCTAssertEqual(refusal.headline, "“254,7250,5” is not a number.")
         XCTAssertEqual(refusal.detail, "The value is still 254,7.")
-        XCTAssertEqual(NumberRefusal(typed: "1.5", kept: nil, isWhole: true).headline, "“1.5” is not a whole number.")
+        XCTAssertEqual(NumberRefusal(typed: "1.5", kept: nil, isWhole: true).headline, "“1.5” can’t be used as a whole number.")
         XCTAssertEqual(NumberRefusal(typed: "x", kept: nil).detail, "No value is set.")
         XCTAssertEqual(NumberRefusal(typed: String(repeating: "7,", count: 40), kept: nil).headline.count, 24 + 1 + 2 + " is not a number.".count)
     }

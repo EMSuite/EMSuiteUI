@@ -29,8 +29,8 @@ extension View {
         #endif
     }
 
-    /// The same for a field that does not follow its own focus.
-    package func selectsNumberWhenEditingBegins() -> some View { modifier(NumberSelection()) }
+    /// The same for a field that does not follow its own focus, such as an app's own `TextField` for a length. `NumberEntryField` has it already.
+    public func selectsNumberWhenEditingBegins() -> some View { modifier(NumberSelection()) }
 }
 
 private struct NumberSelection: ViewModifier {
