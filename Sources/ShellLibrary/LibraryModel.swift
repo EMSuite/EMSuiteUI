@@ -14,10 +14,14 @@ public nonisolated struct LibraryOpened: Sendable {
     public var kind: String
     /// The file's picture for the library as PNG, where the app has a better one than the first frame (a map, a virtual image).
     public var picture: LibraryPicture?
+    /// What the app made of the file and keeps itself (`LibraryShelf`): an opened `.emsim` is a simulation of the app's own from then on. The file has
+    /// been read, gets no row, and the access to it is given back.
+    public var kept: UUID?
 
-    public init(kind: String, picture: LibraryPicture? = nil) {
+    public init(kind: String, picture: LibraryPicture? = nil, kept: UUID? = nil) {
         self.kind = kind
         self.picture = picture
+        self.kept = kept
     }
 }
 
@@ -118,12 +122,16 @@ public final class LibraryModel {
     public let examples: [LibraryExample]
     /// The app's own folder on an iPad ("On My iPad › the app"), where files arrive by cable or AirDrop. It needs no permission.
     public let ownFolder: URL?
+    /// What the app keeps itself beside the files; nil in an app that has nothing of the kind.
+    public let shelf: LibraryShelf?
 
     /// Picked files that are not in the list yet; they stand above the others while they open, or while something is the matter with them.
     public private(set) var newcomers: [LibraryFile] = []
     public private(set) var working: (id: UUID, stage: Stage)?
     public private(set) var problems: [UUID: LibraryProblem] = [:]
-    /// The file or the example the app shows now. The app clears it when it closes it.
+    /// Removed a moment ago: Undo stands in the place of each.
+    public private(set) var removed: [LibraryRemoved] = []
+    /// The file, the example or the app's own thing the app shows now. The app clears it when it closes it.
     public var openFile: UUID?
     /// The newest wish for each window's panel; under nil, for all of them, where the app did not say which window a file came through.
     private var wishes: [UUID?: LibraryPanelWish] = [:]
@@ -132,6 +140,8 @@ public final class LibraryModel {
     /// Counts up when a file's picture is made anew, so a view reads it again.
     public private(set) var pictureVersions: [UUID: Int] = [:]
 
+    /// The button for a new one of the shelf's: what it is doing, and what went wrong, stand under this id.
+    @ObservationIgnored let newOne = UUID()
     @ObservationIgnored private let host: LibraryHost
     @ObservationIgnored private let door: LibraryDoor
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -153,12 +163,13 @@ public final class LibraryModel {
     @ObservationIgnored private var attempts: [UUID: LibraryFile] = [:]
 
     public init(recents: LibraryRecents, pictures: LibraryPictures? = nil, extensions: Set<String>, sets: [LibraryFileSet], system: LibrarySystem,
-                ownFolder: URL? = nil, examples: [LibraryExample] = [], host: LibraryHost) {
+                ownFolder: URL? = nil, examples: [LibraryExample] = [], shelf: LibraryShelf? = nil, host: LibraryHost) {
         self.recents = recents
         self.pictures = pictures
         self.extensions = Set(extensions.map { $0.lowercased() })
         self.ownFolder = ownFolder
         self.examples = examples
+        self.shelf = shelf
         self.host = host
         door = LibraryDoor(system: system, sets: sets)
         // Pictures of a list that can't be read now belong to files all the same.
@@ -211,7 +222,17 @@ public final class LibraryModel {
         if let folder = urls.first(where: \.hasDirectoryPath) { return browse(folder) }
         // These come from elsewhere: what becomes of them is said among the files, not in the folder on screen.
         leaveFolders()
-        return open(LibraryGrouping.picks(from: urls, sets: door.sets))
+        return open(withoutStrays(LibraryGrouping.picks(from: urls, sets: door.sets)))
+    }
+
+    /// `picks` without the files that are only read with another and whose other one was not picked: a `notes.txt` beside pictures would stay as a
+    /// row that never opens, or stand in the way of the pictures. Where nothing else was picked, the app says of the first what is the matter.
+    private func withoutStrays(_ picks: [LibraryPick]) -> [LibraryPick] {
+        let rest = picks.filter { pick in
+            let ext = pick.url.pathExtension.lowercased()
+            return extensions.contains(ext) || !pick.partners.isEmpty || !pick.missing.isEmpty || !door.sets.contains { $0.onlyReads(ext) }
+        }
+        return rest.isEmpty ? Array(picks.prefix(1)) : rest
     }
 
     /// Opens a row of a folder.
@@ -294,18 +315,44 @@ public final class LibraryModel {
 
     @discardableResult
     public func open(_ example: LibraryExample) -> Task<Void, Never>? {
-        guard host.opensSeveral || openFile != example.id || problems[example.id] != nil else { return stayHere() }
+        openOwn(example.id) {
+            try await example.open()
+            return example.id
+        }
+    }
+
+    /// Opens one the app keeps itself.
+    @discardableResult
+    public func open(_ item: LibraryKept) -> Task<Void, Never>? {
+        guard let shelf else { return nil }
+        return openOwn(item.id) {
+            try await shelf.open(item.id)
+            // Stopped and removed while the app was still at it.
+            return shelf.items().contains { $0.id == item.id } ? item.id : nil
+        }
+    }
+
+    /// Begins a new one.
+    @discardableResult
+    public func beginNew() -> Task<Void, Never>? {
+        guard let shelf else { return nil }
+        return openOwn(newOne) { try await shelf.begin() }
+    }
+
+    /// Opens what is no file. `open` returns the id of what is on screen then.
+    private func openOwn(_ id: UUID, _ open: @escaping @MainActor () async throws -> UUID?) -> Task<Void, Never>? {
+        guard host.opensSeveral || openFile != id || problems[id] != nil else { return stayHere() }
         return start { model, turn in
-            model.problemBefore = model.problems[example.id]
-            model.problems[example.id] = nil
-            model.working = (example.id, .opening)
+            model.problemBefore = model.problems[id]
+            model.problems[id] = nil
+            model.working = (id, .opening)
             do {
-                guard try await model.hand(turn, { try await example.open() }) != nil else { return }
-                model.openFile = example.id
-                if model.turn == turn { model.end(example.id, nil) }
+                guard let shown = try await model.hand(turn, open) else { return }
+                model.openFile = shown
+                if model.turn == turn { model.end(id, nil) }
             } catch {
                 guard model.turn == turn else { return }
-                if error is CancellationError { model.halt(example.id) } else { model.end(example.id, Self.problem(error)) }
+                if error is CancellationError { model.halt(id) } else { model.end(id, Self.ownProblem(error)) }
             }
         }
     }
@@ -367,6 +414,7 @@ public final class LibraryModel {
     private func start(keeping kept: UUID? = nil, _ body: @escaping @MainActor (LibraryModel, Int) async -> Void) -> Task<Void, Never> {
         stop()
         openingWindow = window
+        problems[newOne] = nil
         // One of several picked files may be waiting for its folder still: only a new choice of files sends them away.
         if kept == nil {
             for one in newcomers { forget(one.id) }
@@ -445,7 +493,7 @@ public final class LibraryModel {
                 working = (file.id, .downloading(bytes: reached.bytesToLoad))
                 wish(true, in: openingWindow)
                 do {
-                    try await door.fetch(reached)
+                    reached = try await door.fetch(reached)
                 } catch {
                     reached.access.release()
                     throw error
@@ -467,6 +515,15 @@ public final class LibraryModel {
             } catch {
                 access.release()
                 throw error
+            }
+            if let own = opened.kept {
+                access.release()
+                // Also where the file had a row from before the app took such files over.
+                forget(file.id)
+                recents.remove(file.id)
+                openFile = own
+                if self.turn == turn { end(file.id, nil) }
+                return paths
             }
             // Stopped too late: the app has the file open, so the library says so whatever came after.
             reached.file.kind = opened.kind
@@ -507,6 +564,15 @@ public final class LibraryModel {
         case let error as CocoaError where [.fileNoSuchFile, .fileReadNoSuchFile].contains(error.code): .gone
         case let error as CocoaError where error.code == .fileReadNoPermission: .notReadable
         default: .refused(error.localizedDescription)
+        }
+    }
+
+    /// What the app keeps, or brings with it, is nowhere else: there is nothing to find, only to try again.
+    private static func ownProblem(_ error: any Error) -> LibraryProblem {
+        switch problem(error) {
+        case .gone, .inTrash, .notReadable: .refused(LibraryWords.ownNotReadable)
+        case let problem where problem.remedy != .tryAgain: .refused(problem.sentence)
+        case let problem: problem
         }
     }
 
@@ -558,6 +624,30 @@ public final class LibraryModel {
         recents.remove(id)
     }
 
+    /// Removes one the app keeps itself. Undo stands in its place for `time`; after that it can't be brought back.
+    public func remove(_ item: LibraryKept, undoFor time: Duration = .seconds(10)) {
+        // On its way in it can be stopped, not removed: the app has it in its hands.
+        guard let shelf, working?.id != item.id, let now = shelf.items().first(where: { $0.id == item.id }) else { return }
+        forget(item.id)
+        if openFile == item.id { openFile = nil }
+        removed.removeAll { $0.id == item.id }
+        guard let bringBack = shelf.remove(item.id) else { return }
+        let one = LibraryRemoved(item: now, bringBack: bringBack)
+        removed.append(one)
+        Task { [weak self] in
+            // try? OK: nobody cancels this one.
+            try? await Task.sleep(for: time)
+            self?.removed.removeAll { $0.removal == one.removal }
+        }
+    }
+
+    public func undo(_ removed: LibraryRemoved) {
+        guard self.removed.contains(where: { $0.removal == removed.removal }) else { return }
+        self.removed.removeAll { $0.id == removed.id }
+        removed.bringBack()
+    }
+
+    /// Takes all files and folders out of the library. What the app keeps itself stays: it is nowhere else.
     public func clear() {
         stop()
         timesCleared += 1

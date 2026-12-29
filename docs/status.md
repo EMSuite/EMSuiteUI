@@ -18,8 +18,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   disabled, with its reason), the inspector row kit (on/off rows are `InspectorSwitchRow`; a host sets `inspectorDensity` to `.roomy` for 44-pt rows, buttons and segmented controls on one grouped ground and a larger histogram readout, the default `.regular` is the Mac size; a row's `help` text is its hover help, and in `.roomy` a press on its label opens it).
 - `zoomKeepsScale(_:box:)` (`ShellControls`, opt-in per pane): a zoomed picture keeps its size on screen, and its place
   under the pane's top centre, when its pane changes size, within the limits of zoom and pan.
-- File names (`ShellControls`, unreleased): `FileNameText` breaks a name at its own signs ("_", "-", "/", before the extension), not in its
-  extension. A part without a sign breaks inside only when it is longer than 32 characters.
+- File names (`ShellControls`, unreleased): `FileNameText` breaks a name at its own signs ("_", "-", "/") and keeps the
+  extension with what is before it. A part without a sign breaks inside only when it is longer than 32 characters; `longestPart` sets fewer for a narrow place.
 - Words for units and code names (`ShellControls`, unreleased; the shared rooms do not use them yet): `UnitWords` gives a stored unit its label, its name and what
   VoiceOver says ("detector_px" is "detector px", "nm^-1" is "nm⁻¹"); `UnitReading` writes a number with its unit, a length in the unit that suits its size ("2.57 nm" for 0.00257 µm); `CodeNames` turns a stored key into a row title; `CodeNameCheck` finds code
   names, workshop terms, program numbers and foreign decimal marks in a text, for tests and UI journeys. Stored names and files do not change.
@@ -151,7 +151,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   panel by its width (`LibraryView`, `.libraryPanel`): the recent files with pictures, Open, folders looked through in place, the app's examples.
   `LibraryModel` reaches a file again after a restart, after it was moved and after an update of an iPad app, downloads one that is in
   iCloud, opens files that belong together (`.mib` with `.hdr`) as one, and says in the file's own row what is the matter and what helps.
-  The logic is tested against a stand-in for the system; access after a restart on an iPad is not proven on one yet.
+  What an app keeps itself (`LibraryShelf`, simulations) stands among the files, with a button for a new one, Rename, Duplicate, and Remove with Undo.
+  The logic is tested against a stand-in for the system; access after a restart was seen in the iPad Simulator, not with iCloud Drive.
 - The phase library (`ShellPhaseLibrary`, since 0.15.0): a `Phase` (name, notes, source, the structure as DiffractoKit's
   snapshot and the fingerprint it came with, so an edit shows), kept one folder per phase in Application Support with the
   downloaded file beside it; `MaterialsProjectClient` searches and downloads politely (one search at a time, a pause while

@@ -5,6 +5,8 @@
 //        the first launch shows pictures and not an empty screen.
 //
 
+import Accessibility
+import ShellControls
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -58,6 +60,14 @@ private struct LibraryContent: View {
     @Environment(\.libraryWindow) private var panel
     @Environment(\.libraryIsPicking) private var panelIsPicking
     @Environment(\.libraryIsPresented) private var isPresented
+    @Environment(\.accessibilityVoiceOverEnabled) private var hasVoiceOver
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.libraryNaming) private var panelNaming
+    @State private var ownNaming = LibraryNaming()
+    /// A copy that was just made: the list goes to it.
+    @State private var shownCopy: UUID?
+
+    private var naming: LibraryNaming { panelNaming ?? ownNaming }
 
     private var leave: (() -> Void)? { close ?? isPresented.map { panel in { panel.wrappedValue = false } } }
 
@@ -82,6 +92,16 @@ private struct LibraryContent: View {
             if model.path.isEmpty { files } else { LibraryFolderView(model: model, isPage: isPage, open: { chosen().open($0) }, helpFor: help, chooseFolder: { pick(.folder) }, close: leave) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .contentShape(.rect)
+        // A tap anywhere but in the field keeps the name, beside what else the tap does.
+        .simultaneousGesture(SpatialTapGesture(coordinateSpace: .global).onEnded { naming.tapped(at: $0.location) }, including: naming.id == nil ? .subviews : .all)
+        .background {
+            // In a panel its own Escape does this.
+            if panelNaming == nil, ownNaming.id != nil {
+                Button("Cancel") { ownNaming.end(keeping: false) }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true)
+            }
+        }
+        .environment(\.libraryNaming, naming)
         .fileImporter(isPresented: $isPicking, allowedContentTypes: ask.wantsFolder ? [.folder] : contentTypes, allowsMultipleSelection: picksSeveral) { answer in
             // Cancelled, or the picker could not open: the library stays as it is.
             if case .success(let urls) = answer { picked(urls) }
@@ -92,8 +112,19 @@ private struct LibraryContent: View {
     // MARK: The files
 
     private var files: some View {
-        let rows = model.rows, canEdit = !rows.isEmpty || !model.recents.folders.isEmpty
-        return ScrollView {
+        let rows = model.recent, canEdit = !rows.isEmpty || !model.recents.folders.isEmpty
+        return ScrollViewReader { list in
+            fileList(rows, canEdit: canEdit)
+                .onChange(of: shownCopy) { _, copy in
+                    guard let copy else { return }
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) { list.scrollTo(copy) }
+                    shownCopy = nil
+                }
+        }
+    }
+
+    private func fileList(_ rows: [LibraryRecent], canEdit: Bool) -> some View {
+        ScrollView {
             VStack(alignment: .leading, spacing: isPage ? 28 : 18) {
                 VStack(alignment: .leading, spacing: 12) {
                     header(canEdit: canEdit)
@@ -106,13 +137,15 @@ private struct LibraryContent: View {
                     section(LibraryWords.recent) { recentFiles(rows) }
                 }
                 if !model.recents.folders.isEmpty || model.ownFolder != nil { section(LibraryWords.folders) { folders } }
-                if isEditing { removeAll }
+                if isEditing, !model.rows.isEmpty || !model.recents.folders.isEmpty { removeAll }
                 if !rows.isEmpty { exampleSection(LibraryWords.examples, isLarge: false) }
             }
             .padding(isPage ? 28 : 14)
             .frame(maxWidth: 1200, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
+        // VoiceOver presses Edit without a tap.
+        .onChange(of: isEditing) { naming.end(keeping: true) }
         .onChange(of: canEdit) { _, canEdit in if !canEdit { isEditing = false } }
     }
 
@@ -146,7 +179,7 @@ private struct LibraryContent: View {
     /// The question stands at its button.
     private var removeAll: some View {
         textButton("Remove All…") { isAskingToClear = true }
-            .confirmationDialog(LibraryWords.clearQuestion, isPresented: $isAskingToClear, titleVisibility: .visible) {
+            .confirmationDialog(model.shelf == nil ? LibraryWords.clearQuestion : LibraryWords.clearQuestionWithOwn, isPresented: $isAskingToClear, titleVisibility: .visible) {
                 Button("Remove All", role: .destructive) {
                     model.clear()
                     isEditing = false
@@ -160,12 +193,39 @@ private struct LibraryContent: View {
     }
 
     private var openButtons: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { openFile; openFolder(fills: isPage) }.lineLimit(1)
-            // The largest text needs two lines.
-            VStack(spacing: 8) { openFile; openFolder(fills: true) }
+        VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    openFile
+                    openFolder(fills: isPage)
+                    if isPage { newOne }
+                }
+                .lineLimit(1)
+                // The largest text needs two lines.
+                VStack(spacing: 8) {
+                    openFile
+                    openFolder(fills: true)
+                    if isPage { newOne }
+                }
+            }
+            if !isPage { newOne }
+            if let problem = model.problems[model.newOne] {
+                LibraryProblemView(problem: problem, actions: LibraryEntryActions(remedy: { _ in chosen().beginNew() })).padding(.horizontal, 8)
+            }
         }
-        .frame(maxWidth: isPage ? 420 : .infinity)
+        .frame(maxWidth: isPage ? (model.shelf == nil ? 420 : 640) : .infinity)
+    }
+
+    /// For what the app keeps itself: New Simulation.
+    @ViewBuilder private var newOne: some View {
+        if let shelf = model.shelf {
+            Button { chosen().beginNew() } label: {
+                Label(shelf.newTitle, systemImage: "plus").frame(maxWidth: .infinity, minHeight: LibraryMetrics.target - 14)
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .disabled(model.stage(of: model.newOne) != nil)
+        }
     }
 
     private var openFile: some View {
@@ -196,16 +256,24 @@ private struct LibraryContent: View {
         }
     }
 
-    @ViewBuilder private func recentFiles(_ rows: [LibraryFile]) -> some View {
+    @ViewBuilder private func recentFiles(_ rows: [LibraryRecent]) -> some View {
         if isPage {
-            LazyVGrid(columns: Self.columns(LibraryMetrics.cardWidth), alignment: .leading, spacing: 20) {
-                ForEach(rows) { file in LibraryCard(entry: model.entry(for: file), isEditing: isEditing, actions: actions(for: file)) }
-            }
+            LazyVGrid(columns: Self.columns(LibraryMetrics.cardWidth), alignment: .leading, spacing: 20) { ForEach(rows) { row in recent(row) } }
         } else {
-            LazyVStack(spacing: 2) {
-                ForEach(rows) { file in LibraryRow(entry: model.entry(for: file), isEditing: isEditing, actions: actions(for: file)) }
-            }
+            LazyVStack(spacing: 2) { ForEach(rows) { row in recent(row) } }
         }
+    }
+
+    @ViewBuilder private func recent(_ row: LibraryRecent) -> some View {
+        switch row {
+        case .file(let file): entry(model.entry(for: file), actions(for: file))
+        case .kept(let item): entry(model.entry(for: item), actions(for: item))
+        case .removed(let removed): LibraryRemovedView(name: removed.item.name, isCard: isPage) { model.undo(removed) }
+        }
+    }
+
+    @ViewBuilder private func entry(_ entry: LibraryEntry, _ actions: LibraryEntryActions) -> some View {
+        if isPage { LibraryCard(entry: entry, isEditing: isEditing, actions: actions) } else { LibraryRow(entry: entry, isEditing: isEditing, actions: actions) }
     }
 
     @ViewBuilder private func exampleSection(_ title: String, isLarge: Bool) -> some View {
@@ -243,6 +311,24 @@ private struct LibraryContent: View {
 
     private func actions(for file: LibraryFile) -> LibraryEntryActions {
         LibraryEntryActions(open: { chosen().open(file) }, stop: model.stop, remedy: { help(file, $0) }, remove: { model.remove(file.id) })
+    }
+
+    private func actions(for item: LibraryKept) -> LibraryEntryActions {
+        // While it opens it can be stopped, not removed.
+        LibraryEntryActions(open: { chosen().open(item) }, stop: model.stop, remedy: { _ in chosen().open(item) },
+                            remove: model.stage(of: item.id) == nil ? { remove(item) } : nil, rename: { model.rename(item, to: $0) }, duplicate: { duplicate(item) })
+    }
+
+    private func duplicate(_ item: LibraryKept) {
+        guard let copy = model.duplicate(item) else { return }
+        shownCopy = copy.id
+        AccessibilityNotification.Announcement(LibraryWords.isCopied(copy.name)).post()
+    }
+
+    /// With VoiceOver the way to Undo is longer, and it is said that it is there.
+    private func remove(_ item: LibraryKept) {
+        model.remove(item, undoFor: .seconds(hasVoiceOver ? 40 : 10))
+        if model.removed.contains(where: { $0.id == item.id }) { AccessibilityNotification.Announcement(LibraryWords.wasRemoved(item.name)).post() }
     }
 
     private func actions(for example: LibraryExample) -> LibraryEntryActions {
@@ -310,7 +396,7 @@ struct LibraryFolderRow: View {
                 HStack(spacing: 13) {
                     Image(systemName: "folder").font(.title3).foregroundStyle(.tint).frame(width: 32)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(LibraryWords.breakable(name)).foregroundStyle(.primary).lineLimit(2)
+                        FileNameText(name, longestPart: LibraryMetrics.longestNamePart).foregroundStyle(.primary).lineLimit(2)
                         if let place { Text(place).font(.subheadline).foregroundStyle(LibraryMetrics.second).lineLimit(1).truncationMode(.head) }
                     }
                     Spacer(minLength: 8)

@@ -218,10 +218,12 @@ nonisolated struct LibraryDoor: Sendable {
 
     // MARK: Downloads
 
-    /// Brings what is missing to this device. The room is asked about first: a download of an hour must not end in "no space".
+    /// Brings what is missing to this device. The room is asked about first: a download of an hour must not end in "no space". A file the lead opens
+    /// without, an SEM picture's text, is left out where it does not come (offline): the next opening asks for it again.
     @concurrent
-    func fetch(_ reached: Reached) async throws {
-        guard let first = reached.elsewhere.first else { return }
+    func fetch(_ reached: Reached) async throws -> Reached {
+        guard let first = reached.elsewhere.first else { return reached }
+        var reached = reached
         if let needs = reached.bytesToLoad, let free = system.freeSpace(first), free < needs {
             throw LibraryProblem.notDownloaded(LibraryWords.noSpace(needs: needs, free: free, device: system.device))
         }
@@ -231,10 +233,15 @@ nonisolated struct LibraryDoor: Sendable {
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                throw LibraryProblem.notDownloaded("The download failed: " + error.localizedDescription)
+                try Task.checkCancellation()
+                guard url != reached.access.url, opensWithout(url, lead: reached.access.url) else {
+                    throw LibraryProblem.notDownloaded("The download failed: " + error.localizedDescription)
+                }
+                reached.access = reached.access.without(url)
             }
             try Task.checkCancellation()
         }
+        return reached
     }
 
     // MARK: Folders

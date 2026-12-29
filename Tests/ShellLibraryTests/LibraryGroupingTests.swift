@@ -96,6 +96,8 @@ import Testing
         #expect(lacks(["run.hdr", "run1.mib", "run1.hdr", "run2.mib"]) == ["its .hdr file"])
         #expect(lacks(["run1.mib", "run3.mib"]) == ["its .hdr file"])
         #expect(lacks(["run.hdr", "run1.mib", "run1.hdr", "run3.mib"]) == ["its .hdr file"], "run2.mib would not help: run1.mib is a scan of its own")
+        #expect(lacks(["run.hdr", "run1.mib", "run3.mib", "run3.hdr", "run4.mib"]) == ["its .hdr file"], "nor here, for run3.mib")
+        #expect(lacks(["run.hdr", "run1.mib", "run4.mib", "run4.hdr", "run3.mib"]) == ["run2.mib"])
         #expect(lacks(["run.hdr", "run.mib", "run2.mib"]) == ["its .hdr file"], "the header may be run.mib's alone")
     }
 
@@ -108,6 +110,21 @@ import Testing
     @Test func aFileOfAFixedNameBelongsToTheScanBesideIt() {
         #expect(picks(["Pattern.dat", "setting.txt"], LibraryFileSet.electronMicroscopyStudio) == [["Pattern.dat", "setting.txt"]])
         #expect(missing("Pattern.dat", LibraryFileSet.electronMicroscopyStudio) == ["Setting.txt"])
+    }
+
+    /// Hitachi and JEOL: steel.bmp with its scale in steel.txt.
+    @Test func aPictureTakesTheTextFileOfItsName() {
+        let electron = LibraryFileSet.electronMicroscopyStudio
+        #expect(picks(["steel.txt", "steel.bmp", "notes.txt", "b.tif"], electron) == [["steel.bmp", "steel.txt"], ["notes.txt"], ["b.tif"]])
+        #expect(picks(["STEEL.TIF", "STEEL.TXT", "steel2.tiff", "steel2.txt"], electron, inFolder: true) == [["STEEL.TIF", "STEEL.TXT"], ["steel2.tiff", "steel2.txt"]])
+        for name in ["steel.bmp", "b.tif", "c.tiff"] { #expect(missing(name, electron) == [], "a picture opens without its scale") }
+    }
+
+    @Test func aScansSettingsStayWithItBesidePictures() {
+        let electron = LibraryFileSet.electronMicroscopyStudio
+        let names = ["Area.bmp", "Area.txt", "Pattern.dat", "Setting.txt", "Overview.tif"]
+        #expect(picks(names, electron, inFolder: true) == [["Area.bmp", "Area.txt"], ["Pattern.dat", "Setting.txt"], ["Overview.tif"]])
+        #expect(picks(["Setting.bmp", "Setting.txt", "Pattern.dat"], electron) == [["Setting.bmp", "Setting.txt"], ["Pattern.dat", "Setting.txt"]])
     }
 
     @Test func whatIsMissingIsNamed() {

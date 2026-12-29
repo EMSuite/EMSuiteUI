@@ -53,13 +53,16 @@ public nonisolated struct LibraryFileSet: Sendable, Hashable {
         leads.contains(lead) && others.contains(other) && other != numbered && !namesOthersItself && needs[lead]?.contains(other) != true
     }
 
+    /// Whether a file of extension `ext` is only ever read with a lead, and asks for none by itself: the `.txt` of an SEM picture.
+    func onlyReads(_ ext: String) -> Bool { others.contains(ext) && !alone.contains(ext) && needs[ext] == nil }
+
     /// 4DSTEM Studio's: Merlin, and an EMPAD scan with its header.
     public static let fourDSTEMStudio: [LibraryFileSet] = [
         LibraryFileSet(leads: ["mib"], others: ["hdr"], needs: ["mib": ["hdr"], "hdr": ["mib"]], numbered: "mib"),
         LibraryFileSet(leads: ["xml"], others: ["raw"], namesOthersItself: true),
     ]
 
-    /// Electron Microscopy Studio's; a `.ctf` or `.ang` opens without its patterns, as a map, and patterns open without a map: EDAX and Oxford EBSD, EDAX EDS maps and lines, TIA, NORDIF.
+    /// Electron Microscopy Studio's; a `.ctf` or `.ang` opens without its patterns, as a map, and patterns open without a map: EDAX and Oxford EBSD, EDAX EDS maps and lines, TIA, NORDIF, SEM pictures.
     public static let electronMicroscopyStudio: [LibraryFileSet] = [
         LibraryFileSet(leads: ["up1", "up2"], others: ["ang"]),
         LibraryFileSet(leads: ["ebsp"], others: ["ctf"]),
@@ -67,6 +70,8 @@ public nonisolated struct LibraryFileSet: Sendable, Hashable {
         LibraryFileSet(leads: ["lsd"], others: ["spc", "csv"], needs: ["lsd": ["spc"]], alone: ["spc"]),
         LibraryFileSet(leads: ["emi"], others: ["ser"], needs: ["emi": ["ser"]], alone: ["ser"], numbered: "ser", numbering: .underscoreDigit),
         LibraryFileSet(leads: ["dat"], beside: ["Setting.txt"]),
+        // Hitachi and JEOL SEMs write a picture's scale into a text file of its name. The picture opens without it.
+        LibraryFileSet(leads: ["bmp", "tif", "tiff"], others: ["txt"]),
     ]
 }
 
@@ -98,6 +103,16 @@ public nonisolated enum LibraryGrouping {
         var used = Set<Int>()
         var picks: [(index: Int, pick: LibraryPick)] = []
         var gaps: [Key: Int] = [:]
+        /// The lowest number with a header of its own, by the name before the number: from there on the files are scans of their own.
+        lazy var ownHeaders: [Key: Int] = {
+            var lowest: [Key: Int] = [:]
+            for file in files where sets.contains(where: { $0.isHeader(file.ext) }) {
+                guard let stem = file.stem.withoutNumber, let number = Int(file.stem.dropFirst(stem.count)) else { continue }
+                let key = Key(folder: file.folder, stem: stem)
+                lowest[key] = min(number, lowest[key] ?? number)
+            }
+            return lowest
+        }()
 
         let index = Dictionary(grouping: files, by: { Key(folder: $0.folder, stem: $0.stem) })
         for set in sets {
@@ -160,19 +175,16 @@ public nonisolated enum LibraryGrouping {
             let key = Key(folder: file.folder, stem: stem)
             let gap = gaps[key] ?? firstGap(key, set)
             gaps[key] = gap
-            guard gap > 0, gap < Int(file.stem.dropFirst(stem.count)) ?? 0, !has(set, header: file.stem, in: file.folder) else { return nil }
+            guard let own = Int(file.stem.dropFirst(stem.count)), gap > 0, gap < own, own < ownHeaders[key] ?? .max else { return nil }
             return "\(file.name.prefix(stem.count))\(gap)\(file.name.suffix(file.ext.count + 1))"
         }
 
-        /// The first number that is not there; 0 where the save has no header, or that is run.mib's alone, or a number before is a scan of its own.
+        /// The first number that is not there; 0 where the save has no header, or that is run.mib's alone.
         func firstGap(_ key: Key, _ set: LibraryFileSet) -> Int {
             guard has(set, header: key.stem, in: key.folder) else { return 0 }
             func isThere(_ stem: String) -> Bool { index[Key(folder: key.folder, stem: stem)]?.contains { $0.ext == set.numbered } == true }
             var number = 1
-            while isThere("\(key.stem)\(number)") {
-                if has(set, header: "\(key.stem)\(number)", in: key.folder) { return 0 }
-                number += 1
-            }
+            while isThere("\(key.stem)\(number)") { number += 1 }
             return number == 1 && isThere(key.stem) ? 0 : number
         }
 

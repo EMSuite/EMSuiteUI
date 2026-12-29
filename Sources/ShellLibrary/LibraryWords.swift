@@ -21,6 +21,20 @@ public nonisolated enum LibraryWords {
     public static let looking = "Looking for the file"
     public static let isOpen = "Open now"
     public static let clearQuestion = "Remove all files and folders from the library? The files themselves stay where they are."
+    /// Where the app keeps something itself.
+    public static let clearQuestionWithOwn = clearQuestion + " What you made in the app stays, too."
+    public static let rename = "Rename…"
+    public static let duplicate = "Duplicate"
+    public static let undo = "Undo"
+    public static let removed = "Removed"
+
+    /// Of what the app keeps itself, or brings with it.
+    public static let ownNotReadable = "The app can’t read this any more."
+
+    /// Said by VoiceOver when Undo has come in the place of a row.
+    public static func wasRemoved(_ name: String) -> String { "\(name) removed. Undo is in its place for a short time." }
+    public static func isCopied(_ name: String) -> String { "\(name) made." }
+    public static func more(_ name: String) -> String { "More for \(name)" }
 
     public static func open(device: LibraryPlace.Device = .current) -> String { device == .mac ? "Open File…" : "Open from Files" }
     public static func openFolder(device: LibraryPlace.Device = .current) -> String { device == .mac ? "Open Folder…" : "Open Folder" }
@@ -46,37 +60,6 @@ public nonisolated enum LibraryWords {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .autoupdatingCurrent
         return calendar
-    }
-
-    /// A name with the places where it may go on in the next line, after "_" and "-" and before the extension, but not within a number (2.4, -0.25).
-    /// Without them a long name gets a hyphen that is not in it.
-    static func breakable(_ name: String) -> String {
-        let gap = "\u{200B}"
-        var text = "", part = ""
-        func endPart() {
-            // A long part without a sign may break anywhere.
-            text += part.count > 16 ? part.map(String.init).joined(separator: gap) : part
-            part = ""
-        }
-        for index in name.indices {
-            let sign = name[index], next = name.index(after: index)
-            let isBeforeDigit = next < name.endIndex && name[next].isNumber
-            switch sign {
-            case "-" where isBeforeDigit: part.append(sign)
-            case "_", "-":
-                endPart()
-                text += String(sign) + gap
-            case "." where next < name.endIndex && name[next] != " " && !isBeforeDigit:
-                endPart()
-                text += gap + "."
-            case " ":
-                endPart()
-                text += " "
-            default: part.append(sign)
-            }
-        }
-        endPart()
-        return text
     }
 
     /// The line of a file in a folder: "2.4 GB · 3 Dec". `locale`: for both, else the library's own for each.

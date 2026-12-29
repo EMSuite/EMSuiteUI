@@ -132,8 +132,11 @@ public final class LibraryRecents {
     /// known of it.
     public func add(waiting: [LibraryFile], below open: UUID? = nil) {
         var paths = Set(files.filter { $0.id == open }.map(\.path))
+        let now = Date()
         let new = waiting.filter { $0.id != open && paths.insert($0.path).inserted }.prefix(Self.waitingLimit).map { file in
-            files.first { $0.path == file.path }.map(file.inRow) ?? file
+            var new = files.first { $0.path == file.path }.map(file.inRow) ?? file
+            new.listed = now
+            return new
         }
         guard !new.isEmpty else { return }
         let ids = Set(new.map(\.id)), before = Set(files.map(\.id))

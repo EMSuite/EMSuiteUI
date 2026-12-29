@@ -7,16 +7,14 @@
 import Foundation
 
 public nonisolated enum FileNameWords {
-    /// A part longer than this fills a narrow pane's line, so it may break anywhere. Shorter ones go to the next line whole.
-    private static let longestWholePart = 32
-
-    /// `text` with invisible break places: after "_", "-" and "/" and before an extension, but not within a number (2.4, -0.25, 1.5e-3). The
-    /// text may be a name alone or a sentence with a name in it.
-    public static func breakable(_ text: String) -> String {
+    /// `text` with invisible break places: after "_", "-" and "/", but not within a number (2.4, -0.25, 1.5e-3). The text may be a name alone or a
+    /// sentence with a name in it. `longestPart`: a part with more characters fills the pane's line, so it may break anywhere; shorter ones go to the
+    /// next line whole, with their extension.
+    public static func breakable(_ text: String, longestPart: Int = 32) -> String {
         let gap = "\u{200B}"
         var result = "", part = ""
         func endPart() {
-            result += part.count > longestWholePart ? part.map(String.init).joined(separator: gap) : part
+            result += part.count > longestPart ? part.map(String.init).joined(separator: gap) : part
             part = ""
         }
         for index in text.indices {
@@ -26,7 +24,8 @@ public nonisolated enum FileNameWords {
             case "_", "-", "/":
                 endPart()
                 result += String(sign) + gap
-            case "." where startsExtension(at: index, in: text):
+            case "." where startsExtension(at: index, in: text) && part.count + extensionLength(at: index, in: text) > longestPart:
+                // Too long together: the extension alone in a line is still better than a break within it.
                 endPart()
                 result += gap + "."
             case " ", "\n":
@@ -52,5 +51,10 @@ public nonisolated enum FileNameWords {
         let after = text[text.index(after: index)...].prefix(2)
         guard after.count == 2, after.allSatisfy({ $0.isLetter || $0.isNumber }), let first = after.first else { return false }
         return first.isLetter || text[..<index].last?.isLetter == true
+    }
+
+    /// 4 for ".dm4".
+    private static func extensionLength(at index: String.Index, in text: String) -> Int {
+        1 + text[text.index(after: index)...].prefix { $0.isLetter || $0.isNumber }.count
     }
 }

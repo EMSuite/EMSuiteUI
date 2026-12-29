@@ -139,19 +139,6 @@ import Testing
             == "The download needs 12 GB, and 3 GB are free on this iPad.")
     }
 
-    /// No hyphen where a name breaks: "nick-el_600C.h5oina" is another file.
-    @Test(arguments: [("gold_standard_200kV.dm4", "gold_|standard_|200kV|.dm4"), ("Map 2-a.h5oina", "Map 2-|a|.h5oina"),
-                      ("s.mib is not there.", "s|.mib is not there."), ("superconductor", "superconductor"), ("needs 2.4 GB at -0.25 nm, 1.5e-3", "needs 2.4 GB at -0.25 nm, 1.5e-3"),
-                      ("nick-el_600C.h5oina", "nick-|el_|600C|.h5oina")])
-    func aNameBreaksAtItsSigns(_ name: String, _ places: String) {
-        #expect(LibraryWords.breakable(name).replacingOccurrences(of: "\u{200B}", with: "|") == places)
-        #expect(LibraryWords.breakable(name).replacingOccurrences(of: "\u{200B}", with: "") == name)
-    }
-
-    @Test func aLongPartOfANameBreaksAnywhere() {
-        #expect(LibraryWords.breakable(String(repeating: "x", count: 17)).count == 33)
-    }
-
     @Test func datesAreEnglishInEveryRegion() {
         let german = LibraryWords.dates(for: Locale(identifier: "de_DE")), american = LibraryWords.dates(for: Locale(identifier: "en_US"))
         let now = date("2026-12-28T16:30:00")

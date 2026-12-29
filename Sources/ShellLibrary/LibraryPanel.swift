@@ -32,12 +32,28 @@ private struct LibraryPanel: ViewModifier {
     @Environment(\.libraryWindow) private var root
     /// The file picker is over the panel and would go with it.
     @State private var isPicking = false
+    @State private var naming = LibraryNaming()
     /// How far down from the window's top its own buttons reach, on an iPad in a window that does not fill the screen; and the safe area there.
     @State private var windowButtons: CGFloat = 0
     @State private var safeTop: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var window: UUID { root ?? own }
+
+    /// On a whole iPad screen the panel lies on the picture's top row, which begins right under the status bar: it covers the capsule with the
+    /// file's name, whose upper edge would else look out. In a window it stays under the window's own buttons, on a Mac under the toolbar.
+    private var isOverTopRow: Bool {
+        #if os(iOS)
+        safeTop > 0 && windowButtons <= safeTop
+        #else
+        false
+        #endif
+    }
+
+    /// While a name is changed it brings the old one back and leaves the panel.
+    private func escape() {
+        if naming.id == nil { isPresented = false } else { naming.end(keeping: false) }
+    }
 
     func body(content: Content) -> some View {
         content
@@ -60,16 +76,17 @@ private struct LibraryPanel: ViewModifier {
                         // As wide as the window in a narrow one.
                         .frame(maxWidth: LibraryView.panelWidth)
                         .modifier(LibraryPanelGround())
-                        .padding(12)
-                        .padding(.top, max(0, windowButtons - safeTop))
+                        .padding(.leading, isOverTopRow ? 8 : 12)
+                        .padding([.trailing, .bottom], 12)
+                        .padding(.top, isOverTopRow ? -4 : 12 + max(0, windowButtons - safeTop))
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel(LibraryWords.title)
                         .accessibilityIdentifier("library.panel")
                         .accessibilityAddTraits(.isModal)
-                        .accessibilityAction(.escape) { isPresented = false }
+                        .accessibilityAction(.escape) { escape() }
                         // Escape as a button's key: a panel nobody has clicked in has no focus, and gets no exit command.
                         .background {
-                            Button("Close Library") { isPresented = false }
+                            Button("Close Library") { escape() }
                                 .keyboardShortcut(.cancelAction)
                                 .opacity(0)
                                 .accessibilityHidden(true)
@@ -80,6 +97,7 @@ private struct LibraryPanel: ViewModifier {
             .animation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.28), value: isPresented)
             .environment(\.libraryWindow, window)
             .environment(\.libraryIsPicking, $isPicking)
+            .environment(\.libraryNaming, naming)
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { safeTop = $0 }
             .background {
                 // Measured from the window's edge, under its buttons.
