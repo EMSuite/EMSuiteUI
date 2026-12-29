@@ -119,10 +119,10 @@ struct LibraryCard: View {
         }
         .overlay(alignment: .topTrailing) {
             if entry.isWorking {
-                LibraryStopButton(name: entry.name, stop: actions.stop).padding(4)
+                LibraryStopButton(name: entry.name, isOnPicture: true, stop: actions.stop).padding(4)
             } else if actions.hasMore, !isEditing, naming?.id != entry.id {
                 LibraryMoreButton(entry: entry, actions: actions) {
-                    LibrarySymbolLabel(symbol: "ellipsis.circle.fill", ground: Color(white: 0.42))
+                    LibrarySymbolLabel(symbol: "ellipsis.circle.fill", ground: Color(white: 0.42), isOnPicture: true)
                 }
                 .padding(4)
             }
@@ -210,10 +210,11 @@ struct LibraryProblemView: View {
 /// On its own grey: it stands on pictures, most of them black, and on both grounds of the panel.
 private struct LibraryStopButton: View {
     let name: String
+    var isOnPicture = false
     let stop: () -> Void
 
     var body: some View {
-        Button(action: stop) { LibrarySymbolLabel(symbol: "stop.circle.fill", ground: Color(white: 0.42)) }
+        Button(action: stop) { LibrarySymbolLabel(symbol: "stop.circle.fill", ground: Color(white: 0.42), isOnPicture: isOnPicture) }
             .buttonStyle(.plain)
             .accessibilityLabel("\(LibraryWords.stop) \(name)")
     }
@@ -234,12 +235,15 @@ struct LibraryRemoveButton: View {
 private struct LibrarySymbolLabel: View {
     let symbol: String
     let ground: Color
+    /// A white ring round it: without one the sign's grey is lost in a picture as grey, and its dots among atoms.
+    var isOnPicture = false
 
     var body: some View {
         Image(systemName: symbol)
             .font(.title2)
             .symbolRenderingMode(.palette)
             .foregroundStyle(.white, ground)
+            .background { if isOnPicture { Circle().fill(.white).padding(-1.5) } }
             .frame(width: LibraryMetrics.target, height: LibraryMetrics.target)
             .contentShape(.rect)
     }
