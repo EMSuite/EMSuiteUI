@@ -27,6 +27,8 @@ the loupe stay. Both are in the view's points, and nil means the whole view.
 `covered` names what the app lays over that part after all, such as its zoom buttons, as frames in the same points. A mark's number and
 buttons keep off it: beside a mark in that corner they stand on its other side, or along the cover.
 
+The buttons beside a mark stop growing at the largest text size below the accessibility sizes, so that their symbols keep apart in 44 pt.
+
 ## Shapes
 
 | Shape | Points | Drawn by |

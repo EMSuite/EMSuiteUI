@@ -26,23 +26,26 @@ public nonisolated enum PadResults: Equatable, Sendable {
     case filling
 }
 
-/// What a press on the line or on Settings depends on: the window, and whether the step has results to show in the tray.
+/// What a press on the line or on Settings depends on: the window, and whether the step has results and settings to show.
 public nonisolated struct PadSituation: Equatable, Sendable {
     public var window: CGSize
     public var hasResults: Bool
+    /// Whether the step has settings. Before a file is open there is nothing to set, and nothing on screen promises it.
+    public var hasSettings: Bool
     public var text: PadTextClass
 
-    public init(window: CGSize, hasResults: Bool, text: PadTextClass = .standard) {
+    public init(window: CGSize, hasResults: Bool, hasSettings: Bool = true, text: PadTextClass = .standard) {
         self.window = window
         self.hasResults = hasResults
+        self.hasSettings = hasSettings
         self.text = text
     }
 
     var placement: PadSettingsPlacement { PadSettingsPlacement(window: window, text: text) }
-    /// Without results the tray has only the settings to show, and nothing where those have a panel.
-    public var canOpenTray: Bool { hasResults || placement == .tray }
+    /// Without results the tray has only the settings to show, and nothing where those have a panel or are none.
+    public var canOpenTray: Bool { hasResults || hasSettings && placement == .tray }
     /// Whether the tray has both sides, and so its Results and Settings tabs.
-    var hasTabs: Bool { hasResults && placement == .tray }
+    var hasTabs: Bool { hasResults && hasSettings && placement == .tray }
 }
 
 /// One window's frame. The window owns it as `@State`.
@@ -72,7 +75,7 @@ public final class PadFrameState {
 
     /// The side of the tray on screen.
     public func tab(in situation: PadSituation) -> PadTrayTab {
-        guard situation.placement == .tray else { return .results }
+        guard situation.placement == .tray, situation.hasSettings else { return .results }
         return situation.hasResults ? trayTab : .settings
     }
 
@@ -104,6 +107,7 @@ public final class PadFrameState {
 
     /// Whether the step's settings are on screen: the button in the top row is lit then.
     public func showsSettings(in situation: PadSituation) -> Bool {
+        guard situation.hasSettings else { return false }
         let isTrayShown = showsTray(in: situation)
         return switch situation.placement {
         case .panel: PadFrameLayout.isSettingsPanelShown(window: situation.window, placement: .panel, isWanted: isSettingsPanelOpen, isTrayOpen: isTrayShown)
@@ -114,6 +118,7 @@ public final class PadFrameState {
     /// A press on the Settings button: it always changes what is on screen. A panel that made room for the tray comes back, and the
     /// tray closes.
     public func pressSettings(in situation: PadSituation) {
+        guard situation.hasSettings else { return }
         let isShown = showsSettings(in: situation)
         switch situation.placement {
         case .panel:

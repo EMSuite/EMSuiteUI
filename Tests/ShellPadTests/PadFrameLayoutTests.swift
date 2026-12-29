@@ -214,7 +214,7 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
 
     func testAnOpenTrayKeepsTheHeightItOpenedWith() {
         var heights = PadTrayHeights()
-        func body() -> CGFloat? { heights.body(tab: .results, results: .fitting, hasTabs: false) }
+        func body() -> CGFloat? { heights.body(tab: .results, results: .fitting, tabs: 0) }
         XCTAssertNil(body(), "not measured yet: all it may have")
         heights.measure(150, of: .results, at: moment())
         XCTAssertEqual(body(), 166)
@@ -231,12 +231,12 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
             XCTAssertEqual(body(), 216 + CGFloat(index))
         }
         // The tray's two tabs stand over it.
-        XCTAssertEqual(heights.body(tab: .results, results: .fitting, hasTabs: true), 219 + 56)
+        XCTAssertEqual(heights.body(tab: .results, results: .fitting, tabs: 56), 219 + 56)
         // An empty table opens with room for two rows, and a plot takes all there is.
         heights.trayClosed()
         heights.measure(0, of: .results, at: moment())
         XCTAssertEqual(body(), 104)
-        XCTAssertNil(heights.body(tab: .results, results: .filling, hasTabs: false))
+        XCTAssertNil(heights.body(tab: .results, results: .filling, tabs: 0))
     }
 
     func testTheLineGrowsWithItsWordsAndShrinksOnlyInAnotherStepOrWithoutItsVerb() {
@@ -343,7 +343,14 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
                     $0.restingLineHeight = line; $0.lineHeight = line + grown
                 })
                 let place = PadPictureLayout.arrange([picture], buttons: buttons, in: layout).zoomButtons
-                guard layout.hasRoomForZoomButtons else { hidden += 1; continue }
+                let arrangement = PadPictureLayout.arrange([picture], buttons: buttons, in: layout), area = layout.free.cut(at: layout.glassBottom)
+                XCTAssertEqual(arrangement.notice(in: layout, hasButtons: false), area)
+                guard layout.hasRoomForZoomButtons else {
+                    XCTAssertEqual(arrangement.notice(in: layout), area, "a notice has the room of buttons that are not there")
+                    hidden += 1
+                    continue
+                }
+                XCTAssertTrue(arrangement.notice(in: layout).isApart(from: place))
                 XCTAssertTrue(place.isApart(from: layout.tray), "\(width) x \(height), \(line) + \(grown)")
                 if let strip = layout.strip { XCTAssertTrue(place.isApart(from: strip), "\(width) x \(height), \(line) + \(grown)") }
             }
@@ -353,9 +360,17 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
     }
 
     func testAPlotUnderLargeWordsKeepsItsLeastHeight() {
-        let layout = PadFrameLayout(input(CGSize(width: 375, height: 500)) { $0.isTrayOpen = true; $0.text = .accessibility; $0.lineHeight = 76 })
-        XCTAssertEqual(layout.plotHeight(hasTabs: true), layout.openTrayHeight - 76 - 56 - 16, accuracy: 1e-9)
-        XCTAssertEqual(layout.plotHeight(hasTabs: false) - layout.plotHeight(hasTabs: true), 56, accuracy: 1e-9)
+        func layout(tabs: CGFloat, height: CGFloat = 1000) -> PadFrameLayout {
+            PadFrameLayout(input(CGSize(width: 375, height: height)) { $0.isTrayOpen = true; $0.text = .accessibility; $0.lineHeight = 76; $0.tabsHeight = tabs })
+        }
+        XCTAssertEqual(layout(tabs: 56).plotHeight, layout(tabs: 56).openTrayHeight - 76 - 56 - 16, accuracy: 1e-9)
+        XCTAssertEqual(layout(tabs: 0).plotHeight - layout(tabs: 56).plotHeight, 56, accuracy: 1e-9)
+        // Tabs in the text size of the moment: the tray grows with them where it is at its least height.
+        XCTAssertEqual(PadTrayHeights.largeTabs(row: 36), 60)
+        XCTAssertEqual(PadTrayHeights.largeTabs(row: 70), 72)
+        XCTAssertGreaterThanOrEqual(layout(tabs: 72, height: 500).plotHeight, 160 - 56 - 16)
+        let least = [56, 72].map { tabs in layout(tabs: tabs, height: 440).plotHeight }
+        XCTAssertEqual(least[0], least[1], "the larger tabs take nothing from the least height")
         XCTAssertEqual(PadTrayHeights.plot(in: 400, under: 100), 300)
         XCTAssertEqual(PadTrayHeights.plot(in: 114, under: 110), 140)
         XCTAssertEqual(PadTrayHeights.plot(in: 114, under: 0), 114)
