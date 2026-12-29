@@ -301,7 +301,7 @@ public nonisolated enum LayoutPolicy {
     #endif
 
     /// The height of a `SteadyRow`: two lines of `callout`, or a button a finger can hit.
-    static let steadyRowHeight: CGFloat = 44
+    public static let steadyRowHeight: CGFloat = 44
 
     /// Where a fitted picture stands in its pane: at the top, centred across. The bottom area, the status strip and the divider above them
     /// take their height from a pane's bottom edge; a picture centred in its pane moves by half of every such change, this one only once
