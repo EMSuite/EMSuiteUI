@@ -4,7 +4,8 @@
 //
 //  - One finger draws with the tool in hand, or takes hold of the selected mark's handle. A second finger drops that and zooms.
 //  - Without a tool the selected mark also moves by its outline. Any other mark needs a tap first: a drag beside it moves the picture.
-//  - With `boxesMoveByInside` the selected rectangle or ellipse moves by its inside too, also with a tool in hand.
+//  - With `boxesMoveByInside` the selected rectangle or ellipse moves by its inside too, also with a tool in hand. A tap there is a tap: it
+//    selects what is under it, and the spot tool sets its spot.
 //  - A tap selects the mark under it, or nothing.
 //  - The Pencil draws whatever the fingers do. While two fingers zoom, its point stays under its tip and the rest of the mark stays on the picture.
 //  - A Pencil that lands while a finger draws takes over: the finger was the hand.
@@ -187,8 +188,11 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
         guard let active, let mark = live else { return nil }
         defer { drop() }
         if let original = active.original {
+            if !active.isDrag, boxesMoveByInside, original.isBox, case .move = active.action { return tapped(contact, in: geometry) }
             selection = original.id
-            guard active.isDrag, mark != original, let index = marks.firstIndex(where: { $0.id == original.id }) else { return nil }
+            // A square whose corner went away and came back has its two points the other way round, and is the same box.
+            let isChanged = original.isBox ? mark.bounds != original.bounds : mark != original
+            guard active.isDrag, isChanged, let index = marks.firstIndex(where: { $0.id == original.id }) else { return nil }
             marks[index] = mark
             return .changed(from: original, to: mark)
         }
@@ -210,6 +214,15 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
             return nil
         }
         return Self.finished(mark, in: geometry).map { add($0) }
+    }
+
+    /// A tap inside the selected box, which a drag would have moved.
+    private mutating func tapped(_ contact: CanvasContact, in geometry: CanvasGeometry) -> CanvasChange? {
+        if tool == .spot, draws(contact), let pixel = geometry.pixel(at: contact.location) {
+            return add(CanvasMark(shape: .spot, points: [geometry.clamped(pixel)]))
+        }
+        selection = mark(under: contact, in: geometry)?.id
+        return nil
     }
 
     private mutating func add(_ mark: CanvasMark) -> CanvasChange {
@@ -282,6 +295,9 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
 
     // MARK: Inside
 
+    /// Whether this touch draws with the tool in hand.
+    private func draws(_ contact: CanvasContact) -> Bool { tool != nil && (contact.source != .finger || fingersDraw) }
+
     /// A handle of the selected mark first, then its inside where boxes move by it, then the tool in hand; without a tool, or with a finger
     /// that does not draw, the selected mark's outline. Never another mark: it would move unnoticed.
     private func action(for contact: CanvasContact, in geometry: CanvasGeometry) -> Active? {
@@ -302,7 +318,7 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
             }
             if inside { return Active(contact: contact, start: contact.location, action: .move(from: pixel), original: mark) }
         }
-        if tool != nil, contact.source != .finger || fingersDraw {
+        if draws(contact) {
             let inside = CGRect(origin: .zero, size: geometry.image).insetBy(dx: -reach / geometry.pointsPerPixel, dy: -reach / geometry.pointsPerPixel)
             return inside.contains(pixel) ? Active(contact: contact, start: contact.location, action: .draw, original: nil) : nil
         }

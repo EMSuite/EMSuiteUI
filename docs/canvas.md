@@ -61,7 +61,7 @@ Two options for a picture whose box is a region, both off at first:
 | Pencil | Draws, also while two fingers zoom. A hand that lies there when the Pencil lands does nothing until it lifts, except two contacts that moved 4 pt or more before: they count as fingers that zoom and go on. One contact that lands while the Pencil draws or moves the picture does nothing. Two that land then and move zoom, and a hand that touches after the stroke counts as a finger |
 | Double tap or squeeze of the Pencil | What the person chose in Settings: the tool before, the tool down and up again (there is no eraser), or `model.onPalette` for the app's tools |
 | Only Draw with Apple Pencil (Settings) | One finger does what it does without a tool |
-| Tap | Selects the mark under it, or nothing; with `boxesMoveByInside` also the smallest box around it |
+| Tap | Selects the mark under it, or nothing; with `boxesMoveByInside` also the smallest box around it. With the spot tool it sets a spot, also inside the selected box |
 | Double tap beside a mark | Fits the picture |
 | Drag beside a mark that is not selected | Draws, or moves the picture; never the mark |
 | Arrow keys, Delete, Escape | Move the selected mark by a pixel, delete it, give up half an angle |

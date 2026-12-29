@@ -57,7 +57,9 @@ nonisolated enum CanvasPlace {
 
     /// The frame of the selected mark's buttons: under its text, or where there is room about it. Nil when the mark is out of sight.
     static func buttons(_ size: CGSize, value: CGSize?, beside mark: CanvasMark, in geometry: CanvasGeometry) -> CGRect? {
-        guard let frame = frame(of: mark, in: geometry) else { return nil }
+        guard var frame = frame(of: mark, in: geometry) else { return nil }
+        // The strip of a wide line reaches further than the line.
+        for corner in mark.strip ?? [] { frame = frame.union(CGRect(origin: geometry.point(ofPixel: corner), size: .zero)) }
         let text = value.flatMap { self.value($0, beside: mark, in: geometry) }
         let near = text ?? frame
         let gap = text == nil ? gap : buttonGap
@@ -96,13 +98,13 @@ nonisolated enum CanvasPlace {
         }
         let inside = rect(clamped(centers[0], size, in: clear))
         guard isCovered(inside) else { return inside }
-        // Along the cover's four sides, half a point off, so that rounding does not count as covered; and where the other places come to stand inside.
+        // Along the covers' sides and where two of them meet, half a point off, so that rounding does not count as covered; and where the other
+        // places come to stand inside.
         let off = CGSize(width: margin + 0.5 + size.width / 2, height: margin + 0.5 + size.height / 2)
-        let sides = geometry.covered.flatMap { cover in
-            [CGPoint(x: cover.minX - off.width, y: inside.midY), CGPoint(x: inside.midX, y: cover.minY - off.height),
-             CGPoint(x: cover.maxX + off.width, y: inside.midY), CGPoint(x: inside.midX, y: cover.maxY + off.height)]
-        }
-        let open = (sides + centers.dropFirst()).map { rect(clamped($0, size, in: clear)) }.filter { !isCovered($0) }
+        let columns = [inside.midX] + geometry.covered.flatMap { [$0.minX - off.width, $0.maxX + off.width] }
+        let rows = [inside.midY] + geometry.covered.flatMap { [$0.minY - off.height, $0.maxY + off.height] }
+        let grid = columns.flatMap { x in rows.map { CGPoint(x: x, y: $0) } }
+        let open = (grid + centers.dropFirst()).map { rect(clamped($0, size, in: clear)) }.filter { !isCovered($0) }
             .sorted { distance($0, inside) < distance($1, inside) }
         let apart = open.filter { place in other.map { !place.intersects($0) } ?? true }
         return apart.first { !hidesAHandle($0) } ?? apart.first ?? open.first ?? inside

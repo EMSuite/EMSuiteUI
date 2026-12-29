@@ -143,16 +143,13 @@ final class CanvasLabTests: XCTestCase {
     /// Red under: Copy and Delete under the zoom buttons, where a finger cannot take them; a box that is not square or not held by its inside.
     func testTheOptionsOfARoom() {
         for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
-            launch(["-lab.options", "YES"], turned: orientation)
             let name = orientation == .portrait ? "portrait" : "landscape"
+            // Without the cover they do meet, or this would show nothing.
+            launch(["-lab.options", "YES", "-lab.covers", "NO"], turned: orientation)
+            XCTAssertTrue(buttonsMeetTheZoomButtons(), name)
+            launch(["-lab.options", "YES"], turned: orientation)
+            XCTAssertFalse(buttonsMeetTheZoomButtons(), name)
             shot("7-wide-line-\(name)")
-            for button in ["Copy Value", "Delete Mark"] {
-                for zoom in ["Zoom Out", "Zoom In"] {
-                    let (mine, other) = (app.buttons[button].firstMatch, app.buttons[zoom].firstMatch)
-                    XCTAssert(mine.exists && other.exists)
-                    XCTAssertFalse(mine.frame.intersects(other.frame), "\(button) \(mine.frame) under \(zoom) \(other.frame), \(name)")
-                }
-            }
             app.buttons["Box tool"].firstMatch.tap()
             let size = pane.frame.size
             let (a, b) = (CGPoint(x: size.width * 0.3, y: size.height * 0.35), CGPoint(x: size.width * 0.45, y: size.height * 0.42))
@@ -171,6 +168,12 @@ final class CanvasLabTests: XCTestCase {
             XCTAssertEqual((moved.points[0].x - drawn.points[0].x) * drawn.scale, 60, accuracy: 1)
             XCTAssertEqual(moved.points[1].x - moved.points[0].x, drawn.points[1].x - drawn.points[0].x, accuracy: 1e-6)
         }
+    }
+
+    private func buttonsMeetTheZoomButtons() -> Bool {
+        let mine = ["Copy Value", "Delete Mark"].map { app.buttons[$0].firstMatch }, others = ["Zoom Out", "Zoom In"].map { app.buttons[$0].firstMatch }
+        XCTAssertTrue((mine + others).allSatisfy(\.exists))
+        return mine.contains { one in others.contains { $0.frame.intersects(one.frame) } }
     }
 
     func testTheSimulatedPencil() {

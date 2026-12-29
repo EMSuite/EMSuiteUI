@@ -84,6 +84,16 @@ nonisolated final class CanvasStripTests: XCTestCase {
         }
     }
 
+    /// Low in the pane, where there is no room under the number. Red under: places counted from the line, inside its strip.
+    func testTheButtonsStandOffAStripNearTheEdge() throws {
+        let geometry = CanvasGeometry(image: CGSize(width: 800, height: 800), pane: CGSize(width: 800, height: 800))
+        for up in stride(from: 120, through: 160, by: 10) as StrideThrough<CGFloat> {
+            let mark = line(CGPoint(x: 200, y: 800 - up), CGPoint(x: 600, y: 800 - up), width: 160)
+            let buttons = try XCTUnwrap(CanvasPlace.buttons(CGSize(width: 96, height: 44), value: CGSize(width: 60, height: 20), beside: mark, in: geometry))
+            XCTAssertFalse(buttons.intersects(CGRect(x: 200, y: 720 - up, width: 400, height: 160)), "\(up) \(buttons)")
+        }
+    }
+
     /// A mark saved before lines had a width is still read. Red under: a width that must be there.
     func testAMarkWithoutAWidthIsRead() throws {
         let old = Data(#"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","shape":"line","points":[[1,2],[3,4]]}"#.utf8)

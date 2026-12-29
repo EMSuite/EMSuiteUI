@@ -58,6 +58,40 @@ nonisolated final class CanvasCoverTests: XCTestCase {
         }
     }
 
+    /// Lines all over that corner: 11 of 14,520 places have no choice but a handle, 215 when nobody looks. Red under: a last resort that does not look.
+    func testKeepingOffTheCoverSeldomHidesAHandle() {
+        let here = geometry(covered: [zoomButtons])
+        var hidden = 0
+        for x in stride(from: 600.0, through: 800, by: 20) {
+            for y in stride(from: 600.0, through: 800, by: 20) {
+                for (width, height) in [40.0, 80, 120, 160, 200].flatMap({ w in [20.0, 40, 60, 80, 100, 120].map { (w, $0) } }) {
+                    for points in [[CGPoint(x: x - width, y: y), CGPoint(x: x, y: y - height)], [CGPoint(x: x - width, y: y - height), CGPoint(x: x, y: y)]] {
+                        let mark = CanvasMark(shape: .line, points: points)
+                        let places = [CanvasPlace.value(word, beside: mark, in: here), CanvasPlace.buttons(actions, value: word, beside: mark, in: here)]
+                        hidden += places.compactMap(\.self).count { place in mark.handles.contains(where: place.insetBy(dx: -7, dy: -7).contains) }
+                    }
+                }
+            }
+        }
+        XCTAssertLessThan(hidden, 40)
+    }
+
+    /// Zoom buttons and a row of others above them, and one along each edge: there is room elsewhere. Red under: places beside one cover alone.
+    func testCoversThatMeetInACornerHideNothing() {
+        var random = SplitMix(state: 11)
+        for covers in [[CGRect(x: 0, y: 740, width: 800, height: 60), CGRect(x: 740, y: 0, width: 60, height: 800)],
+                       [zoomButtons, CGRect(x: 700, y: 600, width: 100, height: 140)]] {
+            let here = geometry(covered: covers)
+            for _ in 0..<2000 {
+                let points = (0..<2).map { _ in CGPoint(x: random.next(in: 500...800), y: random.next(in: 500...800)) }
+                let mark = CanvasMark(shape: .line, points: points)
+                for place in [CanvasPlace.value(word, beside: mark, in: here), CanvasPlace.buttons(actions, value: word, beside: mark, in: here)].compactMap(\.self) {
+                    XCTAssertFalse(covers.contains(where: place.intersects), "\(points) \(place)")
+                }
+            }
+        }
+    }
+
     /// Red under: marks far from the cover that move because there is one.
     func testAMarkElsewhereIsAsItWas() {
         let mark = CanvasMark(shape: .rectangle, points: [CGPoint(x: 100, y: 100), CGPoint(x: 300, y: 200)])

@@ -196,6 +196,54 @@ nonisolated final class CanvasBoxTests: XCTestCase {
         }
     }
 
+    /// The large box is selected, as it is once it is drawn. Red under: a tap taken for the start of a move, after which nothing in the box
+    /// can be selected.
+    @MainActor
+    func testATapInsideTheSelectedBoxReachesWhatIsInIt() {
+        let small = CanvasMark(shape: .ellipse, points: [CGPoint(x: 1700, y: 1400), CGPoint(x: 2100, y: 1800)])
+        let line = CanvasMark(shape: .line, points: [CGPoint(x: 1700, y: 2050), CGPoint(x: 2300, y: 2050)])
+        for tool in [nil, .rectangle, .line] as [CanvasShape?] {
+            for (place, expected) in [(CGPoint(x: 1900, y: 1600), small.id), (CGPoint(x: 2000, y: 2050), line.id), (CGPoint(x: 2300, y: 1700), Self.box.id)] {
+                let model = canvas(tool, marks: [Self.box, small, line])
+                tap(model, place)
+                XCTAssertEqual(model.selection, expected, "\(place)")
+                XCTAssertEqual(model.marks, [Self.box, small, line])
+            }
+        }
+    }
+
+    /// Red under: a spot tool that sets no spot inside the selected box, or a drag there that sets one.
+    @MainActor
+    func testTheSpotToolSetsASpotInsideTheSelectedBox() {
+        let model = canvas(.spot, marks: [Self.box])
+        tap(model, CGPoint(x: 2100, y: 1800))
+        assertPoints(model.marks.last, [CGPoint(x: 2100, y: 1800)])
+        XCTAssertEqual(model.marks.count, 2)
+        XCTAssertEqual(model.selection, model.marks.last?.id)
+        model.selection = Self.box.id
+        drag(model, CGPoint(x: 1900, y: 1500), to: CGPoint(x: 2100, y: 1500))
+        XCTAssertEqual(model.marks.count, 2)
+        assertPoints(model.marks.first, [CGPoint(x: 1700, y: 1200), CGPoint(x: 2700, y: 2200)])
+    }
+
+    /// Red under: an empty step for undo, when the corner is back where it was and only the order of the two points is another.
+    @MainActor
+    func testACornerThatComesBackChangesNothing() {
+        let model = canvas(marks: [Self.box])
+        var changes = 0
+        model.onChange = { _ in changes += 1 }
+        for corner in Self.box.handles {
+            let (from, away) = (at(model, corner.x, corner.y), at(model, corner.x + 300, corner.y + 200))
+            model.selection = Self.box.id
+            model.began(CanvasContact(id: 1, source: .finger, location: from))
+            model.moved(CanvasContact(id: 1, source: .finger, location: away))
+            model.moved(CanvasContact(id: 1, source: .finger, location: from))
+            model.ended(CanvasContact(id: 1, source: .finger, location: from))
+        }
+        XCTAssertEqual(changes, 0)
+        XCTAssertEqual(model.marks, [Self.box])
+    }
+
     /// 20 points across, a finger's reach is 22: each corner keeps its place and the middle moves the box. Red under: the full reach inside.
     @MainActor
     func testASmallBoxStillMovesByItsMiddleAndChangesByItsCorners() {
