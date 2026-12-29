@@ -171,6 +171,13 @@ public final class EDXSession {
     package var hasSpectrumOfRegion: Bool { !spectrumCounts.isEmpty && isPlotOfRegion }
     /// The plot's region by name, for words beside its counts: the selected region's name changes before its spectrum is summed.
     package var plotName: String { isPlotOfRegion ? regionName : "another region" }
+    /// The kept region that the results and the counts are of. Not always the selected one: a new selection's sum takes a moment, and a Stop ends it.
+    package var resultsPin: EDXPin? { pins.first { $0.region == summedRegion } }
+    /// The name of the region that the results and the counts are of, as `regionName` for the selected one.
+    package var resultsName: String {
+        guard !isSingleSpectrum, let summedRegion else { return regionName }
+        return summedRegion == region ? regionName : resultsPin?.name ?? summedRegion.name
+    }
     /// A Stop left the selected region without its sum: selecting it again starts it.
     private var needsSum: Bool { hasImage && !isRefreshing && summedRegion != region }
     public private(set) var totalCounts: UInt64 = 0
@@ -977,6 +984,7 @@ public final class EDXSession {
     public func setPinColor(_ id: EDXPin.ID, _ color: EDXPinColor) {
         guard let i = pins.firstIndex(where: { $0.id == id }) else { return }
         pins[i].color = color
+        if let row = pinRows.firstIndex(where: { $0.pin.id == id }) { pinRows[row].pin.color = color }
     }
 
     // MARK: Lines
@@ -1077,7 +1085,12 @@ public final class EDXSession {
     private func landPinData(spectra: [EDXPin.ID: [Double]], rows: [EDXPins.Row], run: Int) {
         guard run == pinDataRun else { return }
         pinSpectra = spectra
-        pinRows = rows
+        // A name or a colour changed while the sums ran.
+        pinRows = rows.map { row in
+            var row = row
+            if let pin = pins.first(where: { $0.id == row.pin.id }) { row.pin = pin }
+            return row
+        }
     }
 
     private func landPinFit(_ fitted: EDXPins.Fitted, of id: EDXPin.ID, region: EDXRegion, run: Int) {

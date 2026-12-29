@@ -116,7 +116,7 @@ public nonisolated enum EDXRoomFormat {
         var parts = [session.isSingleSpectrum ? "single spectrum" : "\(meta.scanWidth) × \(meta.scanHeight) px"]
         parts.append(counts(Double(session.totalCounts)) + " counts")
         if !session.isSingleSpectrum {
-            let name = session.selectedPin?.name ?? "Whole map"
+            let name = session.resultsName   // the region of these counts and pixels
             parts.append("\(name) · \(session.regionPixels) px")
         }
         let refused = session.fit.map { !$0.hasAbundance } ?? false
@@ -275,7 +275,9 @@ public nonisolated enum EDXRoomFormat {
     static func unlistedCaveat(_ fit: PooledQuantification) -> String? {
         guard let check = fit.unlistedCheck else { return nil }
         if check.candidates.isEmpty { return check.failure == nil ? nil : check.line }
-        return fit.hasAbundance ? fit.abundanceCaveat.map { "the at% " + $0 } : nil
+        // Line intensities alone have no at% to be in doubt; the lines still say that something is missing.
+        guard let caveat = fit.abundanceCaveat else { return check.line }
+        return fit.hasAbundance ? "the at% " + caveat : nil
     }
 
     /// The good news of the check, for the end of the notes: what it found stands among the notes already, with its numbers.

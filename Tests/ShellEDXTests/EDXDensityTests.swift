@@ -132,6 +132,14 @@ nonisolated final class EDXDensityTests: XCTestCase {
         XCTAssertEqual(EDXRoomFormat.notes(of: fit), ["Unlisted lines: not checked (the proposer has no axis)"], "and it counts as a note")
         XCTAssertNil(EDXRoomFormat.cleanCheck(fit))
 
+        // An SEM spectrum has no at% to doubt, but a missing element changes its line intensities too.
+        fit.unlistedCheck = .init(candidates: [.init(element: "Cu", group: "Cu_Ka", net: 900, detectionLimit: 300, sumPeakQuestion: false)], moves: [])
+        fit.abundanceCaveat = words
+        let sem = EDXSession.shown(fit, intensitiesOnly: "SEM")
+        XCTAssertTrue(EDXRoomFormat.notes(of: sem).contains("Unlisted lines found: Cu"), "\(EDXRoomFormat.notes(of: sem))")
+        XCTAssertEqual(EDXRoomFormat.shortCaveat(of: sem), "Unlisted lines: Cu")
+        fit.abundanceCaveat = nil
+
         fit.unlistedCheck = .init(candidates: [], moves: [])
         XCTAssertNil(EDXRoomFormat.caveat(of: fit))
         XCTAssertEqual(EDXRoomFormat.notes(of: fit), [])

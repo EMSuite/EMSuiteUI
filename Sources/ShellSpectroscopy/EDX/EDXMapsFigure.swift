@@ -313,7 +313,7 @@ extension EDXSession {
         guard let source else { return nil }
         let m = source.metadata
         return EDXFigureContent(title: fileName,
-                                subtitle: EDXRoomFormat.region(region, pixels: regionPixels) + " \u{00B7} " + (mapMode == .net ? "net counts" : mapMode.title),
+                                subtitle: EDXRoomFormat.region(region, pixels: region.pixelCount(nx: source.nx, ny: source.ny)) + " \u{00B7} " + (mapMode == .net ? "net counts" : mapMode.title),
                                 tiles: shownTiles, region: region, nx: source.nx, ny: source.ny,
                                 bar: EDXExports.scaleBar(pixelSize: m.scanPixelSize, unit: m.scanPixelUnit, nx: source.nx, ny: source.ny),
                                 mix: mix, showsScaleBar: scaleBar, showsRegion: regions,

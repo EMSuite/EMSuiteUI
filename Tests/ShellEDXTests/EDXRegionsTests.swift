@@ -72,6 +72,45 @@ nonisolated final class EDXRegionsTests: XCTestCase {
         XCTAssertNotNil(try session.spectrumMSA())
     }
 
+    /// After the same Stop the results are still the whole map's: they must say so, and the kept region's own numbers stay in the table, not under them.
+    /// Red under: the results named after the selected region, and that region taken for theirs.
+    @MainActor func testAStoppedSumLeavesTheResultsUnderTheirOwnRegionsName() async throws {
+        let session = await openRoom()
+        for symbol in ["Mg", "Al", "Si"] where !session.picks.contains(where: { $0.symbol == symbol }) { session.toggle(symbol) }
+        await session.settled()
+        session.drawRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
+        session.stop()
+        await session.settled()
+        XCTAssertEqual(session.regionName, "Region 1")
+        XCTAssertFalse(session.isPlotOfRegion)
+        XCTAssertFalse(session.windowRows.isEmpty)
+        XCTAssertEqual(session.resultsName, "Whole map")
+        XCTAssertNil(session.resultsPin)
+        XCTAssertTrue(EDXRoomFormat.capsuleDetail(session).contains("Whole map · 2 px"), EDXRoomFormat.capsuleDetail(session))
+        let rows = EDXRegionRows(session.pinRows, resultsOf: session.resultsPin?.id, hasFit: false)
+        XCTAssertNil(rows.only)
+        XCTAssertEqual(rows.listed.map(\.counts), [Self.left.reduce(0, +)])
+        session.selectPin(session.pins[0].id)
+        await session.settled()
+        XCTAssertEqual(session.resultsName, "Region 1")
+        XCTAssertEqual(session.resultsPin?.id, session.pins[0].id)
+    }
+
+    /// A region renamed or given another colour while its sums run keeps both in the table. Red under: rows that land with the pins they were asked with.
+    @MainActor func testARenamedRegionKeepsItsNewNameWhenItsSumsLand() async {
+        let session = await openRoom()
+        session.drawRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
+        let id = session.pins[0].id, blue = EDXPinColor(red: 0, green: 0, blue: 1)
+        session.renamePin(id, to: "Matrix")
+        session.setPinColor(id, blue)
+        await session.settled()
+        XCTAssertEqual(session.pinRows.map(\.pin.name), ["Matrix"])
+        XCTAssertEqual(session.pinRows.map(\.pin.color), [blue])
+        session.renamePin(id, to: "Precipitate")
+        session.setPinColor(id, EDXPinColor(red: 1, green: 0, blue: 0))
+        XCTAssertEqual(session.pinRows.map(\.pin), session.pins)
+    }
+
     /// Every shape drawn is kept as the next numbered region: two drawn shapes are two regions, each with its own pooled spectrum (the kit's sum of its pixels,
     /// exact), a table row with its pixel count and counts, and hiding one drops its layer but keeps its row. A shape drawn twice is one region; a deleted
     /// region's number is not reused. Red under: a second drawing replacing the first; the layer of a hidden region kept; numbers recycled.

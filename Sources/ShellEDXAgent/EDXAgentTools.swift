@@ -244,6 +244,8 @@ public enum EDXAgentTools {
                 return line
             },
         ]
+        // A new selection is summed a moment later, or not at all after a Stop: the numbers are then still those of the region before.
+        if s.resultsName != s.regionName { out["numbers_are_of_region"] = s.resultsName }
         if let beam = s.beamEnergy { out["beam_energy_kev"] = beam }
         out["method"] = methodSummary(s)
         if let blocker = s.quantifyBlocker { out["quantify_blocker"] = blocker }

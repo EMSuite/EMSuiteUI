@@ -61,7 +61,7 @@ struct EDXResultsPanel: View {
         let isFitting = session.isFitting
         let isChecking = session.isChecking
         let autoID = session.autoID
-        let regions = EDXRegionRows(session.pinRows, resultsOf: fit == nil && rows.isEmpty ? nil : session.selectedPin?.id, hasFit: fit != nil)
+        let regions = EDXRegionRows(session.pinRows, resultsOf: fit == nil && rows.isEmpty ? nil : session.resultsPin?.id, hasFit: fit != nil)
         VStack(spacing: 0) {
             header(fit: fit, isFitting: isFitting)
                 .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding)
@@ -155,7 +155,7 @@ struct EDXResultsPanel: View {
     }
 
     private var title: some View {
-        Text("Results · \(session.regionName)").font(.callout.weight(.semibold)).lineLimit(1).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        Text("Results · \(session.resultsName)").font(.callout.weight(.semibold)).lineLimit(1).dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
     private var regionsTitle: some View {
