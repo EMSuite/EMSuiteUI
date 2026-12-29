@@ -367,6 +367,11 @@ public nonisolated enum PadPictureLayout {
             let corner = place(in: area)
             return [corner, corner.offsetBy(dx: min(edge, max(0, area.maxX - corner.maxX)), dy: 0)]
         }
+        /// The ground beside the main picture: with a gap, or just off the pictures.
+        func beside() -> CGRect? {
+            let corners = ends(of: main.clear)
+            return corners.first { isClear($0, of: slots, by: gap) } ?? corners.last.flatMap { isClear($0, of: slots) ? $0 : nil }
+        }
         let spectrum = slots.first { $0.kind == .spectrum }
         // The border between a map and its spectrum moves with the map's proportions: a kept place on the curve is none.
         if let held, !(spectrum?.fit.intersects(held.rect) ?? false) {
@@ -379,15 +384,14 @@ public nonisolated enum PadPictureLayout {
         }
         if spectrum != nil {
             // No row between a map and its spectrum: the ground beside the map, where that is wide enough.
-            if let beside = ends(of: main.clear).first(where: { isClear($0, of: slots, by: gap) }) { return arranged(slots, beside) }
-            if let beside = ends(of: main.clear).last, isClear(beside, of: slots) { return arranged(slots, beside) }
+            if let place = beside() { return arranged(slots, place) }
         } else {
             let corners = ends(of: free)
             if let place = corners.first(where: { isClear($0, of: slots, by: gap) }) { return arranged(slots, place) }
             if let row = suitingRow() { return row }
             if let place = corners.last, isClear(place, of: slots) { return arranged(slots, place) }
             // Beside a narrow picture that stands over a wide one.
-            if slots.count > 1, let place = ends(of: main.clear).first(where: { isClear($0, of: slots, by: gap) }) { return arranged(slots, place) }
+            if slots.count > 1, let place = beside() { return arranged(slots, place) }
         }
         guard slots.count > 1 else {
             // Not half on the picture's edge: a picture that ends under them has them in its own corner.

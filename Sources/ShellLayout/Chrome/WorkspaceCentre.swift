@@ -88,10 +88,10 @@ extension WorkspaceCentre where Trailing == EmptyView {
 ///
 /// Everything in the header is one line on purpose: a wrapping title or readout would change the header's height and
 /// move the picture under it, and two panels' headers at one height start their pictures at one height. A long title, a
-/// file's name, shortens first, down to `LayoutPolicy.centrePanelNameWidth`, so it never hides a value; a shorter one is
-/// always whole. Then the tool line goes, then the readout, each as a whole. A pointer moving in never pushes the
-/// controls; the panel clips, so what still does not fit stays inside it instead of overprinting the divider. None of it
-/// announces a minimum upward (the constraint-loop rule in `PaneSplit`).
+/// file's name, shortens first, down to `LayoutPolicy.centrePanelNameWidth`; a shorter one is always whole. Then the tool
+/// line goes, then the readout, each as a whole; in the room of a readout that went, a short tool line may stand again. A
+/// pointer moving in never pushes the controls; the panel clips, so what still does not fit stays inside it instead of
+/// overprinting the divider. None of it announces a minimum upward (the constraint-loop rule in `PaneSplit`).
 public struct CentrePanel<Content: View, Controls: View, Readout: View>: View {
     private let title: String
     private let toolLine: PictureToolLine?

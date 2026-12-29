@@ -128,37 +128,15 @@ import Metal
     }
 
     #if canImport(Metal)
-    /// Pages that only the GPU writes are not in the footprint (macOS 27.2: 500 MB filled, none counted). `ScanMemory` must count all the same.
+    /// Pages from `mmap` that only the GPU wrote are not in the footprint (macOS 27.2: 500 MB filled, none counted). `ScanMemory` must count
+    /// all the same. A smaller one is filled on an iPad too, in `ScanMemoryTests`.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice().map { $0.maxBufferLength >= 512 << 20 } ?? false))
     func memoryTheGraphicsChipFillsCounts() async {
         await #expect(processExitsWith: .success) {
             let size = 256 << 20, before = SystemMemory.reading().footprint
-            var filled = 0
-            try autoreleasepool {
-                let memory = try Self.taken(size)
-                let device = try #require(MTLCreateSystemDefaultDevice())
-                let made = device.makeBuffer(bytesNoCopy: memory.bytes.baseAddress!, length: memory.mappedCount, options: .storageModeShared,
-                                             deallocator: { _, _ in withExtendedLifetime(memory) {} })
-                let buffer = try #require(made)
-                let commands = try #require(device.makeCommandQueue()?.makeCommandBuffer())
-                let blit = try #require(commands.makeBlitCommandEncoder())
-                blit.fill(buffer: buffer, range: 0..<size, value: 1)
-                blit.endEncoding()
-                commands.commit()
-                commands.waitUntilCompleted()
-                withExtendedLifetime(buffer) {
-                    filled = SystemMemory.reading().footprint
-                    #expect(memory.bytes[0] == 1 && memory.bytes[size - 1] == 1)
-                }
-            }
-            var last = SystemMemory.reading().footprint
-            let start = ContinuousClock.now
-            while last > filled - (240 << 20), start.duration(to: .now) < .seconds(10) {
-                try await Task.sleep(for: .milliseconds(20))
-                last = SystemMemory.reading().footprint
-            }
-            let numbers = "\(Self.megabytes(before)), filled \(Self.megabytes(filled)), let go \(Self.megabytes(last)) after \(start.duration(to: .now))"
-            print("Memory the graphics chip fills: \(numbers)")
+            let filled = try autoreleasepool { try footprintWithMemoryTheGraphicsChipFilled(size) }
+            let (last, time) = try await footprintOnceBelow(filled - (240 << 20))
+            let numbers = "\(Self.megabytes(before)), filled \(Self.megabytes(filled)), let go \(Self.megabytes(last)) after \(time)"
             #expect(filled - before > 240 << 20, "\(numbers)")
             #expect(filled - last > 240 << 20, "\(numbers)")
         }
