@@ -90,8 +90,8 @@ public final class MemoryClaim: Sendable {
         state = Mutex((bytes, bytes))
     }
 
-    /// `bytes` of the claim are now in memory: written by the CPU, not only allocated and not only by the GPU, because the system counts a page
-    /// then. `ScanMemory` is filled as soon as it exists.
+    /// `bytes` of the claim are now in memory: written by the CPU, not only allocated, because the system counts a page then. Pages from `mmap`
+    /// that only the GPU wrote do not count; a buffer of Metal's own does. `ScanMemory` is filled as soon as it exists.
     public func filled(_ bytes: Int) {
         change { $0.open -= min($0.open, max(0, bytes)) }
     }

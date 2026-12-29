@@ -31,14 +31,14 @@ final class Picture {
     return manager
 }
 
-/// One action that registers a step: the run loop would open and close this group.
+/// What `body` registers is one undo: a group of the test's own around it.
 @MainActor func act(_ manager: UndoManager, _ body: () -> Void) {
     manager.beginUndoGrouping()
     body()
     manager.endUndoGrouping()
 }
 
-/// One event of the app: a manager that groups by event closes its group when the run loop turns.
+/// One event of the app: a group it left open is closed when the run loop turns. A recorder leaves none open.
 @MainActor func event(_ manager: UndoManager, _ body: () -> Void) {
     body()
     for _ in 0..<100 where manager.groupingLevel > 0 { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
