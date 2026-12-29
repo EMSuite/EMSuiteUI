@@ -112,14 +112,16 @@ private struct ProblemPanelModifier: ViewModifier {
                     if let shown = problem {
                         ProblemPanel(problem: shown, actions: answers)
                             .padding(12)
-                            .padding(edge == .top ? .top : .bottom, inset)
+                            .padding(edge == .top ? Edge.Set.top : .bottom, inset)
                             .id(shown.id)
-                            .transition(reduceMotion ? .opacity : .move(edge: edge == .top ? .top : .bottom).combined(with: .opacity))
+                            .transition(reduceMotion ? .opacity : .move(edge: slideEdge).combined(with: .opacity))
                     }
                 }
                 .animation(.easeOut(duration: 0.25), value: problem?.id)
             }
     }
+
+    private var slideEdge: Edge { edge == .top ? .top : .bottom }
 
     private var answers: [WayOut: () -> Void] {
         var all = actions

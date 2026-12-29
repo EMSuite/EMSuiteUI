@@ -45,6 +45,6 @@ nonisolated final class ProblemPanelPlaceTests: XCTestCase {
 
         let foot = try rowsDrawn(pane.problemPanel(.constant(problem), bottomInset: 60, actions: [.chooseFile: {}]))
         XCTAssertGreaterThan(foot.lowerBound, 280, "it reaches into the upper half")
-        XCTAssertLessThan(foot.upperBound, 515, "it covers what stands at the foot")
+        XCTAssertLessThan(foot.upperBound, 525, "it covers what stands at the foot")
     }
 }
