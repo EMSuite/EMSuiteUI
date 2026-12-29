@@ -148,7 +148,7 @@ let package = Package(
         // Touch, Pencil and pointer on a picture: one gesture owner for pan, zoom and drawing.
         .target(name: "ShellCanvas", dependencies: ["ShellControls"], swiftSettings: shellSettings),
         .testTarget(name: "ShellMetalTests", dependencies: ["ShellMetal"], swiftSettings: shellSettings),
-        .testTarget(name: "ShellControlsTests", dependencies: ["ShellControls", "ShellMetal"], swiftSettings: shellSettings),
+        .testTarget(name: "ShellControlsTests", dependencies: ["ShellControls", "ShellMetal", .product(name: "ImagoCore", package: "ImagoKit")], swiftSettings: shellSettings),
         .testTarget(name: "ShellInspectorTests", dependencies: ["ShellInspector", "ShellLayout", "ShellControls"], swiftSettings: shellSettings),
         .testTarget(name: "ShellLayoutTests", dependencies: ["ShellLayout", "ShellControls"], swiftSettings: shellSettings),
         .testTarget(name: "ShellSpectroscopyTests", dependencies: ["ShellSpectroscopy", "ShellMetal", "ShellControls"], swiftSettings: shellSettings),
