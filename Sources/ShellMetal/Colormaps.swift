@@ -1,7 +1,8 @@
 import SwiftUI
 import Foundation
 
-/// matplotlib's viridis and inferno tables (CC0) and ColorBrewer's RdBu stops (Apache-2.0), from `ColormapTables`; see `NOTICE`.
+/// matplotlib's viridis, magma, inferno, cividis and twilight_shifted tables and ColorBrewer's RdBu stops, from `ColormapTables`; their
+/// licences are in `NOTICE`.
 public nonisolated enum Colormaps {
     /// Returns RGBA bytes for the requested colormap.
     /// The 256-entry LUTs are built once (`lut256`): a colorbar, a map tile and the image view ask for them on every redraw.
@@ -87,11 +88,17 @@ public nonisolated enum Colormaps {
             return [(0, 0, 0, 0), (1, 1, 1, 1)]
         case .viridis:
             return stops(ColormapTables.viridis)
+        case .magma:
+            return stops(ColormapTables.magma)
         case .inferno:
             return stops(ColormapTables.inferno)
+        case .cividis:
+            return stops(ColormapTables.cividis)
         case .rdbu:
             // Low values blue, high red, as this map has always run here (matplotlib's RdBu_r): matplotlib's table reversed.
             return stops(ColormapTables.rdbu).reversed().map { (1 - $0.0, $0.1, $0.2, $0.3) }
+        case .twilight:
+            return stops(ColormapTables.twilightShifted)
         }
     }
 }

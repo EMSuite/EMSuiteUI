@@ -118,7 +118,7 @@ public struct MapDisplayPopover: View {
 
     private func colormapPicker(_ colormap: Binding<ColormapKind>) -> some View {
         Picker("Colormap", selection: colormap) {
-            ForEach(ColormapKind.allCases) { kind in
+            ForEach(ColormapKind.nonCyclic) { kind in
                 Label { Text(kind.displayName) } icon: { Colormaps.swatch(kind).clipShape(RoundedRectangle(cornerRadius: 2)) }.tag(kind)
             }
         }

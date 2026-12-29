@@ -13,8 +13,11 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   tab forward without opening a shut area (its toggle gets a dot, which `withdrawProcessPane` takes back), and a fitted picture hangs from the top of its pane
   (`LayoutPolicy.pictureAlignment`, `pictureFrame`). An app has to use them; neither does yet.
 - The controls (`ShellControls`, `ShellInspector`): zoom and pan (the wheel zooms or pans by Settings, `ScrollWheelMode`; View > Pan Left, Right, Up, Down with ⌃⌘ and an arrow), `NumericField` (typing the shown text over a finer stored
-  value sets it), `PaneFooter`, `ScaleBar`, colorbar, `HistogramChart` (the data's min · mean · max under fixed captions, the window's
-  edges beneath them, the Log y-axis switch in its footer), `SegmentedControl` and `SegmentedPicker` (a segment can be
+  value sets it), `PaneFooter`, `ScaleBar`, colorbar, `HistogramChart` (each edge of the contrast window
+  a handle with its number under it, a dragged one a hundredth of the window from the other at the least, a typed one as typed; pale and gray
+  outside the window; the data's min · mean · max under fixed captions; the Log y-axis switch in its footer; with a `HistogramDetail` it draws
+  the part of the range around the window where one hot pixel stretches the range, All values draws the rest too, and an image of whole
+  numbers has no gaps between its bars), `SegmentedControl` and `SegmentedPicker` (a segment can be
   disabled, with its reason), the inspector row kit (on/off rows are `InspectorSwitchRow`; a host sets `inspectorDensity` to `.roomy` for 44-pt rows, buttons and segmented controls on one grouped ground and a larger histogram readout, the default `.regular` is the Mac size; a row's `help` text is its hover help, and in `.roomy` a press on its label opens it).
 - `zoomKeepsScale(_:box:)` (`ShellControls`, opt-in per pane): a zoomed picture keeps its size on screen, and its place
   under the pane's top centre, when its pane changes size, within the limits of zoom and pan.
@@ -25,7 +28,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   names, workshop terms, program numbers and foreign decimal marks in a text, for tests and UI journeys. Stored names and files do not change.
 - Picture tools (`ShellControls`, opt-in per pane; 4DSTEM Studio uses none): `pictureTools(_:selection:)` puts the app's tools beside the
   picture as a strip of icons with words, targets of at least 44 pt, one in hand; `pictureZoomControl(_:)` puts Zoom Out, Fit and Zoom In
-  in its trailing bottom corner, and `PaneFooter` keeps the scale bar and the colour key clear of them; `PictureToolLine` names the tool in
+  in its trailing bottom corner, on a dark plate of 28 pt whose targets reach past it to 44 (`PictureControlMetrics.zoomCorner` is what they take of
+  the pane), and `PaneFooter` keeps the scale bar and the colour key clear of them; `PictureToolLine` names the tool in
   hand and its instruction in the pane's header (`CentrePanel(toolLine:)`). The EDS room's region tools stand beside its maps when the app
   sets `EDXRoomState.toolsBesideMaps` (off by default on the Mac, on by default on iPad); `regionTools(_:room:answersShortcuts:zoom:)` does the same for an app's own map room.
   Under the region tools stand Zoom In, Fit and Zoom Out for all maps at once; an app's own room gets them by handing in `zoom`.
@@ -51,13 +55,23 @@ at `github.com/EMSuite/...` (the old org address only redirected).
 - The picture look (`PictureLook` in `ShellControls`, unreleased): what stands on a picture has one dark plate and one family of type, readable on a
   white map and on a dark pattern, in light and in dark windows (`picturePlate()`, `pictureLabelPlate()`, `PictureZoomBadge`, `PictureKey`; the
   scale bar and the colour bar use it), and a mark drawn on a picture has a dark edge, its own width at any zoom and one colour in both
-  appearances (`strokeOnPicture`, `strokedOnPicture`, `labelsOnPicture`, `pictureMarks()`). A spot has one of three marks (`SpotMark`): a ring
-  where it was found, a dashed one where nothing explains it, a dot where a phase puts it. `PictureStage` is the quiet ground behind the
-  pictures. `ReadingNumber` writes a number on screen as a paper does ("8.75 × 10⁻⁴", a real minus sign); a file keeps its decimal point.
+  appearances (`strokeOnPicture`, `strokedOnPicture`, `labelsOnPicture`, `pictureMarks()`). A spot has one mark (`SpotMark`): a ring where it
+  was found, a dashed one where nothing explains it, a dot where a phase puts it, as large as the spot should be bright, a diamond for a second
+  phase; one that only double diffraction gives is hollow. `PictureStage` is the quiet ground behind the pictures, and
+  `pictureEdge()` a hairline round one in a dark window. `ReadingNumber` writes a number on screen as a paper does ("8.75 × 10⁻⁴", a real
+  minus sign); a file keeps its decimal point.
+- The plot look (`PlotLook` in `ShellControls`, unreleased): every plot has the same lines, numbers and axes, in light and in dark. What was
+  measured is a line on a soft fill, a fit or a simulation a plain line, a background a dashed one (`PlotInk`); the vertical axis has its numbers
+  on the left and its name over them, there are quiet lines at those numbers only, and the curve fills the width. A Swift Charts chart takes it
+  with `plotAxes(x:y:key:)`, its axes worked out by `PlotAxis` (`spanning`, `fitting`, `log`). The line profile, the histogram and the EDS
+  spectrum have it; exported figures keep their own.
 - The Metal image view (`ShellMetal`): `MetalEngine`, `MetalImageView` (raw pixels at their own bit depth, a linear or log
   display transfer drawn in the shader; `sampling: .linear` draws a coarse simulated scan smooth, its values blended
-  bilinearly in the shader, while recorded data stay `.nearest`, the default; RGBA and figure exports stay nearest), `MetalDisplayTransform`, the shared colormaps and their shader (compiled from source
-  when the bundle has no metallib); `ImageViewport`, one zoomable container for every room picture.
+  bilinearly in the shader, while recorded data stay `.nearest`, the default; RGBA and figure exports stay nearest),
+  `MetalDisplayTransform`, the shared colormaps (gray, viridis, magma, inferno, cividis, RdBu, and the cyclic twilight for phases and
+  angles), each with its gray for points without data (`ColormapKind.noDataRGB`, a light one on Cividis), and their shader (compiled from
+  source when the bundle has no metallib); `ImageViewport`, one zoomable container for every
+  room picture.
 - On iPad (`ShellMetal`, `ShellControls`, `ShellInspector`, `ShellLayout`, `ShellHelp`; seen in the Simulator, not on a real iPad): two fingers
   zoom and move a picture together and one drags it (`TouchZoomPan`), a trackpad and a mouse work as on the Mac, controls and inspector
   rows are 44 pt high by default, the divider between two panels has a handle. The Mac's code stands beside it unchanged.

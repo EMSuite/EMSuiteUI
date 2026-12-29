@@ -41,8 +41,8 @@ public struct Colorbar: View {
             }
             if showsMasked {
                 HStack(spacing: 6) {
-                    // The exact neutral gray the renderer writes for a masked (no-fit) pixel — a scientific key, not a tint.
-                    PictureSwatch(Color(red: 0.32, green: 0.32, blue: 0.34))
+                    // The exact neutral gray the renderer writes for a masked (no-fit) pixel on this map — a scientific key, not a tint.
+                    PictureSwatch(noData)
                     Text("masked, no fit").lineLimit(1).fixedSize()
                         .foregroundStyle(.white.opacity(PictureLook.secondaryOpacity))
                 }
@@ -57,6 +57,11 @@ public struct Colorbar: View {
         // The numbers on screen, each end with its own power of ten: said once under the bar, it is for the eye.
         .accessibilityLabel("Color scale from \(words.spokenRange)" + (unitLabel.isEmpty ? "" : " \(unitLabel)")
                             + (showsMasked ? ", gray marks masked pixels with no fit" : ""))
+    }
+
+    private var noData: Color {
+        let rgb = colormap.noDataRGB
+        return Color(red: Double(rgb.x), green: Double(rgb.y), blue: Double(rgb.z))
     }
 
     /// The colours, with a tick under zero where the scale diverges: a line inside the strip was white on RdBu's white.

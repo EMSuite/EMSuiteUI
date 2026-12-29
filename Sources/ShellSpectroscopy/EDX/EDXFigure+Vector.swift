@@ -139,7 +139,7 @@ extension EDXSession {
         let end = plot.energyStart + plot.energyStep * Double(plot.data.count)
         let domain = plot.energyStart...max(end, plot.energyStart + plot.energyStep)
         let shown = EDXSpectrumWindow.clamp(window ?? EDXRoomFormat.autoWindow(plot: plot, markers: markers), domain: domain,
-                                            minimumSpan: 2 * plot.energyStep)
+                                            minimumSpan: EDXSpectrumWindow.leastSpan(energyStep: plot.energyStep))
         let low = max(shown.lowerBound, EDXSpectrumWindow.strobeCeilingKeV)
         var x: [Double] = [], y: [Double] = []
         for (i, counts) in plot.data.enumerated() {

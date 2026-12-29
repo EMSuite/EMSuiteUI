@@ -46,6 +46,27 @@ nonisolated final class MetalEngineDisplayTests: XCTestCase {
         XCTAssertEqual(bgra[11], 255)
     }
 
+    /// The gray for no data belongs to the map (Cividis has a lighter one): the shader takes it with the transfer, and the colour bar's key
+    /// shows the same.
+    @MainActor func testTheShaderDrawsEachMapsOwnNoDataGray() throws {
+        let engine = MetalEngine.shared
+        let data = try XCTUnwrap(engine.device.makeImageBuffer(pixels: [-1, 0.3], width: 2, height: 1))
+        for kind in ColormapKind.allCases {
+            let lut = try XCTUnwrap(engine.device.makeLUTTexture(rgba: Colormaps.lutRGBA(kind, count: 256)))
+            let bgra = try Self.render(engine.displayPSO, width: 2, height: 1) { encoder in
+                var display = SIMD4<Float>(0, 1, 1, 0)
+                encoder.setFragmentBytes(&display, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+                Self.bind(DisplayImage(buffer: data, width: 2, height: 1, encoding: .normalizedFloat, low: 0, span: 1), encoder,
+                          transfer: MetalImageView.Coordinator.transferParameters(.linear, scale: .normalized, colormap: kind))
+                encoder.setFragmentTexture(lut, index: 1)
+            }
+            let none = kind.noDataRGB * 255
+            for (channel, want) in zip(bgra[0..<3], [none.z, none.y, none.x]) {
+                XCTAssertLessThanOrEqual(abs(Float(channel) - want), 1, "\(kind): \(Array(bgra[0..<4]))")
+            }
+        }
+    }
+
     /// A 1 × 2 image, row 0 black and row 1 white: the target's first row (Metal's texture origin is the top-left)
     /// must be black. The shader's flipped v is what puts it there; unflipped, the image is drawn upside down.
     @MainActor func testRowZeroOfTheImageIsDrawnAtTheTop() throws {
@@ -186,8 +207,8 @@ nonisolated final class MetalEngineDisplayTests: XCTestCase {
             return try draw(DisplayImage(buffer: float, width: values.count, height: 1, encoding: .normalizedFloat, low: 0, span: 1),
                             transfer: SIMD4<Float>(0, 0, 1, 0))
         }
-        let log = MetalImageView.Coordinator.transferParameters(.log, scale: .raw(range: 0...99))
-        XCTAssertEqual(log, SIMD4<Float>(1, 0, 99, 0))
+        let log = MetalImageView.Coordinator.transferParameters(.log, scale: .raw(range: 0...99), colormap: .gray)
+        XCTAssertEqual(log, SIMD4<Float>(1, 0, 99, 0.32))
         let bytes = try XCTUnwrap(engine.device.makeDisplayImage(raw: [0, 9, 99], width: 3, height: 1, range: 0...99))
         XCTAssertEqual(bytes.encoding, .uint8)
         let want = try reference([0, 0.5, 1])
@@ -208,10 +229,21 @@ nonisolated final class MetalEngineDisplayTests: XCTestCase {
     /// The log transfer needs a finite raw range; normalised pixels and a range of none draw linear.
     func testTheLogTransferAppliesToRawPixelsWithARangeOnly() {
         typealias C = MetalImageView.Coordinator
-        XCTAssertEqual(C.transferParameters(.linear, scale: .raw(range: 0...99)), SIMD4<Float>(0, 0, 1, 0))
-        XCTAssertEqual(C.transferParameters(.log, scale: .normalized), SIMD4<Float>(0, 0, 1, 0))
-        XCTAssertEqual(C.transferParameters(.log, scale: .raw(range: nil)), SIMD4<Float>(0, 0, 1, 0))
-        XCTAssertEqual(C.transferParameters(.log, scale: .raw(range: -2...6)), SIMD4<Float>(1, -2, 8, 0))
+        XCTAssertEqual(C.transferParameters(.linear, scale: .raw(range: 0...99), colormap: .gray), SIMD4<Float>(0, 0, 1, 0.32))
+        XCTAssertEqual(C.transferParameters(.log, scale: .normalized, colormap: .gray), SIMD4<Float>(0, 0, 1, 0.32))
+        XCTAssertEqual(C.transferParameters(.log, scale: .raw(range: nil), colormap: .gray), SIMD4<Float>(0, 0, 1, 0.32))
+        XCTAssertEqual(C.transferParameters(.log, scale: .raw(range: -2...6), colormap: .gray), SIMD4<Float>(1, -2, 8, 0.32))
+    }
+
+    /// The last number is the map's gray for a point without data, linear or logarithmic: left at 0 the shader draws every map's dark one, and on
+    /// Cividis the picture would differ from the colour bar's key.
+    func testThePictureTakesItsMapsNoDataGray() {
+        for kind in ColormapKind.allCases {
+            for transfer in [MetalImageView.DisplayTransfer.linear, .log] {
+                let parameters = MetalImageView.Coordinator.transferParameters(transfer, scale: .raw(range: 0...99), colormap: kind)
+                XCTAssertEqual(parameters.w, kind == .cividis ? 0.78 : 0.32, "\(kind)")
+            }
+        }
     }
 
     func testTheRGBAPipelineDrawsItsTextureUnchanged() throws {

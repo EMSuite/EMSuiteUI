@@ -542,11 +542,11 @@ public struct MetalImageView {
             return device.makeDisplayImage(native: native, width: width, height: height, range: range)
         }
 
-        /// The shader's transfer parameters (kind, rangeLow, rangeSpan, 0): the log transfer needs the raw range, so it applies
-        /// to raw pixels with a finite range only; everything else draws linear.
-        nonisolated static func transferParameters(_ transfer: DisplayTransfer, scale: PixelScale) -> SIMD4<Float> {
-            guard transfer == .log, case .raw(let range?) = scale else { return SIMD4<Float>(0, 0, 1, 0) }
-            return SIMD4<Float>(1, range.lowerBound, range.upperBound - range.lowerBound, 0)
+        /// The shader's transfer parameters (kind, rangeLow, rangeSpan, the map's gray for a point without data): the log transfer needs the raw
+        /// range, so it applies to raw pixels with a finite range only; everything else draws linear.
+        nonisolated static func transferParameters(_ transfer: DisplayTransfer, scale: PixelScale, colormap: ColormapKind) -> SIMD4<Float> {
+            guard transfer == .log, case .raw(let range?) = scale else { return SIMD4<Float>(0, 0, 1, colormap.noDataGray) }
+            return SIMD4<Float>(1, range.lowerBound, range.upperBound - range.lowerBound, colormap.noDataGray)
         }
 
         /// The shader's display parameters: (lo, hi, gamma, sampling), sampling 0 for nearest and 1 for linear.
@@ -613,7 +613,7 @@ public struct MetalImageView {
                     var parameters = dataImage.parameters
                     encoder.setFragmentBytes(&parameters, length: MemoryLayout<SIMD4<Float>>.stride, index: 3)
                 }
-                var transferParameters = Self.transferParameters(transfer, scale: scale)
+                var transferParameters = Self.transferParameters(transfer, scale: scale, colormap: colormap)
                 encoder.setFragmentBytes(&transferParameters, length: MemoryLayout<SIMD4<Float>>.stride, index: 4)
                 encoder.setFragmentTexture(lutTexture, index: 1)
             }

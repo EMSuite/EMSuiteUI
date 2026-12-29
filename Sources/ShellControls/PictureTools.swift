@@ -72,6 +72,9 @@ public nonisolated enum PictureControlMetrics {
     public static let target: CGFloat = 44
     /// The gap between the strip and the picture, and between the zoom control and the pane's corner.
     public static let gap: CGFloat = 8
+    /// What the zoom buttons of `pictureZoomControl` take of the pane's lower trailing corner, the gap round them included: for a room that
+    /// lays its picture out beside or above them.
+    public static let zoomCorner = CGSize(width: 3 * target + 2 * gap, height: target)
     static let cornerRadius: CGFloat = 12
     static let padding: CGFloat = 4
     /// The largest type of the strip and the zoom buttons: beyond it they would take the picture's room. A long press shows the tool large
@@ -156,7 +159,7 @@ private struct PictureToolLabel: View {
     }
 }
 
-/// The ground both controls stand on: material, so they read over a bright and a dark picture alike.
+/// The ground of the strip and of the zoom buttons under it: material, for they stand beside the picture.
 private struct PictureControlGround: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: PictureControlMetrics.cornerRadius)
@@ -236,8 +239,45 @@ public struct PictureToolLine: View {
 
 // MARK: - Zoom buttons
 
+/// The plate of the zoom buttons in a picture's corner: slim, so it hides little of the data, while each button's target is 44 pt.
+nonisolated enum PictureZoomPlate {
+    /// Its height; larger text makes it higher.
+    static let height: CGFloat = 28
+    /// How far the targets reach past the plate: a little up into the picture, and down and to the trailing side over the gap to the pane's
+    /// corner. Not to the leading side: a mark or a spot beside the plate takes its own clicks.
+    static let reach = EdgeInsets(top: PictureControlMetrics.target - height - PictureControlMetrics.gap, leading: 0,
+                                  bottom: PictureControlMetrics.gap, trailing: PictureControlMetrics.gap)
+
+    /// The plate in the frame that the targets take together.
+    static func plate(in targets: CGRect) -> CGRect {
+        CGRect(x: targets.minX + reach.leading, y: targets.minY + reach.top,
+               width: targets.width - reach.leading - reach.trailing, height: targets.height - reach.top - reach.bottom)
+    }
+}
+
+/// A zoom button on the plate: white, a light ground while it is pressed, and the clear part of its target round it.
+private struct PictureZoomButtonStyle: ButtonStyle {
+    let reach: EdgeInsets
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(.white.opacity(isEnabled ? 1 : 0.4))
+            .frame(minWidth: PictureControlMetrics.target, minHeight: PictureZoomPlate.height)
+            .background {
+                RoundedRectangle(cornerRadius: PictureLook.labelRadius)
+                    .fill(.white.opacity(configuration.isPressed ? 0.25 : 0))
+                    .padding(2)
+            }
+            .padding(reach)
+            .contentShape(Rectangle())
+    }
+}
+
 /// Zoom out, Fit and Zoom in as buttons on the picture, so no gesture is the only way. They drive the pane's own zoom with the
 /// View menu's steps (a factor of 2), about the pane's centre: the pointer is on the button, not on the picture.
+///
+/// The row lies on the picture, so it is a slim dark plate as the scale bar's; the column stands under a tool strip and looks like it.
 public struct PictureZoomControl: View {
     private let model: PaneZoomModel
     private let axis: Axis
@@ -256,17 +296,40 @@ public struct PictureZoomControl: View {
     public var body: some View {
         Group {
             switch axis {
-            case .horizontal: HStack(spacing: 0) { zoomOut; fit; zoomIn }
-            case .vertical: VStack(spacing: 0) { zoomIn; fit; zoomOut }
+            case .horizontal: row
+            case .vertical: column
             }
         }
-        .buttonStyle(PictureControlButtonStyle(minWidth: PictureControlMetrics.target, minHeight: PictureControlMetrics.target))
-        .padding(2)
         .dynamicTypeSize(...PictureControlMetrics.largestType)
-        .fixedSize(horizontal: axis == .horizontal, vertical: true)
-        .modifier(PictureControlGround())
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Zoom")
+    }
+
+    private var row: some View {
+        let reach = PictureZoomPlate.reach
+        let inner = EdgeInsets(top: reach.top, leading: 0, bottom: reach.bottom, trailing: 0)
+        return HStack(spacing: 0) {
+            zoomOut.buttonStyle(PictureZoomButtonStyle(reach: inner))
+            fit.buttonStyle(PictureZoomButtonStyle(reach: inner))
+            zoomIn.buttonStyle(PictureZoomButtonStyle(reach: reach))
+        }
+        .font(PictureLook.scaleFont)
+        .background {
+            let plate = RoundedRectangle(cornerRadius: PictureLook.plateRadius)
+            plate.fill(.black.opacity(PictureLook.plateOpacity))
+                // A hairline says "a control" where the data are as black as the plate.
+                .overlay { plate.strokeBorder(.white.opacity(0.25), lineWidth: PictureLook.hairline) }
+                .padding(reach)
+        }
+        .fixedSize()
+    }
+
+    private var column: some View {
+        VStack(spacing: 0) { zoomIn; fit; zoomOut }
+            .buttonStyle(PictureControlButtonStyle(minWidth: PictureControlMetrics.target, minHeight: PictureControlMetrics.target))
+            .padding(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .modifier(PictureControlGround())
     }
 
     private var zoomOut: some View {
@@ -298,7 +361,9 @@ public struct PictureZoomControl: View {
 }
 
 extension EnvironmentValues {
-    /// Where the pane's zoom buttons are, in `PictureZoomSpace`; nil in a pane without them. `PaneFooter` keeps clear of it.
+    /// The plate of the pane's zoom buttons, in `PictureZoomSpace`; nil in a pane without them. `PaneFooter` keeps clear of it. The plate as it
+    /// is seen, not the targets: what must not take a press meant for a button (a `PictureCanvas`, in its `covered`) needs `PictureZoomPlate.reach`
+    /// round it as well.
     @Entry var pictureZoomControlFrame: CGRect?
 }
 
@@ -315,9 +380,9 @@ private struct PictureZoomControlModifier: ViewModifier {
         content
             .environment(\.pictureZoomControlFrame, controlFrame)
             .overlay(alignment: .bottomTrailing) {
+                // No padding: the targets reach over the gap to the corner.
                 PictureZoomControl(model)
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(PictureZoomSpace.name)) } action: { controlFrame = $0 }
-                    .padding(PictureControlMetrics.gap)
+                    .onGeometryChange(for: CGRect.self) { PictureZoomPlate.plate(in: $0.frame(in: .named(PictureZoomSpace.name))) } action: { controlFrame = $0 }
             }
             .coordinateSpace(.named(PictureZoomSpace.name))
     }

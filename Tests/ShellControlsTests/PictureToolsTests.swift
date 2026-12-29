@@ -55,6 +55,21 @@ nonisolated final class PictureToolsTests: XCTestCase {
         XCTAssertTrue(model.isFitted)
     }
 
+    /// The plate is slim and lies 8 pt off the pane's corner; each button still takes 44 pt, and the plate's leading side is the target's, so
+    /// a spot beside it can be clicked. Mutation: a plate as high as the targets, or a gap that takes no press - red.
+    @MainActor func testTheButtonsPlateIsSlimAndTheirTargetsAreNot() {
+        let reach = PictureZoomPlate.reach, target = PictureControlMetrics.target, gap = PictureControlMetrics.gap
+        XCTAssertGreaterThanOrEqual(PictureZoomPlate.height + reach.top + reach.bottom, target)
+        XCTAssertEqual([reach.bottom, reach.trailing], [gap, gap], "the gap to the corner belongs to the buttons")
+        XCTAssertEqual(reach.leading, 0)
+        XCTAssertLessThanOrEqual(reach.top, gap, "little of the picture above the plate")
+        // Three buttons in the corner of a pane of 400 by 300: each as wide as a target on the plate, so that Fit stands in its middle, and
+        // the last one reaches over the gap to the corner.
+        let plate = PictureZoomPlate.plate(in: CGRect(x: 400 - 3 * target - gap, y: 300 - target, width: 3 * target + gap, height: target))
+        XCTAssertEqual(plate, CGRect(x: 260, y: 264, width: 132, height: 28))
+        XCTAssertEqual(PictureControlMetrics.zoomCorner, CGSize(width: 400 - plate.minX + gap, height: 300 - plate.minY + gap), "the plate with the gap round it")
+    }
+
     // MARK: The footer keeps clear of the buttons
 
     private let bar = CGSize(width: 90, height: 20)

@@ -127,18 +127,53 @@ nonisolated final class PictureLookSnapshotTests: XCTestCase {
         XCTAssertNil(Snapshot.compare(light, dark), "the window's appearance changed something on the picture", file: file, line: line)
     }
 
-    /// The ground beside a white map and a dark pattern, with the marks' key as a pane's header shows it.
+    /// What a phase, a second phase and double diffraction predict, from the weakest spot to the strongest, on dark and on a bright disk, with
+    /// their key.
+    @MainActor func testPredictedSpots() throws {
+        try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set (CI's macos-26 leg)")
+        let rows: [(mark: SpotMark, hollow: Bool, name: String)] = [
+            (.predicted, false, "Al"), (.predicted, true, "Al, double diffraction"), (.secondPhase, false, "β″"), (.secondPhase, true, "β″, double diffraction"),
+        ]
+        let strengths = [0, 0.05, 0.2, 0.5, 1]
+        let view = Canvas { context, _ in
+            for (row, kind) in rows.enumerated() {
+                let points = strengths.indices.map { CGPoint(x: 24 + 32 * CGFloat($0), y: 22 + 32 * CGFloat(row)) }
+                for (point, strength) in zip(points, strengths) {
+                    context.fill(Path(ellipseIn: CGRect(x: point.x - 10, y: point.y - 10, width: 20, height: 20)), with: .color(white: 0.1 + 0.9 * strength))
+                }
+                context.drawSpots(kind.mark, at: points, strengths: strengths, hollow: kind.hollow)
+            }
+        }
+        .pictureMarks()
+        .overlay(alignment: .trailing) {
+            PictureKey {
+                ForEach(rows.indices, id: \.self) { row in
+                    PictureKeyRow(rows[row].name) { SpotMarkSample(rows[row].mark, hollow: rows[row].hollow) }
+                }
+            }
+            .padding(8)
+        }
+        .frame(width: 400, height: 140)
+        .background(.black)
+        for appearance in SnapshotAppearance.allCases {
+            let result = Snapshot.verify(view, named: "picture-predicted-spots", size: CGSize(width: 400, height: 140), appearance: appearance)
+            if let failure = result.failure { XCTFail(failure) }
+        }
+    }
+
+    /// The ground beside a white map and a dark pattern with their hairline, and the marks' key as a pane's header shows it.
     @MainActor func testTheStage() throws {
         try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set (CI's macos-26 leg)")
         let pictures = try [Ground.pattern, .strain].map { try $0.image(width: 160, height: 120) }
+        let key: [(mark: SpotMark, words: String)] = [(.found, "53 of 66 explained"), (.unexplained, "unexplained"), (.predicted, "predicted")]
         let view = VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 Text("Pattern").font(.headline)
-                ForEach([SpotMark.found, .unexplained, .predicted], id: \.self) { mark in
-                    HStack(spacing: 4) { SpotMarkSample(mark); Text(["53 of 66 explained", "unexplained", "predicted"][mark == .found ? 0 : mark == .unexplained ? 1 : 2]) }
+                ForEach(key, id: \.mark) { entry in
+                    HStack(spacing: 4) { SpotMarkSample(entry.mark); Text(entry.words) }
                 }
             }
-            HStack(spacing: 12) { ForEach(pictures.indices, id: \.self) { Image(decorative: pictures[$0], scale: 1) } }
+            HStack(spacing: 12) { ForEach(pictures.indices, id: \.self) { Image(decorative: pictures[$0], scale: 1).pictureEdge() } }
         }
         .padding(12)
         .background(PictureStage())

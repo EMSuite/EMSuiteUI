@@ -36,11 +36,13 @@ public nonisolated enum ReadingNumber {
         return (String(parts[0]), exponent)
     }
 
-    /// `value` with at most `places` decimals, trailing zeros dropped, never "−0".
-    public static func plain(_ value: Double, places: Int, locale: Locale = .autoupdatingCurrent) -> String {
+    /// `value` with at most `places` decimals, trailing zeros dropped, never "−0". `keepsZeros` writes all of them, for numbers that stand
+    /// under each other on an axis ("1.0" over "0.5").
+    public static func plain(_ value: Double, places: Int, keepsZeros: Bool = false, locale: Locale = .autoupdatingCurrent) -> String {
         guard value.isFinite else { return "—" }
-        let text = trimmed(String(format: "%.*f", max(places, 0), abs(value)))
-        return (value < 0 && text != "0" ? minus : "") + localised(text, locale: locale)
+        let digits = String(format: "%.*f", max(places, 0), abs(value))
+        let text = keepsZeros ? digits : trimmed(digits)
+        return (value < 0 && text.contains { $0 != "0" && $0 != "." } ? minus : "") + localised(text, locale: locale)
     }
 
     /// "10⁴", "10⁻⁵".

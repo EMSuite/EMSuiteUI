@@ -88,10 +88,12 @@ static inline float3 valueColor(float2 pixel,
     float value = pixel.y;
     // Invalid/masked pixels arrive as a negative sentinel (see
     // FloatImage.invalidDisplayValue). They get a dedicated neutral gray,
-    // never a colormap entry — "no data" must not look like a value.
+    // never a colormap entry — "no data" must not look like a value: the
+    // map's own, in transfer.w.
     // A NaN is masked too. Tested on the bits: Metal compiles with fast math, where isnan() may be folded to false.
     if (raw < 0.0 || (as_type<uint>(raw) & 0x7fffffffu) > 0x7f800000u) {
-        return float3(0.32, 0.32, 0.34);
+        float gray = transfer.w > 0.0 ? transfer.w : 0.32;
+        return float3(gray, gray, gray + 0.02);
     }
     if (transfer.x == 1.0) {
         float lo = log10(1.0 + max(transfer.y, 0.0));
@@ -169,10 +171,10 @@ static inline float3 linearScalarColor(float2 uv,
 // a clamp-to-edge nearest sampler would (or linear, `display.w` above), and averaged over a zoomed-out pixel's footprint
 // (`tapsPerSide`). Encoding 0: Float32 display values as given; 1 and 2: whole-number raw values in one or two bytes,
 // normalised here as the CPU does, (v - low) / span, 0 for a flat image (`DisplayNormalization`).
-// transfer = (kind, rangeLow, rangeSpan, 0) (`MetalImageView.DisplayTransfer`). Kind 0: the normalised value as it is. Kind 1:
+// transfer = (kind, rangeLow, rangeSpan, gray) (`MetalImageView.DisplayTransfer`). Kind 0: the normalised value as it is. Kind 1:
 // log10(1 + max(v, 0)) of the raw value v, normalised over the same of the raw range, as ImagoKit's
 // `DisplayNormalization.normalizedLog` makes a pattern's log display values on the CPU (macEM#580). A Float32 image's raw
-// value is rangeLow + n * rangeSpan.
+// value is rangeLow + n * rangeSpan. gray: the map's level for a masked pixel (`ColormapKind.noDataRGB`), 0 for 0.32.
 fragment float4 colormapFragment(VOut in [[stage_in]],
                                  constant float4 &display [[buffer(0)]],
                                  device const uchar *img [[buffer(1)]],
