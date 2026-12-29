@@ -82,7 +82,10 @@ public nonisolated enum EDXRoomFormat {
     package static func plusMinus(_ value: Double, _ sigma: Double, locale: Locale = .autoupdatingCurrent) -> String {
         guard value.isFinite else { return "–" }
         guard sigma.isFinite, sigma > 0 else { return Num.fixed(value, 2, locale: locale) }
-        let places = max(0, min(4, 1 - Int(floor(log10(sigma)))))
+        var power = floor(log10(sigma))
+        // 0.0996 is 0.10 in two digits, not 0.100: rounding can carry it to the next power of ten.
+        if (sigma / pow(10, power - 1)).rounded() >= 100 { power += 1 }
+        let places = max(0, min(4, 1 - Int(power)))
         return "\(Num.fixed(value, places, locale: locale)) \u{00B1} \(Num.fixed(sigma, places, locale: locale))"
     }
 
