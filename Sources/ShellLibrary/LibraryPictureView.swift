@@ -24,6 +24,7 @@ final class LibraryPictureCache {
         switch picture {
         case .kept(let id, let version): "\(id.uuidString)/\(version)" as NSString
         case .bundled(let url): url.absoluteString as NSString
+        case .own(let url, let version): "\(url.absoluteString)/\(version)" as NSString
         case .symbol(let name): name as NSString
         }
     }
@@ -33,7 +34,7 @@ final class LibraryPictureCache {
     nonisolated static func read(_ picture: LibraryEntry.Picture, from pictures: LibraryPictures?) async -> CGImage? {
         let data: Data? = switch picture {
         case .kept(let id, _): pictures?.png(for: id)
-        case .bundled(let url): try? Data(contentsOf: url)
+        case .bundled(let url), .own(let url, _): try? Data(contentsOf: url)
         case .symbol: nil
         }
         guard let data, let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
@@ -54,6 +55,8 @@ extension EnvironmentValues {
     @Entry public var libraryWindow: UUID?
     /// Set by the panel, which stays while its library has the file picker open.
     @Entry var libraryIsPicking: Binding<Bool>?
+    /// Set by a name being changed: Escape is its, not the panel's.
+    @Entry var libraryIsRenaming: Binding<Bool>?
     /// The panel the library stands in, which its close button sends away.
     @Entry var libraryIsPresented: Binding<Bool>?
 }

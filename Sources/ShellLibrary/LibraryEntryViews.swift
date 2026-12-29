@@ -4,6 +4,7 @@
 //        under it, in place: nothing covers the picture the person is working on.
 //
 
+import ShellControls
 import SwiftUI
 
 /// What a row can do; the view that lists it fills this in.
@@ -13,6 +14,11 @@ struct LibraryEntryActions {
     var remedy: (LibraryProblem.Remedy) -> Void = { _ in }
     /// nil for what can't be removed (an example, a file of a folder).
     var remove: (() -> Void)?
+    /// Only for what the app keeps itself: with these the entry has three dots.
+    var rename: ((String) -> Void)?
+    var duplicate: (() -> Void)?
+
+    var hasMore: Bool { rename != nil || duplicate != nil }
 }
 
 enum LibraryMetrics {
@@ -22,6 +28,8 @@ enum LibraryMetrics {
     static let rowPictureRadius: CGFloat = 12
     static let cardRadius: CGFloat = 10
     static let cardWidth: CGFloat = 200
+    /// Characters of a name that stay together: rows, cards and the messages in them are narrow.
+    static let longestNamePart = 16
     /// The second colour of words, above 4.5 to 1 in light and dark, as in the iPad frame; the system's is about 3.5 to 1 on a panel.
     static let second = Color.primary.opacity(0.68)
 }
@@ -31,37 +39,54 @@ struct LibraryRow: View {
     var isEditing = false
     let actions: LibraryEntryActions
 
+    @State private var isRenaming = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
                 if isEditing, let remove = actions.remove { LibraryRemoveButton(name: entry.name, remove: remove) }
-                Button(action: actions.open) { content }
+                if isRenaming, let rename = actions.rename {
+                    content { LibraryNameField(entry: entry, isRenaming: $isRenaming, rename: rename) }
+                } else {
+                    Button(action: actions.open) {
+                        content { LibraryEntryText(entry: entry, nameLines: typeSize.isAccessibilitySize ? 3 : 1) }
+                    }
                     .buttonStyle(LibraryPressStyle(radius: LibraryMetrics.rowRadius))
                     .disabled(isEditing || entry.isWorking)
                     .accessibilityLabel(entry.spoken)
                     .accessibilityAddTraits(entry.isOpen ? .isSelected : [])
-                if entry.isWorking { LibraryStopButton(name: entry.name, stop: actions.stop).padding(.trailing, 8) }
+                    if entry.isWorking {
+                        LibraryStopButton(name: entry.name, stop: actions.stop).padding(.trailing, 8)
+                    } else if actions.hasMore, !isEditing {
+                        LibraryMoreButton(entry: entry, actions: actions, isRenaming: $isRenaming) {
+                            Image(systemName: "ellipsis")
+                                .font(.body.weight(.semibold))
+                                .frame(width: LibraryMetrics.target, height: LibraryMetrics.target)
+                                .contentShape(.rect)
+                        }
+                        .padding(.trailing, 4)
+                    }
+                }
             }
             if let problem = entry.problem {
                 LibraryProblemView(problem: problem, actions: actions)
                     .padding(.leading, typeSize.isAccessibilitySize ? 8 : LibraryMetrics.rowPicture + 21)
-                    .padding([.trailing, .bottom], 8)
+                    .padding(.bottom, 8)
             }
         }
         .background(Color.primary.opacity(entry.isOpen ? 0.1 : 0), in: .rect(cornerRadius: LibraryMetrics.rowRadius))
-        .contextMenu { LibraryEntryMenu(entry: entry, actions: actions) }
+        .contextMenu { LibraryEntryMenu(entry: entry, actions: actions, isRenaming: $isRenaming) }
     }
 
-    private var content: some View {
+    private func content(@ViewBuilder words: () -> some View) -> some View {
         // The largest text sizes leave no room beside the picture.
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 13))
         return layout {
             LibraryPictureView(entry: entry, radius: LibraryMetrics.rowPictureRadius, symbol: .title3)
                 .frame(width: LibraryMetrics.rowPicture, height: LibraryMetrics.rowPicture)
                 .opacity(entry.problem == nil ? 1 : 0.5)
-            LibraryEntryText(entry: entry, nameLines: typeSize.isAccessibilitySize ? 3 : 1)
+            words()
             if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
         }
         .padding(8)
@@ -75,33 +100,49 @@ struct LibraryCard: View {
     var isEditing = false
     let actions: LibraryEntryActions
 
+    @State private var isRenaming = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button(action: actions.open) {
-                VStack(alignment: .leading, spacing: 8) {
-                    LibraryPictureView(entry: entry, radius: LibraryMetrics.cardRadius, symbol: .largeTitle)
-                        .aspectRatio(4 / 3, contentMode: .fit)
-                        .opacity(entry.problem == nil ? 1 : 0.5)
-                        .overlay {
-                            if entry.isOpen { RoundedRectangle(cornerRadius: LibraryMetrics.cardRadius).strokeBorder(.tint, lineWidth: 3) }
-                        }
-                    LibraryEntryText(entry: entry, nameLines: 2)
+            if isRenaming, let rename = actions.rename {
+                content { LibraryNameField(entry: entry, isRenaming: $isRenaming, rename: rename) }
+            } else {
+                Button(action: actions.open) {
+                    content { LibraryEntryText(entry: entry, nameLines: 2) }.contentShape(.rect(cornerRadius: LibraryMetrics.cardRadius))
                 }
-                .contentShape(.rect(cornerRadius: LibraryMetrics.cardRadius))
+                .buttonStyle(LibraryPressStyle(radius: LibraryMetrics.cardRadius))
+                .disabled(isEditing || entry.isWorking)
+                .accessibilityLabel(entry.spoken)
+                .accessibilityAddTraits(entry.isOpen ? .isSelected : [])
             }
-            .buttonStyle(LibraryPressStyle(radius: LibraryMetrics.cardRadius))
-            .disabled(isEditing || entry.isWorking)
-            .accessibilityLabel(entry.spoken)
-            .accessibilityAddTraits(entry.isOpen ? .isSelected : [])
             if let problem = entry.problem { LibraryProblemView(problem: problem, actions: actions) }
         }
         .overlay(alignment: .topTrailing) {
-            if entry.isWorking { LibraryStopButton(name: entry.name, stop: actions.stop).padding(4) }
+            if entry.isWorking {
+                LibraryStopButton(name: entry.name, stop: actions.stop).padding(4)
+            } else if actions.hasMore, !isEditing, !isRenaming {
+                LibraryMoreButton(entry: entry, actions: actions, isRenaming: $isRenaming) {
+                    LibrarySymbolLabel(symbol: "ellipsis.circle.fill", ground: Color(white: 0.42))
+                }
+                .padding(4)
+            }
         }
         .overlay(alignment: .topLeading) {
             if isEditing, let remove = actions.remove { LibraryRemoveButton(name: entry.name, remove: remove) }
         }
-        .contextMenu { LibraryEntryMenu(entry: entry, actions: actions) }
+        .contextMenu { LibraryEntryMenu(entry: entry, actions: actions, isRenaming: $isRenaming) }
+    }
+
+    private func content(@ViewBuilder words: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LibraryPictureView(entry: entry, radius: LibraryMetrics.cardRadius, symbol: .largeTitle)
+                .aspectRatio(4 / 3, contentMode: .fit)
+                .opacity(entry.problem == nil ? 1 : 0.5)
+                .overlay {
+                    if entry.isOpen { RoundedRectangle(cornerRadius: LibraryMetrics.cardRadius).strokeBorder(.tint, lineWidth: 3) }
+                }
+            words()
+        }
     }
 }
 
@@ -112,7 +153,7 @@ private struct LibraryEntryText: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(LibraryWords.breakable(entry.name))
+            FileNameText(entry.name, longestPart: LibraryMetrics.longestNamePart)
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.primary)
                 .lineLimit(nameLines)
@@ -139,11 +180,15 @@ struct LibraryProblemView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(LibraryWords.breakable(problem.sentence), systemImage: "exclamationmark.triangle")
-                .font(.subheadline)
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(problem.sentence)
+            Label {
+                FileNameText(problem.sentence, longestPart: LibraryMetrics.longestNamePart)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle")
+            }
+            .font(.subheadline)
+            .foregroundStyle(.primary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(problem.sentence)
             // Beside each other where they fit, one under the other where the text is large.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { buttons }
@@ -203,13 +248,144 @@ private struct LibrarySymbolLabel: View {
 private struct LibraryEntryMenu: View {
     let entry: LibraryEntry
     let actions: LibraryEntryActions
+    @Binding var isRenaming: Bool
 
     var body: some View {
         // The name in full: a row may shorten it.
         Text(entry.name)
-        if let remove = actions.remove {
+        if actions.hasMore {
+            LibraryOwnMenu(entry: entry, actions: actions, isRenaming: $isRenaming)
+        } else if let remove = actions.remove {
             Button("Remove from Library", systemImage: "minus.circle", role: .destructive, action: remove)
         }
+    }
+}
+
+/// What can be done with one the app keeps itself: under its three dots, and by a long press or a right click.
+private struct LibraryOwnMenu: View {
+    let entry: LibraryEntry
+    let actions: LibraryEntryActions
+    @Binding var isRenaming: Bool
+
+    var body: some View {
+        // While the app opens it, it can be stopped and nothing else.
+        if !entry.isWorking {
+            if actions.rename != nil { Button(LibraryWords.rename, systemImage: "pencil") { isRenaming = true } }
+            if let duplicate = actions.duplicate { Button(LibraryWords.duplicate, systemImage: "plus.square.on.square", action: duplicate) }
+            // Not "from Library" as for a file: it is deleted.
+            if let remove = actions.remove { Button(LibraryWords.remove, systemImage: "trash", role: .destructive, action: remove) }
+        }
+    }
+}
+
+private struct LibraryMoreButton<Sign: View>: View {
+    let entry: LibraryEntry
+    let actions: LibraryEntryActions
+    @Binding var isRenaming: Bool
+    @ViewBuilder let sign: () -> Sign
+
+    var body: some View {
+        Menu { LibraryOwnMenu(entry: entry, actions: actions, isRenaming: $isRenaming) } label: { sign() }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel(LibraryWords.more(entry.name))
+    }
+}
+
+/// The name in its row as a field. Return, or a tap anywhere else, keeps it; Escape, or an empty field, brings the old one back.
+private struct LibraryNameField: View {
+    let entry: LibraryEntry
+    @Binding var isRenaming: Bool
+    let rename: (String) -> Void
+
+    @State private var text = ""
+    @State private var isDone = false
+    @FocusState private var isFocused: Bool
+    @Environment(\.libraryIsRenaming) private var panel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            TextField("Name", text: $text)
+                .textFieldStyle(.plain)
+                .font(.body.weight(.semibold))
+                .padding(.horizontal, 10)
+                .frame(minHeight: LibraryMetrics.target)
+                .background(Color.primary.opacity(0.08), in: .rect(cornerRadius: LibraryMetrics.cardRadius))
+                .overlay { RoundedRectangle(cornerRadius: LibraryMetrics.cardRadius).strokeBorder(.tint, lineWidth: 2) }
+                .focused($isFocused)
+                .submitLabel(.done)
+                .onSubmit { end(keeping: true) }
+                .onKeyPress(.escape) {
+                    end(keeping: false)
+                    return .handled
+                }
+            Text(entry.line).font(.subheadline).foregroundStyle(LibraryMetrics.second)
+        }
+        .onAppear {
+            text = entry.name
+            panel?.wrappedValue = true
+            isFocused = true
+        }
+        .onChange(of: isFocused) { _, isFocused in if !isFocused { end(keeping: true) } }
+        // Scrolled away, or the panel was closed.
+        .onDisappear { end(keeping: true) }
+    }
+
+    private func end(keeping: Bool) {
+        guard !isDone else { return }
+        isDone = true
+        panel?.wrappedValue = false
+        isRenaming = false
+        if keeping { rename(text) }
+    }
+}
+
+/// In the place of one that was removed, as large as it was, so that nothing under it moves until Undo is gone.
+struct LibraryRemovedView: View {
+    let name: String
+    let isCard: Bool
+    let undo: () -> Void
+
+    var body: some View {
+        if isCard {
+            VStack(alignment: .leading, spacing: 8) {
+                RoundedRectangle(cornerRadius: LibraryMetrics.cardRadius)
+                    .strokeBorder(LibraryMetrics.second.opacity(0.4), lineWidth: 1)
+                    .aspectRatio(4 / 3, contentMode: .fit)
+                    .overlay { button }
+                words
+            }
+        } else {
+            // The largest text sizes leave no room for both on one line.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    words
+                    Spacer(minLength: 8)
+                    button
+                }
+                VStack(alignment: .leading, spacing: 8) { words; button }
+            }
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: LibraryMetrics.rowPicture + 16, alignment: .leading)
+        }
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            FileNameText(name, longestPart: LibraryMetrics.longestNamePart).font(.body.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+            Text(LibraryWords.removed).font(.subheadline)
+        }
+        .foregroundStyle(LibraryMetrics.second)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var button: some View {
+        Button(action: undo) { Text(LibraryWords.undo).padding(.horizontal, 6).frame(minHeight: LibraryMetrics.target - 14) }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .accessibilityLabel("\(LibraryWords.undo) \(LibraryWords.remove) \(name)")
     }
 }
 

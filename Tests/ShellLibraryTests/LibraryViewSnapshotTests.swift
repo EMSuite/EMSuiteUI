@@ -129,6 +129,30 @@ struct LibraryViewSnapshotTests {
         check(LibraryView(model: model, close: {}, cache: cache), "first-launch-panel", CGSize(width: LibraryView.panelWidth, height: 900))
     }
 
+    /// Simulations among the files: the button for a new one, three dots at each, and Undo where one was removed.
+    @Test func whatTheAppKeepsItself() {
+        let cache = LibraryPictureCache(), day = Date(timeIntervalSince1970: 1_709_290_000)
+        func kept(_ name: String, _ motif: Motif?, hours: Double) -> LibraryKept {
+            let url = motif.map { _ in URL(string: "kept:/\(Int(hours))")! }
+            if let url, let motif { cache[.own(url, version: 0)] = picture(motif) }
+            return LibraryKept(id: UUID(), name: name, kind: "Simulation", opened: day.addingTimeInterval(hours * 3600), picture: url)
+        }
+        let silicon = kept("Silicon, thin edge", .lattice, hours: 3), second = kept("Silicon 2", .pattern, hours: 2), gold = kept("Gold", nil, hours: -1)
+        var items = [silicon, second, gold]
+        let shelf = LibraryShelf(newTitle: "New Simulation", begin: { nil }, items: { items }, open: { _ in }, rename: { _, _ in }, duplicate: { _ in }, remove: { id in
+            items.removeAll { $0.id == id }
+            return {}
+        })
+        let file = LibraryFile(path: "/lab/fibre_hires_0041.dm4", bookmark: nil, kind: "TEM image", opened: day)
+        cache[.kept(file.id, version: 0)] = picture(.lattice)
+        let model = LibraryModel(recents: LibraryRecents(contents: .init(files: [file])), extensions: ["dm4"], sets: [], system: World().system, shelf: shelf,
+                                 host: LibraryHost { _ in LibraryOpened(kind: "") })
+        model.openFile = silicon.id
+        model.remove(second, undoFor: .seconds(600))
+        check(LibraryView(model: model, close: {}, cache: cache), "own-panel", CGSize(width: LibraryView.panelWidth, height: 560))
+        check(LibraryView(model: model, cache: cache), "own-page", CGSize(width: 1000, height: 460))
+    }
+
     @Test func aFolder() async {
         let world = World()
         let old = Date(timeIntervalSince1970: 1_709_290_000)

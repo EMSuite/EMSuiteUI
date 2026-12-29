@@ -542,6 +542,33 @@ import Testing
         await settle(world)
     }
 
+    /// An SEM picture opens alone and asks for nothing; picked with its text file, or from an open folder, it has its scale.
+    @Test func aPictureOpensAloneAndWithItsScaleWhereThatIsThere() async {
+        let world = World(), app = App(world)
+        for name in ["steel.bmp", "steel.txt", "b.tif"] { world.add(scans + "/" + name) }
+        let model = model(world, app, sets: LibraryFileSet.electronMicroscopyStudio)
+        await model.open(world.pick(scans + "/steel.bmp"))?.value
+        await model.open(world.pick(scans + "/b.tif"))?.value
+        #expect(app.opened.map(\.partners.count) == [0, 0])
+        #expect(model.problems.isEmpty)
+        await model.open(world.pick(scans + "/steel.bmp", scans + "/steel.txt"))?.value
+        #expect(app.opened.last?.partners.map(\.lastPathComponent) == ["steel.txt"])
+        #expect(model.recents.files.map(\.name) == ["steel.bmp", "b.tif"], "one row for both")
+        app.closeAll()
+        await settle(world)
+    }
+
+    @Test func aRememberedFolderBringsThePicturesScale() async {
+        let world = World(), app = App(world)
+        for name in ["steel.bmp", "steel.txt"] { world.add(scans + "/" + name) }
+        let model = model(world, app, sets: LibraryFileSet.electronMicroscopyStudio)
+        await model.open(world.pick(scans))?.value
+        await model.open(world.pick(scans + "/steel.bmp"))?.value
+        #expect(app.opened.last?.partners.map(\.lastPathComponent) == ["steel.txt"])
+        app.closeAll()
+        await settle(world)
+    }
+
     /// Maps of orix, ASTAR, MTEX or EMsoft have no patterns; with the folder open, a map with patterns opens with them.
     @Test func aMapOpensAloneAndWithItsPatternsWhereTheyAreThere() async {
         let world = World(), app = App(world)

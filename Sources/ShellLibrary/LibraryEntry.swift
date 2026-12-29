@@ -11,6 +11,8 @@ public nonisolated struct LibraryEntry: Identifiable, Hashable, Sendable {
         /// The library's own, read again when `version` goes up.
         case kept(UUID, version: Int)
         case bundled(URL)
+        /// Of something the app keeps itself, read again when `version` goes up.
+        case own(URL, version: Int)
         /// An SF Symbol where there is no picture.
         case symbol(String)
     }

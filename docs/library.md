@@ -24,6 +24,8 @@ let library = LibraryModel(
 - Every way in goes through the model: a drop, Open With, `onOpenURL`: `library.open(urls)`. Give all files of one choice in one call, or a pair opens as
   two halves. They arrive in pieces: on the Mac `onOpenURL` gets only the first, and the app delegate's `application(_:open:)` the others. The app collects
   both first, as Electron Microscopy Studio's `OpenURLRelay` does.
+- A file that is only read with another belongs in the view's `contentTypes`, so that both can be picked together, and not in `extensions`: with `txt` there
+  every note in a folder is a row.
 - `LibraryAccess` is the permission to read. Keep it while the file is open and call `release()` at the close; `library.openFile = nil` goes with it.
 - Throw what a person can read. `LibraryNeedsFolder("…")` makes the row offer Choose Folder; `CancellationError` leaves no message.
 - `setPicture(_:for:)` when a result shows the file better than its first frame. Merlin and EMPAD have no first frame here: give a picture.
@@ -33,13 +35,18 @@ let library = LibraryModel(
   them can't be opened, the panel over the other says so. A view in it says which window a drop came to: `@Environment(\.libraryWindow) var window`,
   `library.open(urls, from: window)`. Without it every window's panel follows.
 - On an iPad the library can't see what lies beside a picked file that also opens alone: the map of an `.up1` or `.ebsp`, the `.emi` of a `.ser`, the header
-  with the scan's shape beside an EMPAD `.raw`, a JEOL file's `.asw`; nor a file of another name: an EDAX map's `.ipr` (`Live Map 2_Img.ipr` beside
+  with the scan's shape beside an EMPAD `.raw`, a JEOL file's `.asw`, the `.txt` with the scale of a Hitachi or JEOL SEM picture; nor a file of another name: an EDAX map's `.ipr` (`Live Map 2_Img.ipr` beside
   `map.spd`: without it there is no pixel size) or NORDIF's `Background acquisition pattern.bmp` (without it the mean pattern takes its place). Where that matters, throw `LibraryNeedsFolder`; never guess the shape.
 - An EMPAD `.xml` names its data itself: where the app can't read that file, throw `LibraryNeedsFolder` with both names.
 - A Mac app with several windows (`opensSeveral`) is asked to open a file it shows already; it brings that window to the front.
 - `PrivacyInfo.xcprivacy` needs `NSPrivacyAccessedAPICategoryDiskSpace` with the reasons `E174.1` (the room is checked before a download) and `85F4.1` (and
   shown when it is too little), and `NSPrivacyAccessedAPICategoryFileTimestamp` with `DDA9.1` (a folder shows its files' dates), `3B52.1` and `C617.1`
   (the date of a file that was picked, or that lies in the app's own folder, says whether it was written over).
+- What the app keeps itself and that is no file, a simulation, goes in with `shelf: LibraryShelf(…)`: a button New Simulation, and rows among the recent
+  files by their date, each with three dots for Rename, Duplicate and Remove. The app owns the store; `items` is read while the list is drawn, so give it from an
+  `@Observable` one. `remove` deletes at once and returns what brings it back; the library offers Undo in the place of the row for 10 seconds, with VoiceOver
+  for 40, and then lets it go. `begin` returns nil while there is nothing to keep yet; set `library.openFile` when there is. Remove All takes files and folders
+  only. An opened file that the app turns into one of its own is said by `LibraryOpened(kind:kept:)`: it gets no row.
 - The Mac's Open Recent list is taken over once with `recents.adopt(_:)`.
 - An iPad app needs `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace` in its Info.plist, or files opened from Files are copies.
 
