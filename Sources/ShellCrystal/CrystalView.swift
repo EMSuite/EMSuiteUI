@@ -5,6 +5,8 @@
 //        Plain atoms, a cell and an orientation go in; orientation changes come out (`CrystalOrientationChange`): transient while a
 //        drag runs, final when it ends or for a key press or a VoiceOver action, which is when the app writes its document with undo.
 //        Drawn with RealityKit in a RealityView (SceneKit is deprecated in the 26 SDKs); the spike MU0 (#192) measured it.
+//        Two fingers, or a trackpad's rotation, turn it in the plane (`CrystalHandTurn`). On iPad a tap names an atom, as the
+//        pointer over it does, and a button in the corner (`CrystalMenu`) holds what the Mac has in the context menu and on the keys.
 //        Keys: the arrows tilt by 1°, ⌥ arrows rotate in the plane. VoiceOver: one element, the app's label (phase, zone axis, tilt)
 //        and this view's value (atoms per element), with a named action for every turn and Return to Zone Axis.
 //        `CrystalInteraction.still` draws the same picture with no gestures and no focus: the thumbnail of the Add Phase sheet.
@@ -21,7 +23,7 @@ import SwiftUI
 
 /// Whether the view can be turned.
 public enum CrystalInteraction: Sendable {
-    /// Drag, ⌥ drag, arrow keys and VoiceOver actions turn the crystal.
+    /// Drag, ⌥ drag, two fingers, arrow keys and VoiceOver actions turn the crystal.
     case interactive
     /// A picture only: no gestures, not focusable (a thumbnail).
     case still
@@ -43,7 +45,7 @@ public struct CrystalView: View {
     ///   - showsUnitCell: draws the cell's twelve edges.
     ///   - interaction: `.still` for a thumbnail.
     ///   - accessibilityLabel: the app's words for phase, zone axis and tilt, e.g. "Silicon, zone axis [110], tilted 2.1°".
-    ///   - onReturnToZoneAxis: offered as an action and in the context menu when the app can snap back.
+    ///   - onReturnToZoneAxis: offered as an action and in the context menu (iPad: the corner's menu) when the app can snap back.
     ///   - onOrientationChange: every turn, transient while a drag runs and final at its end.
     public init(_ scene: CrystalScene, orientation: simd_double3x3, showsUnitCell: Bool = true,
                 interaction: CrystalInteraction = .interactive, accessibilityLabel: String,
@@ -53,33 +55,45 @@ public struct CrystalView: View {
         self.label = accessibilityLabel; self.onReturnToZoneAxis = onReturnToZoneAxis; self.onChange = onOrientationChange
     }
 
-    /// The orientation while a drag runs (view state, never the document's), and where the drag started.
-    @State private var live: simd_double3x3?
-    @State private var dragStart: simd_double3x3?
+    /// The turn by hand while it runs (view state, never the document's).
+    @State private var hand = CrystalHandTurn()
     /// The pointer over the pane, for the hover chip; nil when it is outside.
     @State private var hover: CGPoint?
+    /// Where a finger tapped, for the same chip; nil once the crystal turns.
+    @State private var touched: CGPoint?
+    /// The document's orientation as last given, for a menu that stays open over several steps: its buttons keep the view they were
+    /// made in, whose `orientation` is the one before the first step, while state is read as it is now.
+    @State private var latest: simd_double3x3?
     /// The opacity of the crossfade under Reduce Motion.
     @State private var fade = 1.0
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
-    private var shown: simd_double3x3 { live ?? orientation }
+    private var shown: simd_double3x3 { hand.live ?? orientation }
 
     public var body: some View {
         GeometryReader { proxy in
             let projection = CrystalProjection(scene: scene, orientation: shown, size: proxy.size)
             CrystalStage(scene: scene, orientation: shown, showsUnitCell: showsUnitCell,
-                         increasedContrast: contrast == .increased, dragging: live != nil, reduceMotion: reduceMotion,
+                         increasedContrast: contrast == .increased, dragging: hand.live != nil, reduceMotion: reduceMotion,
                          aspect: Float(proxy.size.width / max(proxy.size.height, 1)))
                 .opacity(fade)
                 .overlay {
                     if differentiateWithoutColor { CrystalSymbols(scene: scene, projection: projection).opacity(fade) }
                 }
                 .overlay(alignment: .topLeading) {
-                    if interaction == .interactive, let hover, let index = projection.atom(at: hover, in: scene) {
-                        CrystalHoverChip(atomicNumber: scene.atoms[index].atomicNumber)
-                            .position(x: min(hover.x + 70, proxy.size.width - 70), y: max(hover.y - 22, 16))
+                    if interaction == .interactive {
+                        if let hover, let index = projection.atom(at: hover, in: scene) {
+                            CrystalHoverChip(atomicNumber: scene.atoms[index].atomicNumber)
+                                .position(x: min(hover.x + 70, proxy.size.width - 70), y: max(hover.y - 22, 16))
+                        } else if let touched, let index = projection.atom(touchedAt: touched, in: scene) {
+                            // Above the finger, or it would cover the name.
+                            CrystalHoverChip(atomicNumber: scene.atoms[index].atomicNumber)
+                                .visualEffect { [room = proxy.size.width] chip, own in
+                                    chip.offset(CrystalProjection.chipOffset(above: touched, chip: own.size, width: room))
+                                }
+                        }
                     }
                 }
                 .onContinuousHover(coordinateSpace: .local) { phase in
@@ -88,6 +102,7 @@ public struct CrystalView: View {
                     case .ended: hover = nil
                     }
                 }
+                .onChange(of: proxy.size) { touched = nil }
         }
         .background(Color(red: CrystalPalette.stage.x, green: CrystalPalette.stage.y, blue: CrystalPalette.stage.z))
         .overlay(alignment: .bottomLeading) {
@@ -97,36 +112,53 @@ public struct CrystalView: View {
             if !scene.atoms.isEmpty { CrystalLegend(scene: scene).padding(10) }
         }
         .onChange(of: orientation) { old, new in
-            guard CrystalMotion.transition(from: old, to: new, dragging: live != nil, reduceMotion: reduceMotion) == .crossfade else { return }
+            guard CrystalMotion.transition(from: old, to: new, dragging: hand.live != nil, reduceMotion: reduceMotion) == .crossfade else { return }
             withAnimation(.linear(duration: CrystalMotion.duration / 2)) { fade = 0.2 } completion: {
                 withAnimation(.linear(duration: CrystalMotion.duration / 2)) { fade = 1 }
             }
         }
-        .modifier(CrystalInteractionModifier(enabled: interaction == .interactive, turn: turn, drag: drag, dragEnded: dragEnded,
+        .onChange(of: shown) { touched = nil }
+        .onChange(of: scene) { touched = nil }
+        .onChange(of: orientation, initial: true) { latest = orientation }
+        .modifier(CrystalInteractionModifier(enabled: interaction == .interactive, turn: turn, drag: drag, dragEnded: { turned(hand.endDrag()) },
+                                             twist: twist, twistEnded: { turned(hand.endTwist()) }, tap: { touched = $0 },
                                              copyImage: copyImage, returnToZoneAxis: onReturnToZoneAxis))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue(CrystalDescription.value(scene, showsUnitCell: showsUnitCell))
         .accessibilityIdentifier("crystal-view")
+        #if !os(macOS)
+        .overlay(alignment: .topLeading) {
+            if interaction == .interactive {
+                CrystalMenu(turn: turn, copyImage: copyImage, returnToZoneAxis: onReturnToZoneAxis).padding(6)
+            }
+        }
+        #endif
     }
 
     private func turn(_ direction: CrystalTurnDirection) {
-        let next = CrystalTurn.orthonormalized(CrystalTurn.turned(orientation, by: CrystalTurn.step(direction)))
+        let next = CrystalTurn.orthonormalized(CrystalTurn.turned(latest ?? orientation, by: CrystalTurn.step(direction)))
         onChange(CrystalOrientationChange(orientation: next, isFinal: true))
     }
 
-    private func drag(_ translation: CGSize, rotatesInPlane: Bool) {
-        let start = dragStart ?? orientation
-        if dragStart == nil { dragStart = orientation }
-        let next = CrystalTurn.turned(start, by: CrystalTurn.drag(translation: [translation.width, translation.height],
-                                                                   rotatesInPlane: rotatesInPlane))
-        live = next
+    private func drag(from origin: CGPoint, _ translation: CGSize, rotatesInPlane: Bool) {
+        guard let next = hand.drag(from: origin, translation: translation, rotatesInPlane: rotatesInPlane, of: orientation) else { return }
         onChange(CrystalOrientationChange(orientation: next, isFinal: false))
     }
 
-    /// Copy Image (context menu): the picture as drawn now, 2048 pixels square, on the pasteboard.
+    private func twist(_ angle: Angle) {
+        onChange(CrystalOrientationChange(orientation: hand.twist(by: angle.radians, of: orientation), isFinal: false))
+    }
+
+    /// The hand let go; nil when what ended had not counted.
+    private func turned(_ final: simd_double3x3?) {
+        if let final { onChange(CrystalOrientationChange(orientation: final, isFinal: true)) }
+    }
+
+    /// Copy Image (context menu, iPad: the corner's menu): the picture as drawn now, 2048 pixels square, on the pasteboard.
     private func copyImage() {
-        let scene = scene, orientation = shown, cell = showsUnitCell
+        // Not `shown`: the menu may be open since before the last turns, and `latest` knows them.
+        let scene = scene, orientation = hand.live ?? latest ?? self.orientation, cell = showsUnitCell
         Task {
             guard let image = await CrystalSnapshot.image(scene, orientation: orientation, showsUnitCell: cell, pixels: 2048) else { return }
             #if os(macOS)
@@ -137,12 +169,6 @@ public struct CrystalView: View {
             UIPasteboard.general.image = UIImage(cgImage: image, scale: 2, orientation: .up)
             #endif
         }
-    }
-
-    private func dragEnded() {
-        if let live { onChange(CrystalOrientationChange(orientation: CrystalTurn.orthonormalized(live), isFinal: true)) }
-        live = nil
-        dragStart = nil
     }
 }
 
@@ -226,17 +252,22 @@ final class CrystalEntityHolder {
     }
 }
 
-/// Drag, keys, context menu and VoiceOver actions, only when the view is interactive.
+/// Drag, turn with two fingers, tap, keys, context menu and VoiceOver actions, only when the view is interactive.
 private struct CrystalInteractionModifier: ViewModifier {
     let enabled: Bool
     let turn: (CrystalTurnDirection) -> Void
-    let drag: (CGSize, Bool) -> Void
+    let drag: (CGPoint, CGSize, Bool) -> Void
     let dragEnded: () -> Void
+    let twist: (Angle) -> Void
+    let twistEnded: () -> Void
+    let tap: (CGPoint) -> Void
     let copyImage: () -> Void
     let returnToZoneAxis: (() -> Void)?
 
-    /// Whether ⌥ is held, which makes a drag rotate in the plane. iPad has no such reading outside an event; there the arrow keys and
-    /// the VoiceOver actions rotate until the turn with two fingers (#294).
+    @GestureState private var isDragging = false
+    @GestureState private var isTwisting = false
+
+    /// Whether ⌥ is held, which makes a drag rotate in the plane. iPad has no such reading outside an event; there two fingers do it.
     private static var optionIsHeld: Bool {
         #if os(macOS)
         NSEvent.modifierFlags.contains(.option)
@@ -250,8 +281,19 @@ private struct CrystalInteractionModifier: ViewModifier {
             content
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 1)
-                    .onChanged { drag($0.translation, Self.optionIsHeld) }
+                    .updating($isDragging) { _, state, _ in state = true }
+                    .onChanged { drag($0.startLocation, $0.translation, Self.optionIsHeld) }
                     .onEnded { _ in dragEnded() })
+                .simultaneousGesture(RotateGesture()
+                    .updating($isTwisting) { _, state, _ in state = true }
+                    .onChanged { twist($0.rotation) }
+                    .onEnded { _ in twistEnded() })
+                // A gesture the system cancels has no `onEnded`: keep what it showed. After an `onEnded` these find nothing to end.
+                .onChange(of: isDragging) { _, now in if !now { dragEnded() } }
+                .onChange(of: isTwisting) { _, now in if !now { twistEnded() } }
+                #if !os(macOS)
+                .simultaneousGesture(SpatialTapGesture().onEnded { tap($0.location) })
+                #endif
                 .focusable()
                 .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
                     let option = press.modifiers.contains(.option)
@@ -264,10 +306,12 @@ private struct CrystalInteractionModifier: ViewModifier {
                     }
                     return .handled
                 }
-                .contextMenu {
+                #if os(macOS)
+                .contextMenu {   // on iPad a held finger is the start of a slow drag, and `CrystalMenu` is in sight
                     Button("Copy Image", action: copyImage)
                     if let returnToZoneAxis { Button("Return to Zone Axis", action: returnToZoneAxis) }
                 }
+                #endif
                 .accessibilityAction(named: CrystalTurnDirection.tiltLeft.actionName) { turn(.tiltLeft) }
                 .accessibilityAction(named: CrystalTurnDirection.tiltRight.actionName) { turn(.tiltRight) }
                 .accessibilityAction(named: CrystalTurnDirection.tiltUp.actionName) { turn(.tiltUp) }
@@ -287,6 +331,52 @@ private struct ReturnAction: ViewModifier {
         if let action { content.accessibilityAction(named: "Return to Zone Axis", action) } else { content }
     }
 }
+
+#if !os(macOS)
+/// The corner's menu on iPad: Return to Zone Axis, Copy Image, and every turn in steps of 1°, for whoever has no keyboard or does not
+/// turn by fingers. The menu stays open over the steps.
+private struct CrystalMenu: View {
+    let turn: (CrystalTurnDirection) -> Void
+    let copyImage: () -> Void
+    let returnToZoneAxis: (() -> Void)?
+
+    var body: some View {
+        Menu {
+            if let returnToZoneAxis { Button("Return to Zone Axis", systemImage: "scope", action: returnToZoneAxis) }
+            Button("Copy Image", systemImage: "doc.on.doc", action: copyImage)
+            Section("Turn by 1°") {
+                ForEach(CrystalTurnDirection.allCases, id: \.self) { direction in
+                    Button(direction.actionName, systemImage: Self.symbol(direction)) { turn(direction) }
+                        .menuActionDismissBehavior(.disabled)
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.body.weight(.semibold))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)   // inside its circle at any text size
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(.regularMaterial, in: .circle)
+                .environment(\.colorScheme, .dark)
+                .contentShape(.circle)
+        }
+        .menuOrder(.fixed)
+        .accessibilityLabel("Crystal View Actions")
+        .accessibilityIdentifier("crystal-view.menu")
+    }
+
+    private static func symbol(_ direction: CrystalTurnDirection) -> String {
+        switch direction {
+        case .tiltLeft: "arrow.left"
+        case .tiltRight: "arrow.right"
+        case .tiltUp: "arrow.up"
+        case .tiltDown: "arrow.down"
+        case .rotateClockwise: "arrow.clockwise"
+        case .rotateCounterclockwise: "arrow.counterclockwise"
+        }
+    }
+}
+#endif
 
 /// The legend: one row per element, its colour and its symbol, so an element is never told by colour alone.
 struct CrystalLegend: View {
@@ -327,6 +417,7 @@ struct CrystalHoverChip: View {
         .padding(.vertical, 4)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
         .environment(\.colorScheme, .dark)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)   // the longest name still fits a narrow window
         .fixedSize()
         .allowsHitTesting(false)
         .accessibilityHidden(true)

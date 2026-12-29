@@ -177,7 +177,10 @@ public final class EDXRoomState {
         guard var content = session.figureContent(scaleBar: exportScaleBar, regions: exportRegions, mix: mix, linesFocused: linesFocused) else {
             return nil
         }
-        content.rasters = await Self.figureRasters(of: session, appearance: appearance, filter: mapFilter)
+        // The words belong to these pictures, whatever the person changes while they are made.
+        let filter = mapFilter, drawings = Self.drawings(of: content.tiles)
+        content.rasters = await Self.figureRasters(of: session, appearance: appearance, filter: filter)
+        content.pictureNotes = await Task.detached(priority: .userInitiated) { drawings.compactMapValues { $0.note(filter) } }.value
         return content
     }
 
@@ -197,8 +200,13 @@ public final class EDXRoomState {
         return Dictionary(zip(keys, made), uniquingKeysWith: { first, _ in first })
     }
 
+    /// What the composition maps among `tiles` are drawn from, by symbol.
+    static func drawings(of tiles: [EDXMapTile]) -> [String: EDXTileDrawing] {
+        Dictionary(tiles.compactMap { tile in tile.drawing.map { (tile.symbol, $0) } }, uniquingKeysWith: { first, _ in first })
+    }
+
     /// The work `figureRasters` does, one job per picture: the colour mix under `EDXFigureContent.mixKey` when it has members, then each
-    /// element map by its symbol (`mapsPNGNow` runs them at once for the agent door).
+    /// element map by its symbol (`mapsContentNow` runs them at once).
     @MainActor static func figureRasterJobs(of session: EDXSession, appearance: MapAppearance, filter: EDXMapFilter)
         -> [(key: String, raster: @Sendable () -> [UInt8])] {
         let items = EDXMapsComposition.items(scan: session.source?.scanImage, tiles: session.shownTiles, appearance: appearance)
