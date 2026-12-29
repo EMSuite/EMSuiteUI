@@ -4,8 +4,8 @@ What is live. Both apps take EMSuiteUI by version range and build on it. Since 0
 at `github.com/EMSuite/...` (the old org address only redirected).
 
 - The window shell (`ShellLayout`): rooms, toolbar, sidebar and inspector frames, the centre column, the centre's one or two
-  panels (`WorkspaceCentre`: a remembered divider that a double click resets; `CentrePanel`: title, controls, readout), `LayoutPolicy`,
-  `MenuActionRelay`, `ActivityLog` (each recorded event is also said to VoiceOver), `UITestingPlacement`; `InspectorSection` can start closed and draws a status glyph.
+  panels (`WorkspaceCentre`: a remembered divider that a double click resets; `CentrePanel`: title, controls, readout; in a tight
+  header a long title shortens to 160 pt, then the tool line and then the readout go as wholes; a short title stays whole), `LayoutPolicy`, `MenuActionRelay`, `ActivityLog` (each recorded event is also said to VoiceOver), `UITestingPlacement`; `InspectorSection` can start closed and draws a status glyph.
   The centre column's bottom area (`WorkspaceColumn`) shows its panes side by side with a toggle each (`ProcessAreaStyle.panes`, the
   default, 4DSTEM Studio) or as tabs, one at full width under a segmented header with one toggle for the area (`.tabs`, Electron
   Microscopy Studio; the selection is `PanelNavigation.selectedProcessPane`, `selectProcessPane` opens a shut area).
@@ -18,6 +18,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   disabled, with its reason), the inspector row kit (on/off rows are `InspectorSwitchRow`; a host sets `inspectorDensity` to `.roomy` for 44-pt rows, buttons and segmented controls on one grouped ground and a larger histogram readout, the default `.regular` is the Mac size; a row's `help` text is its hover help, and in `.roomy` a press on its label opens it).
 - `zoomKeepsScale(_:box:)` (`ShellControls`, opt-in per pane): a zoomed picture keeps its size on screen, and its place
   under the pane's top centre, when its pane changes size, within the limits of zoom and pan.
+- File names (`ShellControls`, unreleased): `FileNameText` breaks a name at its own signs ("_", "-", "/", before the extension), not in its
+  extension. A part without a sign breaks inside only when it is longer than 32 characters.
 - Words for units and code names (`ShellControls`, unreleased; the shared rooms do not use them yet): `UnitWords` gives a stored unit its label, its name and what
   VoiceOver says ("detector_px" is "detector px", "nm^-1" is "nm⁻¹"); `UnitReading` writes a number with its unit, a length in the unit that suits its size ("2.57 nm" for 0.00257 µm); `CodeNames` turns a stored key into a row title; `CodeNameCheck` finds code
   names, workshop terms, program numbers and foreign decimal marks in a text, for tests and UI journeys. Stored names and files do not change.
@@ -88,6 +90,20 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   their calibrations as FormatoCore's `FormatoMetadataEntry` and `FormatoProvenance`, phases with source and licence, steps
   with every setting, results, what was drawn, what to cite; canonical JSON (sorted keys, shortest round-trip numbers) that
   refuses a path, and `MethodsParagraph`, the paragraph for a paper. Pins M1 and M2: golden records and paragraphs.
+- Orientation figures (`ShellOrientation`), for both apps on Mac and iPad: the colour key of an orientation map in the eleven Laue
+  groups (`OrientationKeyView`), pole figures and inverse pole figures as densities with contours or as single orientations
+  (`OrientationFigures`), the misorientation chart (`MisorientationChart`), and all of them as `FigureScene`s to export
+  (`OrientationScene`). The mathematics is DiffractoKit's (orix 0.15.0); this target draws it. A tap reads a place, a drag moves the
+  probe. Checked against orix 0.15.0 and pyxem 0.21.0 (`tools/shell_orientation_reference.py`): colours to 1e-7, corner names and
+  places, points. Maps with orix's point groups and maps in DiffractoKit's standard setting (`CrystalFrame`) are both
+  drawn; a cell that lacks the map's symmetry in its frame, such as a monoclinic one with b unique under a point group with c unique, is refused. One
+  intended difference: densities are smoothed on the sphere (von Mises-Fisher kernel, 5°), as MTEX does, not in orix's bins of
+  azimuth and of the cosine of the tilt. orix's bins read a pole near the middle of a figure too low and in the wrong place: a cube
+  texture of 5° spread 4.7 in the centre of {100} and 26 at the rim, which is the same pole (22 at both here), and a texture at [103]
+  has its maximum at [001]. Along the curved border of m-3m and m-3 they read a sample without texture as 0.5 to 1.25. Checked
+  against a sum over orix's poles, one by one, in Python (1 %), and against orix itself where its bins are square, 53° from the
+  middle. DiffractoKit still gives orix's numbers; when it has the sum on the sphere (DiffractoKit#309), `DensityField` reads that.
+  Pictures of the views from macOS and the iPad Simulator have been looked at; no hand has tried the probe on a screen yet.
 - The agent door (`ShellAgentDoor`, since 0.6.0): a local API, off until the person turns it on in Settings, through which
   an agent on this Mac looks at the app's open windows; each app registers its own tools. The app is the MCP server itself,
   over HTTP at `/mcp`; Claude desktop connects through the extension in `DesktopExtension/` (`docs/agent-door.md`). Since
@@ -109,6 +125,10 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   missing help book; `FeedbackWindow` shows the person's report with a diagnostics summary (version, channel, macOS or iPadOS, model,
   memory) and opens it as an email or a GitHub issue draft in their own apps; `DiagnosticReportCollector` keeps the system's
   crash and hang reports in the app's own folder, which the window shows. The app sends nothing.
+- The states of a pane (`ShellStates`, unreleased): `LoadingScreen` (how far, how long still, Stop; the file's preview or a drawing that
+  fills as the file arrives, the spectrum's excepted), `EmptyScreen`, `ProblemScreen` and `problemPanel` (an error in words with a way out, in the pane or over data
+  that is still good) and `OversizeScreen` (a file larger than the memory, with the ways that fit). `WaitProgress` works out the time
+  left, `Problem` words an error, `StateLine` gives a wait, an error or a file too large as one line for the iPad frame. No room of either app uses them yet.
 - Quick Look (`ShellQuickLook`, unreleased): 4DSTEM Studio's thumbnail pixels and preview card moved here for both apps'
   extensions, the card now with a scale bar from the file's pixel size (the detector step for a pattern) times the frame's
   decimation, through ImagoKit's `ScaleBarMath`. 4DSTEM Studio still builds its own copy until it switches.
