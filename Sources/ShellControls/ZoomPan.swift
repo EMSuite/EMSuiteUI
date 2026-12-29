@@ -215,6 +215,8 @@ public final class PaneZoomModel {
     public var state = ZoomPan()
     @ObservationIgnored public var box: CGSize = .zero
     @ObservationIgnored public var pointer: CGPoint?
+    /// Two fingers are on the picture (iPad), whether or not they have moved it yet: a mark begun by the first of them is given up.
+    package internal(set) var hasTwoFingers = false
 
     public init() {}
 

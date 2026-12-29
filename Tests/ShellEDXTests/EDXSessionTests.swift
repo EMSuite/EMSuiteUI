@@ -578,8 +578,10 @@ nonisolated final class EDXSessionTests: XCTestCase {
         XCTAssertEqual(session.plot.data, left, "the plot is the left pixel's spectrum while dragging")
         XCTAssertEqual(session.region, .wholeMap, "the selected region waits for the release")
         XCTAssertEqual(session.windowRows, rows, "the results wait for the release")
+        XCTAssertEqual(session.plotName, "another region", "the counts beside the plot are not called the selected region's")
         await session.previewRegion(nil)?.value
         XCTAssertEqual(session.plot.data, whole, "no region was committed: the selected region's spectrum is back")
+        XCTAssertEqual(session.plotName, session.regionName)
 
         // A preview in flight when the region is committed does not overwrite the committed spectrum.
         let late = session.previewRegion(.rectangle(PixelRect(x0: 1, y0: 0, x1: 2, y1: 1)))

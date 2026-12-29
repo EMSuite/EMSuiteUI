@@ -121,6 +121,64 @@ nonisolated final class EDXDisplayAgentToolsTests: XCTestCase {
         withExtendedLifetime(window) {}
     }
 
+    /// A pixel and an energy read as a tap reads them. Mutation: rows and columns swapped, or the counts of another channel - red.
+    @MainActor func testAnAgentReadsAPixelAndAPeak() async throws {
+        let session = EDXSession(host: .test)
+        await session.bind(EDXSessionTests.source()).value
+        await session.settled()
+        let window = Window(session)
+        let door = door(window)
+        XCTAssertFalse(try call(door, "set_eds", ["remove": session.picks.map(\.symbol).joined(separator: ","), "add": "Al"]).refused)
+        await session.settled()
+
+        let read = try call(door, "read_eds_point", ["x": 1, "y": 0, "energy_kev": 1.487])
+        XCTAssertFalse(read.refused, read.text)
+        let pixel = try XCTUnwrap(read.json["pixel"] as? [String: Any], read.text)
+        let al = try XCTUnwrap((pixel["maps"] as? [[String: Any]])?.first { $0["id"] as? String == "Al" })
+        XCTAssertEqual(try XCTUnwrap(al["value"] as? Double), try XCTUnwrap(session.shownTiles.first).values[1], accuracy: 1e-6)
+        XCTAssertEqual(al["unit"] as? String, "net counts")
+        let energy = try XCTUnwrap(read.json["energy"] as? [String: Any], read.text)
+        let channel = Int(((1.487 - session.plot.energyStart) / session.plot.energyStep).rounded())
+        XCTAssertEqual(energy["counts"] as? Double, session.plot.data[channel])
+        XCTAssertEqual(energy["spectrum_of"] as? String, session.regionName)
+        XCTAssertEqual((energy["lines"] as? [[String: Any]])?.first?["element"] as? String, "Al")
+        XCTAssertEqual(window.state.probePixel, EDXHoverPixel(x: 1, y: 0), "marked in the room")
+
+        for refused in [["clear": true, "x": 1], ["x": 1, "y": 100_000], ["x": 0, "y": 0, "energy_kev": 999]] as [[String: Any]] {
+            XCTAssertTrue(try call(door, "read_eds_point", refused).refused, "\(refused)")
+        }
+        XCTAssertEqual(window.state.probePixel, EDXHoverPixel(x: 1, y: 0), "a refused call changes nothing")
+        XCTAssertEqual(window.state.energyCursor, 1.487)
+
+        // The region's name changes at once, its spectrum when it is summed: no counts of the one under the name of the other.
+        XCTAssertFalse(try call(door, "set_eds", ["region": "rectangle", "x0": 0, "y0": 0, "x1": 1, "y1": 1]).refused)
+        XCTAssertTrue(try call(door, "read_eds_point", ["energy_kev": 1.487]).refused, "still the last region's spectrum")
+        session.stop()
+        XCTAssertFalse(session.isRefreshing, "precondition: stopped before the region was summed")
+        XCTAssertTrue(try call(door, "read_eds_point", ["energy_kev": 1.487]).refused, "and it stays the last region's")
+        XCTAssertFalse(try call(door, "set_eds", ["region": "rectangle", "x0": 0, "y0": 0, "x1": 1, "y1": 1]).refused)
+        await session.settled()
+        XCTAssertFalse(try call(door, "read_eds_point").refused, "the same region again sums it")
+        await session.previewRegion(.wholeMap)?.value
+        XCTAssertTrue(try call(door, "read_eds_point").refused, "a shape under the finger is not the region")
+        await session.previewRegion(nil)?.value
+
+        // Another image opened while the room is not on screen: nothing of the last one is read on it.
+        await session.bind(EDXSessionTests.source()).value
+        await session.settled()
+        let other = try call(door, "read_eds_point")
+        XCTAssertFalse(other.refused, other.text)
+        XCTAssertNil(other.json["pixel"])
+        XCTAssertFalse(try call(door, "read_eds_point", ["x": 0, "y": 0, "energy_kev": 1.487]).refused)
+
+        let cleared = try call(door, "read_eds_point", ["clear": true])
+        XCTAssertFalse(cleared.refused, cleared.text)
+        XCTAssertNil(cleared.json["pixel"])
+        XCTAssertNil(window.state.probePixel)
+        XCTAssertNil(window.state.energyCursor)
+        withExtendedLifetime(window) {}
+    }
+
     /// Named colours read back by name, #RRGGBB by its hex; a percentile between ranks is linear. Mutation: name(of:) or percentile off - red.
     @MainActor func testColourNamesAndPercentiles() {
         XCTAssertEqual(EDXDisplayAgentTools.colour(named: "Sky Blue"), RegionPalette.colors[1])

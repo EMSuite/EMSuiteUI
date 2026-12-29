@@ -25,6 +25,12 @@ public nonisolated enum FittedTileLayout {
         }
         return best
     }
+
+    /// Where the block of tiles begins: `spacing` under the top edge where it hangs, in the middle otherwise.
+    static func origin(of block: CGSize, in bounds: CGRect, isHung: Bool, spacing: CGFloat) -> CGPoint {
+        let middle = (bounds.height - block.height) / 2
+        return CGPoint(x: bounds.minX + (bounds.width - block.width) / 2, y: bounds.minY + (isHung ? min(spacing, middle) : middle))
+    }
 }
 
 /// The tiles in the space given, as large as they fit; a double click shows one alone, another returns the grid. Every tile has the same picture aspect (a scan grid).
@@ -62,7 +68,8 @@ public struct FittedMapGrid<Item: Identifiable, Tile: View>: View {
     }
 }
 
-/// Places its subviews in rows of `columns` tiles of one size, the block centred in the bounds.
+/// Places its subviews in rows of `columns` tiles of one size, the block centred across; on the Mac it hangs from the top
+/// (`LayoutPolicy.pictureAlignment`), so that the maps keep their place when the pane under them changes.
 struct FittedGridLayout: Layout {
     var columns: Int
     var tile: CGSize
@@ -77,7 +84,12 @@ struct FittedGridLayout: Layout {
         let rows = (subviews.count + columns - 1) / columns
         let width = CGFloat(columns) * tile.width + CGFloat(columns - 1) * spacing
         let height = CGFloat(rows) * tile.height + CGFloat(rows - 1) * spacing
-        let origin = CGPoint(x: bounds.minX + (bounds.width - width) / 2, y: bounds.minY + (bounds.height - height) / 2)
+        #if os(macOS)
+        let isHung = LayoutPolicy.pictureAlignment == .top
+        #else
+        let isHung = false
+        #endif
+        let origin = FittedTileLayout.origin(of: CGSize(width: width, height: height), in: bounds, isHung: isHung, spacing: spacing)
         for (i, view) in subviews.enumerated() {
             view.place(at: CGPoint(x: origin.x + CGFloat(i % columns) * (tile.width + spacing), y: origin.y + CGFloat(i / columns) * (tile.height + spacing)),
                        anchor: .topLeading, proposal: ProposedViewSize(tile))
@@ -93,8 +105,10 @@ public struct HorizontalPaneSplit<Leading: View, Trailing: View>: View {
     private let leadingName: String
     private let minimumLeading: CGFloat
     private let minimumTrailing: CGFloat
+    /// The leading pane's width while nobody has moved the divider, for the space there is; nil: the default fraction.
+    private let naturalLeading: ((CGSize) -> CGFloat)?
+    /// Below zero: the divider has not been moved.
     @SceneStorage private var storedFraction: Double
-    @State private var fractionAtDragStart: CGFloat?
 
     public init(storageKey: String, defaultFraction: Double = 0.3, resizeLabel: String = "Resize the panes", leadingName: String = "Leading pane",
                 minimumLeading: CGFloat = 140, minimumTrailing: CGFloat = 240,
@@ -102,12 +116,23 @@ public struct HorizontalPaneSplit<Leading: View, Trailing: View>: View {
         self.leading = leading(); self.trailing = trailing()
         self.resizeLabel = resizeLabel; self.leadingName = leadingName
         self.minimumLeading = minimumLeading; self.minimumTrailing = minimumTrailing
+        self.naturalLeading = nil
         self._storedFraction = SceneStorage(wrappedValue: defaultFraction, storageKey)
     }
 
-    private var fraction: CGFloat {
-        get { CGFloat(storedFraction) }
-        nonmutating set { storedFraction = Double(newValue) }
+    /// The split starts at `naturalLeading` for the space there is, and follows it until the divider is moved.
+    init(storageKey: String, naturalLeading: @escaping (CGSize) -> CGFloat, resizeLabel: String, leadingName: String,
+         minimumLeading: CGFloat, minimumTrailing: CGFloat, @ViewBuilder leading: () -> Leading, @ViewBuilder trailing: () -> Trailing) {
+        self.leading = leading(); self.trailing = trailing()
+        self.resizeLabel = resizeLabel; self.leadingName = leadingName
+        self.minimumLeading = minimumLeading; self.minimumTrailing = minimumTrailing
+        self.naturalLeading = naturalLeading
+        self._storedFraction = SceneStorage(wrappedValue: -1, storageKey)
+    }
+
+    private func fraction(usable: CGFloat, height: CGFloat) -> CGFloat {
+        guard storedFraction < 0, let naturalLeading else { return CGFloat(storedFraction) }
+        return naturalLeading(CGSize(width: usable, height: height)) / usable
     }
 
     /// The leading pane's smallest and largest share of `usable` points (each pane keeps its floor; below two floors the split halves).
@@ -120,52 +145,15 @@ public struct HorizontalPaneSplit<Leading: View, Trailing: View>: View {
         GeometryReader { geometry in
             let usable = max(geometry.size.width - 1, 1)
             let limits = Self.bounds(usable: usable, minimumLeading: minimumLeading, minimumTrailing: minimumTrailing)
-            let clamped = min(max(fraction, limits.smallest), limits.largest)
-            let leadingWidth = (usable * clamped).rounded()
+            let share = fraction(usable: usable, height: geometry.size.height)
+            let leadingWidth = (usable * PaneShare.clamped(share, to: limits)).rounded()
             HStack(spacing: 0) {
                 leading.frame(width: leadingWidth).clipped()
-                divider(usable: usable, limits: limits)
+                PaneDivider(panes: .sideBySide, resizeLabel: resizeLabel, firstPane: leadingName, usable: usable, limits: limits,
+                            share: Binding(get: { share }, set: { storedFraction = Double($0) }))
                 trailing.frame(width: usable - leadingWidth).clipped()
             }
         }
-    }
-
-    private func divider(usable: CGFloat, limits: (smallest: CGFloat, largest: CGFloat)) -> some View {
-        Divider()
-            .contentShape(Rectangle().inset(by: -LayoutPolicy.dividerGrabWidth / 2))
-            .pointerStyle(.columnResize)
-            .gesture(
-                DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                    .onChanged { value in
-                        let start = fractionAtDragStart ?? fraction
-                        fractionAtDragStart = start
-                        fraction = min(max(start + value.translation.width / usable, limits.smallest), limits.largest)
-                    }
-                    .onEnded { _ in fractionAtDragStart = nil }
-            )
-            .accessibilityLabel(resizeLabel)
-            .accessibilityValue("\(leadingName) \(Int((min(max(fraction, limits.smallest), limits.largest) * 100).rounded())) percent")
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment: nudge(DividerNudge.step, usable: usable, limits: limits)
-                case .decrement: nudge(-DividerNudge.step, usable: usable, limits: limits)
-                @unknown default: break
-                }
-            }
-            .focusable(interactions: .activate)
-            .onMoveCommand { direction in
-                switch direction {
-                case .right: nudge(DividerNudge.step, usable: usable, limits: limits)
-                case .left: nudge(-DividerNudge.step, usable: usable, limits: limits)
-                default: break
-                }
-            }
-    }
-
-    private func nudge(_ points: CGFloat, usable: CGFloat, limits: (smallest: CGFloat, largest: CGFloat)) {
-        guard usable > 0 else { return }
-        let start = min(max(fraction, limits.smallest), limits.largest)
-        fraction = min(max(start + points / usable, limits.smallest), limits.largest)
     }
 }
 
@@ -179,6 +167,7 @@ public struct AnchoredMapsBlock<Item: Identifiable, Tile: View>: View {
     @Binding private var solo: Item.ID?
     private let soloEnabled: Bool
     private let tile: (Item, CGSize, Bool) -> Tile
+    @Environment(\.roomyControls) private var isRoomy
 
     public init(anchor: Item?, items: [Item], aspect: CGFloat, storageKey: String, solo: Binding<Item.ID?>, soloEnabled: Bool = true,
                 @ViewBuilder tile: @escaping (Item, CGSize, Bool) -> Tile) {
@@ -189,14 +178,39 @@ public struct AnchoredMapsBlock<Item: Identifiable, Tile: View>: View {
         if let id = solo, let item = ([anchor].compactMap { $0 } + items).first(where: { $0.id == id }) {
             FittedMapGrid(items: [item], aspect: aspect, solo: $solo, soloEnabled: soloEnabled) { item, size in tile(item, size, item.id == anchor?.id) }
         } else if let anchor {
-            HorizontalPaneSplit(storageKey: storageKey, defaultFraction: 0.32, resizeLabel: "Resize the colour mix and the maps", leadingName: "Colour mix",
-                                minimumLeading: 160, minimumTrailing: 260) {
-                FittedMapGrid(items: [anchor], aspect: aspect, solo: $solo, soloEnabled: soloEnabled) { item, size in tile(item, size, true) }
-            } trailing: {
-                FittedMapGrid(items: items, aspect: aspect, solo: $solo, soloEnabled: soloEnabled) { item, size in tile(item, size, false) }
+            if isRoomy, items.isEmpty {
+                mix(anchor)
+            } else if isRoomy {
+                // An iPad's window is upright as often as wide: the mix stands above the maps where that shows more of them.
+                GeometryReader { geo in
+                    if MapsArrangement.isStacked(count: items.count, aspect: aspect, in: geo.size) { stacked(anchor) } else { sideBySide(anchor) }
+                }
+            } else {
+                sideBySide(anchor)
             }
         } else {
             FittedMapGrid(items: items, aspect: aspect, solo: $solo, soloEnabled: soloEnabled) { item, size in tile(item, size, false) }
         }
+    }
+
+    private func mix(_ anchor: Item) -> some View {
+        FittedMapGrid(items: [anchor], aspect: aspect, solo: $solo, soloEnabled: soloEnabled) { item, size in tile(item, size, true) }
+    }
+
+    private var maps: some View {
+        FittedMapGrid(items: items, aspect: aspect, solo: $solo, soloEnabled: soloEnabled) { item, size in tile(item, size, false) }
+    }
+
+    private func sideBySide(_ anchor: Item) -> some View {
+        let count = items.count, smallest = isRoomy ? MapsArrangement.touchTile : MapsArrangement.tile
+        return HorizontalPaneSplit(storageKey: storageKey,
+                                   naturalLeading: { MapsArrangement.mixWidth(count: count, aspect: aspect, in: $0, smallestTile: smallest) },
+                                   resizeLabel: "Resize the colour mix and the maps", leadingName: "Colour mix",
+                                   minimumLeading: 160, minimumTrailing: 160) { mix(anchor) } trailing: { maps }
+    }
+
+    private func stacked(_ anchor: Item) -> some View {
+        VerticalPaneSplit(storageKey: storageKey + ".stacked", defaultFraction: MapsArrangement.topShare, resizeLabel: "Resize the colour mix and the maps",
+                          topName: "Colour mix", minimumTop: 140, minimumBottom: 140) { mix(anchor) } bottom: { maps }
     }
 }
