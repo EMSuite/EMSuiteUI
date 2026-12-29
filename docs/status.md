@@ -44,7 +44,9 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   calibration ring) on the window's own `UndoManager`, for the Edit menu, ⌘Z and iPad's three fingers. A drag is one step, and so is a
   held arrow key; a cancelled drag is none. A step runs only where the state is as it left it, on the same file, and
   tells the app when it can't. `UndoName` words the steps ("Move FFT Box", "Remove All Spots"); `UndoButtons` with `UndoAvailability` are the toolbar's pair.
-  The rooms do not call it yet.
+  Each step is an undo of its own, whenever the run loop turns; an app makes one of several with the manager's own `beginUndoGrouping()`
+  and `endUndoGrouping()` (whatever follows such a group, or anything else the app registers itself, in the same event joins it in one undo, a step too). Known on iPad (Simulator, 28 Dec 2026): ⌘Z as the very first key after the app starts does nothing, in a bare
+  SwiftUI app too; any other shortcut before it cures it, and the button always works.
 - The picture look (`PictureLook` in `ShellControls`, unreleased): what stands on a picture has one dark plate and one family of type, readable on a
   white map and on a dark pattern, in light and in dark windows (`picturePlate()`, `pictureLabelPlate()`, `PictureZoomBadge`, `PictureKey`; the
   scale bar and the colour bar use it), and a mark drawn on a picture has a dark edge, its own width at any zoom and one colour in both
@@ -59,7 +61,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   zoom and move a picture together and one drags it (`TouchZoomPan`), a trackpad and a mouse work as on the Mac, controls and inspector
   rows are 44 pt high by default, the divider between two panels has a handle. The Mac's code stands beside it unchanged.
 - The canvas (`ShellCanvas`, `docs/canvas.md`): marks on a picture by finger, Pencil or pointer: spots, lines, frames, outlines and
-  angles, with handles, a loupe beside the finger, a value and buttons beside the mark. The Pencil is simulated, never used for real.
+  angles, with handles, a loupe beside the finger, a value and buttons beside the mark, clear of what the app lays over the picture (`covered`). A room can ask
+  for square boxes, for boxes that move by their inside, and for a line's width as a strip. The Pencil is simulated, never used for real.
 - The spectroscopy room (`ShellSpectroscopy`): map tiles (with an overlay slot) and the fitted map grid, the colour mix, regions
   (draw, edit, list, a keyboard route; Esc returns to the arrow tool), spectrum and profile panes, the periodic table, the map display popover.
 - By touch (iPad, and a Mac whose host sets `inspectorDensity` to `.roomy`): a tap on a map marks the pixel on every map with each map's
