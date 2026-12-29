@@ -24,6 +24,8 @@ app that counts from pixel centres subtracts 0.5 from both on the way out and ad
 `fit` is where the whole picture stands at 1x and what the zoom is about; `clear` is the part nothing lies over, where texts, buttons and
 the loupe stay. Both are in the view's points, and nil means the whole view.
 
+The buttons beside a mark stop growing at the largest text size below the accessibility sizes, so that their symbols keep apart in 44 pt.
+
 ## Shapes
 
 | Shape | Points | Drawn by |
