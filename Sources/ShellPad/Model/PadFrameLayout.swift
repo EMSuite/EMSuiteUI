@@ -125,6 +125,8 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         public var safeArea = PadInsets()
         /// What a keyboard on screen covers, from the window's bottom edge.
         public var keyboard: CGFloat = 0
+        /// Whether a verb stands on the bottom line: the line rises above a keyboard with it, so what was typed can be used.
+        public var hasVerb = false
         public var toolCount = 0
         public var text = PadTextClass.standard
         public var isTrayOpen = false
@@ -158,6 +160,8 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
     public let zoomButtons: CGRect?
     /// The bottom line, with the tray above it when that is open.
     public let tray: CGRect
+    /// Whether the line stands higher than usual, above a keyboard, over the picture.
+    public let isRaised: Bool
     /// The bottom line's height in the tray as it is now. An open tray keeps the resting height for it.
     let lineHeight: CGFloat
     /// The line's height in the open tray.
@@ -199,14 +203,15 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         let freeRight = max(freeLeft, settings.map { $0.minX - margin } ?? right)
 
         // The line and the tray. In a wide window they stand between the strip and the panel, else they take the full width.
-        // Settings in the tray have fields to type in, so the tray rises above the keyboard with them.
+        // It rises above a keyboard where a person needs it while they type: with the settings in the tray, which have the fields, and with a
+        // verb on the line, which uses what they typed. Never past the top row, so in the lowest windows a part may stay behind the keyboard.
         let trayLeft = placement == .panel ? freeLeft : left
         let trayRight = placement == .panel ? freeRight : right
-        let isTyping = placement == .tray && input.isTrayOpen && input.trayShowsSettings && input.keyboard > 0
-        let trayBottom = isTyping ? min(bottom, window.height - input.keyboard - margin) : bottom
         let line = max(PadMetrics.lineHeight, input.lineHeight), restingLine = max(PadMetrics.lineHeight, input.restingLineHeight)
         // A line that has become lower (its verb is gone) leaves the tools and an open tray where they are.
         let keptLine = max(line, restingLine)
+        let isTyping = input.keyboard > 0 && (input.hasVerb || placement == .tray && input.isTrayOpen && input.trayShowsSettings)
+        let trayBottom = isTyping ? min(bottom, max(top + keptLine, window.height - input.keyboard - margin)) : bottom
         let leastBody = placement == .tray ? PadMetrics.leastTrayBodyWithTabs + max(0, input.tabsHeight - PadTrayHeights.tabs) : PadMetrics.leastTrayBody
         // In a low window the open tray takes the tool row's place, before the picture gives up more than its least height.
         let isRowHidden = axis == .row && input.isTrayOpen
@@ -238,6 +243,7 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         self.toolAxis = axis
         self.settings = settings
         self.tray = tray
+        self.isRaised = trayBottom < bottom
         self.lineHeight = input.isTrayOpen ? keptLine : line
         self.openLineHeight = keptLine
         self.closedTrayHeight = line

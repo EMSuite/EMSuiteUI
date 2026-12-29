@@ -57,7 +57,7 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
                     .onChange(of: PadStepStart(content), initial: true) { start = PadStepStart(content, hasVerb: content.verb() != nil) }
                     .onChange(of: isOpen) { if !isOpen { heights.trayClosed() } }
             }
-            // The picture does not shrink for a keyboard; the settings rise above it (`PadFrameLayout`).
+            // The picture does not shrink for a keyboard; the settings and a line with a verb rise above it (`PadFrameLayout`).
             .ignoresSafeArea(.keyboard)
         }
     }
@@ -74,7 +74,8 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
         input.isSettingsPanelOpen = situation.placement == .panel && state.showsSettings(in: situation)
         // Kept free for the step as it opened, and drawn as high as it is now needed.
         input.restingLineHeight = restingLine(width: window.width, text: situation.text, hasVerb: startsWithVerb)
-        input.lineHeight = max(heights.line, restingLine(width: window.width, text: situation.text, hasVerb: heights.lineHasVerb ?? startsWithVerb))
+        input.hasVerb = heights.lineHasVerb ?? startsWithVerb
+        input.lineHeight = max(heights.line, restingLine(width: window.width, text: situation.text, hasVerb: input.hasVerb))
         // The words of a tab are as large as the verb's.
         input.tabsHeight = !situation.hasTabs ? 0 : situation.text == .accessibility ? PadTrayHeights.largeTabs(row: verbRow) : PadTrayHeights.tabs
         input.trayBodyHeight = heights.body(tab: tab, results: content.stage.results, tabs: input.tabsHeight)
@@ -148,6 +149,8 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
             }
             PadTray(layout: layout, state: state, situation: situation, resultsKind: stage.results, sentence: content.sentence, verb: content.verb,
                     identifiers: content.identifiers, heights: $heights, moment: moment, results: results, settings: settings)
+                // A verb that comes or goes while a keyboard is up; with the keyboard itself it moves anyway.
+                .animation(motion, value: layout.isRaised)
         }
     }
 

@@ -409,6 +409,58 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
         XCTAssertEqual(layout.tray, CGRect(x: 16, y: 184, width: 802, height: 400))
     }
 
+    /// Set Scale in landscape: the length is typed in the panel, and the button that uses it stands on the line.
+    func testALineWithAVerbRisesAboveTheKeyboardAndNothingElseMoves() {
+        for window in Self.windows {
+            for isTrayOpen in [false, true] {
+                let resting = PadFrameLayout(input(window) { $0.isTrayOpen = isTrayOpen; $0.hasVerb = true })
+                let typing = PadFrameLayout(input(window) { $0.isTrayOpen = isTrayOpen; $0.hasVerb = true; $0.keyboard = window.height * 0.45 })
+                let margin: CGFloat = window.width < 700 ? 12 : 16
+                XCTAssertFalse(resting.isRaised)
+                XCTAssertTrue(typing.isRaised)
+                XCTAssertEqual(typing.tray.maxY, window.height * 0.55 - margin, accuracy: 1e-9, "\(window)")
+                XCTAssertGreaterThanOrEqual(typing.tray.minY, 86, "\(window)")
+                XCTAssertGreaterThanOrEqual(typing.tray.height, typing.lineHeight, "\(window)")
+                XCTAssertEqual(typing.tray.minX, resting.tray.minX)
+                XCTAssertEqual(typing.tray.width, resting.tray.width)
+                XCTAssertEqual(typing.free, resting.free)
+                XCTAssertEqual(typing.glassBottom, resting.glassBottom)
+                XCTAssertEqual(typing.strip, resting.strip)
+                XCTAssertEqual(typing.zoomButtons, resting.zoomButtons)
+                if let panel = typing.settings { XCTAssertFalse(typing.tray.intersects(panel), "\(window)") }
+            }
+        }
+    }
+
+    func testALineWithoutAVerbStaysUnderTheKeyboard() {
+        for window in Self.windows {
+            let layout = PadFrameLayout(input(window) { $0.keyboard = 400 })
+            XCTAssertEqual(layout.tray, PadFrameLayout(input(window)).tray)
+            XCTAssertFalse(layout.isRaised)
+        }
+    }
+
+    /// A keyboard that leaves less than the line's height pushes it to the top row and no further.
+    func testARaisedLineNeverLeavesTheWindow() {
+        for window in Self.windows + [CGSize(width: 1000, height: 420), CGSize(width: 375, height: 420), .zero] {
+            for keyboard in [1, 60, 300, 420, 2000] as [CGFloat] {
+                for line in [60, 140, 300] as [CGFloat] {
+                    for isTrayOpen in [false, true] {
+                        let layout = PadFrameLayout(input(window) {
+                            $0.keyboard = keyboard; $0.hasVerb = true; $0.lineHeight = line; $0.restingLineHeight = line; $0.isTrayOpen = isTrayOpen
+                        })
+                        let resting = PadFrameLayout(input(window) {
+                            $0.hasVerb = true; $0.lineHeight = line; $0.restingLineHeight = line; $0.isTrayOpen = isTrayOpen
+                        })
+                        XCTAssertLessThanOrEqual(layout.tray.maxY, resting.tray.maxY)
+                        XCTAssertGreaterThanOrEqual(layout.tray.minY, min(86, resting.tray.minY) - 1e-9, "\(window) \(keyboard) \(line)")
+                        XCTAssertEqual(layout.free, resting.free)
+                    }
+                }
+            }
+        }
+    }
+
     func testTheToolColumnGivesWayToAGrownLineAndNoFurther() throws {
         let window = CGSize(width: 1000, height: 700)
         let resting = try XCTUnwrap(PadFrameLayout(input(window)).strip)
