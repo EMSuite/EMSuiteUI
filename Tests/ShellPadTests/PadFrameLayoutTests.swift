@@ -147,12 +147,12 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
                             $0.isTrayOpen = tray; $0.toolCount = tools; $0.trayBodyHeight = 180; $0.lineHeight = line
                         })
                         XCTAssertEqual(layout.free, resting.free, "\(window), line \(line)")
-                        // The line reaches up over the picture, and a row of tools goes with it.
+                        // The line reaches up over the picture, and a row of tools goes with it. A column stands beside it where a panel does.
                         XCTAssertGreaterThanOrEqual(layout.tray.height, line)
                         XCTAssertLessThanOrEqual(layout.glassBottom, layout.tray.minY - 12 + 1e-9)
                         XCTAssertLessThanOrEqual(layout.glassBottom, layout.free.maxY)
                         if let strip = layout.strip {
-                            XCTAssertLessThanOrEqual(strip.maxY, layout.tray.minY - 12 + 1e-9, "\(window), line \(line)")
+                            XCTAssertFalse(strip.insetBy(dx: -11, dy: -11).intersects(layout.tray), "\(window), line \(line)")
                             if layout.toolAxis == .column, let rest = resting.strip, rest.maxY <= layout.tray.minY - 12 { XCTAssertEqual(strip, rest) }
                         }
                         if let strip = layout.strip, layout.toolAxis == .row { XCTAssertEqual(strip.maxY, layout.tray.minY - 12, accuracy: 1e-9) }
@@ -462,12 +462,33 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
     }
 
     func testTheToolColumnGivesWayToAGrownLineAndNoFurther() throws {
-        let window = CGSize(width: 1000, height: 700)
+        let window = CGSize(width: 999, height: 700)
         let resting = try XCTUnwrap(PadFrameLayout(input(window)).strip)
         for line in [200, 300, 420] as [CGFloat] {
             let layout = PadFrameLayout(input(window) { $0.lineHeight = line }), strip = try XCTUnwrap(layout.strip)
             XCTAssertEqual(strip.maxY, layout.tray.minY - 12, accuracy: 1e-9)
             XCTAssertEqual(strip.height, min(resting.height, layout.tray.minY - 12 - 86), accuracy: 1e-9)
+        }
+    }
+
+    /// The tools have their place over the closed line. The first profile opens the tray, and the hand finds the next tool where it was.
+    func testTheToolColumnStandsStillWhenTheTrayOpens() throws {
+        for window in Self.windows where window.width >= 700 {
+            for tools in [1, 5, 7] {
+                for hasVerb in [false, true] {
+                    let closed = PadFrameLayout(input(window) { $0.toolCount = tools; $0.hasVerb = hasVerb })
+                    let open = PadFrameLayout(input(window) { $0.toolCount = tools; $0.hasVerb = hasVerb; $0.isTrayOpen = true })
+                    let before = try XCTUnwrap(closed.strip), after = try XCTUnwrap(open.strip)
+                    if open.settingsPlacement == .panel {
+                        XCTAssertEqual(after, before, "\(window): the tray stands beside the tools")
+                    } else if before.maxY <= open.tray.minY - 12 {
+                        XCTAssertEqual(after, before, "\(window): they fit where they are")
+                    } else {
+                        XCTAssertEqual(after.maxY, open.tray.minY - 12, accuracy: 1e-9, "\(window): no further than needed")
+                    }
+                    XCTAssertFalse(after.intersects(open.tray))
+                }
+            }
         }
     }
 

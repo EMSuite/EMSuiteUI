@@ -258,10 +258,11 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         } else if axis == .column {
             let count = CGFloat(input.toolCount)
             let natural = count * PadMetrics.toolSize.height + (count - 1) * PadMetrics.toolSpacing + 2 * PadMetrics.stripPadding
-            let room = restingTop - PadMetrics.gap - top
-            // It stands still like the picture, and gives way only where the line reaches it.
-            let height = max(0, min(natural, room, lineTop - PadMetrics.gap - top))
-            self.strip = CGRect(x: left, y: min(top + (room - height) / 2, lineTop - PadMetrics.gap - height), width: columnWidth, height: height)
+            // Its place is the one over the closed line. An open tray or a grown line moves it only where they reach it: never beside a
+            // panel, where they stand at its right.
+            let room = max(0, bottom - restingLine - PadMetrics.gap - top)
+            let reach = placement == .panel ? room : max(0, min(room, lineTop - PadMetrics.gap - top)), height = min(natural, reach)
+            self.strip = CGRect(x: left, y: top + min((room - height) / 2, reach - height), width: columnWidth, height: height)
             self.zoomButtons = nil
         } else {
             let height = PadMetrics.toolRowHeight + 2 * PadMetrics.stripPadding, width = max(0, right - left), count = CGFloat(input.toolCount)
