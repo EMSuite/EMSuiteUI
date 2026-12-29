@@ -167,6 +167,8 @@ public final class EDXSession {
     private var summedRegion: EDXRegion?
     /// Whether the plot is the selected region's: not while another shape is dragged, nor after a Stop before the region was summed.
     package var isPlotOfRegion: Bool { !isPreviewing && summedRegion == region }
+    /// Whether there is a spectrum to export: only the selected region's, because the file carries that region's name.
+    package var hasSpectrumOfRegion: Bool { !spectrumCounts.isEmpty && isPlotOfRegion }
     /// The plot's region by name, for words beside its counts: the selected region's name changes before its spectrum is summed.
     package var plotName: String { isPlotOfRegion ? regionName : "another region" }
     /// A Stop left the selected region without its sum: selecting it again starts it.
@@ -1600,11 +1602,11 @@ public final class EDXSession {
     public var methodJSON: String? { fit.map { SpectroscopyExport.methodJSON($0.method) } }
     /// The region's spectrum as an `.msa` file (FormatoKit's writer); nil before there is a spectrum.
     public func spectrumMSA() throws -> Data? {
-        guard let source, !spectrumCounts.isEmpty else { return nil }
+        guard let source, hasSpectrumOfRegion else { return nil }
         return try EDXExports.msa(counts: spectrumCounts, axis: source.energyAxis, title: "\(fileName) \(keptName)", beamEnergyKeV: beamEnergy, host: host)
     }
     public var spectrumCSV: String? {
-        guard let source, !spectrumCounts.isEmpty else { return nil }
+        guard let source, hasSpectrumOfRegion else { return nil }
         return EDXCompute.spectrumCSV(counts: spectrumCounts, axis: source.energyAxis, fileName: fileName, regionName: keptName, host: host)
     }
 }

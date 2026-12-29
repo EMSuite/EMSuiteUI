@@ -389,8 +389,8 @@ private struct EDXExportSection: View {
                 exportButton(.method, "Method JSON…", "curlybraces", enabled: hasFit, help: "The quantification method in its own sorted-keys encoding, with its SHA-256")
             }
             InspectorActionRow {
-                exportButton(.spectrum, "Spectrum CSV…", "waveform", enabled: !session.spectrumCounts.isEmpty, help: "The shown spectrum as energy and counts")
-                exportButton(.spectrumMSA, "Spectrum MSA…", "waveform.path", enabled: !session.spectrumCounts.isEmpty, help: "The shown spectrum as an EMSA/MAS file")
+                exportButton(.spectrum, "Spectrum CSV…", "waveform", enabled: session.hasSpectrumOfRegion, help: "The shown spectrum as energy and counts")
+                exportButton(.spectrumMSA, "Spectrum MSA…", "waveform.path", enabled: session.hasSpectrumOfRegion, help: "The shown spectrum as an EMSA/MAS file")
             }
             InspectorActionRow {
                 exportButton(.pins, "Regions CSV…", "square.dashed", enabled: !session.pins.isEmpty, help: "Each kept region's pixels, counts, net counts and composition")
@@ -398,9 +398,9 @@ private struct EDXExportSection: View {
             }
             // The figures for a paper (Electron-Microscopy-Studio#902): live text, the spectrum one path, the maps at their own pixels.
             InspectorActionRow {
-                exportButton(.spectrumPDF, "Spectrum PDF…", "doc.richtext", enabled: !session.spectrumCounts.isEmpty,
+                exportButton(.spectrumPDF, "Spectrum PDF…", "doc.richtext", enabled: session.hasSpectrumOfRegion,
                              help: "The spectrum as shown (its energy window, the strobe left out) as a 90 mm vector figure with its lines marked")
-                exportButton(.spectrumSVG, "Spectrum SVG…", "doc.richtext", enabled: !session.spectrumCounts.isEmpty,
+                exportButton(.spectrumSVG, "Spectrum SVG…", "doc.richtext", enabled: session.hasSpectrumOfRegion,
                              help: "The same spectrum figure as SVG, for Illustrator or Inkscape")
             }
             InspectorActionRow {

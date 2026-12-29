@@ -128,9 +128,10 @@ extension EDXSession {
     /// The spectrum as the room shows it, as a plot: the channels inside `window` (the room's, else its automatic one, as the spectrum
     /// view clamps it), counts against energy in keV, each element line in the window marked. The detector's strobe peak below
     /// `EDXSpectrumWindow.strobeCeilingKeV` is electronics and often the tallest thing in the file; the view keeps it out of the count
-    /// scale, and the figure leaves its channels out, so the real lines keep their height. Nil with no channel to draw.
+    /// scale, and the figure leaves its channels out, so the real lines keep their height. Nil with no channel to draw, and while the plot is not the selected region's, whose name the file carries.
     public func spectrumFigure(window: ClosedRange<Double>?) -> FigurePlot.Spectrum? {
-        Self.spectrumFigure(plot: plot, markers: markers, window: window)
+        guard hasSpectrumOfRegion else { return nil }
+        return Self.spectrumFigure(plot: plot, markers: markers, window: window)
     }
 
     static func spectrumFigure(plot: EDXPlot, markers: [EDXMarker], window: ClosedRange<Double>?) -> FigurePlot.Spectrum? {

@@ -51,6 +51,27 @@ nonisolated final class EDXRegionsTests: XCTestCase {
         XCTAssertEqual(session.regionName, "Precipitate")
     }
 
+    /// A Stop before the selected region's sum lands leaves the last region's spectrum on the plot: it must not be exported under the new
+    /// region's name (EMSuiteUI#373). Selected again, the region is summed and exports its own counts. Red under: exports that ask only for a spectrum.
+    @MainActor func testAStoppedSumExportsNoSpectrumUnderTheNewRegionsName() async throws {
+        let session = await openRoom()
+        let left = PixelRect(x0: 0, y0: 0, x1: 1, y1: 1)
+        XCTAssertTrue(session.hasSpectrumOfRegion)
+        session.selectRectangle(left)
+        XCTAssertNil(session.spectrumCSV, "the region is selected, its spectrum is not summed yet")
+        session.stop()
+        XCTAssertFalse(session.hasSpectrumOfRegion)
+        XCTAssertEqual(session.spectrumCounts, Self.both, "the whole map's spectrum is still the one on the plot")
+        XCTAssertNil(session.spectrumCSV)
+        XCTAssertNil(try session.spectrumMSA())
+        session.selectRectangle(left)
+        await session.settled()
+        XCTAssertTrue(session.hasSpectrumOfRegion)
+        XCTAssertEqual(session.spectrumCounts, Self.left)
+        XCTAssertTrue(try XCTUnwrap(session.spectrumCSV).contains("region: Region"))
+        XCTAssertNotNil(try session.spectrumMSA())
+    }
+
     /// Every shape drawn is kept as the next numbered region: two drawn shapes are two regions, each with its own pooled spectrum (the kit's sum of its pixels,
     /// exact), a table row with its pixel count and counts, and hiding one drops its layer but keeps its row. A shape drawn twice is one region; a deleted
     /// region's number is not reused. Red under: a second drawing replacing the first; the layer of a hidden region kept; numbers recycled.
