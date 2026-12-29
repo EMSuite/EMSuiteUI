@@ -22,7 +22,8 @@ public final class ScanMemory: @unchecked Sendable {
     /// The bytes taken: `bytes.count` rounded up to whole pages.
     public let mappedCount: Int
 
-    /// Nil when `count` is not above 0, or the system has no such stretch of addresses.
+    /// Nil when `count` is not above 0, or the system has no such stretch of addresses. Not on the main thread for a scan: it writes to every
+    /// page, 1.5 to 1.9 s for 4 GB in a measurement on Linux.
     public init?(count: Int) {
         let page = Int(getpagesize())
         let (sum, overflow) = count.addingReportingOverflow(page - 1)
