@@ -100,8 +100,9 @@ public enum PendingEdits {
 /// SwiftUI's `TextField(value:format:)` committed each parseable prefix as it
 /// was typed, so `0.0` on the way to `0.02` cleared the file's Q (the setter's
 /// ≤ 0 branch) and a typo ended at its last good prefix (`300.5.` → 300,5).
-/// A committed text that does not parse reverts; an empty one reverts, or
-/// clears the value when `emptyClears`.
+/// A committed text that does not parse reverts and a note at the field says so
+/// (`NumberRefusal`, #413); an empty one reverts, or clears the value when `emptyClears`.
+/// On iPad the whole number is selected when editing begins.
 public struct NumberEntryField<Value: Equatable, Format: ParseableFormatStyle>: View
 where Format.FormatInput == Value, Format.FormatOutput == String {
     let title: String
@@ -113,7 +114,7 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
     /// are its own, drive 2026-10-07). Off, as everywhere else, for a field in a form.
     var focusOnAppear = false
     /// Called after every commit or cancel (Return, blur, Escape), whether or not a value was set: the owner of a transient
-    /// field takes it away again.
+    /// field takes it away again. After a refused text it waits until its note is closed.
     var onFinish: (() -> Void)?
     let onCommit: (Value?) -> Void
 
@@ -134,6 +135,8 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
     /// The user typed since the field last set its text from `value` (appear, an outside change, a commit, Escape).
     /// Only then is the shown text an edit (`resolve`'s `edited`).
     @State private var edited = false
+    /// The text that was not taken, while the note about it is open.
+    @State private var refusal: NumberRefusal?
     @FocusState private var isFocused: Bool
 
     private var entry: DecimalEntryFormat<Format> { DecimalEntryFormat(format) }
@@ -142,7 +145,8 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
     public var body: some View {
         TextField(title, text: $text, prompt: prompt.map { Text($0) })
             .focused($isFocused)
-            .onSubmit(commit)
+            .selectsNumberWhenEditingBegins($isFocused)
+            .onSubmit { commit() }
             .onChange(of: isFocused) { _, focused in if !focused { commit() } }
             // Escape abandons the edit, as in any Mac text field.
             .onEscape { PendingEdits.forget(editID); refresh(); onFinish?() }
@@ -152,7 +156,7 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
                 if focusOnAppear { DispatchQueue.main.async { isFocused = true } }
             }
             // Torn down mid-edit (task or room switch): the edit still lands.
-            .onDisappear(perform: commit)
+            .onDisappear { commit(isLeaving: true) }
             // Only a commit or an outside change moves `value` now, so the
             // text follows it even while the field keeps focus.
             .onChange(of: value) { _, _ in refresh() }
@@ -168,24 +172,39 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
                     PendingEdits.forget(editID)
                 } else {
                     PendingEdits.register(editID) { [value, emptyClears, entry, onCommit] in
-                        if case .set(let newValue) = Self.resolve(typed: typed, current: value,
-                                                                  emptyClears: emptyClears, entry: entry,
-                                                                  edited: true) {
-                            onCommit(newValue)
+                        switch Self.resolve(typed: typed, current: value, emptyClears: emptyClears, entry: entry, edited: true) {
+                        case .set(let newValue): onCommit(newValue)
+                        // The work starts with the old value: the field shows that one, and the note says why.
+                        case .refused: refuse(typed); refresh()
+                        case .keep: break
                         }
                     }
                 }
             }
+            .popover(item: Binding { refusal } set: { if $0 == nil, refusal != nil { refusal = nil; onFinish?() } }) { NumberRefusalNote(refusal: $0) }
     }
 
-    private func commit() {
+    /// - Parameter isLeaving: The field is being taken away, and a note with it.
+    private func commit(isLeaving: Bool = false) {
         PendingEdits.forget(editID)
-        if case .set(let newValue) = Self.resolve(typed: text, current: value,
-                                                  emptyClears: emptyClears, entry: entry, edited: edited) {
-            onCommit(newValue)
+        switch Self.resolve(typed: text, current: value, emptyClears: emptyClears, entry: entry, edited: edited) {
+        case .set(let newValue): onCommit(newValue)
+        case .refused: if !isLeaving { refuse(text) }
+        case .keep: break
         }
         refresh()
-        onFinish?()
+        if isLeaving { refusal = nil }
+        if refusal == nil { onFinish?() }
+    }
+
+    private func refuse(_ typed: String) {
+        let refused = NumberRefusal(typed: typed.trimmingCharacters(in: .whitespaces), kept: value.map { entry.format($0) },
+                                    isWhole: Value.self is any BinaryInteger.Type)
+        refusal = refused
+        #if os(macOS)
+        // The note does not take VoiceOver's cursor on the Mac.
+        AccessibilityNotification.Announcement("\(refused.headline) \(refused.detail)").post()
+        #endif
     }
 
     /// The text follows `value` again; nothing is typed.
@@ -194,12 +213,12 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
         text = shown
     }
 
-    nonisolated enum Resolution: Equatable { case keep, set(Value?) }
+    nonisolated enum Resolution: Equatable { case keep, set(Value?), refused }
 
     /// What a committed text does — pure, so the rule is testable without a
     /// host: empty keeps (or clears, when `emptyClears`); the text the field
-    /// shows for the current value, left untouched, keeps; a text that does not parse keeps; the
-    /// same value keeps (no provenance flip); else sets.
+    /// shows for the current value, left untouched, keeps; a typed text that does not parse is refused, which
+    /// keeps the value too and is said; the same value keeps (no provenance flip); else sets.
     ///
     /// The shown text is not an edit: the field commits on
     /// blur, Return and teardown, and a format that shows fewer digits than the
@@ -215,7 +234,7 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
         let typed = raw.trimmingCharacters(in: .whitespaces)
         if typed.isEmpty { return emptyClears && current != nil ? .set(nil) : .keep }
         if !edited, let current, typed == entry.format(current) { return .keep }
-        guard let parsed = try? entry.parseStrategy.parse(typed), parsed != current else { return .keep }
-        return .set(parsed)
+        guard let parsed = try? entry.parseStrategy.parse(typed) else { return edited ? .refused : .keep }
+        return parsed == current ? .keep : .set(parsed)
     }
 }

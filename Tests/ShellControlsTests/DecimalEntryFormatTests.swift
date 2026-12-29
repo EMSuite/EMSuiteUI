@@ -108,6 +108,29 @@ nonisolated final class NumberEntryCommitRuleTests: XCTestCase {
         XCTAssertEqual(Field.resolve(typed: "300.5.", current: 200, emptyClears: false, entry: entry), .keep)
     }
 
+    /// A number typed onto the old one ("254,7" and "250,5", iPad Simulator, 2026-12-29) went away without a word.
+    func testATypedTextThatIsNoNumberIsRefusedAndOneLeftAloneIsNot() {
+        for typed in ["254,7250,5", "0.0.275", "abc", "1.2.3"] {
+            XCTAssertEqual(Field.resolve(typed: typed, current: 254.7, emptyClears: false, entry: entry, edited: true), .refused, typed)
+            XCTAssertEqual(Field.resolve(typed: typed, current: nil, emptyClears: true, entry: entry, edited: true), .refused, typed)
+            XCTAssertEqual(Field.resolve(typed: typed, current: 254.7, emptyClears: false, entry: entry), .keep, typed)
+        }
+        // Neither the value typed again nor an emptied field is a refusal.
+        XCTAssertEqual(Field.resolve(typed: "254,7", current: 254.7, emptyClears: false, entry: entry, edited: true), .keep)
+        XCTAssertEqual(Field.resolve(typed: " ", current: 254.7, emptyClears: false, entry: entry, edited: true), .keep)
+        // A value the field cannot read back, left alone: nothing was typed, so nothing is refused.
+        XCTAssertEqual(Field.resolve(typed: entry.format(.infinity), current: .infinity, emptyClears: false, entry: entry), .keep)
+    }
+
+    func testARefusalNamesTheTextAndTheValueThatStays() {
+        let refusal = NumberRefusal(typed: "254,7250,5", kept: "254,7")
+        XCTAssertEqual(refusal.headline, "“254,7250,5” is not a number.")
+        XCTAssertEqual(refusal.detail, "The value is still 254,7.")
+        XCTAssertEqual(NumberRefusal(typed: "1.5", kept: nil, isWhole: true).headline, "“1.5” is not a whole number.")
+        XCTAssertEqual(NumberRefusal(typed: "x", kept: nil).detail, "No value is set.")
+        XCTAssertEqual(NumberRefusal(typed: String(repeating: "7,", count: 40), kept: nil).headline.count, 24 + 1 + 2 + " is not a number.".count)
+    }
+
     func testAnEmptyFieldKeepsOrClearsAsTheFieldSays() {
         XCTAssertEqual(Field.resolve(typed: "  ", current: 0.1904, emptyClears: false, entry: entry), .keep)
         XCTAssertEqual(Field.resolve(typed: "", current: 0.3, emptyClears: true, entry: entry), .set(nil))
