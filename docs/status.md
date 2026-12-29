@@ -78,8 +78,11 @@ at `github.com/EMSuite/...` (the old org address only redirected).
 - The canvas (`ShellCanvas`, `docs/canvas.md`): marks on a picture by finger, Pencil or pointer: spots, lines, frames, outlines and
   angles, with handles, a loupe beside the finger, a value and buttons beside the mark, clear of what the app lays over the picture (`covered`). A room can ask
   for square boxes, for boxes that move by their inside, and for a line's width as a strip. The Pencil is simulated, never used for real.
-- The spectroscopy room (`ShellSpectroscopy`): map tiles (with an overlay slot) and the fitted map grid, the colour mix, regions
-  (draw, edit, list, a keyboard route; Esc returns to the arrow tool), spectrum and profile panes, the periodic table, the map display popover.
+- The spectroscopy room (`ShellSpectroscopy`): map tiles (with an overlay slot) and the fitted map grid, the colour mix (at the start the
+  three strongest elements), regions (draw, edit, list, a keyboard route; Esc returns to the arrow tool), spectrum and profile panes, the
+  periodic table, the map display popover, which a map's name opens (on iPad its scale bar). The name stands behind a dot in the map's
+  colour, full while the map is in the mix; the mix names its maps; the maps share one scale bar. A net map is drawn over 0 to its
+  brightest structure (`EDXMapFilter.netRange`), so one hot pixel leaves no weak element black.
 - By touch (iPad, and a Mac whose host sets `inspectorDensity` to `.roomy`): a tap on a map marks the pixel on every map with each map's
   value and lays its spectrum over the region's (in the selected region too; the region stays, a button leaves it), a tap on the spectrum reads the peak under it and names its line with those too near to tell apart
   (`EDXPeakNames`), and what the Mac does by click, key or right click has a button

@@ -13,20 +13,23 @@ public struct ScaleBar: View {
     let unitsPerPoint: Double
     /// Unit label ("nm", "1/nm", "px", …).
     let unitLabel: String
+    /// The length this bar aims at: shorter on a picture that is small itself.
+    let target: Double
 
     /// The length the bar aims at, in points; public so an app that speaks the bar in its own words (macTEM's transform) holds its number to this one.
     public static let targetPoints = 70.0
     /// The bar itself, thick enough to be seen before it is read.
     static let thickness: CGFloat = 3
 
-    public init(unitsPerPoint: Double, unitLabel: String) {
+    public init(unitsPerPoint: Double, unitLabel: String, targetPoints: Double = ScaleBar.targetPoints) {
         self.unitsPerPoint = unitsPerPoint
         self.unitLabel = unitLabel
+        self.target = targetPoints
     }
 
     public var body: some View {
         if unitsPerPoint > 0, unitsPerPoint.isFinite {
-            let nice = ScaleBarMath.nice125(unitsPerPoint * Self.targetPoints)
+            let nice = ScaleBarMath.nice125(unitsPerPoint * target)
             let lengthPt = CGFloat(nice / unitsPerPoint)
             let shown = ScaleBarMath.ladder(nice, unit: unitLabel)
             VStack(spacing: 3) {

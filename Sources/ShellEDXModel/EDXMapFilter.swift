@@ -2,7 +2,8 @@
 // Gaussian of σ 1 px, from ImagoKit's `SeparableFilters`. It is applied for the picture a tile DRAWS, never to the numbers: the status-line readout, the
 // exports and the results use the raw values. It pools the net counts, and the composition is made from those (`EDXDrawnComposition`). A missing value
 // (NaN) is skipped by the kernel (the average of its finite neighbours is taken, normalised by the finite weights) and stays NaN itself, drawn as the
-// scale's bottom. The colour scale of a filtered map is a display range, the 1st to the 99th percentile of the drawn map.
+// scale's bottom. The colour scale of a filtered map is a display range, the 1st to the 99th percentile of the drawn map. A net map, which is never
+// filtered, has one too: 0 to its brightest structure (`netRange`).
 import Foundation
 import ImagoFilters
 import os
@@ -58,18 +59,37 @@ package nonisolated enum EDXMapFilter: String, CaseIterable, Identifiable, Senda
         let lo = percentile(low), hi = percentile(high)
         return hi > lo ? lo...hi : first...last
     }
+
+    /// What a net map is drawn over: 0 to its brightest structure. Over the whole range one hot pixel left a weak element black, and a percentile
+    /// alone would cut a small particle. So at most 0.2 % of the pixels lie above the top, and it is never below the largest 3 × 3 median, which
+    /// a single pixel does not move. nil where nothing but single pixels is above 0.
+    package static func netRange(of values: [Double], width: Int, height: Int) -> ClosedRange<Double>? {
+        let sorted = values.filter(\.isFinite).sorted()
+        guard !sorted.isEmpty, width > 0, values.count == width * height else { return nil }
+        var top = max(sorted[sorted.count - 1 - sorted.count / 500], 0)
+        for index in values.indices where values[index] > top {
+            let (y, x) = index.quotientAndRemainder(dividingBy: width)
+            var around: [Double] = []
+            for row in max(y - 1, 0)...min(y + 1, height - 1) {
+                for column in max(x - 1, 0)...min(x + 1, width - 1) where values[row * width + column].isFinite { around.append(values[row * width + column]) }
+            }
+            top = max(top, around.sorted()[around.count / 2])
+        }
+        return top > 0 ? 0...top : nil
+    }
 }
 
-/// The display-filtered values of each map tile and their percentile window, made once per tile picture (MacEMUI#158).
+/// The values each map tile draws and their display range, made once per tile picture (MacEMUI#158).
 /// A tile's picture is made again on every contrast or gamma tick, and the filter and the percentile sort ran again each time (twice a
 /// map for a colour mix) though neither depends on the window. Kept by the session, one entry per map symbol: a newer version or another
 /// filter replaces it, so what is held is at most one filtered copy of each shown map (a composition tile's shares the storage of its pass,
-/// `EDXDrawnComposition`). Safe from any thread (the pictures are made off the main actor); the work runs outside this lock.
+/// `EDXDrawnComposition`, a net map's that of its tile). Safe from any thread (the pictures are made off the main actor); the work runs outside this lock.
 package nonisolated final class EDXFilteredMaps: Sendable {
     package struct Result: Sendable, Equatable {
         /// The values the tile draws: a composition from the pooled counts, else the values through the filter.
         package var values: [Double]
-        /// The 1st to 99th percentile of the drawn values, with the filter on; nil with it off or with no span.
+        /// What the drawn values are shown over: the 1st to 99th percentile with the filter on, a net map's `netRange`; nil for a composition with the
+        /// filter off (its whole range) or with no span.
         package var displayRange: ClosedRange<Double>?
 
         package init(values: [Double], displayRange: ClosedRange<Double>?) { self.values = values; self.displayRange = displayRange }
@@ -97,15 +117,16 @@ package nonisolated final class EDXFilteredMaps: Sendable {
     /// What a tile draws, made afresh. `drawing`: a composition tile's, whose picture comes from the counts and not from `values`.
     package static func make(filter: EDXMapFilter, values: [Double], width: Int, height: Int, drawing: EDXTileDrawing? = nil) -> Result {
         let drawn = drawing?.values(filter) ?? filter.apply(values, width: width, height: height)
-        return Result(values: drawn, displayRange: filter.isOn ? EDXMapFilter.displayRange(of: drawn) : nil)
+        if filter.isOn { return Result(values: drawn, displayRange: EDXMapFilter.displayRange(of: drawn)) }
+        return Result(values: drawn, displayRange: drawing == nil ? EDXMapFilter.netRange(of: drawn, width: width, height: height) : nil)
     }
 
     /// The drawn values and window of map `symbol` at `version`, made only when this symbol, version and filter were not asked before.
-    /// With the filter off nothing is kept here: there is no window to find, and a composition keeps its own maps.
+    /// A composition with the filter off is not kept here: there is no window to find, and it keeps its own maps.
     package func result(symbol: String, version: Int, filter: EDXMapFilter, values: [Double], width: Int, height: Int,
                         drawing: EDXTileDrawing? = nil) -> Result {
         if drawing != nil { asked.withLock { $0 = filter } }
-        guard filter.isOn else { return Self.make(filter: filter, values: values, width: width, height: height, drawing: drawing) }
+        guard filter.isOn || drawing == nil else { return Self.make(filter: filter, values: values, width: width, height: height, drawing: drawing) }
         if let hit = entries.withLock({ entries -> Result? in
             guard let e = entries[symbol], e.version == version, e.filter == filter, e.count == values.count else { return nil }
             return e.result

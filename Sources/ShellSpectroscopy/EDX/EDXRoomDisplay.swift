@@ -2,7 +2,7 @@
 //  EDXRoomDisplay.swift
 //  Role: the EDS room's map display as the agent door reads and sets it (Electron-Microscopy-Studio#672): each map the room shows, its
 //        colouring, contrast window and gamma from the room's own `MapAppearance`, the values its tile draws (through the display filter,
-//        as the scale bar's popover bins them), and the maps figure drawn now, as Maps as PNG… draws it, with the person's colours.
+//        as the tile's popover bins them), and the maps figure drawn now, as Maps as PNG… draws it, with the person's colours.
 //
 //        ONE SOURCE PER FACT: the values and the default window are `EDXTileDisplay.make`'s (the tile's and the popover's); the pictures
 //        are `EDXMapTileHost.spec`'s rasters (`EDXRoomState.figurePictureJobs`, shared with the export) and `EDXMapsFigure.png`.
@@ -28,7 +28,7 @@ package struct EDXMapDisplay {
     package var top: Double
     /// The colouring until the person changes it.
     package var defaultColoring: MapColoring
-    /// The window Reset Range returns to (the full range, or the percentile window of a filtered map).
+    /// The window Reset Range returns to (the map's own, `EDXTileDisplay.fallback`).
     package var fallback: MapAdjustment
 }
 
@@ -55,7 +55,7 @@ extension EDXRoomState {
     /// The window a map is drawn with: the person's, or the one Reset Range returns to.
     package func effectiveAdjustment(of map: EDXMapDisplay) -> MapAdjustment { appearance.adjustments[map.id] ?? map.fallback }
 
-    /// Sets a map's window and gamma as the scale bar's popover does: the window Reset Range returns to is not stored.
+    /// Sets a map's window and gamma as the tile's popover does: the window Reset Range returns to is not stored.
     package func setAdjustment(_ adjustment: MapAdjustment, of map: EDXMapDisplay) {
         appearance.adjustments[map.id] = adjustment == map.fallback ? nil : adjustment
     }

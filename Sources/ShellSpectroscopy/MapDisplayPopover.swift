@@ -1,6 +1,6 @@
 //
 //  MapDisplayPopover.swift
-//  Role: the popover a map tile's scale bar opens (the Spectroscopy room's display popover, one control for both apps): an element map's colour, the HAADF's colormap or the colour mix's
+//  Role: the popover a map tile's name opens, on iPad its scale bar (the Spectroscopy room's display popover, one control for both apps): an element map's colour, the HAADF's colormap or the colour mix's
 //        members, then the map's histogram with its contrast-window handles and a gamma slider. Values and bindings come in; it knows no model. `MapHistogram` bins a map's values (pure).
 //
 

@@ -223,7 +223,6 @@ private struct EDXRoomLife: ViewModifier {
     let actions: EDXRoomActions
     let openExtensions: [String]
     @State private var showImporter = false
-    @Environment(\.roomyControls) private var isRoomy
 
     func body(content: Content) -> some View {
         content
@@ -232,7 +231,7 @@ private struct EDXRoomLife: ViewModifier {
         .onChange(of: session.source.map { ObjectIdentifier($0) }, initial: true) {
             state.follow(session.source)
             // Maps that were there before this ran: their elements do not change again.
-            if isRoomy { state.startMix(with: EDXMapsComposition.strongest(session.tiles, among: session.shownTiles.map(\.symbol))) }
+            state.startMix(with: EDXMapsComposition.strongest(session.tiles, among: session.shownTiles.map(\.symbol)))
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: EDXRoom.importTypes(for: openExtensions), allowsMultipleSelection: false) { result in
             switch result {
