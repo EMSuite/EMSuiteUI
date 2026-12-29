@@ -380,6 +380,7 @@ import Testing
         let model = model(world, app)
         let first = model.open(world.pick(scans + "/a.dm4"))
         for _ in 0..<5000 where app.running == 0 { try? await Task.sleep(for: .milliseconds(1)) }
+        #expect(app.running == 1, "the first file is being opened")
         let second = model.open(world.pick(scans + "/b.dm4"))
         app.isHeld = false
         await first?.value
@@ -797,6 +798,7 @@ import Testing
         let model = model(world, app)
         let task = model.open(world.pick(scans + "/a.dm4", scans + "/b.dm4", scans + "/c.dm4"))
         for _ in 0..<5000 where app.running == 0 { try? await Task.sleep(for: .milliseconds(1)) }
+        #expect(app.running == 1, "the first file is being opened")
         model.clear()
         app.isHeld = false
         await task?.value
@@ -1176,6 +1178,7 @@ import Testing
         let model = model(world, app, opensSeveral: true)
         let opening = model.open(world.pick("/Users/a/a.dm4", "/Users/a/b.dm4", "/Users/a/c.dm4"))
         for _ in 0..<5000 where app.running == 0 { try? await Task.sleep(for: .milliseconds(1)) }
+        #expect(app.running == 1, "the first file is being opened")
         model.remove(model.recents.files[0].id)
         app.isHeld = false
         await opening?.value

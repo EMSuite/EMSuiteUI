@@ -14,6 +14,7 @@ public struct PictureCanvas<Picture: View, Actions: View>: View {
     private let model: CanvasModel
     private let fitArea: CGRect?
     private let clearArea: CGRect?
+    private let covered: [CGRect]
     private let color: Color
     private let label: (CanvasMark) -> String
     private let value: (CanvasMark) -> String?
@@ -26,17 +27,19 @@ public struct PictureCanvas<Picture: View, Actions: View>: View {
     /// - Parameters:
     ///   - fit: Where the whole picture stands at 1x and what the zoom is about, in this view's points; nil: the middle of the view.
     ///   - clear: The part of this view nothing lies over: the texts, the buttons and the loupe stay in it; nil: all of it.
+    ///   - covered: What lies over that part after all, such as the app's zoom buttons, in this view's points: the texts and the buttons keep off it.
     ///   - label: A mark's name for VoiceOver ("Line, 12.4 nm").
     ///   - value: The short text beside a mark, upright and of one size at every zoom; nil for none. It is asked while the mark is being
     ///     drawn too, when an angle can still have two points.
     ///   - picture: Draws the picture as a geometry says; `canvasPlacement(_:)` does it for a plain image.
     ///   - actions: The buttons beside the selected mark (Copy, Delete), shown while no touch works on it.
-    public init(_ model: CanvasModel, fit: CGRect? = nil, clear: CGRect? = nil, color: Color = .yellow, label: @escaping (CanvasMark) -> String, value: @escaping (CanvasMark) -> String? = { _ in nil },
+    public init(_ model: CanvasModel, fit: CGRect? = nil, clear: CGRect? = nil, covered: [CGRect] = [], color: Color = .yellow, label: @escaping (CanvasMark) -> String, value: @escaping (CanvasMark) -> String? = { _ in nil },
                 @ViewBuilder picture: @escaping (CanvasGeometry) -> Picture, @ViewBuilder actions: @escaping (CanvasMark) -> Actions) {
         self.model = model
         self.color = color
         self.fitArea = fit
         self.clearArea = clear
+        self.covered = covered
         self.label = label
         self.value = value
         self.picture = picture
@@ -67,10 +70,11 @@ public struct PictureCanvas<Picture: View, Actions: View>: View {
         .overlay { CanvasInput(model: model, fit: fit).id(ObjectIdentifier(model)) }
         .onScrollWheel(perform: scroll)
         .overlay(alignment: .topLeading) { loupe(geometry) }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0; model.setPane($0, fit: fitArea, clear: clearArea) }
-        .onChange(of: [fitArea, clearArea]) { model.setPane(size, fit: fitArea, clear: clearArea) }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0; model.setPane($0, fit: fitArea, clear: clearArea, covered: covered) }
+        .onChange(of: [fitArea, clearArea]) { model.setPane(size, fit: fitArea, clear: clearArea, covered: covered) }
+        .onChange(of: covered) { model.setPane(size, fit: fitArea, clear: clearArea, covered: covered) }
         // Another picture has another model; the view's size does not change with it.
-        .onChange(of: ObjectIdentifier(model)) { model.setPane(size, fit: fitArea, clear: clearArea) }
+        .onChange(of: ObjectIdentifier(model)) { model.setPane(size, fit: fitArea, clear: clearArea, covered: covered) }
         .onChange(of: model.zoom.state) { model.pictureMoved() }
         .focusable()
         .focusEffectDisabled()
@@ -104,7 +108,8 @@ public struct PictureCanvas<Picture: View, Actions: View>: View {
     private func markActions(_ geometry: CanvasGeometry) -> some View {
         if !model.touch.isActive, let mark = model.marks.first(where: { $0.id == model.selection }), CanvasPlace.frame(of: mark, in: geometry) != nil {
             BesideMark(mark: mark, geometry: geometry) {
-                HStack(spacing: 0) { actions(mark) }
+                // Larger symbols would touch in their 44 pt places and hide the mark.
+                HStack(spacing: 0) { actions(mark) }.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 if let word = value(mark) { Text(word).font(PictureLook.labelFont).hidden() }
             }
         }
@@ -165,9 +170,9 @@ public struct PictureCanvas<Picture: View, Actions: View>: View {
 
 extension PictureCanvas where Actions == EmptyView {
     /// A canvas whose marks have no buttons beside them.
-    public init(_ model: CanvasModel, fit: CGRect? = nil, clear: CGRect? = nil, color: Color = .yellow, label: @escaping (CanvasMark) -> String, value: @escaping (CanvasMark) -> String? = { _ in nil },
+    public init(_ model: CanvasModel, fit: CGRect? = nil, clear: CGRect? = nil, covered: [CGRect] = [], color: Color = .yellow, label: @escaping (CanvasMark) -> String, value: @escaping (CanvasMark) -> String? = { _ in nil },
                 @ViewBuilder picture: @escaping (CanvasGeometry) -> Picture) {
-        self.init(model, fit: fit, clear: clear, color: color, label: label, value: value, picture: picture, actions: { _ in EmptyView() })
+        self.init(model, fit: fit, clear: clear, covered: covered, color: color, label: label, value: value, picture: picture, actions: { _ in EmptyView() })
     }
 }
 
@@ -197,6 +202,8 @@ struct CanvasMarks: View {
         Canvas { context, _ in
             for mark in marks {
                 let selected = mark.id == selection
+                // Its edges alone, thin and faint: what the profile averages stays to be seen.
+                if let strip = Self.strip(of: mark, in: geometry) { context.strokeOnPicture(strip, with: color.opacity(0.7), width: 0.75) }
                 context.strokeOnPicture(Self.path(of: mark, in: geometry), with: color,
                                         width: selected ? PictureLook.selectedMarkWidth : PictureLook.markWidth)
                 guard selected, mark.shape != .spot else { continue }
@@ -217,6 +224,11 @@ struct CanvasMarks: View {
         }
         .pictureMarks()
         .allowsHitTesting(false)
+    }
+
+    /// The outline of the strip a line's profile averages over: it grows with the zoom, its edges do not.
+    nonisolated static func strip(of mark: CanvasMark, in geometry: CanvasGeometry) -> Path? {
+        mark.strip.map { corners in Path { $0.addLines(corners.map(geometry.point(ofPixel:))); $0.closeSubpath() } }
     }
 
     nonisolated static func path(of mark: CanvasMark, in geometry: CanvasGeometry) -> Path {

@@ -321,9 +321,10 @@ nonisolated final class RoomUndoRulesTests: XCTestCase {
         XCTAssertEqual(status, ["Scale set by hand: 0.5", "The file's calibration again", "Scale set by hand: 0.5"])
 
         item.refuses = true
-        recorder.perform(UndoName("Set Scale"), in: undo) { $0.set(9) }   // outside a group: must register nothing
+        recorder.perform(UndoName("Set Scale"), in: undo) { $0.set(9) }
         undo.undo()
         XCTAssertEqual(item.scale, 0.5, "the undo is refused as well")
+        XCTAssertFalse(undo.canUndo, "the refused change was no step")
     }
 
     // MARK: Imported labels and removed phases (4DSTEM Studio's ReplaceUndoTests)

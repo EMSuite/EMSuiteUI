@@ -5,12 +5,12 @@ at `github.com/EMSuite/...` (the old org address only redirected).
 
 - The window shell (`ShellLayout`): rooms, toolbar, sidebar and inspector frames, the centre column, the centre's one or two
   panels (`WorkspaceCentre`: a remembered divider that a double click resets; `CentrePanel`: title, controls, readout; in a tight
-  header a long title shortens to 160 pt, then the tool line and then the readout go as wholes; a short title stays whole), `LayoutPolicy`, `MenuActionRelay`, `ActivityLog` (each recorded event is also said to VoiceOver), `UITestingPlacement`; `InspectorSection` can start closed and draws a status glyph.
+  header a long title shortens to 160 pt, then the tool line and then the readout go as wholes, and a short tool line may stand again in the room a readout left; a short title stays whole), `LayoutPolicy`, `MenuActionRelay`, `ActivityLog` (each recorded event is also said to VoiceOver), `UITestingPlacement`; `InspectorSection` can start closed and draws a status glyph.
   The centre column's bottom area (`WorkspaceColumn`) shows its panes side by side with a toggle each (`ProcessAreaStyle.panes`, the
   default, 4DSTEM Studio) or as tabs, one at full width under a segmented header with one toggle for the area (`.tabs`, Electron
   Microscopy Studio; the selection is `PanelNavigation.selectedProcessPane`, `selectProcessPane` opens a shut area).
   The picture keeps its place: a `SteadyRow` holds words that come and go above the panes in a constant height, `offerProcessPane` (`.tabs`) brings a
-  tab forward without opening a shut area (its toggle gets a dot), and a fitted picture hangs from the top of its pane
+  tab forward without opening a shut area (its toggle gets a dot, which `withdrawProcessPane` takes back), and a fitted picture hangs from the top of its pane
   (`LayoutPolicy.pictureAlignment`, `pictureFrame`). An app has to use them; neither does yet.
 - The controls (`ShellControls`, `ShellInspector`): zoom and pan (the wheel zooms or pans by Settings, `ScrollWheelMode`; View > Pan Left, Right, Up, Down with ⌃⌘ and an arrow), `NumericField` (typing the shown text over a finer stored
   value sets it), `PaneFooter`, `ScaleBar`, colorbar, `HistogramChart` (the data's min · mean · max under fixed captions, the window's
@@ -37,14 +37,17 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   picture, or a main one with an equal, a small one in its corner, a strip under it or a spectrum (`PadPane`,
   `PadPictureView`, `padPictureCorner`). The picture moves only when the tray or the settings open or close, the window or the text size changes, another
   step or file is opened or the app changes the step's parts (`PadStage`), never because words or a table change. Under 700 pt the zoom buttons
-  stand at the end of the tool row where both fit; in the lowest windows an open tray or a grown line can leave them no room, and they go, with Swap. At the accessibility text sizes the line has the headline, a doubt if one is named, and the tray the rest; a verb or
+  stand at the end of the tool row where both fit; in the lowest windows an open tray or a grown line can leave them no room, and they go, with Swap. At Fit they stand on no picture where the window has the room, and stay there when a switch shows another figure or Swap is pressed, unless a scale bar, a small second picture or a spectrum comes to lie there; where
+  they do stand on one, they give way to a handle under them (`padHandles`), and `PadPictureContext.covered` tells the canvas where they are (`PictureCanvas(covered:)`). A map over a spectrum has them on the ground beside it, on the map, or, where that is too small for them, at the spectrum's top. A step without settings says so (`PadStage.hasSettings`), and before a file is open there are none. At the accessibility text sizes the line has the headline, a doubt if one is named, and the tray the rest; a verb or
   tool that is off says why when it is pressed. The settings' rows use `InspectorLegibility.high` (values in the primary colour, no label and no read-only value cut at
   larger text), which an app on the Mac gets only by asking (`\.inspectorLegibility`). `PadFrameLayout` holds every place as arithmetic on the window's size; `PadFrameState` holds what is open; `PadIdentifiers` names the controls for UI tests.
 - One undo for every change (`ShellUndo`): `UndoRecorder` puts what a person changes by hand (marks, the FFT box, a detector, a
   calibration ring) on the window's own `UndoManager`, for the Edit menu, ⌘Z and iPad's three fingers. A drag is one step, and so is a
   held arrow key; a cancelled drag is none. A step runs only where the state is as it left it, on the same file, and
   tells the app when it can't. `UndoName` words the steps ("Move FFT Box", "Remove All Spots"); `UndoButtons` with `UndoAvailability` are the toolbar's pair.
-  The rooms do not call it yet.
+  Each step is an undo of its own, whenever the run loop turns; an app makes one of several with the manager's own `beginUndoGrouping()`
+  and `endUndoGrouping()` (whatever follows such a group, or anything else the app registers itself, in the same event joins it in one undo, a step too). Known on iPad (Simulator, 28 Dec 2026): ⌘Z as the very first key after the app starts does nothing, in a bare
+  SwiftUI app too; any other shortcut before it cures it, and the button always works.
 - The picture look (`PictureLook` in `ShellControls`, unreleased): what stands on a picture has one dark plate and one family of type, readable on a
   white map and on a dark pattern, in light and in dark windows (`picturePlate()`, `pictureLabelPlate()`, `PictureZoomBadge`, `PictureKey`; the
   scale bar and the colour bar use it), and a mark drawn on a picture has a dark edge, its own width at any zoom and one colour in both
@@ -59,7 +62,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   zoom and move a picture together and one drags it (`TouchZoomPan`), a trackpad and a mouse work as on the Mac, controls and inspector
   rows are 44 pt high by default, the divider between two panels has a handle. The Mac's code stands beside it unchanged.
 - The canvas (`ShellCanvas`, `docs/canvas.md`): marks on a picture by finger, Pencil or pointer: spots, lines, frames, outlines and
-  angles, with handles, a loupe beside the finger, a value and buttons beside the mark. The Pencil is simulated, never used for real.
+  angles, with handles, a loupe beside the finger, a value and buttons beside the mark, clear of what the app lays over the picture (`covered`). A room can ask
+  for square boxes, for boxes that move by their inside, and for a line's width as a strip. The Pencil is simulated, never used for real.
 - The spectroscopy room (`ShellSpectroscopy`): map tiles (with an overlay slot) and the fitted map grid, the colour mix, regions
   (draw, edit, list, a keyboard route; Esc returns to the arrow tool), spectrum and profile panes, the periodic table, the map display popover.
 - By touch (iPad, and a Mac whose host sets `inspectorDensity` to `.roomy`): a tap on a map marks the pixel on every map with each map's
@@ -137,7 +141,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   crash and hang reports in the app's own folder, which the window shows. The app sends nothing.
 - The states of a pane (`ShellStates`, unreleased): `LoadingScreen` (how far, how long still, Stop; the file's preview or a drawing that
   fills as the file arrives, the spectrum's excepted), `EmptyScreen`, `ProblemScreen` and `problemPanel` (an error in words with a way out, in the pane or over data
-  that is still good) and `OversizeScreen` (a file larger than the memory, with the ways that fit). `WaitProgress` works out the time
+  that is still good, at its foot or its head) and `OversizeScreen` (a file larger than the memory, with the ways that fit).
+  `InspectorPlaceholder` (`ShellInspector`) is the inspector's side of it. `WaitProgress` works out the time
   left, `Problem` words an error, `StateLine` gives a wait, an error or a file too large as one line for the iPad frame. No room of either app uses them yet.
 - Quick Look (`ShellQuickLook`, unreleased): 4DSTEM Studio's thumbnail pixels and preview card moved here for both apps'
   extensions, the card now with a scale bar from the file's pixel size (the detector step for a pattern) times the frame's
