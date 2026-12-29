@@ -61,7 +61,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   zoom and move a picture together and one drags it (`TouchZoomPan`), a trackpad and a mouse work as on the Mac, controls and inspector
   rows are 44 pt high by default, the divider between two panels has a handle. The Mac's code stands beside it unchanged.
 - The canvas (`ShellCanvas`, `docs/canvas.md`): marks on a picture by finger, Pencil or pointer: spots, lines, frames, outlines and
-  angles, with handles, a loupe beside the finger, a value and buttons beside the mark. The Pencil is simulated, never used for real.
+  angles, with handles, a loupe beside the finger, a value and buttons beside the mark, clear of what the app lays over the picture (`covered`). A room can ask
+  for square boxes, for boxes that move by their inside, and for a line's width as a strip. The Pencil is simulated, never used for real.
 - The spectroscopy room (`ShellSpectroscopy`): map tiles (with an overlay slot) and the fitted map grid, the colour mix, regions
   (draw, edit, list, a keyboard route; Esc returns to the arrow tool), spectrum and profile panes, the periodic table, the map display popover.
 - By touch (iPad, and a Mac whose host sets `inspectorDensity` to `.roomy`): a tap on a map marks the pixel on every map with each map's

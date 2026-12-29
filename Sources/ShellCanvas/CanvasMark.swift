@@ -21,11 +21,25 @@ public nonisolated struct CanvasMark: Identifiable, Equatable, Sendable, Codable
     /// Image pixels: a spot's one point, a line's two ends, two opposite corners of a rectangle or of an ellipse's frame, an outline's vertices,
     /// an angle's first end, its vertex and its second end. An angle still being drawn has only the first two.
     public var points: [CGPoint]
+    /// How wide the strip is that a line's profile averages over, in image pixels; nil or 1: the line alone. Other shapes ignore it. The
+    /// strip is only shown: a touch takes the line by its ends and its middle as before.
+    public var width: CGFloat?
 
-    public init(id: UUID = UUID(), shape: CanvasShape, points: [CGPoint]) {
+    public init(id: UUID = UUID(), shape: CanvasShape, points: [CGPoint], width: CGFloat? = nil) {
         self.id = id
         self.shape = shape
         self.points = points
+        self.width = width
+    }
+
+    /// The strip's four corners, half its width to each side of the line; nil for a line without one.
+    public var strip: [CGPoint]? {
+        guard shape == .line, points.count == 2, let width, width > 1 else { return nil }
+        let (a, b) = (points[0], points[1])
+        let length = hypot(b.x - a.x, b.y - a.y)
+        guard length > 0 else { return nil }
+        let (x, y) = ((a.y - b.y) / length * width / 2, (b.x - a.x) / length * width / 2)
+        return [CGPoint(x: a.x + x, y: a.y + y), CGPoint(x: b.x + x, y: b.y + y), CGPoint(x: b.x - x, y: b.y - y), CGPoint(x: a.x - x, y: a.y - y)]
     }
 
     /// The frame of all points.
@@ -34,11 +48,17 @@ public nonisolated struct CanvasMark: Identifiable, Equatable, Sendable, Codable
         return points.dropFirst().reduce(CGRect(origin: first, size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }
     }
 
+    /// Whether this mark, changed from `other`, still is the same: a box can have its two points the other way round.
+    func isSame(as other: CanvasMark) -> Bool { isBox && other.isBox && shape == other.shape ? bounds == other.bounds : self == other }
+
+    /// A rectangle or an ellipse with both its corners.
+    var isBox: Bool { (shape == .rectangle || shape == .ellipse) && points.count == 2 }
+
     // MARK: Handles
 
     /// Where the mark can be taken hold of, in image pixels. A rectangle and an ellipse have all four corners, clockwise from the first point.
     public var handles: [CGPoint] {
-        guard shape == .rectangle || shape == .ellipse, points.count == 2 else { return points }
+        guard isBox else { return points }
         let (a, b) = (points[0], points[1])
         return [a, CGPoint(x: b.x, y: a.y), b, CGPoint(x: a.x, y: b.y)]
     }
@@ -66,7 +86,28 @@ public nonisolated struct CanvasMark: Identifiable, Equatable, Sendable, Codable
         return mark
     }
 
+    /// The square a drag from one corner to `hand` gives, as the corner that stays and the one in hand: as wide as the drag is long on its
+    /// longer axis, and moved into the picture where the other axis has no room for it.
+    static func square(from corner: CGPoint, to hand: CGPoint, in image: CGSize) -> [CGPoint] {
+        let (dx, dy) = (hand.x - corner.x, hand.y - corner.y)
+        let side = min(max(abs(dx), abs(dy)), image.width, image.height)
+        func ends(_ start: CGFloat, _ way: CGFloat, _ length: CGFloat) -> (CGFloat, CGFloat) {
+            let low = min(max(way < 0 ? start - side : start, 0), length - side)
+            return way < 0 ? (low + side, low) : (low, low + side)
+        }
+        let (x, y) = (ends(corner.x, dx, image.width), ends(corner.y, dy, image.height))
+        return [CGPoint(x: x.0, y: y.0), CGPoint(x: x.1, y: y.1)]
+    }
+
     // MARK: Finding it
+
+    /// Whether `pixel` lies inside a rectangle or an ellipse; no other shape has an inside to take hold of.
+    func holds(_ pixel: CGPoint) -> Bool {
+        let frame = bounds
+        guard isBox, frame.width > 0, frame.height > 0 else { return false }
+        let (x, y) = (abs(pixel.x - frame.midX) * 2 / frame.width, abs(pixel.y - frame.midY) * 2 / frame.height)
+        return shape == .rectangle ? max(x, y) <= 1 : x * x + y * y <= 1
+    }
 
     /// The distance from `pixel` to what is drawn, in image pixels: to the outline, not to the inside.
     public func distance(to pixel: CGPoint) -> CGFloat {
