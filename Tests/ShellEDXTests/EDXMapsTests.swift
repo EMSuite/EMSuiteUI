@@ -432,6 +432,8 @@ nonisolated final class EDXMapsTests: XCTestCase {
         XCTAssertEqual(top(map), 60, "a slanted line, one pixel wide")
         for y in 0..<side { map[y * side + 99] = 80 }
         XCTAssertEqual(top(map), 80, "a bright edge, one pixel wide but 1 % of the map")
+        map[0] = .infinity; map[1] = .infinity
+        XCTAssertEqual(top(map), 80, "no number, however many of them")
 
         let shown = EDXTileDisplay.make(values: map, width: side, height: side, top: 1000, filter: .off, stored: nil)
         XCTAssertEqual(shown.adjustment, MapAdjustment(low: 0, high: 0.08))
@@ -443,6 +445,7 @@ nonisolated final class EDXMapsTests: XCTestCase {
         XCTAssertEqual(EDXTileDisplay.afterReset(shown.fallback, own: shown.fallback), MapAdjustment())
         XCTAssertEqual(EDXTileDisplay.afterReset(MapAdjustment(), own: shown.fallback), shown.fallback)
         XCTAssertEqual(EDXTileDisplay.afterReset(chosen, own: shown.fallback), shown.fallback)
+        XCTAssertEqual(EDXTileDisplay.afterReset(MapAdjustment(gamma: 2), own: shown.fallback), MapAdjustment(low: 0, high: 0.08, gamma: 2), "the gamma stays")
         XCTAssertNil(EDXTileDisplay.afterReset(MapAdjustment(gamma: 2), own: MapAdjustment()), "all of it is shown: no link that does nothing")
 
         XCTAssertEqual(EDXMapFilter.netRange(of: [4, 12], width: 2, height: 1), 0...12, "two pixels: the whole range")

@@ -73,7 +73,7 @@ package nonisolated enum EDXMapFilter: String, CaseIterable, Identifiable, Senda
             for row in max(y - 1, 0)...min(y + 1, height - 1) {
                 for column in max(x - 1, 0)...min(x + 1, width - 1) where row != y || column != x {
                     let beside = values[row * width + column]
-                    if beside > top { top = min(beside, values[index]) }
+                    if beside > top, beside.isFinite { top = min(beside, values[index]) }
                 }
             }
         }
