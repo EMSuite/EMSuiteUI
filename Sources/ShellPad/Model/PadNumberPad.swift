@@ -86,10 +86,11 @@ nonisolated enum PadNumberPadPlace {
     }
 
     /// The least height of the tray under its line in which the pad has a place off the field: beside it, over it or under it. The field keeps
-    /// its distance from the top of `body` when the tray grows.
+    /// its distance from the top of `body` when the tray grows. Zero for a field that was scrolled out of sight: a tray that grew for it would
+    /// not reach it, and would ask again and again.
     static func leastBody(field: CGRect, in body: CGRect) -> CGFloat {
-        let size = PadNumberKeys.size
-        let top = held(field.minY - body.minY, 0, body.height), bottom = held(field.maxY - body.minY, 0, body.height)
+        guard field.midY >= body.minY, field.midY <= body.maxY else { return 0 }
+        let size = PadNumberKeys.size, top = field.minY - body.minY, bottom = field.maxY - body.minY
         let isBeside = field.minX - gap - size.width - inset >= body.minX || field.maxX + gap + size.width + inset <= body.maxX
         return isBeside ? max(size.height + 2 * inset, bottom + inset)
             : top >= inset + size.height + gap ? bottom + inset

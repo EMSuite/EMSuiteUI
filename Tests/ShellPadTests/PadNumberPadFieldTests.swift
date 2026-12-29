@@ -65,6 +65,24 @@ nonisolated final class PadNumberPadFieldTests: XCTestCase {
         XCTAssertNil(pad.field)
     }
 
+    /// The tray closes, or the panel makes room for it, while its field is edited: the pad goes, and the editing ends once.
+    @MainActor func testThePadGoesWithTheGlassThatHoldsItsField() throws {
+        let window = show(TextField("Length", text: .constant("5")).keyboardType(.decimalPad).frame(width: 120, height: 44))
+        defer { window.isHidden = true }
+        let field = try XCTUnwrap(Self.field(in: window)), all = CGRect(x: 0, y: 0, width: 1000, height: 700)
+        for (glass, ground) in [(PadNumberPad.Glass(trayBody: all), .tray), (PadNumberPad.Glass(panel: all), .panel)] as [(PadNumberPad.Glass, PadNumberPad.Ground)] {
+            let pad = PadNumberPad(), hadKeyboard = field.becomeFirstResponder()
+            pad.glassChanged(to: glass)
+            pad.begin(field, keys: PadNumberKeys(), in: window)
+            XCTAssertEqual(pad.field?.ground, ground)
+            XCTAssertEqual(pad.trayBody > 0, ground == .tray)
+            pad.glassChanged(to: PadNumberPad.Glass())
+            XCTAssertNil(pad.field)
+            XCTAssertEqual(pad.trayBody, 0)
+            if hadKeyboard { XCTAssertFalse(field.isFirstResponder) }
+        }
+    }
+
     /// Outside the frame a number field keeps the keyboard it had.
     @MainActor func testANumberFieldElsewhereAsksForNoPad() throws {
         let window = show(NumberEntryField(title: "Length", value: 254.7, format: .number) { _ in })

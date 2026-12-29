@@ -83,13 +83,22 @@ nonisolated final class PadNumberPadTests: XCTestCase {
     /// The field stands anywhere else in the tray after a scroll, by hand or because the tray has grown: still a place off the line and the field.
     private func checkAfterAScroll(_ field: CGRect, _ first: PadFrameLayout.Input, _ area: CGRect) {
         guard let shown = PadFrameLayout(first).trayBody else { return XCTFail("no body") }
-        for y in stride(from: shown.minY, through: shown.maxY - 44, by: 60) {
-            var input = first
-            let scrolled = CGRect(origin: CGPoint(x: field.minX, y: y), size: field.size)
-            input.numberPadBody = max(first.numberPadBody, PadNumberPadPlace.leastBody(field: scrolled, in: shown))
-            let layout = PadFrameLayout(input), moved = scrolled.offsetBy(dx: 0, dy: (layout.trayBody?.minY ?? 0) - shown.minY)
-            let pad = PadNumberPadPlace.rect(field: moved, glass: layout.trayBody, line: Self.line(layout), area: area)
-            XCTAssertTrue(layout.trayBody?.holds(pad) == true, "\(first.window) \(moved) \(pad)")
+        // Also out of sight, over and under what the tray shows.
+        for y in stride(from: -100, through: shown.height + 200, by: 60) as StrideThrough<CGFloat> {
+            // Measured again whenever the tray has come to rest, as `PadNumberPad` does. The first answer is enough.
+            var input = first, layout = PadFrameLayout(first), heights: [CGFloat] = []
+            for _ in 0..<4 {
+                guard let body = layout.trayBody else { return XCTFail("no body") }
+                let scrolled = CGRect(origin: CGPoint(x: field.minX, y: body.minY + y), size: field.size)
+                input.numberPadBody = max(input.numberPadBody, PadNumberPadPlace.leastBody(field: scrolled, in: body))
+                layout = PadFrameLayout(input)
+                heights.append(layout.tray.height)
+            }
+            XCTAssertEqual(heights.first, heights.last, "\(first.window) \(y) \(heights)")
+            guard let body = layout.trayBody else { return XCTFail("no body") }
+            let moved = CGRect(origin: CGPoint(x: field.minX, y: body.minY + y), size: field.size).part(in: body)
+            let pad = PadNumberPadPlace.rect(field: moved, glass: body, line: Self.line(layout), area: area)
+            XCTAssertTrue(body.holds(pad), "\(first.window) \(moved) \(pad)")
             XCTAssertFalse(pad.insetBy(dx: 0.01, dy: 0.01).intersects(moved), "\(first.window) \(moved) \(pad)")
         }
     }
