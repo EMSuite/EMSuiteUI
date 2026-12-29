@@ -140,7 +140,7 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   crash and hang reports in the app's own folder, which the window shows. The app sends nothing.
 - The states of a pane (`ShellStates`, unreleased): `LoadingScreen` (how far, how long still, Stop; the file's preview or a drawing that
   fills as the file arrives, the spectrum's excepted), `EmptyScreen`, `ProblemScreen` and `problemPanel` (an error in words with a way out, in the pane or over data
-  that is still good) and `OversizeScreen` (a file larger than the memory, with the ways that fit). `WaitProgress` works out the time
+  that is still good, at its foot or its head) and `OversizeScreen` (a file larger than the memory, with the ways that fit). `WaitProgress` works out the time
   left, `Problem` words an error, `StateLine` gives a wait, an error or a file too large as one line for the iPad frame. No room of either app uses them yet.
 - Quick Look (`ShellQuickLook`, unreleased): 4DSTEM Studio's thumbnail pixels and preview card moved here for both apps'
   extensions, the card now with a scale bar from the file's pixel size (the detector step for a pattern) times the frame's
