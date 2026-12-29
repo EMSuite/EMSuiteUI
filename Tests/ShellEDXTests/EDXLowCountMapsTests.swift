@@ -220,8 +220,8 @@ nonisolated final class EDXLowCountMapsTests: XCTestCase {
     func testTheNoteCountsTheEmptyPixels() {
         let composition = EDXDrawnComposition(netCounts: [[200, 0, 5], [10, 0, 5]], width: 3, height: 1, setup: setups[0])
         let drawing = EDXTileDrawing(composition: composition, element: 0, mode: .weight)
-        XCTAssertEqual(drawing.note(.off), "picture from each pixel's counts, negative ones as 0, one element alone as 100 %; 1 of 3 pixels without a composition is black")
-        XCTAssertEqual(drawing.note(.mean3x3), "picture from the counts of 3 \u{00D7} 3 px, negative ones as 0, one element alone as 100 %")
+        XCTAssertEqual(drawing.note(.off), "Drawn from each pixel's counts, negative ones as 0, one element alone as 100 %; 1 of 3 pixels without a composition is black")
+        XCTAssertEqual(drawing.note(.mean3x3), "Drawn from the counts of 3 \u{00D7} 3 px, negative ones as 0, one element alone as 100 %")
     }
 
     /// What a tile shows: the drawn values, a scale that reaches the largest of them, and the drawn map's window.

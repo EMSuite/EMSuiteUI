@@ -169,8 +169,7 @@ package nonisolated enum EDXQuantMaps {
                     if let k = fitK.first(where: { $0.element == s })?.k, k > 0, k.isFinite { ks.append(k) } else { missing.append(s) }
                 }
                 guard missing.isEmpty else { throw Refusal.needsFit }
-                let text = sourceWithoutValidationClause(source), label = "computed: "   // the kit's own first word, said here already
-                factorText = "computed k: " + (text.hasPrefix(label) ? String(text.dropFirst(label.count)) : text)
+                factorText = "computed k: " + sourceForFigure(source)
             }
             setup = EDXQuantificationSetup(elements: symbols, method: .cliffLorimer(kFactors: ks, thicknessNm: nil))
         case .zeta, .crossSection:
@@ -253,6 +252,23 @@ package nonisolated enum EDXQuantMaps {
         source.components(separatedBy: "; ")
             .filter { $0.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare("UNVALIDATED") != .orderedSame }
             .joined(separator: "; ")
+    }
+
+    /// The kit's computed-k source as a figure's caption names it: the literature, the detector's layers, the reference and the beam. The kit's
+    /// own sentence also names its tables' files; it stands whole beside the results and in the exports. Another sentence is kept as it is.
+    package static func sourceForFigure(_ source: String) -> String {
+        let text = sourceWithoutValidationClause(source), label = "computed: "   // the kit's own first word, said already
+        let plain = text.hasPrefix(label) ? String(text.dropFirst(label.count)) : text
+        guard text.contains("Bote-Salvat 2008"), text.contains("omega: Krause 1979"), text.contains("FFAST MACs"),
+              let layers = text.firstMatch(of: /\(Au ([0-9.]+) nm, Al ([0-9.]+) nm, Si dead layer ([0-9.]+) µm, Si ([0-9.]+) µm\)/),
+              let state = text.firstMatch(of: /relative to ([A-Z][a-z]?); beam ([0-9.]+) keV/) else { return plain }
+        func layer(_ number: Substring, _ unit: String) -> String? {
+            Double(number).flatMap { $0 > 0 ? String(format: "%g ", $0) + unit : nil }
+        }
+        let detector = [layer(layers.1, "nm Au"), layer(layers.2, "nm Al"), layer(layers.3, "µm Si dead layer"), layer(layers.4, "µm Si")].compactMap { $0 }
+        let beam = Double(state.2).map { String(format: "%g", $0) } ?? String(state.2)
+        return "cross sections of Bote and Salvat (2008), fluorescence yields of Krause (1979), generic silicon drift detector "
+            + "(\(detector.joined(separator: ", "))) with FFAST absorption coefficients, relative to \(state.1), \(beam) keV"
     }
 
     /// The pixels that have no composition of their own and why. About the numbers: the picture is drawn from pooled counts and says itself which

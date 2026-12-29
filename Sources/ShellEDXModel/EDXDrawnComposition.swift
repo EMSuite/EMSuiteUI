@@ -110,9 +110,9 @@ package nonisolated struct EDXTileDrawing: Sendable {
     package func note(_ filter: EDXMapFilter) -> String? {
         guard let values = values(filter) else { return nil }
         let source = switch filter {
-        case .off: "picture from each pixel's counts"
-        case .mean3x3: "picture from the counts of 3 \u{00D7} 3 px"
-        case .gaussian1px: "picture from counts pooled with a Gaussian of \u{03C3} 1 px"
+        case .off: "Drawn from each pixel's counts"
+        case .mean3x3: "Drawn from the counts of 3 \u{00D7} 3 px"
+        case .gaussian1px: "Drawn from counts pooled with a Gaussian of \u{03C3} 1 px"
         }
         let empty = values.count { !$0.isFinite }
         let alone = mode == .massThickness ? "" : ", one element alone as 100 %"

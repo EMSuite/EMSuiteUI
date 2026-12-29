@@ -168,7 +168,10 @@ nonisolated final class EDXMapsTests: XCTestCase {
             }
         }
         let footer = try XCTUnwrap(session.shownTiles.first?.footer)
-        XCTAssertTrue(footer.contains("computed k: "), footer)
+        // As a paper names them. Red under: other words in SpectroKit, which `sourceForFigure` reads; its sentence would come back with file names.
+        XCTAssertTrue(footer.contains("computed k: cross sections of Bote and Salvat (2008), fluorescence yields of Krause (1979), generic silicon "
+                                      + "drift detector (10 nm Al, 450 µm Si) with FFAST absorption coefficients, relative to "), footer)
+        for word in [".csv", "getDefault", "omega", "epsilon"] { XCTAssertFalse(footer.contains(word), "\(word) in \(footer)") }
         XCTAssertFalse(footer.localizedCaseInsensitiveContains("validat"), footer)
 
         type(session)
