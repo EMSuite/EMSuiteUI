@@ -13,7 +13,7 @@ import UIKit
 import XCTest
 
 nonisolated final class PadStillPictureTests: XCTestCase {
-    /// 13 inch lying and upright, 11 inch lying and upright, half and a third of a 13 inch.
+    /// 13 inch lying and upright, 11 inch lying and upright, and two narrow windows beside another app.
     @MainActor private static let windows = [CGSize(width: 1376, height: 1032), CGSize(width: 1032, height: 1376), CGSize(width: 1210, height: 834),
                                              CGSize(width: 834, height: 1210), CGSize(width: 507, height: 1032), CGSize(width: 375, height: 1032)]
 
@@ -137,16 +137,22 @@ private struct Probe: UIViewRepresentable {
         host.view.frame = window.bounds
     }
 
-    /// Where the picture stands, whole points. The line and the tray measure themselves and are laid out again after it, so this takes some
-    /// turns of the run loop.
+    /// Where the picture stands, whole points. The line and the tray measure themselves and are laid out again after it, so this takes four
+    /// turns of the run loop at least, and goes on until three readings in a row agree.
     func picture() -> CGRect {
-        for _ in 0 ..< 4 {
+        var last = CGRect.null, agreeing = 0
+        for turn in 1 ... 100 {
             host.view.setNeedsLayout()
             host.view.layoutIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+            host.view.layoutIfNeeded()
+            let now = probe.convert(probe.bounds, to: window).integralPoints
+            agreeing = now == last ? agreeing + 1 : 0
+            last = now
+            if turn >= 4, agreeing >= 2 { return now }
         }
-        host.view.layoutIfNeeded()
-        return probe.convert(probe.bounds, to: window).integralPoints
+        XCTFail("the picture never stood still, last at \(last)")
+        return last
     }
 }
 
