@@ -413,6 +413,44 @@ nonisolated final class EDXSessionTests: XCTestCase {
         XCTAssertEqual(role(byHand), .fitOnly)
     }
 
+    /// Nor does it matter whether Auto ID's last answer still names the element: after a new region, after a second run, and in work kept from before
+    /// (EMSuiteUI#407). Red under: only the elements of the current answer getting their row; restored or completed work left as it was kept.
+    @MainActor func testAnElementAddedFitOnlyGetsItsRowLaterToo() async throws {
+        func role(_ session: EDXSession) -> EDXRole? { session.picks.first { $0.symbol == "Gd" }?.role }
+        let source = Self.source(adding: Self.gadolinium)
+        let session = EDXSession(host: .test)
+        await session.bind(source).value
+        await session.settled()
+        session.selectRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
+        await session.settled()
+        await session.runAutoID()?.value
+        await session.settled()
+        XCTAssertEqual(role(session), .fitOnly)
+        session.toggle("Cu")
+        let kept = try XCTUnwrap(session.work)
+        XCTAssertNil(kept.intensitiesOnly)
+        session.setIntensitiesOnly("SEM spectrum")
+        XCTAssertEqual(role(session), .quantify, "added by the first run, listed in the second")
+        await session.settled()
+
+        var marked = kept
+        marked.intensitiesOnly = "SEM spectrum"
+        let restored = EDXSession(host: .test)
+        await restored.bind(source, restoring: marked).value
+        XCTAssertEqual(role(restored), .quantify, "kept fit only by an earlier version")
+
+        for work in [kept, marked] {
+            let completed = EDXSession(host: .test)
+            await completed.bind(source).value
+            await completed.settled()
+            completed.toggle("Fe")
+            if work.intensitiesOnly == nil { completed.setIntensitiesOnly("SEM spectrum") }
+            XCTAssertTrue(completed.complete(from: work, on: source))
+            XCTAssertEqual(role(completed), .quantify)
+            await completed.settled()
+        }
+    }
+
     /// Quantify refuses with no quantified element; a fit-only room has no verb. Red under: the verb running on an empty set.
     @MainActor func testTheVerbNeedsAQuantifiedElement() async {
         let session = await openRoom()

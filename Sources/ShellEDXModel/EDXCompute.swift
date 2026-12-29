@@ -435,7 +435,7 @@ public nonisolated enum EDXCompute {
             let questions = c.conflicts.map(\.question)
             if !questions.isEmpty { reason += ". " + questions.joined(separator: " ") }
             if let rule = ruled.ruleReason(for: c.element) { reason += (reason.hasSuffix(".") ? " " : ". ") + rule }
-            suggestions.append(Suggestion(symbol: c.element, role: (noK || fib) ? .fitOnly : .quantify, reason: lack + reason, reasonWithoutK: noK && !fib ? reason : nil))
+            suggestions.append(Suggestion(symbol: c.element, role: (noK || fib) ? .fitOnly : .quantify, reason: lack + reason, reasonWithoutK: noK ? reason : nil))
         }
         // The kit's own confirmation rule: a find by an L or M line whose K or L line the fitted range cannot hold is possible only (shown, never added).
         for c in strongestFirst(result.candidates.filter { $0.unconfirmable }) {

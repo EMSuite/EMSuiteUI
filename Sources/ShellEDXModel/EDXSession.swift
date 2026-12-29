@@ -439,6 +439,7 @@ public final class EDXSession {
         boundSettings = settings
         isFitQuick = false; isMapsPassQuick = false
         if let work { apply(work, on: source) }
+        dropTheLackOfK()
         let meta = source.metadata
         let opened = Self.openedLine(fileName: meta.fileName, width: meta.scanWidth, height: meta.scanHeight, channels: meta.channelCount)
         onEvent?(workLeftOut.map { "\(opened). \($0)" } ?? opened)
@@ -600,7 +601,8 @@ public final class EDXSession {
             if mapMethod == opened.mapMethod, let read = EDXMapMethod(rawValue: work.mapMethod) { mapMethod = read }
             if dose == opened.dose { dose = work.dose }
         }
-        if intensitiesOnly == nil { intensitiesOnly = work.intensitiesOnly; dropTheLackOfK() }
+        if intensitiesOnly == nil { intensitiesOnly = work.intensitiesOnly }
+        dropTheLackOfK()
         if let left = Self.leftOut(elements: work.picks.count(where: { $0.pick == nil }), regions: kept.regionsLeftOut,
                                    lines: work.lines.count - kept.lines.count, isMethodRead: isMethodRead,
                                    areMapsRead: EDXMapMethod(rawValue: work.mapMethod) != nil) {
@@ -1431,13 +1433,15 @@ public final class EDXSession {
         if quantifyActive || picks != picksBefore { refresh() } else if mapMode != .net { startMaps() }
     }
 
-    /// The mark of an SEM spectrum can come after Auto ID: what Auto ID added as fit only for the lack of a k gets its row, and what it offers is offered so.
-    /// A role given by hand stays.
+    /// Where the room gives line intensities only, no element needs a k: what Auto ID added as fit only for the lack of one gets its row, and what it offers
+    /// is offered so. The mark can come after Auto ID, or with work kept from an earlier opening. A role given by hand stays, and so does fit only for
+    /// another reason (Ga of the ion beam, which has a K line for a k).
     private func dropTheLackOfK() {
-        guard intensitiesOnly != nil, case .done(let outcome) = autoID else { return }
-        autoID = .done(outcome.withoutK)
-        for s in outcome.suggestions where s.reasonWithoutK != nil {
-            if let i = picks.firstIndex(where: { $0.symbol == s.symbol && !$0.manual && $0.role == .fitOnly }) { picks[i].role = .quantify }
+        guard intensitiesOnly != nil, let source else { return }
+        if case .done(let outcome) = autoID { autoID = .done(outcome.withoutK) }
+        for i in picks.indices where picks[i].role == .fitOnly && !picks[i].manual
+            && EDXCompute.quantifiableKAlpha(of: picks[i].symbol, axis: source.energyAxis, beamEnergy: beamEnergy, fitToKeV: method.fitToKeV) == nil {
+            picks[i].role = .quantify
         }
     }
 
