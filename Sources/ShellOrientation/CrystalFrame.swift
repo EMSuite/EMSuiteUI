@@ -21,7 +21,9 @@ public nonisolated struct CrystalFrame: Sendable {
     /// The frame of maps that carry orix's point groups, as Electron Microscopy Studio's EBSD maps do. A monoclinic group has its axis along
     /// c here, as in orix; a monoclinic phase described with b unique takes the other initialiser.
     public init(_ group: PointGroup) {
-        laue = group.laue
+        // orix leaves the Laue group of "m" without a name.
+        let made = group.laue
+        laue = made.name == nil ? made.renamed(PointGroup.laueClassName(group.name)) : made
         turn = .identity
         isUniqueB = false
     }

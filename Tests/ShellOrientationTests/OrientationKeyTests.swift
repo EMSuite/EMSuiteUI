@@ -21,6 +21,21 @@ nonisolated final class OrientationKeyTests: XCTestCase {
         }
     }
 
+    /// A map is painted by its point group, not by the Laue group: the key of every group orix has shows the map's colours under the group's
+    /// Laue symbol. Red before: "m", whose Laue group orix leaves without a name, was called "-1".
+    func testEveryPointGroupsKeyIsItsMaps() throws {
+        for group in PointGroup.groups + ["2", "m", "32"].compactMap(PointGroup.named) {
+            let key = OrientationKey(group), kit = DirectionColorKeyTSL(group), name = group.name ?? ""
+            XCTAssertEqual(key.laueSymbol, PointGroup.laueClassName(name), name)
+            for n in 0..<100 {
+                let z = 1 - (Double(n) + 0.5) / 50, turn = 2.4 * Double(n), r = (1 - z * z).squareRoot()
+                let direction = SIMD3(r * cos(turn), r * sin(turn), z)
+                let shown = key.colour(of: direction), painted = kit.color(of: [direction])[0]
+                for channel in 0..<3 { XCTAssertEqual(shown[channel], painted[channel], accuracy: 1e-12, "\(name) \(direction)") }
+            }
+        }
+    }
+
     func testCornersAreNamedAndPlacedAsPyxemDoes() throws {
         for (name, expected) in try Reference.load().keys {
             let corners = SphereRegion.sector(try XCTUnwrap(PointGroup.named(name))).corners
