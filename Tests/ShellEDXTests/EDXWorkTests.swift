@@ -723,11 +723,20 @@ nonisolated final class EDXWorkTests: XCTestCase {
         XCTAssertEqual(again.method.estimator, .leastSquares)
         XCTAssertNil(again.method.polynomialOrder)
 
+        // Nor does its order come along when another background follows, and then the polynomial on the next file.
+        let onward = await openRoom(restoring: try stored(XCTUnwrap(poisson.work)))
+        onward.changeMethod(background: .wholeRangePolynomial6)
+        onward.changeMethod(background: .flexible)
+        await onward.bind(next()).value
+        onward.changeMethod(background: .wholeRangePolynomial6)
+        await onward.settled()
+        XCTAssertNil(onward.method.polynomialOrder)
+
         // Polynomial and back to smooth before the file's record is read: the person has chosen, although nothing differs from the opened settings.
         let early = await openRoom()
         early.changeMethod(background: .wholeRangePolynomial6)
         early.changeMethod(background: .flexible)
-        XCTAssertNil(early.work)
+        XCTAssertNotNil(early.work, "the app asks this before it chooses between restoring the record and adding it")
         XCTAssertTrue(early.complete(from: kept, on: try XCTUnwrap(early.source)))
         XCTAssertEqual(early.method.background, .flexible)
         XCTAssertEqual(early.method.estimator, .poissonMaximumLikelihood)

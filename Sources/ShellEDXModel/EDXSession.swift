@@ -162,7 +162,7 @@ public final class EDXSession {
     @ObservationIgnored private var roomBackground = QuantificationMethod().backgroundChoice
     /// Where the background in use is from: the room's own, this file's kept work, or picked since the file was opened.
     private enum BackgroundOrigin { case room, file, picked }
-    @ObservationIgnored private var backgroundOrigin = BackgroundOrigin.room
+    private var backgroundOrigin = BackgroundOrigin.room         // observed: `work` reads it
 
     // MARK: What the last compute put on screen
 
@@ -466,7 +466,8 @@ public final class EDXSession {
     // MARK: The work done on a file
 
     /// What the person did on this image, for the app to keep with the file and give back to `open(url:restoring:)`; nil with no image,
-    /// and while nothing was done (Auto ID's own picks, the whole map, the settings it was opened with). It holds choices, not results,
+    /// and while nothing was done (Auto ID's own picks, the whole map, the settings it was opened with). A background picked here is something
+    /// done, also when it is the one the file opened with: polynomial and back to smooth is a choice. It holds choices, not results,
     /// and leaves out a pool of a 4D scan. It reads observed state only, so observation tracking follows it. A fit or a composition map that
     /// was slow, failed, was stopped or has not finished once is not asked for again; one that is run again keeps its word until it is done.
     /// Work of a newer version comes back as it was given until something is done here; its fields that this version does not know are not
@@ -475,7 +476,7 @@ public final class EDXSession {
         guard source != nil else { return nil }
         let whole = EDXWork.Shape(kind: EDXRegion.wholeMap.shapeName, numbers: []), selected = EDXWork.Shape(region) ?? whole
         let isTouched = picks.contains(where: \.manual) || !dismissed.isEmpty || selected != whole || !pins.isEmpty || !lines.isEmpty
-            || quantifyActive || settings != boundSettings
+            || quantifyActive || settings != boundSettings || backgroundOrigin == .picked
         guard isTouched else { return unreadWork }
         return EDXWork(
             picks: picks.map { EDXWork.Pick($0) }, dismissed: dismissed.sorted(),
@@ -572,8 +573,7 @@ public final class EDXSession {
     @discardableResult
     public func complete(from work: EDXWork, on image: any SpectrumImageSource) -> Bool {
         guard let source, source === image else { return false }
-        // Polynomial and back to smooth is a choice too, though nothing differs from the opened settings.
-        guard self.work != nil || backgroundOrigin == .picked else { return restore(work, on: image) != nil && work.version == EDXWork.currentVersion }
+        guard self.work != nil else { return restore(work, on: image) != nil && work.version == EDXWork.currentVersion }
         guard work.version == EDXWork.currentVersion else {
             onEvent?("The work kept with this file is from a newer version of \(host.appName) and is not used.")
             return false
@@ -1178,7 +1178,7 @@ public final class EDXSession {
         var m = method
         let isFromFile = backgroundOrigin == .file
         if let background, background != before.background {
-            if isFromFile { m.polynomialOrder = roomBackground.polynomialOrder }
+            m.polynomialOrder = roomBackground.polynomialOrder       // not one that came with a file
             m.choose(background)
         }
         edit(&m)
