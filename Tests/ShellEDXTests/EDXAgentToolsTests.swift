@@ -59,6 +59,11 @@ nonisolated final class EDXAgentToolsTests: XCTestCase {
         XCTAssertEqual(Set(session.picks.map(\.symbol)), ["Al", "Mg", "Si"])
         XCTAssertEqual(session.regionPixels, 1, "the left pixel only")
 
+        // Before a fit a kept region has the line windows' numbers, as in the table.
+        let unfitted = try XCTUnwrap((try call(door, "get_eds").json["region_rows"] as? [[String: Any]])?.first)
+        XCTAssertEqual(unfitted["numbers_from"] as? String, "line_windows")
+        XCTAssertNotNil((unfitted["net"] as? [String: Any])?["Al"] as? Double)
+
         let started = try call(door, "run_eds", ["action": "quantify"])
         XCTAssertFalse(started.refused, started.text)
         await session.settled()
@@ -79,6 +84,7 @@ nonisolated final class EDXAgentToolsTests: XCTestCase {
         XCTAssertEqual(regions.count, session.pinRows.count)
         let last = try XCTUnwrap(regions.last), row = try XCTUnwrap(session.pinRows.last)
         XCTAssertEqual(last["name"] as? String, row.pin.name)
+        XCTAssertEqual(last["numbers_from"] as? String, "fit")
         XCTAssertEqual((last["net"] as? [String: Any])?["Al"] as? Double, row.fitted?.net[try XCTUnwrap(row.elements.firstIndex(of: "Al"))])
 
         XCTAssertTrue(try call(door, "set_eds", ["region": "pin", "pin": "nothing"]).refused)

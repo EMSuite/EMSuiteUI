@@ -910,6 +910,7 @@ public final class EDXSession {
         colorsIssued += 1
         let pin = EDXPin(name: (clean?.isEmpty == false ? clean : nil) ?? (region == .wholeMap ? "Whole map" : "Region \(n)"), region: region, number: colorsIssued)
         pins.append(pin)
+        refreshPinData()
         return pin
     }
 
@@ -922,6 +923,7 @@ public final class EDXSession {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, let i = pins.firstIndex(where: { $0.id == id }) else { return }
         pins[i].name = clean
+        if let row = pinRows.firstIndex(where: { $0.pin.id == id }) { pinRows[row].pin.name = clean }
     }
 
     public func removePin(_ id: EDXPin.ID) { pins.removeAll { $0.id == id }; refreshPinData() }
@@ -1032,7 +1034,7 @@ public final class EDXSession {
         let run = pinDataRun, pins = pins, cache = cache, symbols = quantifiedSymbols, beam = beamEnergy
         let setup = try? EDXQuantMaps.setup(method: method, mapMethod: mapMethod, dose: dose, symbols: symbols)
         let request = quantifyActive && canQuantify && fitFailure == nil ? fitRequest : nil, reason = intensitiesOnly
-        if pinFits?.method != request || pinFits?.intensitiesOnly != reason { pinFits = request.map { ($0, symbols, reason, [:]) } }
+        if pinFits?.method != request.map(Self.fitted) || pinFits?.intensitiesOnly != reason { pinFits = request.map { (Self.fitted($0), symbols, reason, [:]) } }
         // The results' own region is fitted already.
         if !isRefreshing, !isFitting, let fit, let summedRegion { pinFits?.byRegion[summedRegion.cacheKey] = EDXPins.Fitted(fit, elements: symbols) }
         let known = pinFits?.byRegion ?? [:]
@@ -1074,9 +1076,16 @@ public final class EDXSession {
 
     /// The kept regions' fits when all are there and are of the elements and the method on screen, else nil.
     private var pinFitsNow: [String: EDXPins.Fitted]? {
-        guard fit != nil, let pinFits, pinFits.symbols == quantifiedSymbols, pinFits.method == fitRequest,
+        guard fit != nil, let pinFits, pinFits.symbols == quantifiedSymbols, pinFits.method == Self.fitted(fitRequest),
               pins.allSatisfy({ pinFits.byRegion[$0.region.cacheKey] != nil }) else { return nil }
         return pinFits.byRegion
+    }
+
+    /// What of a request decides its numbers: an element taken out by hand is no part of the fit, only of what Auto ID may propose.
+    private nonisolated static func fitted(_ request: QuantificationMethod) -> QuantificationMethod {
+        var m = request
+        m.elements.removeAll { $0.role == .off }
+        return m
     }
 
     /// The method with the elements as a fit takes them.

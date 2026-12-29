@@ -497,9 +497,10 @@ nonisolated final class EDXRoomTests: XCTestCase {
 
     /// In the largest text a region's numbers stand under its name: the same ones as the table's columns, a missing one as a dash.
     func testTheStackedRegionHasTheTablesNumbers() {
-        let row = EDXRegionRows.Row(pin: EDXPin(name: "Region 1", region: .wholeMap), pixels: 208, counts: 45213, elements: ["Mg", "Al"],
-                                    atomicPercent: [25.44, 74.56], net: [8928, nil])
-        let numbers = EDXRegionStack.numbers(of: row, showsNet: true, locale: Locale(identifier: "de_DE"))
+        let row = EDXPins.Row(pin: EDXPin(name: "Region 1", region: .wholeMap), pixels: 208, counts: 45213, elements: ["Mg", "Al"],
+                              net: [8928, nil], weightPercent: nil, atomicPercent: [25.44, 74.56])
+        let regions = EDXRegionRows([row], resultsOf: nil, hasFit: false)
+        let numbers = regions.numbers(of: regions.listed[0], locale: Locale(identifier: "de_DE"))
         XCTAssertEqual(numbers.map(\.name), ["Pixels", "Counts", "Mg at%", "Al at%", "Mg net", "Al net"])
         XCTAssertEqual(numbers.map(\.value), ["208", "45213", "25,4", "74,6", "8928", "–"])
     }

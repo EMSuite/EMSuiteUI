@@ -89,6 +89,25 @@ nonisolated final class EDXRegionFitTests: XCTestCase {
         XCTAssertEqual(EDXPins.parse(csv)?.map(\.region), session.pins.map(\.region), "it reads back")
     }
 
+    /// Red under: an element taken out by hand and offered again by Auto ID counting as another fit, and Pin Region leaving the region without a
+    /// row: both lost the fit's columns, for good.
+    @MainActor func testTheExportKeepsTheFitsAfterAutoIDAndAfterPinRegion() async throws {
+        let session = try await openRoom()
+        let extra = try XCTUnwrap(["Cu", "Ti", "Fe"].first { symbol in !session.picks.contains { $0.symbol == symbol } })
+        session.toggle(extra); session.toggle(extra)
+        await session.settled()
+        await session.quantify()?.value
+        await session.settled()
+        let whole = try XCTUnwrap(session.pinRegion())
+        await session.settled()
+        XCTAssertNotNil(session.pinRows.first { $0.pin.id == whole.id }?.fitted)
+        session.renamePin(whole.id, to: "All of it")
+        XCTAssertEqual(session.pinRows.map(\.pin.name), ["All of it"], "the table says the new name")
+        session.runAutoID(explicit: true)
+        let made = await session.pinsCSV()
+        XCTAssertTrue(try XCTUnwrap(made).contains("fit_at_"))
+    }
+
     /// Red under: the export taking the elements of now with the fits of before, which put one element's at% under another's name.
     @MainActor func testAnExportDuringAChangeIsOfTheRoomAfterIt() async throws {
         let session = try await openWithARegionStillFitting()
