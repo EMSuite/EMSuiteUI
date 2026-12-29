@@ -4,6 +4,8 @@
 //
 //  - One finger draws with the tool in hand, or takes hold of the selected mark's handle. A second finger drops that and zooms.
 //  - Without a tool the selected mark also moves by its outline. Any other mark needs a tap first: a drag beside it moves the picture.
+//  - With `boxesMoveByInside` the selected rectangle or ellipse moves by its inside too, also with a tool in hand. A tap there is a tap: it
+//    selects what is under it, and the spot tool sets its spot.
 //  - A tap selects the mark under it, or nothing.
 //  - The Pencil draws whatever the fingers do. While two fingers zoom, its point stays under its tip and the rest of the mark stays on the picture.
 //  - A Pencil that lands while a finger draws takes over: the finger was the hand.
@@ -27,6 +29,10 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
     /// What a touch draws; nil: it moves the picture, and a mark can still be selected and then moved.
     public var tool: CanvasShape? { didSet { if tool != oldValue { unfinished = nil } } }
     public var fingersDraw = true
+    /// A rectangle or an ellipse is as wide as it is high, in image pixels, once it is drawn or a corner of it is dragged.
+    public var boxesAreSquare = false
+    /// The selected rectangle or ellipse also moves by its inside, and a tap inside one selects it.
+    public var boxesMoveByInside = false
 
     /// The mark being drawn or changed, as it stands under the finger.
     public private(set) var live: CanvasMark?
@@ -164,8 +170,12 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
         active?.path[index] = Step(pixel: pixel, contact: contact, pointsPerPixel: step.pointsPerPixel)
         if live?.shape == .outline {
             live?.points = active?.path.map(\.pixel) ?? []
-        } else if index == 0, live?.points.count == 2 {
-            live?.points[0] = pixel
+        } else if index == 0, let mark = live, mark.points.count == 2 {
+            if boxesAreSquare, mark.isBox {
+                follow(in: geometry, extends: false)
+            } else {
+                live?.points[0] = pixel
+            }
         }
     }
 
@@ -178,8 +188,9 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
         guard let active, let mark = live else { return nil }
         defer { drop() }
         if let original = active.original {
+            if !active.isDrag, boxesMoveByInside, original.isBox, case .move = active.action { return tapped(contact, in: geometry) }
             selection = original.id
-            guard active.isDrag, mark != original, let index = marks.firstIndex(where: { $0.id == original.id }) else { return nil }
+            guard active.isDrag, !mark.isSame(as: original), let index = marks.firstIndex(where: { $0.id == original.id }) else { return nil }
             marks[index] = mark
             return .changed(from: original, to: mark)
         }
@@ -201,6 +212,15 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
             return nil
         }
         return Self.finished(mark, in: geometry).map { add($0) }
+    }
+
+    /// A tap inside the selected box, which a drag would have moved.
+    private mutating func tapped(_ contact: CanvasContact, in geometry: CanvasGeometry) -> CanvasChange? {
+        if tool == .spot, draws(contact), let pixel = geometry.pixel(at: contact.location) {
+            return add(CanvasMark(shape: .spot, points: [geometry.clamped(pixel)]))
+        }
+        selection = mark(under: contact, in: geometry)?.id
+        return nil
     }
 
     private mutating func add(_ mark: CanvasMark) -> CanvasChange {
@@ -252,19 +272,32 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
         var mark = original
         if let handle, original.handles.indices.contains(handle) {
             let at = original.handles[handle]
-            mark.moveHandle(handle, to: CGPoint(x: min(max(at.x + delta.width, 0), image.width), y: min(max(at.y + delta.height, 0), image.height)))
+            let hand = CGPoint(x: min(max(at.x + delta.width, 0), image.width), y: min(max(at.y + delta.height, 0), image.height))
+            if boxesAreSquare, mark.isBox {
+                // A step on one axis alone sets the side, or a square could never shrink by it.
+                let stays = original.handles[(handle + 2) % 4]
+                var corner = hand
+                if delta.height == 0 { corner.y = stays.y + (at.y < stays.y ? -1 : 1) * abs(hand.x - stays.x) }
+                if delta.width == 0 { corner.x = stays.x + (at.x < stays.x ? -1 : 1) * abs(hand.y - stays.y) }
+                mark.points = CanvasMark.square(from: stays, to: corner, in: image)
+            } else {
+                mark.moveHandle(handle, to: hand)
+            }
         } else {
             mark = original.moved(by: delta, in: image)
         }
-        guard mark != original else { return nil }
+        guard !mark.isSame(as: original) else { return nil }
         marks[index] = mark
         return .changed(from: original, to: mark)
     }
 
     // MARK: Inside
 
-    /// A handle of the selected mark first, then the tool in hand; without a tool, or with a finger that does not draw, the selected mark's
-    /// outline. Never another mark: it would move unnoticed.
+    /// Whether this touch draws with the tool in hand.
+    private func draws(_ contact: CanvasContact) -> Bool { tool != nil && (contact.source != .finger || fingersDraw) }
+
+    /// A handle of the selected mark first, then its inside where boxes move by it, then the tool in hand; without a tool, or with a finger
+    /// that does not draw, the selected mark's outline. Never another mark: it would move unnoticed.
     private func action(for contact: CanvasContact, in geometry: CanvasGeometry) -> Active? {
         guard let pixel = geometry.pixel(at: contact.location) else { return nil }
         let reach = Self.reach(contact.source)
@@ -275,11 +308,15 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
                 return (index, CGSize(width: at.x - contact.location.x, height: at.y - contact.location.y))
             }
             .min { hypot($0.1.width, $0.1.height) < hypot($1.1.width, $1.1.height) }
-            if let near, hypot(near.1.width, near.1.height) <= reach {
+            let inside = boxesMoveByInside && mark.holds(pixel)
+            // The corners of a small box leave its middle free, or it could not be moved at all.
+            let hold = inside ? min(reach, min(mark.bounds.width, mark.bounds.height) * geometry.pointsPerPixel / 3) : reach
+            if let near, hypot(near.1.width, near.1.height) <= hold {
                 return Active(contact: contact, start: contact.location, action: .handle(near.0, grab: near.1), original: mark)
             }
+            if inside { return Active(contact: contact, start: contact.location, action: .move(from: pixel), original: mark) }
         }
-        if tool != nil, contact.source != .finger || fingersDraw {
+        if draws(contact) {
             let inside = CGRect(origin: .zero, size: geometry.image).insetBy(dx: -reach / geometry.pointsPerPixel, dy: -reach / geometry.pointsPerPixel)
             return inside.contains(pixel) ? Active(contact: contact, start: contact.location, action: .draw, original: nil) : nil
         }
@@ -287,11 +324,14 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
         return Active(contact: contact, start: contact.location, action: .move(from: pixel), original: selected)
     }
 
-    /// The mark whose outline is nearest to the touch and within its reach; the one drawn last wins a tie.
+    /// The mark whose outline is nearest to the touch and within its reach; the one drawn last wins a tie. Where boxes move by their inside,
+    /// else the smallest box around the touch.
     private func mark(under contact: CanvasContact, in geometry: CanvasGeometry) -> CanvasMark? {
         guard let pixel = geometry.pixel(at: contact.location) else { return nil }
         let near = marks.reversed().map { ($0, $0.distance(to: pixel) * geometry.pointsPerPixel) }
-        return near.filter { $0.1 <= Self.reach(contact.source) }.min { $0.1 < $1.1 }?.0
+        if let found = near.filter({ $0.1 <= Self.reach(contact.source) }).min(by: { $0.1 < $1.1 }) { return found.0 }
+        guard boxesMoveByInside else { return nil }
+        return marks.reversed().filter { $0.holds(pixel) }.min { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }
     }
 
     private mutating func noticeDrag(in geometry: CanvasGeometry) {
@@ -314,6 +354,9 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
         case .draw:
             switch mark.shape {
             case .spot: mark.points = [inside]
+            case .rectangle where boxesAreSquare, .ellipse where boxesAreSquare:
+                guard let start = active.path.first?.pixel else { return }
+                mark.points = CanvasMark.square(from: start, to: inside, in: geometry.image)
             case .line, .rectangle, .ellipse, .angle: mark.points[mark.points.count - 1] = inside
             case .outline:
                 guard extends else { return }
@@ -325,7 +368,11 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
         case .handle(let index, _):
             guard active.isDrag, let original = active.original else { return }
             mark = original
-            mark.moveHandle(index, to: inside)
+            if boxesAreSquare, original.isBox {
+                mark.points = CanvasMark.square(from: original.handles[(index + 2) % 4], to: inside, in: geometry.image)
+            } else {
+                mark.moveHandle(index, to: inside)
+            }
         case .move(let from):
             guard active.isDrag, let original = active.original else { return }
             mark = original.moved(by: CGSize(width: pixel.x - from.x, height: pixel.y - from.y), in: geometry.image)
