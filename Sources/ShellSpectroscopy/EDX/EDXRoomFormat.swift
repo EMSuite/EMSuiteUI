@@ -260,8 +260,10 @@ public nonisolated enum EDXRoomFormat {
     /// `caveat` as the window's sentence has it: a misfit with what it means for the numbers, its advice stands among the notes of the results.
     static func sentenceCaveat(of fit: PooledQuantification) -> String? {
         let poor = misfitElements(fit)
-        return poor.isEmpty ? caveat(of: fit)
-            : "the fit misses the spectrum by more than its noise, which concerns \(poor.joined(separator: ", ")): the values can be off by more than their σ"
+        guard !poor.isEmpty else { return caveat(of: fit) }
+        let names = poor.joined(separator: ", ")
+        return "the fit misses the spectrum" + (isMisfitLocal(fit) ? " around \(names) by more than its noise" : " by more than its noise, which concerns \(names)")
+            + ": the values can be off by more than their σ"
     }
 
     /// Lines in the spectrum that no listed element explains, once the check for them has landed ("check running" is no caveat), or that the
@@ -292,9 +294,8 @@ public nonisolated enum EDXRoomFormat {
 
     /// `caveat` in the few words that the line under the results has room for.
     static func shortCaveat(of fit: PooledQuantification, locale: Locale = .autoupdatingCurrent) -> String? {
-        // The elements whose values it affects; the misfit itself can lie elsewhere in the spectrum.
         let poor = misfitElements(fit)
-        guard poor.isEmpty else { return "Poor fit, affects " + poor.joined(separator: ", ") }
+        guard poor.isEmpty else { return (isMisfitLocal(fit) ? "Poor fit around " : "Poor fit, affects ") + poor.joined(separator: ", ") }
         return absorptionCaveat(fit).map(shortAbsorptionCaveat) ?? shortDensityCaveat(fit, locale: locale)
             ?? unlistedCaveat(fit).map { _ in
                 if let check = fit.unlistedCheck, check.candidates.isEmpty { return "Unlisted lines not checked" }
@@ -309,6 +310,12 @@ public nonisolated enum EDXRoomFormat {
         guard !misfitElements(fit).isEmpty else { return nil }
         // In the kit's words, so that the notes do not say it twice; were they changed, the misfit is still said.
         return fit.warnings.first { $0.contains("the fit misses the spectrum") } ?? "the fit misses the spectrum by more than its noise: look for a missing element"
+    }
+
+    /// Whether the fit misses only the channels around those elements' lines, beside a good number for the whole fit; the kit says so in its warning
+    /// alone. Otherwise the misfit can lie elsewhere in the spectrum.
+    private static func isMisfitLocal(_ fit: PooledQuantification) -> Bool {
+        misfitCaveat(fit)?.contains("misses the spectrum around") == true
     }
 
     /// The elements whose error was enlarged so much that the kit warns of it (SpectroKit, `misfitWarnings`: 1.2 times and more); none without

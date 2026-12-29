@@ -38,7 +38,7 @@ nonisolated final class EDXRegionFitTests: XCTestCase {
         }
         // Another method: other numbers, for the region that is not chosen too.
         let before = session.pinRows.map(\.fitted)
-        session.changeMethod { $0.choose(.empiricalWithAlEdge) }
+        session.changeMethod(background: .empiricalWithAlEdge)
         await session.settled()
         for (old, new) in zip(before, session.pinRows.map(\.fitted)) { XCTAssertNotNil(new); XCTAssertNotEqual(old, new) }
     }
@@ -113,7 +113,7 @@ nonisolated final class EDXRegionFitTests: XCTestCase {
         let session = try await openWithARegionStillFitting()
         await session.settled()
         let out = session.quantifiedSymbols[0]
-        for change in [{ session.toggle(out) }, { session.toggle(out) }, { session.changeMethod { $0.choose(.empiricalWithAlEdge) } }] {
+        for change in [{ session.toggle(out) }, { session.toggle(out) }, { session.changeMethod(background: .empiricalWithAlEdge) }] {
             // Another change is on its way when the export is asked for, and this one comes while it waits.
             session.changeMethod { $0.lockEnergyAxis = $0.lockEnergyAxis == true ? nil : true }
             let export = Task { await session.pinsCSV() }

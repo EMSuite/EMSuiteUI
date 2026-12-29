@@ -105,6 +105,11 @@ nonisolated final class EDXDensityTests: XCTestCase {
         XCTAssertEqual(EDXRoomFormat.shortCaveat(of: fit), "Poor fit, affects \(bad)")
         XCTAssertEqual(EDXRoomFormat.sentenceCaveat(of: fit), "the fit misses the spectrum by more than its noise, which concerns \(bad): "
             + "the values can be off by more than their σ", "without the advice")
+        var local = fit
+        local.warnings = ["the σ is larger than counting alone gives (Mg 1.3 times) because the fit misses the spectrum around this line by more than its noise"]
+        XCTAssertEqual(EDXRoomFormat.shortCaveat(of: local), "Poor fit around \(bad)", "no contradiction to a good number for the whole fit")
+        XCTAssertEqual(EDXRoomFormat.sentenceCaveat(of: local), "the fit misses the spectrum around \(bad) by more than its noise: "
+            + "the values can be off by more than their σ")
         var good = fit
         for i in good.rows.indices { good.rows[i].misfitFactor = 1.19 }
         XCTAssertNil(EDXRoomFormat.misfitCaveat(good))

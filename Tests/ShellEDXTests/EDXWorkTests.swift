@@ -39,7 +39,7 @@ nonisolated final class EDXWorkTests: XCTestCase {
         await session.settled()
         XCTAssertFalse(session.picks.isEmpty, "precondition: Auto ID picked")
         XCTAssertNil(session.work)
-        session.changeMethod { $0.choose(.empiricalWithAlEdge) }
+        session.changeMethod(background: .empiricalWithAlEdge)
         XCTAssertNotNil(session.work)
         await session.bind(EDXSessionTests.source()).value
         await session.settled()
@@ -234,7 +234,7 @@ nonisolated final class EDXWorkTests: XCTestCase {
     /// Mutation: the settings compared after a restore.
     @MainActor func testRestoredSettingsAloneAreWork() async throws {
         let first = await openRoom()
-        first.changeMethod { $0.choose(.empiricalWithAlEdge) }
+        first.changeMethod(background: .empiricalWithAlEdge)
         let work = try XCTUnwrap(first.work)
         let kept = try stored(work)
         await first.bind(EDXSessionTests.source(), restoring: kept).value
@@ -458,7 +458,7 @@ nonisolated final class EDXWorkTests: XCTestCase {
         first.toggle("Zn")
         first.drawRectangle(Self.left)
         first.drawLine(from: PixelPoint(x: 0, y: 0), to: PixelPoint(x: 2, y: 1))
-        first.changeMethod { $0.choose(.empiricalWithAlEdge) }
+        first.changeMethod(background: .empiricalWithAlEdge)
         first.setMapMethod(.zeta)
         await first.quantify()?.value
         await first.settled()
@@ -507,7 +507,7 @@ nonisolated final class EDXWorkTests: XCTestCase {
     /// the person's change. Mutations: the room refreshed only for new elements; the run's own k taken for a choice.
     @MainActor func testWhatIsOnAlreadyFollowsTheWorkThatCameBack() async throws {
         let first = await openRoom()
-        first.changeMethod { $0.choose(.empiricalWithAlEdge) }
+        first.changeMethod(background: .empiricalWithAlEdge)
         first.setMapMethod(.zeta)
         let kept = try stored(XCTUnwrap(first.work))
         for isLanded in [true, false] {
@@ -590,34 +590,42 @@ nonisolated final class EDXWorkTests: XCTestCase {
         let kept = try stored(XCTUnwrap(first.work))
 
         let session = await openRoom()
-        session.changeMethod { $0.choose(.wholeRangePolynomial6) }
+        session.changeMethod(background: .wholeRangePolynomial6)
         await session.bind(EDXSessionTests.source()).value
         await session.settled()
         XCTAssertEqual(session.method.estimator, .leastSquares, "precondition: the method outlives the file")
-        session.changeMethod { $0.choose(.empiricalWithAlEdge) }
+        session.changeMethod(background: .empiricalWithAlEdge)
         XCTAssertTrue(session.complete(from: kept, on: try XCTUnwrap(session.source)))
         XCTAssertEqual(session.method.background, .empiricalWithAlEdge)
         XCTAssertEqual(session.method.estimator, .leastSquares)
         await session.settled()
 
-        // The estimator alone changed: it stays with the background it was chosen for.
-        await session.bind(EDXSessionTests.source()).value
-        await session.settled()
-        session.changeMethod { $0.estimator = .poissonMaximumLikelihood }
-        let polynomial = await openRoom()
-        polynomial.changeMethod { $0.choose(.wholeRangePolynomial6) }
-        XCTAssertTrue(session.complete(from: try stored(XCTUnwrap(polynomial.work)), on: try XCTUnwrap(session.source)))
-        XCTAssertEqual(session.method.background, .empiricalWithAlEdge)
-        XCTAssertEqual(session.method.estimator, .poissonMaximumLikelihood)
-        await session.settled()
-        await polynomial.settled()
+        // The estimator alone, changed early, does not cost the kept background.
+        let edge = await openRoom()
+        edge.changeMethod(background: .empiricalWithAlEdge)
+        let next = await openRoom()
+        next.changeMethod { $0.estimator = .leastSquares }
+        XCTAssertTrue(next.complete(from: try stored(XCTUnwrap(edge.work)), on: try XCTUnwrap(next.source)))
+        XCTAssertEqual(next.method.background, .empiricalWithAlEdge)
+        XCTAssertEqual(next.method.estimator, .leastSquares)
+        await edge.settled(); await next.settled()
+
+        // One picked and the opened one picked again, beside another click: still the person's.
+        let again = await openRoom()
+        again.toggle("Mg")
+        again.changeMethod(background: .wholeRangePolynomial6)
+        again.changeMethod(background: .flexible)
+        XCTAssertTrue(again.complete(from: try stored(XCTUnwrap(edge.work)), on: try XCTUnwrap(again.source)))
+        XCTAssertEqual(again.method.background, .flexible)
+        XCTAssertEqual(again.method.estimator, .poissonMaximumLikelihood)
+        await again.settled()
     }
 
     /// Work kept before the smooth background names the polynomial, which nobody picked. It is used for its own file, and the next file has the
     /// room's own again, unless the person picks one there. Mutation: the kept background carried on; the person's own pick dropped.
     @MainActor func testAKeptBackgroundStaysWithItsFile() async throws {
         let before = await openRoom()
-        before.changeMethod { $0.choose(.wholeRangePolynomial6) }
+        before.changeMethod(background: .wholeRangePolynomial6)
         let kept = try stored(XCTUnwrap(before.work))
         await before.settled()
         func other() -> LoadedSpectrumImage {
@@ -641,11 +649,34 @@ nonisolated final class EDXWorkTests: XCTestCase {
             XCTAssertNil(session.work, "and that is no work")
         }
 
-        let picked = await openRoom(restoring: kept)
-        picked.changeMethod { $0.choose(.empiricalWithAlEdge) }
-        await picked.bind(other()).value
-        await picked.settled()
-        XCTAssertEqual(picked.method.background, .empiricalWithAlEdge, "the person's own choice goes on")
+        // Another estimator or order on the file's polynomial does not make it the room's.
+        let edits: [(inout QuantificationMethod) -> Void] = [{ $0.estimator = .poissonMaximumLikelihood }, { $0.polynomialOrder = 5 }]
+        for edit in edits {
+            let session = await openRoom(restoring: kept)
+            session.changeMethod(edit)
+            await session.bind(other()).value
+            await session.settled()
+            XCTAssertEqual(session.method.background, .flexible)
+            XCTAssertEqual(session.method.estimator, .poissonMaximumLikelihood)
+            XCTAssertNil(session.method.polynomialOrder)
+        }
+
+        // Started over, the file is as one without kept work.
+        let over = await openRoom(restoring: kept)
+        await over.startOver()?.value
+        await over.settled()
+        XCTAssertEqual(over.method.background, .flexible)
+        XCTAssertNil(over.work)
+
+        // Picked here, it is the person's and goes on, also where the file's work named the same.
+        for background in [QuantificationMethod.Background.empiricalWithAlEdge, .wholeRangePolynomial6] {
+            let session = await openRoom(restoring: kept)
+            session.changeMethod(background: background)
+            await session.bind(other()).value
+            await session.settled()
+            XCTAssertEqual(session.method.background, background)
+            XCTAssertEqual(session.method.estimator, .leastSquares)
+        }
     }
 
     /// "Typed" chosen on the file before, with no factor typed, is not work on this one: the kept source of the k-factors comes back. Kept

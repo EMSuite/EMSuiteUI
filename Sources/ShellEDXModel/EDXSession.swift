@@ -157,13 +157,11 @@ public final class EDXSession {
     public private(set) var selectedLineID: EDXLine.ID?
     /// The Quantification section's choices. Its `elements` are filled from `picks` when a fit runs.
     public private(set) var method = QuantificationMethod()
-    /// The background that came with the work kept for this file, and the room's own before it. Work from before the smooth curve names the
-    /// polynomial though nobody picked it: it is that file's, and the next file starts with the room's own again (EMSuiteUI#395).
-    @ObservationIgnored private var fileBackground: (file: QuantificationMethod.BackgroundChoice, room: QuantificationMethod.BackgroundChoice)?
-    private var ownBackground: QuantificationMethod.BackgroundChoice {
-        if let fileBackground, method.backgroundChoice == fileBackground.file { return fileBackground.room }
-        return method.backgroundChoice
-    }
+    /// The background the person works with, which every start begins on. One that came with the work kept for a file is not in it until the person
+    /// picks it: work from before the smooth curve names the polynomial though nobody chose it (EMSuiteUI#395).
+    @ObservationIgnored private var roomBackground = QuantificationMethod().backgroundChoice
+    /// Whether the person picked a background since this file was opened.
+    @ObservationIgnored private var isBackgroundPicked = false
 
     // MARK: What the last compute put on screen
 
@@ -427,10 +425,7 @@ public final class EDXSession {
     private func start(on source: any SpectrumImageSource, restoring work: EDXWork?, intensitiesOnly reason: String? = nil) -> Task<Void, Never> {
         cancelWork()
         // Thickness and density are the specimen's: on another file they would correct the new at% for the old specimen, without a word.
-        if let lastPath, lastPath != source.metadata.filePath {
-            method.thickness = nil; method.densityGPerCm3 = nil
-            method.backgroundChoice = ownBackground; fileBackground = nil
-        }
+        if let lastPath, lastPath != source.metadata.filePath { method.thickness = nil; method.densityGPerCm3 = nil }
         lastPath = source.metadata.filePath
         self.source = source
         scanRange = source.scanImage.flatMap { values in
@@ -447,6 +442,7 @@ public final class EDXSession {
         clearQuantMaps(); lastWindows = nil
         method.beamEnergyKeV = nil
         method.elements = []
+        method.backgroundChoice = roomBackground; isBackgroundPicked = false
         boundSettings = settings
         isFitQuick = false; isMapsPassQuick = false
         if let work { apply(work, on: source) }
@@ -530,7 +526,6 @@ public final class EDXSession {
         dose = work.dose
         // A method this build cannot read is not replaced by another one's numbers: the room keeps its own and waits for the verb.
         if let read = QuantificationMethod.decode(work.method) {
-            fileBackground = (read.backgroundChoice, ownBackground)
             method = read
             method.elements = []
             quantifyActive = work.isQuantified
@@ -567,7 +562,7 @@ public final class EDXSession {
 
     /// Adds the work kept with the file to what the person has done on it already: for a record read after the first click, when `restore`
     /// would throw that click away. The person's own choices stay: an element picked or taken out by hand, a region, a line, a setting that is
-    /// no longer as opened (the k-factors with their source count as one, and so do the factors of the maps). What is selected stays too. Quantify and the composition maps are not
+    /// no longer as opened (the k-factors with their source count as one, and so do the factors of the maps, and a background picked with its estimator). What is selected stays too. Quantify and the composition maps are not
     /// started, nor are the maps switched from net counts; where the person has them on already they follow what came back. The kept regions and
     /// lines keep their numbers, and those just drawn count on from them. With nothing done yet it is `restore`. The answer is whether the work
     /// is in the room: false with another image open than `image`, the one it belongs to, and for work of a newer version. The same work given
@@ -604,8 +599,9 @@ public final class EDXSession {
             if unreadMethod != nil {
                 isMethodRead = false
             } else if let read = QuantificationMethod.decode(work.method) {
-                if method.backgroundChoice == opened.method.backgroundChoice { fileBackground = (read.backgroundChoice, ownBackground) }
+                let picked = isBackgroundPicked ? method.backgroundChoice : nil
                 method = Self.changes(from: opened.method, to: method, over: read)
+                if let picked { method.backgroundChoice = picked }
                 if case .failed(EDXCompute.autoIDNeedsBeamNote) = autoID, beamEnergy != nil { autoID = .idle }
             } else {
                 isMethodRead = false
@@ -627,17 +623,16 @@ public final class EDXSession {
     }
 
     /// The kept method with what the person has changed since the file opened. The k-factors with their source are one choice;
-    /// the k that a run fills in for a computed set is none, and "Typed" with no factor typed yet never replaces typed factors. The background
-    /// with its estimator is one choice too.
+    /// the k that a run fills in for a computed set is none, and "Typed" with no factor typed yet never replaces typed factors. A background
+    /// picked here is taken by the caller, with its estimator.
     private static func changes(from opened: QuantificationMethod, to now: QuantificationMethod, over kept: QuantificationMethod) -> QuantificationMethod {
         var m = kept
         m.elements = []
         func take<T: Equatable>(_ field: WritableKeyPath<QuantificationMethod, T>) {
             if now[keyPath: field] != opened[keyPath: field] { m[keyPath: field] = now[keyPath: field] }
         }
-        take(\.lockEnergyAxis); take(\.fitToKeV)
+        take(\.estimator); take(\.polynomialOrder); take(\.lockEnergyAxis); take(\.fitToKeV)
         take(\.absorptionCorrection); take(\.thickness); take(\.densityGPerCm3); take(\.beamEnergyKeV); take(\.sigmaK)
-        take(\.backgroundChoice)
         let isKKept = switch now.kFactorSource {
         case .computed: opened.kFactorSource == .computed && kept.kFactorSource == .typed && !kept.typedK.isEmpty
         case .typed where now.typedK.isEmpty: kept.kFactorSource == .typed || (opened.kFactorSource == .typed && opened.typedK.isEmpty)
@@ -1172,11 +1167,16 @@ public final class EDXSession {
 
     // MARK: Method
 
-    /// Writes a Quantification control into the method; after the verb has run the fit follows.
-    public func changeMethod(_ edit: (inout QuantificationMethod) -> Void) {
+    /// Writes a Quantification control into the method; after the verb has run the fit follows. A `background` brings the estimator that belongs to
+    /// it, unless `edit` sets another. Picked here it is the person's own and goes on to the next file, also where the file's work named the same.
+    public func changeMethod(background: QuantificationMethod.Background? = nil, _ edit: (inout QuantificationMethod) -> Void = { _ in }) {
         let before = method
         var m = method
+        if let background { m.choose(background) }
         edit(&m)
+        if background != nil || m.background != before.background { isBackgroundPicked = true }
+        // The estimator or the order alone, changed on a background that came with the file, are that file's.
+        if isBackgroundPicked || m.background == roomBackground.background { roomBackground = m.backgroundChoice }
         guard m != before else { return }
         let beamBefore = beamEnergy
         method = m

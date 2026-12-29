@@ -212,8 +212,8 @@ private struct EDXQuantificationSection: View {
         let method = session.method
         let fit = session.fit
         InspectorSection("Quantification") {
-            InspectorRow("Continuum", help: "Smooth: a smooth curve on Kramers' law, the default. Polynomial: exSpy's sixth-order polynomial; a little Mg beside much Al reads far too high with it. Al K edge: a fitted continuum with a step at the Al K edge; a little Mg beside much Al reads too low with it. Each sets the estimator it was checked with, which you can change under Fitting.") {
-                Picker("Continuum", selection: Binding(get: { method.background }, set: { new in session.changeMethod { $0.choose(new) } })) {
+            InspectorRow("Continuum", help: "Smooth: a smooth curve on Kramers' law, the default; it takes up part of a line that no listed element explains. Polynomial: exSpy's sixth-order polynomial; a little Mg beside much Al reads far too high with it. Al K edge: a fitted continuum with a step at the Al K edge, only for specimens with Al; a little Mg beside much Al reads too low with it. Each sets the estimator it was checked with, which you can change under Fitting.") {
+                Picker("Continuum", selection: Binding(get: { method.background }, set: { session.changeMethod(background: $0) })) {
                     Text("Smooth").tag(QuantificationMethod.Background.flexible)
                     Text("Polynomial").tag(QuantificationMethod.Background.wholeRangePolynomial6)
                     Text("Al K edge").tag(QuantificationMethod.Background.empiricalWithAlEdge)

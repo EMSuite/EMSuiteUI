@@ -26,7 +26,7 @@ nonisolated extension QuantificationMethod {
         estimator = background.estimator
     }
 
-    /// What is fitted under the lines and how: it moves from one method to another as one, so that no pair comes about that nobody chose.
+    /// What is fitted under the lines and how: a background goes from file to file, and over kept work, with these.
     struct BackgroundChoice: Equatable, Sendable {
         var background: Background
         var estimator: Estimator

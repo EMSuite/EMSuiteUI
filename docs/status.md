@@ -88,7 +88,7 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   geometry, so a GMS file that states its tilt and detector has it. An app can mark a spectrum
   intensities-only (`setIntensitiesOnly`, an SEM spectrum as exSpy treats it): the fit shows net counts and no at%, for elements with L and M lines too.
   A picked element without a row in the results says why (`EDXNotQuantified`): under the table, in the results CSV and at the agent door.
-  `EDXSession.work` is what a person did on a file (elements, regions, lines, settings; no results) as a Codable value, and
+  `EDXSession.work` is what a person did on a file (elements, regions, lines, settings; no results; a background kept with a file stays with it, the next file starts on the one last picked) as a Codable value, and
   `open(url:restoring:)` or `restore(_:on:)` starts the room on it; `onBind` tells the app of each image the room begins on, whichever
   button opened it, `onWillReplace` is called before it goes, `startOver()` clears it, `workLeftOut` says what a
   restore could not use, and work of a newer version comes back unchanged (#325). `complete(from:on:)` adds work read after the

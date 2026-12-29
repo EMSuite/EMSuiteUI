@@ -158,7 +158,7 @@ public enum EDXAgentTools {
                 for (key, role) in [("fit_only", EDXRole.fitOnly), ("quantify", .quantify)] {
                     for symbol in symbols(key) { s.setRole(role, of: symbol) }
                 }
-                s.changeMethod(methodChange.apply)
+                s.changeMethod(background: methodChange.background, methodChange.apply)
                 switch regionChange {
                 case .whole: s.selectWholeMap()
                 case .pin(let pin): s.selectPin(pin.id)

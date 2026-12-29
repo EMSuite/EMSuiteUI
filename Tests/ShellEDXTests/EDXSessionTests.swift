@@ -212,7 +212,7 @@ nonisolated final class EDXSessionTests: XCTestCase {
     /// The planted continuum has an Al K edge, so the test chooses the continuum that has one; the default is checked below.
     @MainActor func testQuantifyEqualsTheKitAndRecoversThePlantedAreas() async throws {
         let session = await openRoom()
-        session.changeMethod { $0.choose(.empiricalWithAlEdge) }
+        session.changeMethod(background: .empiricalWithAlEdge)
         session.selectRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
         await session.settled()
         await session.quantify()?.value
@@ -277,7 +277,7 @@ nonisolated final class EDXSessionTests: XCTestCase {
         await session.settled()
         var areas = [try XCTUnwrap(session.fit, session.fitFailure ?? "no fit").rows.map(\.net)]
         for background in [QuantificationMethod.Background.wholeRangePolynomial6, .empiricalWithAlEdge] {
-            session.changeMethod { $0.choose(background) }
+            session.changeMethod(background: background)
             await session.settled()
             let fit = try XCTUnwrap(session.fit, session.fitFailure ?? "no fit")
             XCTAssertEqual(fit.method.background, background)
@@ -285,7 +285,7 @@ nonisolated final class EDXSessionTests: XCTestCase {
             XCTAssertFalse(areas.contains(fit.rows.map(\.net)), "the choice reaches the fit")
             areas.append(fit.rows.map(\.net))
         }
-        session.changeMethod { $0.choose(.flexible) }
+        session.changeMethod(background: .flexible)
         await session.settled()
         XCTAssertEqual(session.fit?.rows.map(\.net), areas[0], "and back")
     }
