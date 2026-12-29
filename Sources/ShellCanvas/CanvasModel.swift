@@ -20,6 +20,7 @@ public final class CanvasModel {
     public private(set) var pane: CGSize = .zero
     private var fit: CGRect?
     private var clear: CGRect?
+    private var covered: [CGRect] = []
     /// A pointer or the Pencil hovering over the picture; nil beside it.
     public private(set) var hover: CanvasHover?
     /// Called when a gesture, a key or an action has changed the marks: the place for undo and saving.
@@ -79,7 +80,8 @@ public final class CanvasModel {
     }
 
     /// The view's size, with the places in it as `CanvasGeometry` takes them. `PictureCanvas` calls it.
-    public func setPane(_ size: CGSize, fit: CGRect? = nil, clear: CGRect? = nil) {
+    public func setPane(_ size: CGSize, fit: CGRect? = nil, clear: CGRect? = nil, covered: [CGRect] = []) {
+        if covered != self.covered { self.covered = covered }
         guard size != pane || fit != self.fit || clear != self.clear else { return }
         pane = size
         self.fit = fit
@@ -91,7 +93,7 @@ public final class CanvasModel {
 
     // MARK: What the app reads
 
-    public var geometry: CanvasGeometry { CanvasGeometry(image: image, pane: pane, fit: fit, clear: clear, zoom: zoom.state) }
+    public var geometry: CanvasGeometry { CanvasGeometry(image: image, pane: pane, fit: fit, clear: clear, covered: covered, zoom: zoom.state) }
 
     /// The image point the touch works on, or the one under a hovering pointer: what a readout shows.
     public var focus: CGPoint? { touch.focus(in: geometry) ?? hover.flatMap { geometry.pixel(at: $0.location) } }
