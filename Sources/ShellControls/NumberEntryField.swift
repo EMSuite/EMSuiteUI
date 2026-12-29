@@ -108,6 +108,8 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
     let value: Value?
     let format: Format
     var prompt: String?
+    /// The prompt's colour; nil for the system's, which is faint.
+    var promptStyle: AnyShapeStyle?
     var emptyClears = false
     /// The field takes keyboard focus when it appears (a readout that turns into a field on a click: the next keystrokes
     /// are its own, drive 2026-10-07). Off, as everywhere else, for a field in a form.
@@ -117,12 +119,13 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
     var onFinish: (() -> Void)?
     let onCommit: (Value?) -> Void
 
-    public init(title: String, value: Value?, format: Format, prompt: String? = nil, emptyClears: Bool = false,
+    public init(title: String, value: Value?, format: Format, prompt: String? = nil, promptStyle: AnyShapeStyle? = nil, emptyClears: Bool = false,
                 focusOnAppear: Bool = false, onFinish: (() -> Void)? = nil, onCommit: @escaping (Value?) -> Void) {
         self.title = title
         self.value = value
         self.format = format
         self.prompt = prompt
+        self.promptStyle = promptStyle
         self.emptyClears = emptyClears
         self.focusOnAppear = focusOnAppear
         self.onFinish = onFinish
@@ -139,8 +142,14 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
     private var entry: DecimalEntryFormat<Format> { DecimalEntryFormat(format) }
     private var shown: String { value.map { entry.format($0) } ?? "" }
 
+    private var shownPrompt: Text? {
+        guard let prompt else { return nil }
+        guard let promptStyle else { return Text(prompt) }
+        return Text(prompt).foregroundStyle(promptStyle)
+    }
+
     public var body: some View {
-        TextField(title, text: $text, prompt: prompt.map { Text($0) })
+        TextField(title, text: $text, prompt: shownPrompt)
             .focused($isFocused)
             .onSubmit(commit)
             .onChange(of: isFocused) { _, focused in if !focused { commit() } }

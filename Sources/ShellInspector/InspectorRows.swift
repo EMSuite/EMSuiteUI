@@ -986,6 +986,7 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
     /// What an emptied field does; nil puts the last value back.
     var onClear: (() -> Void)?
     let onCommit: (Value) -> Void
+    @Environment(\.inspectorDensity) private var density
     @Environment(\.inspectorLegibility) private var legibility
     /// Of a hundred points: a scaled number may be rounded to whole pixels.
     @ScaledMetric(relativeTo: .body) private var percent: CGFloat = 100
@@ -1010,7 +1011,8 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
 
     public var body: some View {
         HStack(spacing: 6) {
-            NumberEntryField(title: title, value: value, format: format, prompt: prompt, emptyClears: onClear != nil) {
+            NumberEntryField(title: title, value: value, format: format, prompt: prompt, promptStyle: density == .roomy ? legibility.second : nil,
+                             emptyClears: onClear != nil) {
                 if let entered = $0 { onCommit(entered) } else { onClear?() }
             }
                 .labelsHidden()

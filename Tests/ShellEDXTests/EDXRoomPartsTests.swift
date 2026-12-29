@@ -79,10 +79,10 @@ nonisolated final class EDXRoomPartsTests: XCTestCase {
         XCTAssertEqual(said { $0.composition = composition }, EDXRoomSentence(.result, "Region 1: Al 62.3, Mg 22.7, Si 14.9 at% and 1 more"), "three of four are not the whole")
         XCTAssertEqual(said { $0.composition = Array(composition.prefix(4)) }.title, "Region 1: Al 62.3, Mg 22.7, Si 14.9 at%")
         XCTAssertEqual(said { $0.composition = composition; $0.caveat = "the density is too low" },
-                       EDXRoomSentence(.check, "Region 1: Al 62.3, Mg 22.7, Si 14.9 at% and 1 more", detail: "The density is too low"))
-        XCTAssertEqual(said { $0.composition = [("O", nil)]; $0.refusal = "no k-factor" }, EDXRoomSentence(.check, "Region 1: at% not computed", detail: "No k-factor"))
+                       EDXRoomSentence(.check, "Region 1: Al 62.3, Mg 22.7, Si 14.9 at% and 1 more", detail: "The density is too low."))
+        XCTAssertEqual(said { $0.composition = [("O", nil)]; $0.refusal = "no k-factor" }, EDXRoomSentence(.check, "Region 1: at% not computed", detail: "No k-factor."))
         XCTAssertEqual(said { $0.composition = [("O", nil)]; $0.refusal = "a bulk sample"; $0.isIntensitiesOnly = true },
-                       EDXRoomSentence(.result, "Region 1: line intensities only", detail: "A bulk sample"))
+                       EDXRoomSentence(.result, "Region 1: line intensities only", detail: "A bulk sample."))
         XCTAssertEqual(said { _ in }, EDXRoomSentence(.result, "Region 1: 208 pixels · 45213 counts"), "before Quantify")
     }
 

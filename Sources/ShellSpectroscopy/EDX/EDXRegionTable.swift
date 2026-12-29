@@ -180,8 +180,8 @@ struct EDXRegionTable: View {
     private func grid(spacing: CGFloat, font: Font = .callout, headerFont: Font = .caption) -> some View {
         Grid(alignment: .trailing, horizontalSpacing: spacing, verticalSpacing: isRoomy ? 6 : 4) {
             GridRow {
-                Text("Region").gridColumnAlignment(.leading)
-                ForEach(names) { Text($0.name) }
+                Text("Region").lineLimit(1).fixedSize().gridColumnAlignment(.leading)
+                ForEach(names) { Text($0.name).lineLimit(1).fixedSize() }
             }
             .font(headerFont.weight(.semibold)).foregroundStyle(.secondary)
             Divider().gridCellUnsizedAxes(.horizontal)
@@ -201,13 +201,13 @@ struct EDXRegionTable: View {
         let columns = regions.listed.map { (row: $0, numbers: regions.numbers(of: $0)) }
         return Grid(alignment: .trailing, horizontalSpacing: 14, verticalSpacing: isRoomy ? 6 : 4) {
             GridRow {
-                Text("Region").font(.caption.weight(.semibold)).foregroundStyle(.secondary).gridColumnAlignment(.leading)
+                Text("Region").lineLimit(1).fixedSize().font(.caption.weight(.semibold)).foregroundStyle(.secondary).gridColumnAlignment(.leading)
                 ForEach(regions.listed) { name(of: $0) }
             }
             Divider().gridCellUnsizedAxes(.horizontal)
             ForEach(Array(names.enumerated()), id: \.element.id) { i, number in
                 GridRow {
-                    Text(number.name).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(number.name).lineLimit(1).fixedSize().font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     ForEach(columns, id: \.row.id) { cell($0.numbers[i], of: $0.row) }
                 }
             }
@@ -219,7 +219,8 @@ struct EDXRegionTable: View {
     private func name(of row: EDXRegionRows.Row) -> some View {
         HStack(spacing: 6) {
             Circle().fill(EDXRegionBridge.color(row.pin.color, number: row.pin.number).color).frame(width: LayoutPolicy.regionSwatchSize, height: LayoutPolicy.regionSwatchSize)
-            Text(row.pin.name).lineLimit(1)
+            // Always whole: the grid gave the name less than its width on iPad, and "Regio…" stood twice. Where it has no room the next layout is taken.
+            Text(row.pin.name).lineLimit(1).fixedSize()
             // A hidden region says so with a glyph, not only by fading (EMSuiteUI Q8).
             if !row.pin.isVisible {
                 Image(systemName: "eye.slash").foregroundStyle(.secondary).help("Hidden on the maps")
@@ -230,6 +231,6 @@ struct EDXRegionTable: View {
     }
 
     private func cell(_ number: EDXRegionRows.Number, of row: EDXRegionRows.Row) -> some View {
-        Text(number.value).monospacedDigit().modifier(RegionNumberSpoken(number: number, region: row.pin.name))
+        Text(number.value).monospacedDigit().lineLimit(1).fixedSize().modifier(RegionNumberSpoken(number: number, region: row.pin.name))
     }
 }

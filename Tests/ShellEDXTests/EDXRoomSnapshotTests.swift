@@ -30,10 +30,16 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
         let p = EDXSessionTests.planted
         var foil = [Double](repeating: 0, count: channels), particle = foil
         for channel in p.axis.first_channel ..< channels { foil[channel] = Double(p.counts[channel - p.axis.first_channel]) / 4000 }
-        for (energy, counts) in [(1.254, 60.0), (1.740, 45.0)] + (oxide ? [(0.525, 90.0)] : []) {
+        // Each element's Kα and Kβ, as strong to each other as the fit has them.
+        let lines = ([("Mg", 60.0), ("Si", 45.0)] + (oxide ? [("O", 90.0)] : [])).flatMap { symbol, counts in
+            ["Ka", "Kb"].compactMap { XRayLines.line("\(symbol)_\($0)") }.map { (energy: $0.energy, counts: counts * $0.weight) }
+        }
+        for (energy, counts) in lines {
+            // As wide as this detector's lines are at that energy.
+            let width = (XRayLines.fwhm(resolutionMnKaEV: ElementWindows.defaultResolutionMnKaEV, atEnergy: energy) ?? 0.08) / 2.3548
             for channel in 0 ..< channels {
-                let away = (p.axis.offset_keV + Double(channel) * p.axis.scale_keV - energy) / 0.036
-                particle[channel] += counts * p.axis.scale_keV / (0.036 * (2 * Double.pi).squareRoot()) * exp(-away * away / 2)
+                let away = (p.axis.offset_keV + Double(channel) * p.axis.scale_keV - energy) / width
+                particle[channel] += counts * p.axis.scale_keV / (width * (2 * Double.pi).squareRoot()) * exp(-away * away / 2)
             }
         }
         var seed: UInt64 = 20_261_228
@@ -189,7 +195,7 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
             EDXMixPicture(session: session, state: state, actions: actions).frame(height: 420)
             EDXSpectrumPicture(session: session, state: state, showsHeader: false).frame(height: 240)
             Text(state.sentence(for: session).title).font(.headline).padding(.top)
-            Text(state.sentence(for: session).detail ?? "").padding(.bottom)
+            Text(state.sentence(for: session).detail ?? "").padding([.horizontal, .bottom])
             EDXResults(session: session)
         }
         .edxRoomLife(session: session, state: state, actions: actions, openExtensions: ["emd"])
