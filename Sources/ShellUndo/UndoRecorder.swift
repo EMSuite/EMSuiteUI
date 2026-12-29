@@ -37,9 +37,9 @@ private enum UndoShared {
 /// The undo of one thing in one model: its marks, its FFT box, its detector. Keep it beside the model, as long as the model lives: when
 /// the recorder goes, its steps go. The closures get the model as their argument and must not capture it. Always hand in the same window's
 /// undo manager: with another one, the steps on the first are dropped. Each step is an undo of its own; to make one of several, put them
-/// between the manager's `beginUndoGrouping()` and `endUndoGrouping()`. Two such groups in one event are one undo, as is a step with what
-/// the app registered itself just before it. A group in which nothing changes can leave an undo that does nothing, as the manager has it:
-/// open one only for a change.
+/// between the manager's `beginUndoGrouping()` and `endUndoGrouping()`. In the event of such a group, or of anything else the app
+/// registers itself, whatever follows joins it in one undo, a step too. A group in which nothing changes can leave an undo that does
+/// nothing, as the manager has it: open one only for a change.
 // `@MainActor` is the module's default anyway, but without the word Swift 6.2 refuses the `isolated deinit` when a release build imports the module.
 @MainActor
 public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
@@ -273,7 +273,7 @@ public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
     private func inOwnGroup(on manager: UndoManager, _ body: () -> Void) {
         guard manager.isUndoRegistrationEnabled, !manager.isUndoing, !manager.isRedoing, manager.groupingLevel == 0 else { return body() }
         let groupsByEvent = manager.groupsByEvent
-        // Off while the group opens: otherwise the manager opens its event's group around it.
+        // Off until the group is closed: with it on, the manager opens its event's group around this one.
         manager.groupsByEvent = false
         manager.beginUndoGrouping()
         body()

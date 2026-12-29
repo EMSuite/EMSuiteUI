@@ -440,7 +440,7 @@ nonisolated final class UndoRecorderTests: XCTestCase {
         XCTAssertEqual(other.box?.x, 30)
     }
 
-    /// When something else registered in the event, a step joins it, as anything in one event does. A step never closes a group it did not
+    /// When something else registered in the event, or the app closed a group in it, a step joins that, as anything in one event does. A step never closes a group it did not
     /// open: the manager would stop the app at the `endUndoGrouping()` of whoever opened it.
     @MainActor func testAStepLeavesAGroupItDidNotOpenToItsOwner() {
         let picture = Picture(), other = Picture(), undo = UndoManager(), recorder = boxRecorder(picture)
@@ -456,6 +456,7 @@ nonisolated final class UndoRecorderTests: XCTestCase {
             undo.endUndoGrouping()
             XCTAssertEqual(undo.groupingLevel, 1)
         }
+        recorder.perform(.clear(.fftBox), in: undo) { $0.box = nil }
         undo.undo()
         XCTAssertEqual(picture.box?.x, 15, "one undo for what shared the event")
         XCTAssertEqual(picture.box?.side, 64)
