@@ -32,16 +32,20 @@ room after Index and the Add Phase preview (plan 5.1, design 5.4). EMSuiteUI iss
 | Menu in the top left corner (iPad) | Return to Zone Axis, Copy Image, and every turn by 1°; it stays open over the turns |
 
 Hovering an atom, or tapping it on iPad, shows a chip with its symbol and name (a finger reaches the nearest atom within 22 pt); the legend in the top right names every element drawn. Both are
-picked by the view's own projection (`CrystalProjection`), not RealityKit hit testing. Under Differentiate Without Color the
+picked by the view's own projection (`CrystalProjection`; with an appearance `CrystalViewpoint`), not RealityKit hit testing. On iPad
+the chip keeps clear of the menu button. Under Differentiate Without Color the
 visible atoms carry their element symbol. An orientation set from outside (a typed zone axis, Return to Zone Axis, Index)
 turns over 0.35 s, or crossfades under Reduce Motion; drags and key steps are set at once.
 
 `CrystalInteraction.still` draws the same picture with no gestures and no focus (the Add Phase thumbnail).
-`CrystalSnapshot.image` renders a picture with no window (Copy Image, tests, the agent door) and `CrystalSummary` holds the
+`CrystalSnapshot.image` renders a picture with no window (Copy Image, tests, the agent door; with an appearance
+`CrystalPicture.image` does) and `CrystalSummary` holds the
 view's state as Codable data (atoms and bonds per element, cell lengths, orientation, view direction) for the door's
 `get_crystal_view` (app #846).
 
 ## Look
+
+This is the view without an appearance; "Styles and the lens" below says what an appearance changes. The colours are the same.
 
 Our own element colours (`CrystalPalette.swift`, one file, Paul 23 Nov 2026): familiar hues, each at 3:1 or better
 against the stage, which stays dark in light and dark appearance. Ball radius 0.35 Å + 0.25 × the covalent radius (Cordero

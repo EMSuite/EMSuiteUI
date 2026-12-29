@@ -9,7 +9,7 @@
 public nonisolated enum CrystalStyle: String, CaseIterable, Codable, Sendable, Identifiable {
     /// Small balls, a stick for every bond.
     case ballAndStick
-    /// Balls as large as the closest neighbours allow: they touch and never overlap.
+    /// Balls as large as the closest neighbours allow: they touch. Only split sites and places that nearly coincide overlap.
     case spaceFilling
     /// The solid spanned by the neighbours of each cation, as in the drawings of oxides.
     case polyhedra

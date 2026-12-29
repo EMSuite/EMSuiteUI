@@ -641,8 +641,28 @@ nonisolated final class CrystalStylesTests: XCTestCase {
                 XCTAssertFalse(covers, "\(chip) covers \(point)")
             }}}
         }
-        XCTAssertEqual(CrystalChipPlace.origin(of: CGSize(width: 90, height: 30), beside: .zero, underFinger: true, in: CGSize(width: 40, height: 20)), CGPoint(x: 6, y: 6))
+        XCTAssertEqual(CrystalChipPlace.origin(of: CGSize(width: 90, height: 30), beside: .zero, underFinger: true, in: CGSize(width: 40, height: 20),
+                                               clearOf: .zero), CGPoint(x: 6, y: 6))
         XCTAssertEqual(CrystalChipPlace.widest(in: CGSize(width: 120, height: 90)), 108)
+    }
+
+    /// iPad has a menu button in the upper left corner, drawn over the chip: the name stands beside it, or below it in a narrow pane,
+    /// still whole and still not under the finger. Red before: the corner was unknown to the styled pane, and the name lay under it.
+    func testTheChipKeepsClearOfTheMenuButton() {
+        let corner = CGSize(width: 54, height: 54)
+        for (pane, chip) in [(CGSize(width: 400, height: 300), CGSize(width: 90, height: 28)), (CGSize(width: 400, height: 300), CGSize(width: 240, height: 60)),
+                             (CGSize(width: 200, height: 300), CGSize(width: 180, height: 40))] {
+            for x in stride(from: 0.0, through: pane.width, by: 10) { for y in stride(from: 0.0, through: pane.height, by: 10) { for finger in [false, true] {
+                let o = CrystalChipPlace.origin(of: chip, beside: CGPoint(x: x, y: y), underFinger: finger, in: pane, clearOf: corner)
+                XCTAssertFalse(o.x < corner.width && o.y < corner.height, "\(chip) at \(o) lies under the button, pointed at \(x), \(y)")
+                XCTAssertGreaterThanOrEqual(min(o.x, o.y), 6)
+                XCTAssertLessThanOrEqual(o.x + chip.width, pane.width - 6)
+                XCTAssertLessThanOrEqual(o.y + chip.height, pane.height - 6)
+                XCTAssertFalse(o.x < x && x < o.x + chip.width && o.y < y && y < o.y + chip.height, "\(chip) covers \(x), \(y)")
+            }}}
+        }
+        XCTAssertEqual(CrystalChipPlace.origin(of: CGSize(width: 90, height: 28), beside: CGPoint(x: 60, y: 80), underFinger: true,
+                                               in: CGSize(width: 400, height: 300), clearOf: corner), CGPoint(x: 54, y: 22))
     }
 
     /// Fluorapatite, P6_3/m, a = 9.367 Å, c = 6.884 Å (Hughes, Cameron and Crowley 1989), with every bond the kit's table of cut-offs

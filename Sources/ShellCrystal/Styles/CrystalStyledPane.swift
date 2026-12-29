@@ -206,6 +206,7 @@ struct CrystalBallChip: View {
         .padding(.vertical, 4)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
         .environment(\.colorScheme, .dark)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)   // as `CrystalHoverChip`: the longest name still fits a narrow pane
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
