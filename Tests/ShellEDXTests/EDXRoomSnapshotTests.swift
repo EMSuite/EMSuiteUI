@@ -205,6 +205,17 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
     }
     #endif
 
+    /// The exported figure of the wt% maps: a scale under every map, and how all of them were made once under the grid (EMSuiteUI#391).
+    @MainActor func testTheMapsFigure() async throws {
+        try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set")
+        let session = await openRoom(), state = EDXRoomState()
+        session.setMapMode(.weight)
+        await session.settled()
+        let content = try XCTUnwrap(state.mapsContentNow(of: session))
+        XCTAssertEqual(content.colourBars.count, content.tiles.count)
+        await check("maps-figure", EDXMapsFigure(content: content), size: CGSize(width: 960, height: 900))
+    }
+
     @MainActor func testTheSettings() async throws {
         try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set")
         await checkSettings("settings", await openRoom())

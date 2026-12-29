@@ -102,7 +102,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   `FigureRenderer` as PDF and SVG with live text and as PNG, each carrying its title, software line and methods record. Two shared
   layouts (`FigurePlot`): a spectrum as one path in a framed plot with round ticks, titles and labelled lines, and a map as its
   picture with a vector scale bar and a key (colour boxes or a ramp), and maps side by side as panels (`FigurePlot.panels`),
-  which the EDS room writes as Maps PDF… and Maps SVG… beside Spectrum PDF… and Spectrum SVG…. Core
+  which the EDS room writes as Maps PDF… and Maps SVG… beside Spectrum PDF… and Spectrum SVG…. Every map in the EDS maps figure
+  carries its colour scale with the values at the picture's two ends, and how the maps were made stands once under them all. Core
   Graphics and Core Text only, off the main actor. The methods record (`MethodsRecord`, schema `emsuite.methods/1`,
   `docs/schema/emsuite.methods-1.schema.json`): app, kit and reference versions, sources by file name, size and SHA-256 with
   their calibrations as FormatoCore's `FormatoMetadataEntry` and `FormatoProvenance`, phases with source and licence, steps

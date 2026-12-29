@@ -21,10 +21,10 @@ nonisolated final class EDXFigureAsShownTests: XCTestCase {
         let tile = try XCTUnwrap(session.shownTiles.first, "precondition: a map to draw")
         let state = EDXRoomState()
 
-        let plain = await EDXRoomState.figureRasters(of: session, appearance: state.appearance, filter: state.mapFilter)
+        let plain = await EDXRoomState.figurePictures(of: session, appearance: state.appearance, filter: state.mapFilter).mapValues(\.rgba)
         var appearance = state.appearance
         appearance.adjustments[tile.symbol] = MapAdjustment(low: 0.4, high: 0.6, gamma: 0.3)
-        let windowed = await EDXRoomState.figureRasters(of: session, appearance: appearance, filter: state.mapFilter)
+        let windowed = await EDXRoomState.figurePictures(of: session, appearance: appearance, filter: state.mapFilter).mapValues(\.rgba)
 
         let room = EDXMapTileHost.spec(for: EDXGridItem(id: tile.symbol, kind: .map(tile)), appearance: appearance, filter: state.mapFilter,
                                        width: tile.width, memo: session.filteredMaps).raster()
@@ -32,6 +32,25 @@ nonisolated final class EDXFigureAsShownTests: XCTestCase {
         XCTAssertNotNil(plain[tile.symbol])
         XCTAssertNotEqual(plain[tile.symbol], windowed[tile.symbol], "the person's window changes the exported map")
         XCTAssertNotNil(windowed[EDXFigureContent.mixKey], "the colour mix as the room draws it")
+    }
+
+    /// The colour bar reads the picture beside it: a pixel has the colour that stands at its value, and the ends are the window's, not the largest
+    /// value (EMSuiteUI#391). Red under: a bar from 0 to the maximum under a map with a contrast window; a bar without the gamma.
+    @MainActor func testTheColourBarReadsThePicture() async throws {
+        let values: [Double] = [0, 100, 200, 250, 300, 400], adjustment = MapAdjustment(low: 0.25, high: 0.75, gamma: 0.5)
+        let tile = EDXMapTile(symbol: "Al", width: 6, height: 1, values: values, version: 1, line: "Al K\u{03B1}", note: nil)
+        var appearance = MapAppearance()
+        appearance.adjustments["Al"] = adjustment
+        let spec = EDXMapTileHost.spec(for: EDXGridItem(id: "Al", kind: .map(tile)), appearance: appearance, filter: .off, width: 6)
+        let bar = try XCTUnwrap(spec.colourBar()), picture = spec.raster()
+        XCTAssertEqual(bar.low, "100"); XCTAssertEqual(bar.high, "300 " + EDXMapMode.net.unit)
+        for (i, value) in values.enumerated() {
+            let step = Int((min(max((value - 100) / 200, 0), 1) * Double(bar.width - 1)).rounded())
+            for channel in 0..<3 {
+                XCTAssertEqual(Double(picture[4 * i + channel]), Double(bar.rgba[4 * step + channel]), accuracy: 3, "value \(value), channel \(channel)")
+            }
+        }
+        XCTAssertNil(EDXFigureColourBar.make(upper: 0, adjustment: adjustment, unit: "wt%") { _ in [] }, "a map without a value above 0 has no scale")
     }
 
     /// A composition tile and the colour mix are drawn from the counts, the readout and the figure's words tell that from the pixel's own number
@@ -52,10 +71,11 @@ nonisolated final class EDXFigureAsShownTests: XCTestCase {
         XCTAssertEqual(spec.valueText(1, 0)?.hasSuffix("wt%"), true)
 
         var content = EDXFigureContent(title: "t", subtitle: "", tiles: [tile], region: .wholeMap, nx: 2, ny: 1, bar: nil)
-        XCTAssertEqual(content.footer(of: tile), "1 failed px", "without the room's pictures the figure draws the numbers")
+        XCTAssertEqual(content.method, "1 failed px", "without the room's pictures the figure draws the numbers")
+        XCTAssertNil(content.footer(of: tile), "said once")
         content.rasters = ["Al": spec.raster()]
         content.pictureNotes = ["Al": try XCTUnwrap(tile.drawing?.note(.off))]
-        XCTAssertEqual(content.footer(of: tile), "picture from each pixel's counts, negative ones as 0 \u{00B7} the numbers: 1 failed px")
+        XCTAssertEqual(content.method, "picture from each pixel's counts, negative ones as 0 \u{00B7} 1 failed px")
     }
 
     /// An app that lays the maps into a figure of its own gets the room's pictures with them, and what they were made from (EMSuiteUI#357).
@@ -81,7 +101,17 @@ nonisolated final class EDXFigureAsShownTests: XCTestCase {
         let room = EDXMapTileHost.spec(for: EDXGridItem(id: tile.symbol, kind: .map(tile)), appearance: state.appearance, filter: state.mapFilter,
                                        width: tile.width, memo: session.filteredMaps).raster()
         XCTAssertEqual(content.rasters[tile.symbol], room, "the figure's map is the room's tile")
-        XCTAssertEqual(content.footer(of: tile)?.contains("picture from"), true, "its words name the counts")
+        XCTAssertEqual(content.method?.contains("picture from"), true, "its words name the counts")
+        // Every map says its scale, and what holds for all of them stands once (EMSuiteUI#391).
+        XCTAssertGreaterThan(content.tiles.count, 1, "precondition: maps that share their method")
+        XCTAssertEqual(content.method?.contains("typed k: test"), true)
+        for tile in content.tiles {
+            XCTAssertNil(content.footer(of: tile), "\(tile.symbol) repeats the method")
+            let bar = try XCTUnwrap(content.colourBar(of: tile), tile.symbol)
+            XCTAssertTrue(bar.high.hasSuffix(" wt%"), bar.high)
+            XCTAssertEqual(bar.rgba.count, 4 * bar.width)
+        }
+        XCTAssertNil(content.colourBars[EDXFigureContent.mixKey], "a mix of colours has no one scale")
         XCTAssertNil(state.mapsContentNow(of: session, maps: [], mix: false), "no map asked for, no figure")
         XCTAssertNotNil(state.mapsContentNow(of: session)?.rasters[EDXFigureContent.mixKey], "with the mix its picture too")
     }
