@@ -87,6 +87,17 @@ nonisolated final class EDXAgentToolsTests: XCTestCase {
         XCTAssertEqual(last["numbers_from"] as? String, "fit")
         XCTAssertEqual((last["net"] as? [String: Any])?["Al"] as? Double, row.fitted?.net[try XCTUnwrap(row.elements.firstIndex(of: "Al"))])
 
+        // The answer comes before the new region is summed: it names the region its numbers are of.
+        let before = session.regionName
+        let changed = try call(door, "set_eds", ["region": "rectangle", "x0": 1, "y0": 0, "x1": 2, "y1": 1, "keep": true, "name": "Right"])
+        XCTAssertEqual(changed.json["region"] as? String, "Right", changed.text)
+        XCTAssertEqual(changed.json["numbers_are_of_region"] as? String, session.resultsName)
+        XCTAssertNotEqual(session.resultsName, "Right")
+        if let csv = changed.json["results_csv"] as? String { XCTAssertFalse(csv.contains("region: Right"), "the numbers are still those of \(before)") }
+        await session.settled()
+        let settled = try call(door, "get_eds")
+        XCTAssertNil(settled.json["numbers_are_of_region"])
+        XCTAssertTrue(try XCTUnwrap(settled.json["results_csv"] as? String).contains("region: Right"))
         XCTAssertTrue(try call(door, "set_eds", ["region": "pin", "pin": "nothing"]).refused)
         XCTAssertFalse(try call(door, "set_eds", ["region": "whole"]).refused)
         await session.settled()

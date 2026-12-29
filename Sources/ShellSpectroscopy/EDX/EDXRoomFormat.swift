@@ -120,7 +120,7 @@ public nonisolated enum EDXRoomFormat {
             parts.append("\(name) · \(session.regionPixels) px")
         }
         let refused = session.fit.map { !$0.hasAbundance } ?? false
-        if let status = statusText(quantified: session.quantifyActive, hasPicks: session.canQuantify, atPercentRefused: refused) {
+        if let status = statusText(quantified: session.quantifyActive && (session.fit != nil || session.isFitting), hasPicks: session.canQuantify, atPercentRefused: refused) {
             parts.append(status)
         }
         return parts.joined(separator: " · ")
@@ -277,7 +277,7 @@ public nonisolated enum EDXRoomFormat {
         if check.candidates.isEmpty { return check.failure == nil ? nil : check.line }
         // Line intensities alone have no at% to be in doubt; the lines still say that something is missing.
         guard let caveat = fit.abundanceCaveat else { return check.line }
-        return fit.hasAbundance ? "the at% " + caveat : nil
+        return (fit.hasAbundance ? "the at% " : "the fit ") + caveat
     }
 
     /// The good news of the check, for the end of the notes: what it found stands among the notes already, with its numbers.

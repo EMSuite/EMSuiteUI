@@ -167,6 +167,8 @@ public final class EDXSession {
     private var summedRegion: EDXRegion?
     /// Whether the plot is the selected region's: not while another shape is dragged, nor after a Stop before the region was summed.
     package var isPlotOfRegion: Bool { !isPreviewing && summedRegion == region }
+    /// Whether the last sum is the selected region's; true while its shape is dragged, unlike `isPlotOfRegion`.
+    package var isRegionSummed: Bool { summedRegion == region }
     /// Whether there is a spectrum to export: only the selected region's, because the file carries that region's name.
     package var hasSpectrumOfRegion: Bool { !spectrumCounts.isEmpty && isPlotOfRegion }
     /// The plot's region by name, for words beside its counts: the selected region's name changes before its spectrum is summed.
@@ -1607,7 +1609,7 @@ public final class EDXSession {
 
     public var resultsCSV: String? {
         guard let fit else { return nil }
-        let csv = EDXCompute.resultsCSV(fit, regionName: keptName, host: host)
+        let csv = EDXCompute.resultsCSV(fit, regionName: isRegionSummed ? keptName : resultsName, host: host)
         guard let why = intensitiesOnly, let end = csv.firstIndex(of: "\n") else { return csv }
         // The reason, under the title line: the file says why it holds no at%.
         return String(csv[...end]) + "# line intensities only: " + why.replacingOccurrences(of: "\n", with: " ") + "\n" + String(csv[csv.index(after: end)...])

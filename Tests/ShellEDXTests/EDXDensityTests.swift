@@ -138,6 +138,11 @@ nonisolated final class EDXDensityTests: XCTestCase {
         let sem = EDXSession.shown(fit, intensitiesOnly: "SEM")
         XCTAssertTrue(EDXRoomFormat.notes(of: sem).contains("Unlisted lines found: Cu"), "\(EDXRoomFormat.notes(of: sem))")
         XCTAssertEqual(EDXRoomFormat.shortCaveat(of: sem), "Unlisted lines: Cu")
+        var refused = fit
+        refused.abundanceRefusal = "no k-factor for Mg"
+        XCTAssertFalse(refused.hasAbundance)
+        XCTAssertEqual(EDXRoomFormat.shortCaveat(of: refused), "Unlisted lines: Cu", "also where a missing factor leaves no at%")
+        XCTAssertTrue(EDXRoomFormat.notes(of: refused).contains("the fit " + words), "\(EDXRoomFormat.notes(of: refused))")
         fit.abundanceCaveat = nil
 
         fit.unlistedCheck = .init(candidates: [], moves: [])

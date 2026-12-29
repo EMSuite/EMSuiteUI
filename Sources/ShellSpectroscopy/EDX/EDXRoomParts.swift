@@ -174,9 +174,10 @@ extension EDXRoomState {
         facts.isAutoIDRunning = session.autoID == .running
         if case .failed(let why) = session.autoID { facts.autoIDFailure = why }
         facts.tool = tool; facts.hint = tool.hint; facts.region = session.regionName
-        facts.size = session.isPlotOfRegion ? EDXRoomFormat.regionSize(pixels: session.regionPixels, counts: session.totalCounts) : nil
+        facts.size = session.isRegionSummed ? EDXRoomFormat.regionSize(pixels: session.regionPixels, counts: session.totalCounts) : nil
         facts.hasElements = session.canQuantify; facts.isFitting = session.isFitting; facts.failure = session.fitFailure
-        facts.composition = fit?.rows.map { ($0.element, $0.failure == nil ? $0.atomicPercent : nil) }
+        // The fit of the region before stays until the new one lands.
+        facts.composition = !session.isRegionSummed ? nil : fit?.rows.map { ($0.element, $0.failure == nil ? $0.atomicPercent : nil) }
         facts.refusal = fit?.abundanceRefusal; facts.isIntensitiesOnly = session.intensitiesOnly != nil
         facts.caveat = fit.flatMap { EDXRoomFormat.sentenceCaveat(of: $0) }
         return EDXRoomSentence(facts)

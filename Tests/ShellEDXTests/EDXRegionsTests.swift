@@ -96,6 +96,26 @@ nonisolated final class EDXRegionsTests: XCTestCase {
         XCTAssertEqual(session.resultsPin?.id, session.pins[0].id)
     }
 
+    /// The fit of the region before stays until the new region's lands: its table carries the name of its own region (`set_eds` answers in between),
+    /// and a Stop leaves no "Quantified" behind. Red under: a table named after the selected region; a status that asks only whether Quantify ran.
+    @MainActor func testTheTableCarriesTheNameOfItsOwnRegion() async throws {
+        let session = await openRoom()
+        for symbol in ["Mg", "Al", "Si"] where !session.picks.contains(where: { $0.symbol == symbol }) { session.toggle(symbol) }
+        await session.quantify()?.value
+        await session.settled()
+        let whole = try XCTUnwrap(session.resultsCSV, session.fitFailure ?? "no fit")
+        XCTAssertTrue(whole.contains("region: Whole map"), whole)
+        XCTAssertTrue(EDXRoomFormat.capsuleDetail(session).contains("Quantified"))
+        session.drawRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
+        if let early = session.resultsCSV { XCTAssertEqual(early, whole, "the same numbers under the same name") }
+        session.stop()
+        XCTAssertNil(session.resultsCSV)
+        XCTAssertFalse(EDXRoomFormat.capsuleDetail(session).contains("Quantified"), EDXRoomFormat.capsuleDetail(session))
+        session.selectPin(session.pins[0].id)
+        await session.settled()
+        XCTAssertTrue(try XCTUnwrap(session.resultsCSV).contains("region: Region 1"))
+    }
+
     /// A region renamed or given another colour while its sums run keeps both in the table. Red under: rows that land with the pins they were asked with.
     @MainActor func testARenamedRegionKeepsItsNewNameWhenItsSumsLand() async {
         let session = await openRoom()
