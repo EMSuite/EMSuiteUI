@@ -81,8 +81,8 @@ private struct LabRoom: View {
             Image(decorative: Lattice.picture, scale: 1).resizable().interpolation(.none).canvasPlacement(geometry)
         } actions: { mark in
             HStack(spacing: 0) {
-                Button("Copy Value", systemImage: "doc.on.doc") { UIPasteboard.general.string = Self.name(mark) }.frame(minWidth: 44, minHeight: 44)
-                Button("Delete Mark", systemImage: "trash", role: .destructive) { model.removeSelection() }.frame(minWidth: 44, minHeight: 44)
+                Button { UIPasteboard.general.string = Self.name(mark) } label: { Self.target("Copy Value", "doc.on.doc") }
+                Button(role: .destructive) { model.removeSelection() } label: { Self.target("Delete Mark", "trash") }
             }
             .labelStyle(.iconOnly)
             .padding(.horizontal, 4)
@@ -101,6 +101,11 @@ private struct LabRoom: View {
             .padding(8)
         }
         .overlay { Color.clear.accessibilityElement().accessibilityIdentifier("lab.pane").allowsHitTesting(false) }
+    }
+
+    /// 44 points to hit, and for a test to see.
+    private static func target(_ title: String, _ symbol: String) -> some View {
+        Label(title, systemImage: symbol).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
     }
 
     /// Where `pictureZoomControl` stands, with a little to spare.

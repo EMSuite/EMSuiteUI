@@ -242,6 +242,29 @@ nonisolated final class CanvasBoxTests: XCTestCase {
         }
         XCTAssertEqual(changes, 0)
         XCTAssertEqual(model.marks, [Self.box])
+        // A square in the picture's corner has no room for a step outwards.
+        let edge = CanvasMark(shape: .rectangle, points: [.zero, CGPoint(x: 500, y: 500)])
+        let atEdge = canvas(marks: [edge])
+        atEdge.onChange = { _ in changes += 1 }
+        for step in [CGSize(width: -1, height: 0), CGSize(width: 0, height: -1)] { atEdge.nudge(by: step, handle: 0) }
+        XCTAssertEqual(changes, 0)
+        XCTAssertEqual(atEdge.marks, [edge])
+    }
+
+    /// iPad's "Only Draw with Apple Pencil", and a room without the option. Red under: a finger's spot although only the Pencil draws, or a tap
+    /// on the selected box's outline that takes the mark beside it.
+    @MainActor
+    func testATapInsideKeepsToTheRulesOfTheRoom() {
+        let model = canvas(.spot, marks: [Self.box])
+        model.fingersDraw = false
+        tap(model, CGPoint(x: 2100, y: 1800))
+        XCTAssertEqual(model.marks, [Self.box])
+        XCTAssertEqual(model.selection, Self.box.id)
+        let beside = CanvasMark(shape: .line, points: [CGPoint(x: 1560, y: 1300), CGPoint(x: 1560, y: 2100)])
+        let plain = canvas(marks: [Self.box, beside])
+        plain.boxesMoveByInside = false
+        tap(plain, CGPoint(x: 1540, y: 1700))
+        XCTAssertEqual(plain.selection, Self.box.id)
     }
 
     /// 20 points across, a finger's reach is 22: each corner keeps its place and the middle moves the box. Red under: the full reach inside.

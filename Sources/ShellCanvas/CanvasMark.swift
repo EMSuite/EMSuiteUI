@@ -48,6 +48,9 @@ public nonisolated struct CanvasMark: Identifiable, Equatable, Sendable, Codable
         return points.dropFirst().reduce(CGRect(origin: first, size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }
     }
 
+    /// Whether this mark, changed from `other`, still is the same: a box can have its two points the other way round.
+    func isSame(as other: CanvasMark) -> Bool { isBox && other.isBox && shape == other.shape ? bounds == other.bounds : self == other }
+
     /// A rectangle or an ellipse with both its corners.
     var isBox: Bool { (shape == .rectangle || shape == .ellipse) && points.count == 2 }
 

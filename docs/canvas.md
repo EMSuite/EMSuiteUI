@@ -56,7 +56,7 @@ Two options for a picture whose box is a region, both off at first:
 | Input | Does |
 |---|---|
 | One finger | Draws with the tool; takes the selected mark by a handle (22 pt reach). Without a tool it moves the picture, or the selected mark when it starts on its outline. Where handles stand close, as on a freehand outline or a small box, such a drag nearly always takes a handle and changes the shape. A loupe shows what the finger hides |
-| One finger inside the selected box, with `boxesMoveByInside` | Moves it, also with a tool in hand. A corner takes at most a third of the shorter side then, so a small box can still be moved |
+| One finger, the Pencil or a pointer inside the selected box, with `boxesMoveByInside` | Moves it, also with a tool in hand. A corner takes at most a third of the shorter side then, so a small box can still be moved |
 | Two fingers | Zoom and move the picture; a mark the first finger had begun is dropped |
 | Pencil | Draws, also while two fingers zoom. A hand that lies there when the Pencil lands does nothing until it lifts, except two contacts that moved 4 pt or more before: they count as fingers that zoom and go on. One contact that lands while the Pencil draws or moves the picture does nothing. Two that land then and move zoom, and a hand that touches after the stroke counts as a finger |
 | Double tap or squeeze of the Pencil | What the person chose in Settings: the tool before, the tool down and up again (there is no eraser), or `model.onPalette` for the app's tools |

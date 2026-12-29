@@ -190,9 +190,7 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
         if let original = active.original {
             if !active.isDrag, boxesMoveByInside, original.isBox, case .move = active.action { return tapped(contact, in: geometry) }
             selection = original.id
-            // A square whose corner went away and came back has its two points the other way round, and is the same box.
-            let isChanged = original.isBox ? mark.bounds != original.bounds : mark != original
-            guard active.isDrag, isChanged, let index = marks.firstIndex(where: { $0.id == original.id }) else { return nil }
+            guard active.isDrag, !mark.isSame(as: original), let index = marks.firstIndex(where: { $0.id == original.id }) else { return nil }
             marks[index] = mark
             return .changed(from: original, to: mark)
         }
@@ -288,7 +286,7 @@ public nonisolated struct CanvasTouch: Equatable, Sendable {
         } else {
             mark = original.moved(by: delta, in: image)
         }
-        guard mark != original else { return nil }
+        guard !mark.isSame(as: original) else { return nil }
         marks[index] = mark
         return .changed(from: original, to: mark)
     }
