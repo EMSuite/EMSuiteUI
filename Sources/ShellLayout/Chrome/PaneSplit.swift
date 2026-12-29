@@ -78,6 +78,7 @@ public struct PaneSplit<Leading: View, Trailing: View>: View {
     /// `PaneSplit` residual (c) and the first item of mac4DSTEM's UI polish list.
     @SceneStorage private var storedFraction: Double
     @State private var fractionAtDragStart: CGFloat?
+    @GestureState private var isDragging = false
 
     private var fraction: CGFloat {
         get { CGFloat(storedFraction) }
@@ -123,6 +124,7 @@ public struct PaneSplit<Leading: View, Trailing: View>: View {
             // divider moves with the drag, and a local translation lags it.
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .updating($isDragging) { _, dragging, _ in dragging = true }
                     .onChanged { value in
                         let start = fractionAtDragStart ?? fraction
                         fractionAtDragStart = start
@@ -133,6 +135,8 @@ public struct PaneSplit<Leading: View, Trailing: View>: View {
                     }
                     .onEnded { _ in fractionAtDragStart = nil }
             )
+            // A cancelled drag (a second finger) has no `onEnded`: without this the next one starts from its beginning.
+            .onChange(of: isDragging) { _, dragging in if !dragging { fractionAtDragStart = nil } }
             .modifier(DividerReset(fraction: resetFraction) { reset in fraction = CGFloat(reset) })
             .accessibilityLabel(resizeLabel)
             // A route without the mouse: Tab to the divider, then Left/Right; and for

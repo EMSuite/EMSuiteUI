@@ -21,6 +21,11 @@ final class TouchZoomSession {
     private var anchor = CGPoint.zero
     private var magnification: CGFloat = 1
     private var translation = CGSize.zero
+    /// The parts that have begun since the fingers landed, and what each reported when the picture was last settled: a recogniser that
+    /// ends and begins again counts from nothing while the other counts on.
+    private var seen: Set<Part> = []
+    private var settledMagnification: CGFloat = 1
+    private var settledTranslation = CGSize.zero
     /// The one-finger drag a second finger interrupted, known by where it began: ignored for the rest of its life, or the picture
     /// would jump when a finger lifts.
     private var interruptedDrag: CGPoint?
@@ -35,12 +40,25 @@ final class TouchZoomSession {
     /// `location` is the fingers' midpoint in the box's points.
     func begin(_ part: Part, at location: CGPoint, model: PaneZoomModel, box: CGSize) {
         if active.isEmpty {
+            seen = []
             magnification = 1
             translation = .zero
+            settledMagnification = 1
+            settledTranslation = .zero
             model.update { $0.settle(in: box) }
+        } else if seen.contains(part) {
+            // Begun again beside the other: keep what is shown and count both from here.
+            model.update { $0.settle(in: box) }
+            if part == .pinch { magnification = 1 } else { translation = .zero }
+            settledMagnification = magnification
+            settledTranslation = translation
+            anchor = ZoomPan.anchor(for: location, in: box)
+            active.insert(part)
+            return
         }
+        seen.insert(part)
         // The landing point: the midpoint now, less what the pan has moved it already.
-        let landed = CGPoint(x: location.x - translation.width, y: location.y - translation.height)
+        let landed = CGPoint(x: location.x - moved.width, y: location.y - moved.height)
         if active.isEmpty || part == .pinch { anchor = ZoomPan.anchor(for: landed, in: box) }
         active.insert(part)
     }
@@ -49,7 +67,12 @@ final class TouchZoomSession {
         guard isActive else { return }
         if let magnification { self.magnification = magnification }
         if let translation { self.translation = translation }
-        model.update { $0.touch(magnification: self.magnification, anchor: anchor, translation: self.translation, in: box) }
+        model.update { $0.touch(magnification: self.magnification / settledMagnification, anchor: anchor, translation: moved, in: box) }
+    }
+
+    /// How far the fingers have moved since the picture was last settled.
+    private var moved: CGSize {
+        CGSize(width: translation.width - settledTranslation.width, height: translation.height - settledTranslation.height)
     }
 
     func end(_ part: Part, model: PaneZoomModel, box: CGSize) {
@@ -67,7 +90,8 @@ struct TouchZoomPan: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .gesture(drag)
+            // At the fit there is nothing to move, and a list the picture stands in must scroll.
+            .gesture(drag, isEnabled: model.canPan)
             .gesture(TwoFingerPinch(session: session, model: model, box: box))
             .gesture(TwoFingerPan(session: session, model: model, box: box))
             // A cancelled drag has no `onEnded`: keep what it showed.

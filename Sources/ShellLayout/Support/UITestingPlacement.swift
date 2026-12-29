@@ -28,4 +28,11 @@ public enum UITestingPlacement {
         }
     }
 }
+#else
+import Foundation
+
+/// On iPad the system places the window: nothing to do, so that both apps can call it in shared code.
+public enum UITestingPlacement {
+    @MainActor public static func installIfTesting(arguments: [String] = ProcessInfo.processInfo.arguments) {}
+}
 #endif

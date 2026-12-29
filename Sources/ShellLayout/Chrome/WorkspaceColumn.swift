@@ -304,6 +304,7 @@ struct Infobar<Run: View, Glance: View>: View {
     /// and the bar snaps to a limit after a few points of travel, the same
     /// shape `PaneSplit.fractionAtDragStart` and the old `heightAtDragStart` both guarded against.
     @State private var fractionAtDragStart: Double?
+    @GestureState private var isDragging = false
 
     private var processAreaToggleBinding: Binding<Bool> {
         Binding(
@@ -353,6 +354,7 @@ struct Infobar<Run: View, Glance: View>: View {
 
     private var dragGesture: some Gesture {
         DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            .updating($isDragging) { _, dragging, _ in dragging = true }
             .onChanged { value in
                 guard hasDocument else { return }
                 let start = fractionAtDragStart ?? navigation.processFraction
@@ -439,6 +441,8 @@ struct Infobar<Run: View, Glance: View>: View {
         .contentShape(Rectangle())
         .modifier(ResizePointer(axis: .row))
         .simultaneousGesture(dragGesture)
+        // A cancelled drag has no `onEnded` (as in `PaneSplit`).
+        .onChange(of: isDragging) { _, dragging in if !dragging { fractionAtDragStart = nil } }
         // The strip is the bottom pane's divider and was drag-only. VoiceOver gets two
         // actions, not an adjustable value: the strip holds buttons of its own that must stay reachable, and an
         // adjustable element would swallow them. Keyboard: Tab to the strip, then Up/Down. Both do what the drag

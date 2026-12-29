@@ -182,22 +182,30 @@ public struct HistogramChart: View {
                 handleBar(x: min(max(hiX, 1), w - 1), height: h)
             }
             .contentShape(Rectangle())
+            #if os(macOS)
             .gesture(
                 DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        let f = Float(min(max(value.location.x / w, 0), 1))
-                        if draggingHiHandle == nil {
-                            draggingHiHandle =
-                                abs(f - rangeHi.wrappedValue) < abs(f - rangeLo.wrappedValue)
-                        }
-                        if draggingHiHandle == true {
-                            rangeHi.wrappedValue = max(f, rangeLo.wrappedValue + 0.01)
-                        } else {
-                            rangeLo.wrappedValue = min(f, rangeHi.wrappedValue - 0.01)
-                        }
-                    }
+                    .onChanged { value in moveHandle(from: value.startLocation.x, to: value.location.x, width: w) }
                     .onEnded { _ in draggingHiHandle = nil }
             )
+            #else
+            // The settings scroll under the same finger: only a sideways move takes a handle.
+            .gesture(SidewaysDrag { start, now in moveHandle(from: start, to: now, width: w) } onEnd: { draggingHiHandle = nil })
+            #endif
+        }
+    }
+
+    /// Moves the handle nearest to where the drag began.
+    private func moveHandle(from start: CGFloat, to x: CGFloat, width: CGFloat) {
+        func fraction(_ x: CGFloat) -> Float { Float(min(max(x / width, 0), 1)) }
+        if draggingHiHandle == nil {
+            let began = fraction(start)
+            draggingHiHandle = abs(began - rangeHi.wrappedValue) < abs(began - rangeLo.wrappedValue)
+        }
+        if draggingHiHandle == true {
+            rangeHi.wrappedValue = max(fraction(x), rangeLo.wrappedValue + 0.01)
+        } else {
+            rangeLo.wrappedValue = min(fraction(x), rangeHi.wrappedValue - 0.01)
         }
     }
 
