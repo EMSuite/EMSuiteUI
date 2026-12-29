@@ -36,7 +36,7 @@ public struct CrystalStylePicker: View {
         }
     }
 
-    private var help: String { reason.map { style.help + " " + $0 } ?? style.help }
+    private var help: String { style.help(noPolyhedra: reason) }
 
     private var picker: some View {
         Picker("Style", selection: $style) {

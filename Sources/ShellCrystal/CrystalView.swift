@@ -8,7 +8,7 @@
 //        Two fingers, or a trackpad's rotation, turn it in the plane (`CrystalHandTurn`). On iPad a tap names an atom, as the
 //        pointer over it does, and a button in the corner (`CrystalMenu`) holds what the Mac has in the context menu and on the keys.
 //        Keys: the arrows tilt by 1°, ⌥ arrows rotate in the plane. VoiceOver: one element, the app's label (phase, zone axis, tilt)
-//        and this view's value (atoms per element, what joins them, the cell, the style and the lens), with a named action for every turn and Return to Zone Axis.
+//        and this view's value (what is drawn, and the lens), with a named action for every turn and Return to Zone Axis.
 //        With a `CrystalAppearance` the crystal is drawn by `CrystalStyledPane` (styles, lens, studio light: `Styles/`, #202); without
 //        one it is drawn here, as the thumbnails are.
 //        `CrystalInteraction.still` draws the same picture with no gestures and no focus: the thumbnail of the Add Phase sheet.
@@ -91,8 +91,8 @@ public struct CrystalView: View {
     /// The document's orientation as last given, for a menu that stays open over several steps: its buttons keep the view they were
     /// made in, whose `orientation` is the one before the first step, while state is read as it is now.
     @State private var latest: simd_double3x3?
-    /// The styled drawing could not be made; the pane says so, and VoiceOver hears it from this view's one element.
-    @State private var failed = false
+    /// What the styled pane shows, for this view's one VoiceOver element and the legend.
+    @State private var report = CrystalPaneReport.drawing
     /// The opacity of the crossfade under Reduce Motion.
     @State private var fade = 1.0
     @Environment(\.colorSchemeContrast) private var contrast
@@ -117,7 +117,7 @@ public struct CrystalView: View {
             if scene.cell != nil { CrystalTriad(cell: scene.cell!, orientation: shown).padding(10) }
         }
         .overlay(alignment: .topTrailing) {
-            if !scene.atoms.isEmpty { CrystalLegend(scene: scene).padding(10) }
+            if !scene.atoms.isEmpty { CrystalLegend(scene: scene, showsVacancy: showsVacancy).padding(10) }
         }
         .onChange(of: orientation) { old, new in
             guard CrystalMotion.transition(from: old, to: new, dragging: hand.live != nil, reduceMotion: reduceMotion) == .crossfade else { return }
@@ -134,7 +134,7 @@ public struct CrystalView: View {
                                              copyImage: copyImage, returnToZoneAxis: onReturnToZoneAxis))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
-        .accessibilityValue(failed ? CrystalStyledPane.failure : spokenValue)
+        .accessibilityValue(spokenValue)
         .accessibilityIdentifier("crystal-view")
         #if !os(macOS)
         .overlay(alignment: .topLeading) {
@@ -150,7 +150,7 @@ public struct CrystalView: View {
         if let appearance {
             CrystalStyledPane(coordination: coordination, appearance: appearance, orientation: shown, showsUnitCell: showsUnitCell,
                               dragging: hand.live != nil, pointer: interaction == .interactive ? hover : nil,
-                              touched: interaction == .interactive ? touched : nil, onFailure: { failed = $0 })
+                              touched: interaction == .interactive ? touched : nil, onReport: { report = $0 })
                 .opacity(fade)
         } else {
             let projection = CrystalProjection(scene: scene, orientation: shown, size: size)
@@ -173,10 +173,15 @@ public struct CrystalView: View {
         }
     }
 
-    /// Atoms per element, the bonds or polyhedra drawn and the cell, then the style and the lens where they are not the usual ones.
+    /// The grey wedges of the styled drawing; the view without an appearance draws none.
+    private var showsVacancy: Bool {
+        if appearance != nil, case .drawn(let words) = report { words.showsVacancy } else { false }
+    }
+
+    /// What is drawn (atoms or shared sites, polyhedra, bonds, cell, space filling) and the lens where it is not the usual one.
     var spokenValue: String {
         guard let appearance else { return CrystalDescription.value(scene, showsUnitCell: showsUnitCell) }
-        return CrystalDescription.value(coordination, appearance: appearance, showsUnitCell: showsUnitCell)
+        return report.spoken(before: scene, showsUnitCell: showsUnitCell, perspective: appearance.perspective)
     }
 
     private func turn(_ direction: CrystalTurnDirection) {
@@ -430,6 +435,8 @@ private struct CrystalMenu: View {
 /// The legend: one row per element, its colour and its symbol, so an element is never told by colour alone.
 struct CrystalLegend: View {
     let scene: CrystalScene
+    /// A last row for the grey of a site that is partly empty.
+    var showsVacancy = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -442,6 +449,14 @@ struct CrystalLegend: View {
                 .help(row.name)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(row.name)
+            }
+            if showsVacancy {
+                HStack(spacing: 6) {
+                    let c = CrystalDrawing.vacancy
+                    Circle().fill(Color(red: c.x, green: c.y, blue: c.z)).frame(width: 10, height: 10)
+                    Text("vacant").font(.callout)
+                }
+                .help("The part of a site that is empty")
             }
         }
         .padding(.horizontal, 8)

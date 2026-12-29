@@ -524,16 +524,51 @@ nonisolated final class CrystalStylesTests: XCTestCase {
 
     /// VoiceOver hears of what is drawn. Red before: the sticks of ball and stick were counted in every style.
     func testTheSpokenValueCountsWhatIsDrawn() {
-        func words(_ c: CrystalCoordination, _ style: CrystalStyle, perspective: Bool = false) -> String {
-            CrystalDescription.value(c, appearance: CrystalAppearance(style: style, perspective: perspective), showsUnitCell: true)
-        }
+        func words(_ c: CrystalCoordination, _ style: CrystalStyle) -> String { CrystalDrawing(Self.layout(c, style)).words.value }
         let atoms = "15 atoms: 8 strontium, 6 oxygen, 1 titanium"
         XCTAssertEqual(words(Self.titanate, .ballAndStick), atoms + ", 30 bonds, unit cell shown")
         XCTAssertEqual(words(Self.titanate, .ballAndStick), CrystalDescription.value(Self.titanate.scene, showsUnitCell: true), "as without a style")
-        XCTAssertEqual(words(Self.titanate, .spaceFilling, perspective: true), atoms + ", unit cell shown, space filling, perspective")
+        XCTAssertEqual(words(Self.titanate, .spaceFilling), atoms + ", unit cell shown, space filling")
         XCTAssertEqual(words(Self.titanate, .polyhedra), atoms + ", 1 polyhedron, unit cell shown")
         let slab = CrystalCoordination(Self.titanate.scene)
         XCTAssertEqual(words(slab, .polyhedra), words(slab, .ballAndStick), "without polyhedra, ball and stick is drawn")
+        XCTAssertEqual(words(CrystalCoordination(.empty), .ballAndStick), "No atoms")
+    }
+
+    /// (Mg0.8Fe0.2)O and one with vacancies: a shared site is one ball and one entry, each stick counts once. Red before: 14 magnesium,
+    /// 14 iron and 108 bonds were counted, an 80:20 solution heard as equal parts.
+    func testASharedSiteIsSpokenOfAsOne() {
+        func rockSalt(_ metals: [(z: Int, occupancy: Double)]) -> CrystalDrawnWords {
+            let sites = metals.flatMap { m in Self.fcc.map { CrystalSite(fractional: $0, atomicNumber: m.z, occupancy: m.occupancy) } }
+                + Self.fcc.map { CrystalSite(fractional: $0 + [0.5, 0.5, 0.5], atomicNumber: 8) }
+            let cell = Self.cubic(4.24)
+            let bonds = metals.flatMap { Self.bonds(sites, cell: cell, ($0.z, 8), cutoff: 2.3) }
+            return CrystalDrawing(Self.layout(.unitCell(cell: cell, sites: sites, bonds: bonds), .ballAndStick)).words
+        }
+        let solution = rockSalt([(12, 0.8), (26, 0.2)])
+        XCTAssertEqual(solution.value, "27 sites: 14 of 80 % magnesium and 20 % iron, 13 oxygen, 54 bonds, unit cell shown")
+        XCTAssertFalse(solution.showsVacancy)
+        let deficient = rockSalt([(26, 0.9)])
+        XCTAssertEqual(deficient.value, "27 sites: 14 of 90 % iron and 10 % vacant, 13 oxygen, 54 bonds, unit cell shown")
+        XCTAssertTrue(deficient.showsVacancy)
+    }
+
+    /// The view's one VoiceOver element speaks for the pane: the atoms to come, then what is drawn with the lens, or that it failed.
+    func testTheViewSpeaksForThePane() {
+        func spoken(_ report: CrystalPaneReport, perspective: Bool = false) -> String {
+            report.spoken(before: Self.titanate.scene, showsUnitCell: false, perspective: perspective)
+        }
+        let words = CrystalDrawing(Self.layout(Self.titanate, .polyhedra)).words
+        XCTAssertEqual(spoken(.drawing), CrystalDescription.value(Self.titanate.scene, showsUnitCell: false))
+        XCTAssertEqual(spoken(.drawn(words)), words.value)
+        XCTAssertEqual(spoken(.drawn(words), perspective: true), words.value + ", perspective")
+        XCTAssertEqual(spoken(.failed, perspective: true), "The crystal could not be drawn.")
+    }
+
+    /// A dimmed Polyhedra says why on the control itself.
+    func testTheStylesHelpSaysWhyThereAreNoPolyhedra() {
+        XCTAssertEqual(CrystalStyle.ballAndStick.help(noPolyhedra: nil), CrystalStyle.ballAndStick.help)
+        XCTAssertEqual(CrystalStyle.ballAndStick.help(noPolyhedra: "No polyhedra: a slab."), "Small balls joined by bonds. No polyhedra: a slab.")
     }
 
     /// The words and the saved form.

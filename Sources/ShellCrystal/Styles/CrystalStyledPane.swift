@@ -29,9 +29,8 @@ struct CrystalStyledPane: View {
     /// The pointer on the pane, and where a finger tapped, in its points; nil for none.
     let pointer: CGPoint?
     let touched: CGPoint?
-    /// Whether the drawing failed, whenever that changes: this pane is no VoiceOver element of its own.
-    let onFailure: (Bool) -> Void
-    static let failure = "The crystal could not be drawn."
+    /// What the pane shows, whenever that changes: it is no VoiceOver element of its own.
+    let onReport: (CrystalPaneReport) -> Void
 
     @State private var stage = CrystalStageModel()
     @Environment(\.colorSchemeContrast) private var contrast
@@ -39,10 +38,10 @@ struct CrystalStyledPane: View {
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
     init(coordination: CrystalCoordination, appearance: CrystalAppearance, orientation: simd_double3x3, showsUnitCell: Bool, dragging: Bool,
-         pointer: CGPoint? = nil, touched: CGPoint? = nil, onFailure: @escaping (Bool) -> Void = { _ in }) {
+         pointer: CGPoint? = nil, touched: CGPoint? = nil, onReport: @escaping (CrystalPaneReport) -> Void = { _ in }) {
         self.coordination = coordination; self.appearance = appearance; self.orientation = orientation
         self.showsUnitCell = showsUnitCell; self.dragging = dragging; self.pointer = pointer; self.touched = touched
-        self.onFailure = onFailure
+        self.onReport = onReport
     }
 
     var body: some View {
@@ -67,11 +66,11 @@ struct CrystalStyledPane: View {
                 if let viewpoint, !stage.isSpinning { chip(viewpoint) }
             }
             .overlay {
-                if stage.failed { Text(Self.failure).font(.callout).foregroundStyle(.white.opacity(0.85)) }
+                if stage.report == .failed { Text(CrystalPaneReport.failure).font(.callout).foregroundStyle(.white.opacity(0.85)) }
             }
         }
         .task(id: request) { await stage.draw(request) }
-        .onChange(of: stage.failed, initial: true) { onFailure(stage.failed) }
+        .onChange(of: stage.report, initial: true) { onReport(stage.report) }
     }
 
     private var request: CrystalDrawingRequest {
@@ -109,7 +108,7 @@ struct CrystalChipLayout: Layout {
 final class CrystalStageModel {
     /// The layout on screen, for the pointer and the symbols; nil until the first drawing is there.
     private(set) var layout: CrystalLayout?
-    private(set) var failed = false
+    private(set) var report = CrystalPaneReport.drawing
     /// The balls are on their way: what names them waits until they are where `orientation` puts them.
     private(set) var isSpinning = false
 
@@ -139,7 +138,7 @@ final class CrystalStageModel {
             entities?.root.removeFromParent()
             entities = next
             anchor.addChild(next.root)
-            failed = false
+            report = .drawn(drawing.words)
             self.layout = layout
             placeCamera()   // in the same frame, or the new crystal would be seen once at the old one's scale
         } catch {
@@ -147,7 +146,7 @@ final class CrystalStageModel {
             entities?.root.removeFromParent()      // the crystal before this one is not what was asked for
             entities = nil
             layout = nil
-            failed = true
+            report = .failed
         }
     }
 

@@ -27,7 +27,7 @@ room after Index and the Add Phase preview (plan 5.1, design 5.4). EMSuiteUI iss
 | ⌥ drag (Mac) | Rotates in the plane about the beam |
 | ← → ↑ ↓ | Tilt by 1° |
 | ⌥ ← ⌥ → | Rotate in the plane by 1° |
-| VoiceOver | One element: the app's label (phase, zone axis, tilt), the view's value (atoms per element, the bonds or polyhedra drawn, cell, then space filling and perspective where chosen), or that the drawing failed; actions Tilt Left, Right, Up, Down, Rotate Clockwise, Counterclockwise, Return to Zone Axis |
+| VoiceOver | One element: the app's label (phase, zone axis, tilt), the view's value (atoms per element, bonds, cell; with an appearance what the style draws, a shared site as one with its occupancies, or that the drawing failed); actions Tilt Left, Right, Up, Down, Rotate Clockwise, Counterclockwise, Return to Zone Axis |
 | Context menu (Mac) | Copy Image, Return to Zone Axis |
 | Menu in the top left corner (iPad) | Return to Zone Axis, Copy Image, and every turn by 1°; it stays open over the turns |
 
@@ -91,6 +91,7 @@ projection as before.
   are glass, more are opaque, and the chip then names the atom inside the face.
 - **Shared sites**: atoms on one position are one ball, one corner and one centre. The ball is cut into wedges by occupancy, the vacant
   part in grey; the wedges go round twice, so every element is in sight from every side.
+  The legend then has a row for the grey.
 - **Perspective** starts off: only in parallel projection do atom columns line up the way the pattern is indexed. The lens spans 30°
   on the pane's shorter side and stands where the crystal just fits. `CrystalViewpoint` gives the camera, the pointer and the symbols
   the same numbers.
