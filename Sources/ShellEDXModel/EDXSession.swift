@@ -151,6 +151,14 @@ public final class EDXSession {
     public private(set) var plot = EDXPlot(energyStart: 0, energyStep: 0.01, data: [])
     /// The region's summed spectrum as the file stores it (the plot holds the same numbers as Doubles).
     public private(set) var spectrumCounts: [UInt64] = []
+    /// The region `spectrumCounts` were summed over; nil before a file's first sum.
+    private var summedRegion: EDXRegion?
+    /// Whether the plot is the selected region's: not while another shape is dragged, nor after a Stop before the region was summed.
+    package var isPlotOfRegion: Bool { !isPreviewing && summedRegion == region }
+    /// The plot's region by name, for words beside its counts: the selected region's name changes before its spectrum is summed.
+    package var plotName: String { isPlotOfRegion ? regionName : "another region" }
+    /// A Stop left the selected region without its sum: selecting it again starts it.
+    private var needsSum: Bool { hasImage && !isRefreshing && summedRegion != region }
     public private(set) var totalCounts: UInt64 = 0
     public private(set) var regionPixels = 0
     public private(set) var tiles: [EDXMapTile] = []
@@ -159,6 +167,8 @@ public final class EDXSession {
     public private(set) var pinSpectra: [EDXPin.ID: [Double]] = [:]
     public private(set) var pinRows: [EDXPins.Row] = []
     package private(set) var markers: [EDXMarker] = []
+    /// The energies each mapped element's counts are summed over, as the maps and the net counts take them.
+    package private(set) var lineBands: [EDXLineBand] = []
     /// The Quantify verb has run: the pooled fit is live from here on.
     package private(set) var quantifyActive = false
     public private(set) var fit: PooledQuantification?
@@ -211,7 +221,7 @@ public final class EDXSession {
     @ObservationIgnored private var previewTask: Task<Void, Never>?
     @ObservationIgnored private var pendingPreview: EDXRegion?
     @ObservationIgnored private var previewDone = true
-    @ObservationIgnored private var isPreviewing = false
+    private var isPreviewing = false
     @ObservationIgnored private var checkTask: Task<Void, Never>?
     /// The unlisted-line check in flight after a fit (the at% is held until it lands); a window that records the Quantify step
     /// waits on it.
@@ -388,9 +398,10 @@ public final class EDXSession {
             return Double(lo)...Double(hi)
         }
         cache = EDXComputeCache()
+        summedRegion = nil
         picks = []; dismissed = []; region = .wholeMap; pins = []; lines = []; selectedLineID = nil; pinSpectra = [:]; pinRows = []; colorsIssued = 0; linesIssued = 0; pinDataTask?.cancel()
         quantifyActive = false; fit = nil; fitFailure = nil; isFitting = false; isChecking = false; intensitiesOnly = reason
-        tiles = []; windowRows = []; markers = []; autoID = .idle; isAutoIDDue = true
+        tiles = []; windowRows = []; markers = []; lineBands = []; autoID = .idle; isAutoIDDue = true
         unreadWork = nil; unreadMethod = nil; workLeftOut = nil
         clearQuantMaps(); lastWindows = nil
         method.beamEnergyKeV = nil
@@ -649,11 +660,11 @@ public final class EDXSession {
         scanRange = nil
         picks = []; dismissed = []; region = .wholeMap; pins = []; lines = []; selectedLineID = nil; pinSpectra = [:]; pinRows = []; colorsIssued = 0; linesIssued = 0; pinDataTask?.cancel()
         quantifyActive = false; fit = nil; fitFailure = nil; isFitting = false; isChecking = false; intensitiesOnly = nil
-        tiles = []; windowRows = []; markers = []; autoID = .idle; isAutoIDDue = false
+        tiles = []; windowRows = []; markers = []; lineBands = []; autoID = .idle; isAutoIDDue = false
         unreadWork = nil; unreadMethod = nil; workLeftOut = nil
         clearQuantMaps(); lastWindows = nil
         plot = EDXPlot(energyStart: 0, energyStep: 0.01, data: [])
-        totalCounts = 0; regionPixels = 0; spectrumCounts = []
+        totalCounts = 0; regionPixels = 0; spectrumCounts = []; summedRegion = nil
         openTask?.cancel(); openTask = nil; isOpening = false
         // The closed file's maps and spectra go with it (EMSuiteUI#125: the cache, nx · ny · 8 B a map, stayed for the window's life).
         cache = EDXComputeCache()
@@ -757,7 +768,7 @@ public final class EDXSession {
     // MARK: Region
 
     public func selectWholeMap() {
-        guard region != .wholeMap else { return }
+        guard region != .wholeMap || needsSum else { return }
         region = .wholeMap
         regionChanged()
     }
@@ -868,7 +879,7 @@ public final class EDXSession {
     }
 
     private func select(_ new: EDXRegion) {
-        guard region != new else { return }
+        guard region != new || needsSum else { return }
         region = new
         regionChanged()
     }
@@ -1234,6 +1245,7 @@ public final class EDXSession {
         isPreviewing = false
         let axis = source.energyAxis
         spectrumCounts = spectrum
+        summedRegion = usedRegion
         totalCounts = spectrum.reduce(UInt64(0), &+)
         regionPixels = usedRegion.pixelCount(nx: source.nx, ny: source.ny)
         plot = EDXPlot(energyStart: axis.offset, energyStep: axis.scale, data: spectrum.map { Double($0) })
@@ -1261,6 +1273,7 @@ public final class EDXSession {
         windowRows = rows
         tiles = newTiles
         markers = Self.markers(windows.windows, picks: usedPicks)
+        lineBands = EDXLineBand.bands(windows.windows, axis: source.energyAxis)
         lastWindows = windows
 
         if quantifyActive {

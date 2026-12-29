@@ -10,6 +10,7 @@ import SwiftUI
 import XCTest
 import UniformTypeIdentifiers
 import ShellControls
+import ShellSnapshotTesting
 import SpectroCore
 import SpectroEDX
 @testable import ShellEDXModel
@@ -77,7 +78,7 @@ nonisolated final class EDXRoomTests: XCTestCase {
         XCTAssertTrue(inspector.contains("SegmentedPicker(label: \"Maps\""));  XCTAssertTrue(inspector.contains("accessibilityIdentifier(\"edx.mapMode\")"))
         XCTAssertTrue(inspector.contains("SegmentedPicker(label: \"Region tool\"")); XCTAssertTrue(inspector.contains("accessibilityIdentifier(\"edx.tool\")"))
         XCTAssertFalse(inspector.contains(".pickerStyle(.segmented)"), "a segmented Picker keeps its intrinsic width")
-        XCTAssertTrue(inspector.contains("InspectorRow(\"Filter\")")); XCTAssertTrue(inspector.contains("$state.mapFilter"))
+        XCTAssertTrue(inspector.contains("InspectorRow(\"Filter\"")); XCTAssertTrue(inspector.contains("$state.mapFilter"))
 
         // The zoom is read in the body, before the GeometryReader, so a drag redraws continuously.
         let spectrum = squeezed(try source("Sources/ShellSpectroscopy/EDX/EDXSpectrumView.swift"))
@@ -92,7 +93,11 @@ nonisolated final class EDXRoomTests: XCTestCase {
     /// The region tools beside the maps (EMSuiteUI#314): off unless the app asks; the strip has the tools' own words and the menu's keys, and
     /// the inspector then keeps only the pools' Source. Red under: on by default; the picker in both places; the strip answering the menu's keys.
     @MainActor func testTheRegionToolsStandBesideTheMapsWhenTheAppAsks() throws {
+        #if os(iOS)
+        XCTAssertTrue(EDXRoomState().toolsBesideMaps, "the pinch has buttons beside it")
+        #else
         XCTAssertFalse(EDXRoomState().toolsBesideMaps, "4DSTEM Studio's room is as it was")
+        #endif
         let tools = RegionTool.allCases.map { $0.pictureTool(room: "edx") }
         XCTAssertEqual(tools.map(\.id), RegionTool.allCases)
         XCTAssertEqual(tools.map(\.title), ["Select", "Rectangle", "Ellipse", "Polygon", "Line"])
@@ -145,8 +150,30 @@ nonisolated final class EDXRoomTests: XCTestCase {
         XCTAssertNotEqual(EDXRegionBridge.defaultColoring("Mg"), EDXRegionBridge.defaultColoring("Al"))
         XCTAssertEqual(EDXRegionBridge.defaultColoring("Mg"), EDXRegionBridge.defaultColoring("Mg"))
         if case .color = EDXRegionBridge.defaultColoring("Si") {} else { XCTFail("an element map runs from black to its colour") }
-        let room = squeezed((try? source("Sources/ShellSpectroscopy/EDX/EDXRoom.swift")) ?? "")
-        XCTAssertTrue(room.contains("state.appearance = MapAppearance()"), "a new file starts from the defaults")
+    }
+
+    /// The room on screen keeps the colours a person gave its maps, and gives them up for another image, here one of the same name that was
+    /// opened while the room was not on screen. Red under: the room not following its image, or only its name.
+    @MainActor func testAnotherImageStartsInTheElementsOwnColours() async {
+        let session = EDXSession(host: .test), state = EDXRoomState()
+        func show() async {
+            let room = EDXRoom(session: session, state: state, actions: EDXRoomActions(report: { _ in }, present: { _ in }), openExtensions: ["emd"])
+            let picture = await Snapshot.render(room, size: CGSize(width: 900, height: 700), appearance: .light, settling: 0.3)
+            XCTAssertNotNil(picture)
+        }
+        await session.bind(EDXSessionTests.source()).value
+        await session.settled()
+        await show()
+        let name = session.fileName
+        state.appearance.set(.color(RegionColor(red: 0, green: 0, blue: 1)), for: "Al")
+        await show()
+        XCTAssertNotNil(state.appearance.colorings["Al"], "the same image keeps them")
+
+        await session.bind(EDXSessionTests.source()).value
+        await session.settled()
+        XCTAssertEqual(session.fileName, name, "precondition: only the image is another")
+        await show()
+        XCTAssertNil(state.appearance.colorings["Al"])
     }
 
     @MainActor func testTheRoomStatesStartWithNothingSolo() {
@@ -174,7 +201,9 @@ nonisolated final class EDXRoomTests: XCTestCase {
         let block = squeezed(try source("Sources/ShellSpectroscopy/EDX/EDXMapsBlock.swift"))
         XCTAssertTrue(block.contains(".onKeyPress(.return) { EDXRegionBridge.drawByKeyboard(in: session, state: state) ? .handled : .ignored }"))
         XCTAssertTrue(block.contains(".onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow])"))
-        XCTAssertTrue(block.contains("EDXRegionBridge.nudgeSelected(dx: step.dx, dy: step.dy, in: session, state: state)"))
+        XCTAssertTrue(block.contains("if isRoomy, state.stepProbe(dx: step.dx, dy: step.dy, width: nx, height: ny) { return .handled } "
+            + "return EDXRegionBridge.nudgeSelected(dx: step.dx, dy: step.dy, in: session, state: state)"),
+            "a marked pixel takes the arrows before the region, which has no undo")
     }
 
     // MARK: Fit to
@@ -444,5 +473,34 @@ nonisolated final class EDXRoomTests: XCTestCase {
     func testATilesNameSitsOnADarkPlate() throws {
         let tile = squeezed(try source("Sources/ShellSpectroscopy/MapTileView.swift"))
         XCTAssertTrue(tile.contains(".lineLimit(1) .pictureLabelPlate()"), "the name stands on the plate of the pictures (PictureLookTests holds its contrast)")
+    }
+
+    // MARK: What the pictures of the iPad room showed (EMSuiteUI#294)
+
+    /// The fit's quality has the decimal separator of the numbers beside it; the kit writes a point.
+    func testTheFitQualityIsWrittenInTheReadersLocale() {
+        let german = Locale(identifier: "de_DE"), english = Locale(identifier: "en_US")
+        XCTAssertEqual(EDXRoomFormat.fitQuality("χ²ᵣ 0.97 (Pearson)", locale: german), "χ²ᵣ 0,97 · Pearson")
+        XCTAssertEqual(EDXRoomFormat.fitQuality("χ²ᵣ 0.97 (Pearson)", locale: english), "χ²ᵣ 0.97 · Pearson")
+        XCTAssertEqual(EDXRoomFormat.fitQuality("reduced deviance 1.02", locale: german), "reduced deviance 1,02")
+    }
+
+    /// The words of an empty colour mix show only while it is empty, not while its picture is being made.
+    @MainActor func testOnlyAnEmptyMixIsEmpty() {
+        let tile = EDXMapTile(symbol: "Al", width: 2, height: 1, values: [1, 2], version: 1, line: "Al Kα", note: nil)
+        func spec(_ members: [EDXMixMember]) -> EDXMapTileHost.Spec {
+            EDXMapTileHost.spec(for: EDXGridItem(id: EDXGridItem.mixID, kind: .mix(members)), appearance: MapAppearance(), filter: .off, width: 2)
+        }
+        XCTAssertTrue(spec([]).isEmpty)
+        XCTAssertFalse(spec([EDXMixMember(id: "Al", tile: tile, scan: nil)]).isEmpty)
+    }
+
+    /// In the largest text a region's numbers stand under its name: the same ones as the table's columns, a missing one as a dash.
+    func testTheStackedRegionHasTheTablesNumbers() {
+        let row = EDXPins.Row(pin: EDXPin(name: "Region 1", region: .wholeMap), pixels: 208, counts: 45213, elements: ["Mg", "Al"], net: [8928, nil],
+                              weightPercent: nil, atomicPercent: [25.44, 74.56])
+        let numbers = EDXRegionStack.numbers(of: row, locale: Locale(identifier: "de_DE"))
+        XCTAssertEqual(numbers.map(\.name), ["Pixels", "Counts", "Mg at%", "Al at%", "Mg net", "Al net"])
+        XCTAssertEqual(numbers.map(\.value), ["208", "45213", "25,4", "74,6", "8928", "–"])
     }
 }
