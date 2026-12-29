@@ -8,10 +8,13 @@
 //  whole class of mistakes to lose. Network's callbacks are `@Sendable` closures; each steps back onto the main actor with
 //  `MainActor.assumeIsolated`, which is true because the queue they were given is the main one.
 //
-//  Bound to 127.0.0.1 and `acceptLocalOnly`: no other machine reaches it. The sandbox needs
+//  Bound to 127.0.0.1 and `acceptLocalOnly` (not in the Simulator, see `start`): no other machine reaches it. The sandbox needs
 //  `com.apple.security.network.server` for any listener, this one included.
 //
+//  Not in a release build for iPad: there the door does not open, and nothing in the app can listen.
+//
 
+#if os(macOS) || DEBUG
 import Foundation
 import Network
 
@@ -231,3 +234,4 @@ private final class AgentPortAnswer {
         continuation = nil
     }
 }
+#endif

@@ -122,6 +122,8 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
         for window in PadFrameLayoutTests.windows {
             let slots = PadPictureLayout.slots([image, mean], in: layout(window))
             XCTAssertGreaterThanOrEqual(slots[0].fit.width, slots[1].fit.width, "\(window)")
+            // An equal is nearly as large.
+            XCTAssertGreaterThanOrEqual(slots[1].fit.width, 0.8 * slots[0].fit.width, "\(window)")
         }
     }
 
@@ -468,11 +470,30 @@ nonisolated final class PadPictureLayoutTests: XCTestCase {
                 for pictures in [[image], [map, pattern], [strip, pattern], [scan, mean]] {
                     let arrangement = PadPictureLayout.arrange(pictures, buttons: buttons, in: layout), slots = arrangement.slots, place = arrangement.zoomButtons
                     XCTAssertTrue(layout.free.holds(place), "\(window) \(pictures[0].id)")
-                    if pictures.count == 1 { XCTAssertEqual(place.maxX, layout.free.maxX - 10) }
+                    // In the area's corner, or in the picture's, never across the edge of a picture that could hold them.
+                    if pictures.count == 1 {
+                        let couldHold = slots[0].fit.width >= buttons.width + 20 && slots[0].fit.height >= 130
+                        XCTAssertTrue(!couldHold || slots[0].fit.holds(place) || place.isApart(from: slots[0].fit), "\(window) \(trayOpen) \(slots[0].fit) \(place)")
+                        XCTAssertTrue(place.maxX == layout.free.maxX - 10 || abs(place.maxX - slots[0].fit.maxX + 10) < 1e-6)
+                    }
                     if pictures.count > 1, slots[0].fit.height < 130, layout.free.height >= 180 { XCTAssertTrue(place.isApart(from: slots[0].fit), "\(window) \(pictures[0].id)") }
-                    if pictures.count > 1, slots[0].fit.height >= 130, slots[0].fit.width >= 330 { XCTAssertTrue(slots[0].fit.holds(place)) }
+                    // Or in the row that was made for them, and on no picture.
+                    if pictures.count > 1, slots[0].fit.height >= 130, slots[0].fit.width >= 330 {
+                        XCTAssertTrue(slots[0].fit.holds(place) || slots.allSatisfy { place.isApart(from: $0.fit) }, "\(window) \(pictures[0].id)")
+                    }
                 }
             }
+        }
+    }
+
+    /// A narrow picture's bar goes to the area's corner when the picture is zoomed: the buttons keep off its whole way, not only off its place now.
+    func testTheZoomButtonsKeepOffTheBarOfAZoomedPicture() {
+        let narrow = PadPicture(id: "narrow", name: "", size: CGSize(width: 60, height: 100))
+        for width in stride(from: 320, through: 520, by: 10) as StrideThrough<CGFloat> {
+            var input = PadFrameLayout.Input(window: CGSize(width: width, height: 900))
+            input.safeArea = PadInsets(top: 78, bottom: 20)
+            let layout = PadFrameLayout(input), arrangement = PadPictureLayout.arrange([narrow], buttons: buttons, in: layout)
+            checkBars(arrangement.slots, clearOf: arrangement.zoomButtons, "\(width)")
         }
     }
 

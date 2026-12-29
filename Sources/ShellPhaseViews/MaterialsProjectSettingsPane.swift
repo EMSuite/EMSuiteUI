@@ -37,22 +37,23 @@ public struct MaterialsProjectSettingsSections: View {
                     .accessibilityLabel("Materials Project API key")
                     .accessibilityIdentifier("materialsProject.keyField")
                     .onSubmit { Task { await model.save() } }
+                #if os(macOS)
                 HStack {
-                    Button("Save") { Task { await model.save() } }
-                        .disabled(!model.canSave)
-                        .accessibilityLabel("Save the key in your keychain")
-                        .accessibilityIdentifier("materialsProject.save")
-                    Button("Test") { Task { await model.testKey() } }
-                        .disabled(!(model.hasKey || model.canSave) || model.test == .testing)
-                        .accessibilityLabel("Test the key with the Materials Project")
-                        .accessibilityIdentifier("materialsProject.test")
-                    Button("Remove", role: .destructive) { Task { await model.remove() } }
-                        .disabled(!model.hasKey)
-                        .accessibilityLabel("Remove the key from your keychain")
-                        .accessibilityIdentifier("materialsProject.remove")
+                    keyButtons
                     Spacer()
                     testResult
                 }
+                #else
+                // Bordered: plain buttons that share a Form's row all answer a press anywhere in it. The answer has a row of its own.
+                ViewThatFits(in: .horizontal) {
+                    HStack { keyButtons }
+                    VStack(alignment: .leading) { keyButtons }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }   // else it begins under the first button's word
+                if model.test != .idle { testResult }
+                #endif
                 if let problem = model.keychainProblem {
                     Text(problem).font(.callout).foregroundStyle(.red)
                         .accessibilityIdentifier("materialsProject.keychainProblem")
@@ -84,6 +85,21 @@ public struct MaterialsProjectSettingsSections: View {
         }
         // Whether a key is stored, read off the main actor (EMSuiteUI#233).
         .task { await model.refresh() }
+    }
+
+    @ViewBuilder private var keyButtons: some View {
+        Button("Save") { Task { await model.save() } }
+            .disabled(!model.canSave)
+            .accessibilityLabel("Save the key in your keychain")
+            .accessibilityIdentifier("materialsProject.save")
+        Button("Test") { Task { await model.testKey() } }
+            .disabled(!(model.hasKey || model.canSave) || model.test == .testing)
+            .accessibilityLabel("Test the key with the Materials Project")
+            .accessibilityIdentifier("materialsProject.test")
+        Button("Remove", role: .destructive) { Task { await model.remove() } }
+            .disabled(!model.hasKey)
+            .accessibilityLabel("Remove the key from your keychain")
+            .accessibilityIdentifier("materialsProject.remove")
     }
 
     @ViewBuilder private var testResult: some View {

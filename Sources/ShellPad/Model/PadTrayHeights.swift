@@ -30,41 +30,57 @@ nonisolated struct PadTrayHeights: Equatable {
         var moment: Moment
     }
 
-    /// The line's own height in this step and window: it grows with its words and does not shrink again, so the tools over it stand still.
+    /// The line's own height in this step and window: it grows with its words and does not shrink again before its verb comes or goes, so the
+    /// tools over it stand still.
     private(set) var line = PadMetrics.lineHeight
+    /// Whether the line had a verb when it was measured; nil before that.
+    private(set) var lineHasVerb: Bool?
     private var lineMoment: Moment?
     private var bodies: [PadTrayTab: Body] = [:]
 
     static let tabs: CGFloat = 56
     static let bottomPadding: CGFloat = 16
+
+    /// A plot under the sentence's words, which have to share `height`: it keeps the least it can be read at, and then the two scroll. Without
+    /// words it has all there is.
+    static func plot(in height: CGFloat, under words: CGFloat) -> CGFloat { words > 0 ? max(PadMetrics.leastPlotHeight, height - words) : max(0, height) }
     /// Two rows: a table that is empty when the tray opens can be read when it fills.
     static let leastBody: CGFloat = 88
 
     // MARK: The line
 
-    mutating func measure(line height: CGFloat, at moment: Moment) {
+    mutating func measure(line height: CGFloat, hasVerb: Bool, at moment: Moment) {
         // Opening the tray is no new start.
         var moment = moment
         moment.isOpen = false
-        line = max(moment == lineMoment ? line : PadMetrics.lineHeight, height)
+        line = max(moment == lineMoment && hasVerb == lineHasVerb ? line : PadMetrics.lineHeight, height)
         lineMoment = moment
+        lineHasVerb = hasVerb
     }
 
     /// Between the line's edge and its words.
     static func linePadding(isLarge: Bool, hasVerbRow: Bool) -> CGFloat { isLarge ? 12 : hasVerbRow ? 10 : 6 }
     /// Above and below the words themselves, so three lines stay clear of the tray's handle.
     static let wordPadding: CGFloat = 2
+    /// Above and below the verb's own words.
+    static let verbPadding: CGFloat = 6
     /// Between the words and a verb under them.
     static let verbGap: CGFloat = 8
 
-    /// The line the picture makes room for: two rows of words, and the verb's row where it stands under them.
+    /// The line the picture makes room for, the same for every sentence. Up to the system's own text size it is the design's number for the
+    /// window's width; above that it is made for the text size: two rows of words, or the headline alone at the accessibility sizes.
     ///
     /// - Parameters:
-    ///   - words: Two rows in the text size of the moment.
-    ///   - isLarge: One of the accessibility sizes.
-    static func restingLine(words: CGFloat, isLarge: Bool, hasVerbRow: Bool) -> CGFloat {
-        let verb = hasVerbRow ? verbGap + PadMetrics.target : 0
-        return max(PadMetrics.lineHeight, words + 2 * wordPadding + 2 * linePadding(isLarge: isLarge, hasVerbRow: hasVerbRow) + verb)
+    ///   - words: Those rows in the text size of the moment.
+    ///   - verb: The verb's height, where it has a row of its own under the words; nil without one.
+    static func restingLine(width: CGFloat, text: PadTextClass, words: CGFloat, verb: CGFloat?) -> CGFloat {
+        let fixed = width >= PadMetrics.toolColumnLeastWidth ? PadMetrics.lineHeight
+            : width >= PadMetrics.verbBesideSentenceLeastWidth ? PadMetrics.narrowLineHeight
+            : verb == nil ? PadMetrics.slimLineHeight : PadMetrics.slimLineHeightWithVerb
+        guard text != .standard else { return fixed }
+        let needed = max(PadMetrics.target, words + 2 * wordPadding) + 2 * linePadding(isLarge: text == .accessibility, hasVerbRow: verb != nil)
+            + (verb.map { verbGap + $0 } ?? 0)
+        return text == .large ? max(fixed, needed) : max(PadMetrics.lineHeight, needed)
     }
 
     // MARK: The tray
