@@ -37,6 +37,25 @@ nonisolated final class SteadyPictureRuleTests: XCTestCase {
         XCTAssertNil(navigation.waitingProcessPane)
     }
 
+    /// Mutation: `withdrawProcessPane` clears whatever waits -> red.
+    @MainActor func testAWithdrawnTabNoLongerWaits() {
+        let readout = ProcessPaneID("readout"), spots = ProcessPaneID("spots")
+        let navigation = PanelNavigation()
+        navigation.offerProcessPane(readout)
+        navigation.withdrawProcessPane(spots)
+        XCTAssertEqual(navigation.waitingProcessPane, readout, "another tab's mark stays")
+        navigation.withdrawProcessPane(readout)
+        XCTAssertNil(navigation.waitingProcessPane)
+        XCTAssertFalse(navigation.showProcessArea)
+        navigation.offerProcessPane(readout)
+        XCTAssertEqual(navigation.waitingProcessPane, readout, "it can be offered again")
+
+        navigation.showProcessArea = true
+        navigation.withdrawProcessPane(readout)
+        XCTAssertTrue(navigation.showProcessArea, "an open area stays open")
+        XCTAssertEqual(navigation.selectedProcessPane, readout)
+    }
+
     @MainActor func testAnOfferedTabComesToTheFrontOfAnOpenAreaAndKeepsItsHeight() {
         let navigation = PanelNavigation()
         navigation.processFraction = 0.4

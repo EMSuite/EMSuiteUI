@@ -106,6 +106,12 @@ public final class PanelNavigation {
         if !showProcessArea, waitingProcessPane != id { waitingProcessPane = id }
     }
 
+    /// What `offerProcessPane` offered is gone again before the person looked (an undo took the only row): the toggle no longer says that
+    /// something waits. Another tab's mark, the selection and an open area stay as they are.
+    public func withdrawProcessPane(_ id: ProcessPaneID) {
+        if waitingProcessPane == id { waitingProcessPane = nil }
+    }
+
     /// The user's INTENT for each side panel — what the toggles, the menu
     /// items and the scene storage read and write.
     public var showSidebarPane = true
