@@ -183,11 +183,13 @@ private struct EDXLowerPane: View {
                 if !profile.isEmpty {
                     // The profile along the selected line, over the spectrum: its own colours on a faint plate, so the spectrum stays visible.
                     ProfileChart(series: profile, unit: session.scanPixel?.unit ?? "px", valueTitle: session.mapMode.title)
-                        .frame(width: 240, height: 132)   // science: an inset chart
+                        .frame(width: 240).frame(maxHeight: 132)   // science: an inset chart
                         .padding(6)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 6))
-                        // Under the names of the lines, which it would hide, and under the spectrum's own header, where it has one.
-                        .padding(.top, EDXSpectrumView.rowsHeight + (isRoomy ? EDXSpectrumHeader.height : 0)).padding(.trailing, 8)
+                        // Under the names of the lines, which it would hide, and under the spectrum's own header, where it has one. A low
+                        // pane takes from its height, so the energies under the plot stay in sight.
+                        .padding(.top, EDXSpectrumView.rowsHeight + (isRoomy ? EDXSpectrumHeader.height : 0))
+                        .padding(.bottom, EDXSpectrumView.bottom).padding(.trailing, 8)
                         .allowsHitTesting(!isRoomy)
                 }
             }

@@ -46,7 +46,7 @@ nonisolated final class SpectrumCursorTests: XCTestCase {
         XCTAssertNil(SpectrumCursor.reading(at: -0.01, in: plot))
     }
 
-    func testAnAxisUnderAFingerIsTallerThanDrawn() {
+    func testTheEnergyAxisCanTakeMoreRoomThanIsDrawn() {
         // The drawn margin is wider on iPad, where the numbers are larger: the point is a little over it on either.
         let size = CGSize(width: 400, height: 300), drawn = EDXSpectrumView.bottom, point = CGPoint(x: 200, y: size.height - drawn - 4)
         XCTAssertEqual(EDXSpectrumDrag.zone(start: point, size: size), .plot)

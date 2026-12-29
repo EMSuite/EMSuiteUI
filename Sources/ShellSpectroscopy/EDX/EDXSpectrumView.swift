@@ -112,7 +112,7 @@ public nonisolated enum EDXSpectrumDrag {
 
     public static func zone(start: CGPoint, size: CGSize) -> Zone { zone(start: start, size: size, axisHeight: EDXSpectrumView.bottom) }
 
-    /// `axisHeight`: how much of the bottom is the energy axis; more under a finger than is drawn.
+    /// `axisHeight`: how much of the bottom is the energy axis. A finger needs its full target there, whatever height is drawn.
     static func zone(start: CGPoint, size: CGSize, axisHeight: CGFloat) -> Zone {
         if start.y > size.height - axisHeight { return .energyAxis }
         if start.x < EDXSpectrumView.left { return .countsAxis }
@@ -312,7 +312,7 @@ struct EDXSpectrumView: View {
             .onEnded { _ in panStart = nil; yStart = nil; movesCursor = false }
     }
 
-    /// The part of the bottom a finger zooms the energy axis on.
+    /// The part of the bottom that zooms the energy axis: what is drawn, and for a finger never less than its target.
     private var axisHeight: CGFloat { isRoomy ? max(Self.bottom, PictureControlMetrics.target) : Self.bottom }
 
     private func step(_ step: EDXSpectrumWindow.Step, from w: ClosedRange<Double>) {
