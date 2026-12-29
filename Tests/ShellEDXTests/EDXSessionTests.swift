@@ -839,6 +839,8 @@ nonisolated final class EDXSessionTests: XCTestCase {
         XCTAssertTrue(sem.reason.contains("above half the 15 kV beam"), sem.reason)
         XCTAssertEqual(sem.withoutK, try suggestion(beam: 15, axis: EnergyAxis(offset: 0, scale: 0.01, size: 2000), computedK: false), "line intensities need no k (#407)")
         XCTAssertEqual(tem.withoutK, tem)
+        let gallium = EDXCompute.Suggestion(symbol: "Ga", role: .fitOnly, reason: "of the ion beam?")
+        XCTAssertEqual(gallium.withoutK, EDXCompute.Suggestion(symbol: "Ga", role: .quantify, reason: "of the ion beam?"), "no at% to keep it out of")
 
         let short = try suggestion(beam: 200, axis: EnergyAxis(offset: 0, scale: 0.01, size: 1000))   // 0 to 10 keV
         XCTAssertEqual(short.role, .fitOnly)

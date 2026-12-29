@@ -254,8 +254,9 @@ public nonisolated enum EDXCompute {
         /// What `reason` would be if no k were needed; nil unless the missing computed k made this one fit only.
         var reasonWithoutK: String?
 
-        /// The suggestion where the room gives line intensities only (an SEM spectrum): no element needs a k there, so none is fit only for the lack of one.
-        var withoutK: Suggestion { reasonWithoutK.map { Suggestion(symbol: symbol, role: .quantify, reason: $0) } ?? self }
+        /// The suggestion where the room gives line intensities only (an SEM spectrum). Fit only keeps an element out of the at%, for the lack of a k or as
+        /// Ga of the ion beam; with no at% there is nothing to keep it out of, and its net counts are wanted.
+        var withoutK: Suggestion { Suggestion(symbol: symbol, role: .quantify, reason: reasonWithoutK ?? reason) }
     }
 
     public struct AutoIDOutcome: Equatable, Sendable {
@@ -276,7 +277,7 @@ public nonisolated enum EDXCompute {
         /// The phase regions whose own spectra were searched as well as `region`'s (mac4DSTEM: the 4D scan's phase pools), in order.
         public var alsoSearched: [String] = []
 
-        /// This outcome for a room that gives line intensities only: no suggestion is fit only for the lack of a k (`Suggestion.withoutK`).
+        /// This outcome for a room that gives line intensities only: no suggestion is fit only (`Suggestion.withoutK`).
         var withoutK: AutoIDOutcome {
             var out = self
             out.suggestions = suggestions.map(\.withoutK)
