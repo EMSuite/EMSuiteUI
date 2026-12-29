@@ -1500,9 +1500,12 @@ public final class EDXSession {
     public var resultsCSV: String? {
         guard let fit else { return nil }
         let csv = EDXCompute.resultsCSV(fit, regionName: keptName, host: host)
-        guard let why = intensitiesOnly, let end = csv.firstIndex(of: "\n") else { return csv }
-        // The reason, under the title line: the file says why it holds no at%.
-        return String(csv[...end]) + "# line intensities only: " + why.replacingOccurrences(of: "\n", with: " ") + "\n" + String(csv[csv.index(after: end)...])
+        // Under the title line: why the file holds no at%, and which picked elements have no row.
+        var notes: [String] = []
+        if let why = intensitiesOnly { notes.append("line intensities only: " + why.replacingOccurrences(of: "\n", with: " ")) }
+        if let line = EDXNotQuantified.line(of: fit) { notes.append(line) }
+        guard !notes.isEmpty, let end = csv.firstIndex(of: "\n") else { return csv }
+        return String(csv[...end]) + notes.map { "# " + $0 + "\n" }.joined() + String(csv[csv.index(after: end)...])
     }
     public var methodJSON: String? { fit.map { SpectroscopyExport.methodJSON($0.method) } }
     /// The region's spectrum as an `.msa` file (FormatoKit's writer); nil before there is a spectrum.

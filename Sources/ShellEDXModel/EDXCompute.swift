@@ -311,6 +311,7 @@ public nonisolated enum EDXCompute {
     package static func refinementMethod(listed: [String], anchors: [String], beam: Double) -> QuantificationMethod {
         var method = QuantificationMethod()
         method.background = .empiricalWithAlEdge
+        method.estimator = .leastSquares
         method.elements = (listed + anchors.filter { !listed.contains($0) }).map { QuantificationMethod.ElementState(symbol: $0, role: .quantify, isManual: false) }
         method.beamEnergyKeV = beam
         return method

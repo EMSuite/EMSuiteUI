@@ -77,6 +77,15 @@ struct EDXResultsPanel: View {
                 }
             }
             .frame(maxHeight: .infinity)
+            // A picked element without a row says why, here and not only among the notes (Electron-Microscopy-Studio#1466).
+            if let left = fit.flatMap({ EDXNotQuantified.line(of: $0) }) {
+                Text(left)
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    .help(left)
+                    .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("edx.notQuantified")
+            }
             if !session.pinRows.isEmpty {
                 // The regions, one row each: a result of the same standing as the composition (it was a tab of its own).
                 Divider()

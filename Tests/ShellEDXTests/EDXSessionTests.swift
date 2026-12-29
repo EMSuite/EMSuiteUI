@@ -484,6 +484,36 @@ nonisolated final class EDXSessionTests: XCTestCase {
         XCTAssertTrue(fit.rows.contains { $0.element == "Al" })
     }
 
+    /// A picked element without a row says why, on screen and in the CSV (Electron-Microscopy-Studio#1466); one with a row is not named.
+    /// Red under: the element left out of the table without a word; the reason of one given to the other; the CSV without the line.
+    @MainActor func testAPickedElementWithoutARowSaysWhy() async throws {
+        let session = await openRoom()
+        session.toggle("Pb")
+        session.setRole(.fitOnly, of: "Pb")
+        session.setRole(.fitOnly, of: "Si")
+        session.selectRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
+        await session.quantify()?.value
+        await session.settled()
+        let fit = try XCTUnwrap(session.fit, session.fitFailure ?? "")
+        let left = EDXNotQuantified.elements(of: fit)
+        XCTAssertEqual(Set(left.map(\.symbol)), ["Pb", "Si"])
+        XCTAssertEqual(left.first { $0.symbol == "Si" }?.reason, "set to fit only", "Si has a K line that can carry a k")
+        let lead = try XCTUnwrap(left.first { $0.symbol == "Pb" }?.reason)
+        XCTAssertTrue(lead.hasPrefix("fit only: no computed k for L/M lines; K\u{03B1} 74.97 keV is past the "), lead)
+        let line = try XCTUnwrap(EDXNotQuantified.line(of: fit))
+        let csv = try XCTUnwrap(session.resultsCSV).split(separator: "\n", omittingEmptySubsequences: false)
+        XCTAssertEqual(csv[1], "# " + line, "under the title line")
+        XCTAssertTrue(csv.contains { $0.hasPrefix("element,line,") })
+
+        session.setRole(.quantify, of: "Si")
+        session.toggle("Pb")
+        await session.settled()
+        let all = try XCTUnwrap(session.fit, session.fitFailure ?? "")
+        XCTAssertEqual(EDXNotQuantified.elements(of: all), [], "every picked element has a row")
+        XCTAssertNil(EDXNotQuantified.line(of: all))
+        XCTAssertFalse(try XCTUnwrap(session.resultsCSV).contains("Not quantified"))
+    }
+
     /// Auto ID's report lists only what it applied: an element the person removed is not claimed. Red under: all suggestions stored.
     /// An automatic run (open, a region change) does not claim what the person took out; the Auto ID button asks for the whole proposal and does.
     /// Red under: the button honouring the dismissals (drive 6: deselect all, then Auto ID found nothing).
@@ -606,6 +636,7 @@ nonisolated final class EDXSessionTests: XCTestCase {
     func testAutoIDRefinesOnTheProposersContinuum() {
         let method = EDXCompute.refinementMethod(listed: ["Al"], anchors: ["Al", "Cu"], beam: 200)
         XCTAssertEqual(method.background, .empiricalWithAlEdge)
+        XCTAssertEqual(method.estimator, .leastSquares)
         XCTAssertEqual(method.elements.map(\.symbol), ["Al", "Cu"], "an anchor already listed is not added twice")
         XCTAssertEqual(method.beamEnergyKeV, 200)
     }

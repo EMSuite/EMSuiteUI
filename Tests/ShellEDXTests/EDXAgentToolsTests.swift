@@ -71,6 +71,15 @@ nonisolated final class EDXAgentToolsTests: XCTestCase {
         XCTAssertEqual(csv, session.resultsCSV, "the table is the room's own CSV")
         XCTAssertTrue(csv.contains("Al") && csv.contains("Mg") && csv.contains("Si"))
         XCTAssertEqual((read.json["picks"] as? [[String: Any]])?.count, 3)
+        XCTAssertNil(read.json["not_quantified"], "every picked element has a row")
+
+        // An element set to fit only leaves the table and is named with the reason (Electron-Microscopy-Studio#1466).
+        XCTAssertFalse(try call(door, "set_eds", ["fit_only": "Si"]).refused)
+        await session.settled()
+        let left = try XCTUnwrap(try call(door, "get_eds").json["not_quantified"] as? [[String: String]])
+        XCTAssertEqual(left, [["symbol": "Si", "reason": "set to fit only"]])
+        XCTAssertFalse(try call(door, "set_eds", ["quantify": "Si"]).refused)
+        await session.settled()
 
         XCTAssertTrue(try call(door, "set_eds", ["region": "pin", "pin": "nothing"]).refused)
         XCTAssertFalse(try call(door, "set_eds", ["region": "whole"]).refused)
