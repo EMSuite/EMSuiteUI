@@ -31,7 +31,7 @@ public enum EDXAgentTools {
         return [
             AgentTool(name: "get_eds", title: "EDS room",
                       summary: "What the EDS room holds: the file, the picked elements and their roles, the selected region, the kept "
-                          + "regions, the fit's settings (method), each line window's net counts with σ, Auto ID's suggestions, and once Quantify has run the "
+                          + "regions with their pixels, counts, net counts, at% and wt% (numbers_from: line_windows, or once Quantify has run each region's own fit), the fit's settings (method), each line window's net counts with σ, Auto ID's suggestions, and once Quantify has run the "
                           + "results table (the room's CSV: k-factors, wt% and at% with their uncertainties), the picked elements it has no row for with "
                           + "the reason (not_quantified), or why the fit failed.",
                       input: .window) { call in
@@ -236,6 +236,7 @@ public enum EDXAgentTools {
             "region_pixels": s.regionPixels,
             "total_counts": Int(clamping: s.totalCounts),
             "kept_regions": s.pins.map(\.name),
+            "region_rows": s.pinRows.map { regionRow($0, hasFit: s.fit != nil) },
             "lines": s.lines.map(\.name),
             "windows": s.windowRows.map { row -> [String: Any] in
                 var line: [String: Any] = ["symbol": row.symbol, "line": row.line, "net": finite(row.net), "sigma": finite(row.sigma)]
@@ -244,6 +245,8 @@ public enum EDXAgentTools {
                 return line
             },
         ]
+        // A new selection is summed a moment later, or not at all after a Stop: the numbers are then still those of the region before.
+        if s.resultsName != s.regionName { out["numbers_are_of_region"] = s.resultsName }
         if let beam = s.beamEnergy { out["beam_energy_kev"] = beam }
         out["method"] = methodSummary(s)
         if let blocker = s.quantifyBlocker { out["quantify_blocker"] = blocker }
@@ -263,6 +266,28 @@ public enum EDXAgentTools {
         if !left.isEmpty { out["not_quantified"] = left.map { ["symbol": $0.symbol, "reason": $0.reason] } }
         if let why = s.intensitiesOnly { out["intensities_only"] = why }
         if let failure = s.fitFailure { out["fit_failure"] = failure }
+        return out
+    }
+
+    /// A kept region as the room's table shows it; "fitting" while its fit is still to come.
+    private static func regionRow(_ row: EDXPins.Row, hasFit: Bool) -> [String: Any] {
+        var out: [String: Any] = ["name": row.pin.name, "pixels": row.pixels, "counts": Int(clamping: row.counts)]
+        func byElement(_ values: [Double?]) -> [String: Any] {
+            var out: [String: Any] = [:]
+            for (symbol, value) in zip(row.elements, values) { out[symbol] = finite(value ?? .nan) }
+            return out
+        }
+        if let fitted = row.fitted, hasFit {
+            out["numbers_from"] = "fit"
+            out["net"] = byElement(fitted.net); out["at_percent"] = byElement(fitted.atomicPercent); out["wt_percent"] = byElement(fitted.weightPercent)
+        } else if hasFit {
+            out["fitting"] = true
+        } else {
+            out["numbers_from"] = "line_windows"
+            out["net"] = byElement(row.net)
+            if let at = row.atomicPercent { out["at_percent"] = byElement(at) }
+            if let wt = row.weightPercent { out["wt_percent"] = byElement(wt) }
+        }
         return out
     }
 

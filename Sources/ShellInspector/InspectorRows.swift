@@ -974,7 +974,8 @@ public struct InspectorWarning: View {
 
 /// A numeric field for a value that may be unset: empty shows `prompt`, and an
 /// emptied field commits nothing — the value in effect stays (an emptied
-/// or unparsed entry must never clear a calibration the file supplied).
+/// or unparsed entry must never clear a calibration the file supplied), unless
+/// `onClear` says what an emptied field does.
 public struct OptionalNumericField<Value: Equatable, Format: ParseableFormatStyle>: View
 where Format.FormatInput == Value, Format.FormatOutput == String {
     let title: String
@@ -982,7 +983,10 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
     let format: Format
     var unit: String?
     var prompt: String
+    /// What an emptied field does; nil puts the last value back.
+    var onClear: (() -> Void)?
     let onCommit: (Value) -> Void
+    @Environment(\.inspectorDensity) private var density
     @Environment(\.inspectorLegibility) private var legibility
     /// Of a hundred points: a scaled number may be rounded to whole pixels.
     @ScaledMetric(relativeTo: .body) private var percent: CGFloat = 100
@@ -993,6 +997,7 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
         format: Format,
         unit: String? = nil,
         prompt: String = "Not set",
+        onClear: (() -> Void)? = nil,
         onCommit: @escaping (Value) -> Void
     ) {
         self.title = title
@@ -1000,13 +1005,22 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
         self.format = format
         self.unit = unit
         self.prompt = prompt
+        self.onClear = onClear
         self.onCommit = onCommit
+    }
+
+    /// The prompt is readable in roomy rows, where nothing but it says that the field is empty. A real colour: the hierarchical `.secondary` is
+    /// a share of the prompt's own faint one (contrast 1.3 to 1 on iPad, 3.4 and 6.4 with `Color.secondary`).
+    private var promptStyle: AnyShapeStyle? {
+        guard density == .roomy else { return nil }
+        return legibility == .high ? legibility.second : AnyShapeStyle(Color.secondary)
     }
 
     public var body: some View {
         HStack(spacing: 6) {
-            NumberEntryField(title: title, value: value, format: format, prompt: prompt) {
-                if let entered = $0 { onCommit(entered) }
+            NumberEntryField(title: title, value: value, format: format, prompt: prompt, promptStyle: promptStyle,
+                             emptyClears: onClear != nil) {
+                if let entered = $0 { onCommit(entered) } else { onClear?() }
             }
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)

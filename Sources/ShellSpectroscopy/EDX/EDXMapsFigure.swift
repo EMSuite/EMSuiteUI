@@ -2,8 +2,8 @@
 //  EDXMapsFigure.swift
 //  Role: the maps as one PNG (the Export section's "Maps as PNG…"): the shown tiles in a grid, each with its title, the regions
 //        where the room draws them (every shown pin and line on the colour mix, in its own colour; on every tile when the figure
-//        has no mix), a scale bar from the file's pixel size and, for a composition tile, the footer that carries the
-//        factor source. The picture is a SwiftUI view rendered by `ImageRenderer`; the pixels of a
+//        has no mix), a scale bar from the file's pixel size and its colour bar with the values at the two ends; under the grid, once,
+//        how the compositions were made. The picture is a SwiftUI view rendered by `ImageRenderer`; the pixels of a
 //        tile are `EDXMapRaster`'s, the bar's numbers ImagoKit's (`EDXExports.scaleBar`). Presentation only.
 //
 
@@ -45,6 +45,31 @@ public nonisolated struct EDXFigureColourBar: Equatable, Sendable {
     public init(rgba: [UInt8], width: Int, low: String, high: String) {
         self.rgba = rgba; self.width = width; self.low = low; self.high = high
     }
+
+    /// The bar of `values` drawn from 0 to `upper` through `adjustment`: `colours` paints values on a scale of 0 to 1 with the map's own colours and
+    /// gamma. Its ends are the values at the window's two ends, in the figure's locale (a point, as its other numbers), with ≤ or ≥
+    /// where the window leaves out values of the map: they are drawn in the end's colour. nil with no scale.
+    package static func make(of values: [Double], upper: Double, adjustment: MapAdjustment, unit: String, colours: ([Double]) -> [UInt8]) -> EDXFigureColourBar? {
+        guard upper > 0, upper.isFinite, adjustment.high > adjustment.low else { return nil }
+        let steps = 256
+        let fractions = (0..<steps).map { adjustment.low + (adjustment.high - adjustment.low) * Double($0) / Double(steps - 1) }
+        let low = end(adjustment.low * upper), high = end(adjustment.high * upper)
+        // A net count can be below 0. An end that rounds to the largest value is that value.
+        let isBelow = adjustment.low > 0 || values.contains { $0 < 0 }, isAbove = high != end(upper)
+        return EDXFigureColourBar(rgba: colours(fractions), width: steps, low: (isBelow ? "\u{2264} " : "") + low,
+                                  high: (isAbove ? "\u{2265} " : "") + high + " " + unit)
+    }
+
+    private static func end(_ value: Double) -> String {
+        let locale = Locale(identifier: "en_US_POSIX")
+        return abs(value) >= 100 ? Num.fixed(value, 0, locale: locale) : Num.sig(value, 3, locale: locale)
+    }
+}
+
+/// A map's pixels as the room draws it and the colour bar that reads them.
+nonisolated struct EDXFigurePicture: Sendable {
+    var rgba: [UInt8]
+    var colourBar: EDXFigureColourBar?
 }
 
 /// What the figure draws; a plain value so a test can build one without a session.
@@ -72,12 +97,36 @@ public struct EDXFigureContent {
     package static let mixKey = "colourMix"
     /// What each picture of `rasters` was made from, by symbol (`EDXTileDrawing.note`).
     package var pictureNotes: [String: String] = [:]
+    /// The colour bar of each picture of `rasters`, by symbol, made with it (EMSuiteUI#391). A map with no value above 0 has none.
+    package var colourBars: [String: EDXFigureColourBar] = [:]
 
-    /// The words under a map: the tile's footer is about the per-pixel numbers, so beside a picture made from pooled counts it says so.
-    package func footer(of tile: EDXMapTile) -> String? {
-        guard rasters[tile.symbol] != nil, let note = pictureNotes[tile.symbol] else { return tile.footer }
-        return tile.footer.map { note + " \u{00B7} the numbers: " + $0 } ?? note
+    /// The colour bar under a map: its picture's, or the default colouring's from 0 to the largest value.
+    package func colourBar(of tile: EDXMapTile) -> EDXFigureColourBar? {
+        if rasters[tile.symbol] != nil { return colourBars[tile.symbol] }
+        return EDXFigureColourBar.make(of: tile.values, upper: tile.maxValue, adjustment: MapAdjustment(), unit: tile.mode.unit) {
+            EDXMapRaster.rgba(values: $0, hue: EDXRoomFormat.hue(symbol: tile.symbol))
+        }
     }
+
+    private func words(of tile: EDXMapTile) -> [String] {
+        // Beside a picture made from pooled counts its own note says what is empty; the gaps are those of the single pixels' numbers.
+        (rasters[tile.symbol] == nil ? nil : pictureNotes[tile.symbol]).map { [$0] + tile.words } ?? tile.gaps + tile.words
+    }
+
+    /// How the maps were made, said once under the grid: every statement that holds for all of them.
+    package var method: String? {
+        guard let first = tiles.first else { return nil }
+        let others = tiles.dropFirst().map { words(of: $0) }
+        return Self.line(words(of: first).filter { word in others.allSatisfy { $0.contains(word) } })
+    }
+
+    /// What holds for this map and not for all, under it.
+    package func footer(of tile: EDXMapTile) -> String? {
+        let all = tiles.map { words(of: $0) }
+        return Self.line(words(of: tile).filter { word in !all.allSatisfy { $0.contains(word) } })
+    }
+
+    private static func line(_ words: [String]) -> String? { words.isEmpty ? nil : words.joined(separator: " \u{00B7} ") }
 
     /// Keeps only these maps, in this order (an agent's "Fe and Ni side by side", Electron-Microscopy-Studio#672).
     package mutating func keepTiles(_ symbols: [String]) {
@@ -105,6 +154,7 @@ public struct EDXMapsFigure: View {
     public init(content: EDXFigureContent) { self.content = content }
     static let cellWidth: CGFloat = 300
     static let columns = 3
+    static let spacing: CGFloat = 10
 
     public var body: some View {
         let cols = max(1, min(Self.columns, content.tiles.count + content.cells.count))
@@ -113,10 +163,15 @@ public struct EDXMapsFigure: View {
                 Text(content.title).font(.headline)
                 Text(content.subtitle).font(.caption).foregroundStyle(.white.opacity(0.7))
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(Self.cellWidth), spacing: 10, alignment: .top), count: cols), alignment: .leading, spacing: 12) {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(Self.cellWidth), spacing: Self.spacing, alignment: .top), count: cols), alignment: .leading, spacing: 12) {
                 if !content.mix.isEmpty { mixCell }
                 ForEach(content.tiles) { tile in cell(tile) }
                 ForEach(content.cells) { c in cell(c) }
+            }
+            if let method = content.method {
+                // As wide as the grid: without a width the line would set the figure's.
+                Text(method).font(.caption2).foregroundStyle(.white.opacity(0.7)).fixedSize(horizontal: false, vertical: true)
+                    .frame(width: CGFloat(cols) * Self.cellWidth + CGFloat(cols - 1) * Self.spacing, alignment: .leading)
             }
         }
         .padding(16)
@@ -156,6 +211,7 @@ public struct EDXMapsFigure: View {
                 .aspectRatio(CGFloat(max(tile.width, 1)) / CGFloat(max(tile.height, 1)), contentMode: .fit)
                 .overlay { if let image { Image(decorative: image, scale: 1).interpolation(.none).resizable() } }
                 .overlay { GeometryReader { geo in overlay(size: geo.size) } }
+            if let bar = content.colourBar(of: tile) { colourBar(bar) }
             if let footer = content.footer(of: tile) {
                 Text(footer).font(.caption2).foregroundStyle(.white.opacity(0.7)).fixedSize(horizontal: false, vertical: true)
             }
@@ -257,7 +313,7 @@ extension EDXSession {
         guard let source else { return nil }
         let m = source.metadata
         return EDXFigureContent(title: fileName,
-                                subtitle: EDXRoomFormat.region(region, pixels: regionPixels) + " \u{00B7} " + (mapMode == .net ? "net counts" : mapMode.title),
+                                subtitle: EDXRoomFormat.region(region, pixels: region.pixelCount(nx: source.nx, ny: source.ny)) + " \u{00B7} " + (mapMode == .net ? "net counts" : mapMode.title),
                                 tiles: shownTiles, region: region, nx: source.nx, ny: source.ny,
                                 bar: EDXExports.scaleBar(pixelSize: m.scanPixelSize, unit: m.scanPixelUnit, nx: source.nx, ny: source.ny),
                                 mix: mix, showsScaleBar: scaleBar, showsRegion: regions,

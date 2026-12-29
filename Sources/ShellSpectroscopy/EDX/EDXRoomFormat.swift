@@ -82,13 +82,16 @@ public nonisolated enum EDXRoomFormat {
     package static func plusMinus(_ value: Double, _ sigma: Double, locale: Locale = .autoupdatingCurrent) -> String {
         guard value.isFinite else { return "–" }
         guard sigma.isFinite, sigma > 0 else { return Num.fixed(value, 2, locale: locale) }
-        let places = max(0, min(4, 1 - Int(floor(log10(sigma)))))
+        var power = floor(log10(sigma))
+        // 0.0996 is 0.10 in two digits, not 0.100: rounding can carry it to the next power of ten.
+        if (sigma / pow(10, power - 1)).rounded() >= 100 { power += 1 }
+        let places = max(0, min(4, 1 - Int(power)))
         return "\(Num.fixed(value, places, locale: locale)) \u{00B1} \(Num.fixed(sigma, places, locale: locale))"
     }
 
-    /// Where the regions' numbers come from: a region's at% is made from its window counts, without the fit's absorption correction.
-    static func regionsSource(hasComposition: Bool) -> String {
-        hasComposition ? "Net and at% here are from the line windows, not the fit." : "Net here is from the line windows, not the fit."
+    /// "208 pixels · 45213 counts": what a region was summed from.
+    static func regionSize(pixels: Int, counts total: UInt64) -> String {
+        "\(counts(Double(pixels))) \(pixels == 1 ? "pixel" : "pixels") · \(counts(Double(total))) counts"
     }
 
     /// "Whole map" or "Region · x 10–40, y 5–30 (900 px)".
@@ -113,11 +116,11 @@ public nonisolated enum EDXRoomFormat {
         var parts = [session.isSingleSpectrum ? "single spectrum" : "\(meta.scanWidth) × \(meta.scanHeight) px"]
         parts.append(counts(Double(session.totalCounts)) + " counts")
         if !session.isSingleSpectrum {
-            let name = session.selectedPin?.name ?? "Whole map"
+            let name = session.resultsName   // the region of these counts and pixels
             parts.append("\(name) · \(session.regionPixels) px")
         }
         let refused = session.fit.map { !$0.hasAbundance } ?? false
-        if let status = statusText(quantified: session.quantifyActive, hasPicks: session.canQuantify, atPercentRefused: refused) {
+        if let status = statusText(quantified: session.quantifyActive && (session.fit != nil || session.isFitting), hasPicks: session.canQuantify, atPercentRefused: refused) {
             parts.append(status)
         }
         return parts.joined(separator: " · ")
@@ -203,10 +206,12 @@ public nonisolated enum EDXRoomFormat {
 
     package static let notDetected = "not detected"
 
-    /// A region's at%: an element its windows did not find says so.
+    /// A region's at%, with a decimal like the results' (19,0 beside 68,4); an element that was not found says so.
     static func regionPercent(_ v: Double?, locale: Locale = .autoupdatingCurrent) -> String {
         guard let v else { return "–" }
-        return v > 0 ? Num.sig(v, 3, locale: locale) : notDetected
+        guard v > 0 else { return notDetected }
+        let precision: FloatingPointFormatStyle<Double>.Configuration.Precision = v < 1 ? .significantDigits(2) : .fractionLength(1)
+        return v.formatted(.number.locale(locale).grouping(.never).precision(precision))
     }
 
     /// Below this line energy a foil of usual thickness keeps back a visible share of the X-rays (O Kα is at 0.525 keV).
@@ -224,6 +229,103 @@ public nonisolated enum EDXRoomFormat {
     /// The caveat in the few words that the line under the results has room for: "O reads low", or that nothing was corrected.
     static func shortAbsorptionCaveat(_ caveat: String) -> String {
         caveat.split(separator: ":").count > 1 ? String(caveat.prefix { $0 != ":" }) : "Absorption not corrected"
+    }
+
+    /// The density an applied absorption correction took. The kit says it only in words, at the end of `absorption`
+    /// ("…, density 3.58 g/cm³ (typed)"); nil where those words are not there.
+    static func density(of fit: PooledQuantification) -> (text: String, isTyped: Bool)? {
+        guard case .applied(let words) = fit.absorption, let found = words.firstMatch(of: /, density ([0-9.e+-]+) g\/cm³ \((typed)?/) else { return nil }
+        return (String(found.1), found.2 != nil)
+    }
+
+    /// The density beside the fit's quality: "3,58 g/cm³ typed", or that it is only the elements' mean.
+    static func densityUsed(_ fit: PooledQuantification, locale: Locale = .autoupdatingCurrent) -> String? {
+        guard fit.hasAbundance else { return nil }
+        return density(of: fit).flatMap { used in
+            Double(used.text).map { "\(Num.sig($0, 4, locale: locale)) g/cm³ \(used.isTyped ? "typed" : "from the elements")" }
+        }
+    }
+
+    /// The kit's warning that the elements' mean density is wrong for this composition (O as a gas), or nil. It asks for the density, so the
+    /// line under the results shows it like the missing correction.
+    static func densityCaveat(_ fit: PooledQuantification) -> String? {
+        guard fit.hasAbundance, let used = density(of: fit), !used.isTyped else { return nil }
+        return fit.warnings.first { $0.contains("Type the specimen's density") }
+    }
+
+    /// The same in the words of one line: "Density not typed, using 3,36 g/cm³".
+    static func shortDensityCaveat(_ fit: PooledQuantification, locale: Locale = .autoupdatingCurrent) -> String? {
+        guard densityCaveat(fit) != nil, let used = density(of: fit).flatMap({ Double($0.text) }) else { return nil }
+        return "Density not typed, using \(Num.sig(used, 3, locale: locale)) g/cm³"
+    }
+
+    /// What to know before the composition is used, for a line that has room for one: a fit that misses its spectrum first, since then every
+    /// number is in doubt. The window's sentence and the line under the results name the same one.
+    static func caveat(of fit: PooledQuantification) -> String? {
+        misfitCaveat(fit) ?? absorptionCaveat(fit) ?? densityCaveat(fit) ?? unlistedCaveat(fit)
+    }
+
+    /// `caveat` as the window's sentence has it: a misfit with what it means for the numbers, its advice stands among the notes of the results.
+    static func sentenceCaveat(of fit: PooledQuantification) -> String? {
+        misfitCaveat(fit).map { $0.prefix { $0 != ":" } + ": the values can be off by more than their σ" } ?? caveat(of: fit)
+    }
+
+    /// Lines in the spectrum that no listed element explains, once the check for them has landed ("check running" is no caveat), or that the
+    /// check could not run.
+    static func unlistedCaveat(_ fit: PooledQuantification) -> String? {
+        guard let check = fit.unlistedCheck else { return nil }
+        if check.candidates.isEmpty { return check.failure == nil ? nil : check.line }
+        // Line intensities alone have no at% to be in doubt; the lines still say that something is missing.
+        guard let caveat = fit.abundanceCaveat else { return check.line }
+        return (fit.hasAbundance ? "the at% " : "the fit ") + caveat
+    }
+
+    /// The good news of the check, for the end of the notes: what it found stands among the notes already, with its numbers.
+    static func cleanCheck(_ fit: PooledQuantification) -> String? {
+        fit.unlistedCheck.flatMap { $0.candidates.isEmpty && $0.failure == nil ? $0.line : nil }
+    }
+
+    /// Everything the fit says about its abundances and its lines, `caveat` first and each thing once.
+    static func notes(of fit: PooledQuantification) -> [String] {
+        let first = caveat(of: fit)
+        var out = first.map { [$0] } ?? []
+        // What did not go first is still to be read, in the same order.
+        out += [absorptionCaveat(fit), densityCaveat(fit)].compactMap { $0 }.filter { $0 != first }
+        if let why = fit.abundanceRefusal, !fit.hasAbundance { out.append("at% not computed: \(why)") }
+        if let unlisted = unlistedCaveat(fit) { if unlisted != first { out.append(unlisted) } } else if let caveat = fit.abundanceCaveat { out.append("at% caveat: \(caveat)") }
+        return out + fit.warnings.filter { !out.contains($0) }
+    }
+
+    /// `caveat` in the few words that the line under the results has room for.
+    static func shortCaveat(of fit: PooledQuantification, locale: Locale = .autoupdatingCurrent) -> String? {
+        if let misfit = misfitCaveat(fit) {
+            // The kit names the elements whose values it affects after "which concerns"; the misfit itself can lie elsewhere in the spectrum.
+            let words = misfit.prefix { $0 != ":" }
+            return words.range(of: "which concerns ").map { "Poor fit, affects " + words[$0.upperBound...] } ?? "Poor fit"
+        }
+        return absorptionCaveat(fit).map(shortAbsorptionCaveat) ?? shortDensityCaveat(fit, locale: locale)
+            ?? unlistedCaveat(fit).map { _ in
+                if let check = fit.unlistedCheck, check.candidates.isEmpty { return "Unlisted lines not checked" }
+                // An excess beside a listed line is no element: the kit does not call it one either.
+                let elements = fit.unlistedCheck?.elementNames ?? []
+                return elements.isEmpty ? "Unexplained excess in the spectrum" : "Unlisted lines: " + elements.joined(separator: ", ")
+            }
+    }
+
+    /// The kit's warning that the fit misses the spectrum by more than its noise, or nil.
+    static func misfitCaveat(_ fit: PooledQuantification) -> String? {
+        guard fit.hasAbundance else { return nil }
+        return fit.warnings.first { $0.hasPrefix("the fit misses the spectrum") }
+    }
+
+    /// The densest element is osmium with 22.6 g/cm³: a larger number is kg/m³, or a slip.
+    package static let densityMaximum = 25.0
+
+    /// What a density entry does: zero and less clear it (nil, no note), a number no specimen has is refused and the note says so.
+    package static func density(entered v: Double, locale: Locale = .autoupdatingCurrent) -> (gPerCm3: Double?, refusal: String?) {
+        guard v.isFinite, v > 0 else { return (nil, nil) }
+        if v <= densityMaximum { return (v, nil) }
+        return (nil, "No specimen has a density above \(Num.sig(densityMaximum, 2, locale: locale)) g/cm³: none is used.")
     }
 
     static func absorptionCaveat(lines: [(element: String, keV: Double)], isComputedK: Bool) -> String {
