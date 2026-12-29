@@ -63,9 +63,10 @@ nonisolated final class PictureToolsTests: XCTestCase {
         XCTAssertEqual([reach.bottom, reach.trailing], [gap, gap], "the gap to the corner belongs to the buttons")
         XCTAssertEqual(reach.leading, 0)
         XCTAssertLessThanOrEqual(reach.top, gap, "little of the picture above the plate")
-        // Three targets in the corner of a pane of 400 by 300.
-        let plate = PictureZoomPlate.plate(in: CGRect(x: 400 - 3 * target, y: 300 - target, width: 3 * target, height: target))
-        XCTAssertEqual(plate, CGRect(x: 268, y: 264, width: 124, height: 28))
+        // Three buttons in the corner of a pane of 400 by 300: each as wide as a target on the plate, so that Fit stands in its middle, and
+        // the last one reaches over the gap to the corner.
+        let plate = PictureZoomPlate.plate(in: CGRect(x: 400 - 3 * target - gap, y: 300 - target, width: 3 * target + gap, height: target))
+        XCTAssertEqual(plate, CGRect(x: 260, y: 264, width: 132, height: 28))
         XCTAssertEqual(PictureControlMetrics.zoomCorner, CGSize(width: 400 - plate.minX + gap, height: 300 - plate.minY + gap), "the plate with the gap round it")
     }
 

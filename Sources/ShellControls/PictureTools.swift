@@ -74,7 +74,7 @@ public nonisolated enum PictureControlMetrics {
     public static let gap: CGFloat = 8
     /// What the zoom buttons of `pictureZoomControl` take of the pane's lower trailing corner, the gap round them included: for a room that
     /// lays its picture out beside or above them.
-    public static let zoomCorner = CGSize(width: gap + 3 * target, height: target)
+    public static let zoomCorner = CGSize(width: 3 * target + 2 * gap, height: target)
     static let cornerRadius: CGFloat = 12
     static let padding: CGFloat = 4
     /// The largest type of the strip and the zoom buttons: beyond it they would take the picture's room. A long press shows the tool large
@@ -263,7 +263,7 @@ private struct PictureZoomButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(.white.opacity(isEnabled ? 1 : 0.4))
-            .frame(minWidth: PictureControlMetrics.target - reach.leading - reach.trailing, minHeight: PictureZoomPlate.height)
+            .frame(minWidth: PictureControlMetrics.target, minHeight: PictureZoomPlate.height)
             .background {
                 RoundedRectangle(cornerRadius: PictureLook.labelRadius)
                     .fill(.white.opacity(configuration.isPressed ? 0.25 : 0))

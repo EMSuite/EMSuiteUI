@@ -19,8 +19,8 @@ public nonisolated struct HistogramStatistics: Sendable, Equatable {
 /// Reset Range (EMSuiteUI#253). It counts nothing and knows no app: the bins and the statistics come from the caller (computed once
 /// per image, off the main actor), the window is two bindings, and the number text is a closure.
 ///
-/// With a `HistogramDetail` it shows the part of the range around the window where a few extreme values stretch the range (one hot pixel,
-/// a dead one): an arrow at min or max says that the range goes on there, and the footer's All values switch draws all of it.
+/// With a `HistogramDetail` it shows the part of the range around a narrow window, as one hot pixel makes it, which stretches the range: an
+/// arrow at min or max says that the range goes on there, and the footer's All values switch draws all of it.
 ///
 /// The window is held as FRACTIONS of the data range in [0, 1] (`rangeLo`, `rangeHi`), as a contrast window is applied to the
 /// image; a caller that keeps raw values passes a Binding that maps them. The log toggle only scales the BAR HEIGHTS, so the two
@@ -122,8 +122,9 @@ public struct HistogramChart: View {
                       high: CGFloat(min(max(HistogramPart.place(of: rangeHi.wrappedValue, in: part), 0), 1)))
         let bars = bars(over: part)
         VStack(alignment: .leading, spacing: 8) {
-            // A roomy number brings its own room above it, as a target for a finger.
-            VStack(spacing: isRoomy ? 0 : gripSize / 2 + 2) {
+            // The lower half of a grip hangs over the bars' edge, and the numbers begin under it: in a roomy inspector a number is a finger's
+            // target of 44 points, which would take the press meant for the grip.
+            VStack(spacing: isRoomy ? gripSize / 2 : gripSize / 2 + 2) {
                 Canvas { context, size in
                     draw(bars, context: context, size: size, window: window)
                 }
@@ -167,11 +168,11 @@ public struct HistogramChart: View {
                 Text(verbatim: "\(words[2]) \(values[2])\(after)").accessibilityLabel(Text(verbatim: "\(words[2]) \(values[2])"))
             }
             HStack {
-                column("\(before)\(words[0])", values[0])
+                column(words[0], values[0], drawn: before + words[0])
                 Spacer()
                 column(words[1], values[1])
                 Spacer()
-                column("\(words[2])\(after)", values[2])
+                column(words[2], values[2], drawn: words[2] + after)
             }
         }
         .lineLimit(1)
@@ -180,9 +181,10 @@ public struct HistogramChart: View {
         .foregroundStyle(.secondary)
     }
 
-    private func column(_ caption: String, _ value: String) -> some View {
+    /// `drawn` is the caption with its arrow, which is not read out.
+    private func column(_ caption: String, _ value: String, drawn: String? = nil) -> some View {
         VStack(spacing: 1) {
-            Text(verbatim: caption)
+            Text(verbatim: drawn ?? caption).accessibilityLabel(Text(verbatim: caption))
             Text(verbatim: value)
         }
     }
@@ -450,9 +452,9 @@ public nonisolated enum HistogramWindowRules {
     public static let statisticsCaptions = ["min", "mean", "max"]
     /// The footer switch's words: it scales the bars' heights, not the picture.
     public static let logSwitchTitle = "Log y-axis"
-    /// The switch that draws every value where a few extreme ones stretch the range. Not "Full Range": that is a contrast window's name.
+    /// The switch that draws every value where the chart shows a part of the range. Not "Full Range": that is a contrast window's name.
     public static let allValuesTitle = "All values"
-    static let allValuesHelp = "The chart leaves out the few extreme values, so that the handles can be set by hand. Switch this on to draw them all. "
+    static let allValuesHelp = "The chart shows the part of the range around the contrast window. Switch this on to draw every value. "
         + "The picture does not change."
 
     /// A non-positive scale is meaningless; 1 stands in.
