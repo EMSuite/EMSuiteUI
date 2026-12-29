@@ -175,7 +175,7 @@ struct SphereFrame {
 // MARK: - Picture
 
 /// The figure without its probe, so a moving probe does not draw it again.
-private struct SpherePicture: View {
+struct SpherePicture: View {
     let region: SphereRegion
     let drawing: SphereDrawing
 
@@ -220,15 +220,16 @@ private struct SpherePicture: View {
 
 // MARK: - Marks
 
-private struct SphereMarks: View {
+struct SphereMarks: View {
     let region: SphereRegion
     let circle: [[SIMD2<Double>]]
     let marks: [SIMD2<Double>]
+    var markRadius: CGFloat = 5
 
     var body: some View {
         Canvas { context, size in
             let frame = SphereFrame(region: region, size: size)
-            context.drawSpots(.found, at: marks.map(frame.point), radius: 5)
+            context.drawSpots(.found, at: marks.map(frame.point), radius: markRadius)
             for line in circle { context.strokeOnPicture(frame.path(line), with: .yellow, width: PictureLook.selectedMarkWidth) }
         }
         .pictureMarks()

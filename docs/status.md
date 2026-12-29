@@ -82,7 +82,7 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   with every setting, results, what was drawn, what to cite; canonical JSON (sorted keys, shortest round-trip numbers) that
   refuses a path, and `MethodsParagraph`, the paragraph for a paper. Pins M1 and M2: golden records and paragraphs.
 - Orientation figures (`ShellOrientation`), for both apps on Mac and iPad: the colour key of an orientation map in the eleven Laue
-  groups (`OrientationKeyView`), pole figures and inverse pole figures as densities with contours or as single orientations
+  groups (`OrientationKeyView`; `SmallOrientationKey` for a strip beside a map), pole figures and inverse pole figures as densities with contours or as single orientations
   (`OrientationFigures`), the misorientation chart (`MisorientationChart`), and all of them as `FigureScene`s to export
   (`OrientationScene`). The mathematics is DiffractoKit's (orix 0.15.0); this target draws it. A tap reads a place, a drag moves
   the probe. A pole figure lies as the caller's map lies (`SampleAxes`: sample X right, up, left or down), and a room can link the

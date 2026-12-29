@@ -59,6 +59,31 @@ nonisolated final class FigureLayoutTests: XCTestCase {
 
     // MARK: Names
 
+    /// The small key under or beside a map: every name stays, clear of the colours and of each other, and a line of names above and below is all
+    /// they take from the height.
+    func testTheSmallKeyKeepsItsNamesInARoomsStrip() {
+        for laue in LaueClass.allCases {
+            for setting in ThreeBarMSetting.allCases {
+                var region = OrientationKey(laueClass: laue, setting: setting).region
+                region.corners.removeAll { $0.placement == .inside }
+                // Caption-sized names: a digit 6.6 points wide, a line 13 high; a bar takes no width of its own.
+                let sizes = region.corners.map { CGSize(width: 6.6 * Double($0.text.count), height: 13) }
+                for room in [CGSize(width: 4000, height: 66), CGSize(width: 4000, height: 84), CGSize(width: 160, height: 140)] {
+                    let fit = FigureFit(region, sizes: sizes, in: room, gap: 2), place = "\(laue) \(setting) \(room.height) pt"
+                    XCTAssertTrue(fit.showsNames, place)
+                    XCTAssertLessThanOrEqual(fit.used.width, room.width + 0.01, place)
+                    XCTAssertLessThanOrEqual(fit.used.height, room.height + 0.01, place)
+                    if room.width > 1000 { XCTAssertGreaterThanOrEqual(fit.picture.height, room.height - 32, place) }
+                    let outline = region.outline.map(fit.point)
+                    for (n, frame) in fit.labels.enumerated() {
+                        XCTAssertFalse(FigureFit.touches(outline, frame), "\(place): \(region.corners[n].text)")
+                        for other in fit.labels.dropFirst(n + 1) { XCTAssertFalse(frame.intersects(other), place) }
+                    }
+                }
+            }
+        }
+    }
+
     /// From a phone-sized legend to a full pane, from small to the largest text: names inside the room, clear of the figure and each other.
     func testNamesNeverCoverTheFigureOrEachOther() {
         for (name, region) in regions {
@@ -186,5 +211,45 @@ nonisolated final class FigureLayoutTests: XCTestCase {
         }
         XCTAssertGreaterThan(listed, 50)
         XCTAssertGreaterThan(named, 100)
+    }
+
+    /// A key as part of a map's figure stays between its corner and `below`, inside its width, and names what the key alone names.
+    func testAKeyIsPartOfAnotherFigure() {
+        let style = FigureStyle(width: .mm90)
+        for laue in LaueClass.allCases {
+            let key = OrientationKey(laueClass: laue), made = OrientationScene.parts(of: key, at: FigurePoint(x: 12, y: 300), side: 85, style: style)
+            XCTAssertGreaterThan(made.below, 330, "\(laue)")
+            XCTAssertLessThanOrEqual(made.below, 385.01, "\(laue)")
+            var names: [String] = []
+            for layer in made.layers {
+                switch layer {
+                case .text(let text): names.append(text.string)
+                case .raster(_, let frame):
+                    XCTAssertGreaterThanOrEqual(frame.x, 12, "\(laue)")
+                    XCTAssertLessThanOrEqual(frame.x + frame.width, 97.01, "\(laue)")
+                    XCTAssertGreaterThanOrEqual(frame.y, 300, "\(laue)")
+                    XCTAssertLessThanOrEqual(frame.y + frame.height, made.below, "\(laue)")
+                default: break
+                }
+            }
+            XCTAssertEqual(names, key.region.corners.map(\.text), "\(laue)")
+        }
+    }
+
+    /// Pictures of keys are kept under `id`, so two keys with other colours must not share one.
+    func testKeysWithOtherColoursHaveOtherNames() {
+        var rasters: [String: SphereRaster] = [:]
+        for laue in LaueClass.allCases {
+            for setting in ThreeBarMSetting.allCases {
+                let key = OrientationKey(laueClass: laue, setting: setting), raster = key.raster(side: 48)
+                if let other = rasters[key.id] { XCTAssertEqual(other, raster, "\(laue) \(setting)") }
+                rasters[key.id] = raster
+            }
+        }
+        for name in laueNames {
+            let key = OrientationKey(PointGroup.named(name)!), raster = key.raster(side: 48)
+            if let other = rasters[key.id] { XCTAssertEqual(other, raster, name) }
+            rasters[key.id] = raster
+        }
     }
 }

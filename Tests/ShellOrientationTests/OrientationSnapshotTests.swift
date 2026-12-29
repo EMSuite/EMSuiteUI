@@ -81,6 +81,22 @@ nonisolated final class OrientationSnapshotTests: XCTestCase {
               CGSize(width: 116, height: 300))
     }
 
+    /// The small key of every crystal class, as high as the strip under a map leaves it, and the picked point on it.
+    @MainActor func testSmallKeys() throws {
+        try skipUnlessCompared()
+        let view = VStack(alignment: .leading, spacing: 20) {
+            ForEach([88.0, 70], id: \.self) { height in
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(["m-3m", "m-3", "6/mmm", "6/m", "-3m", "-3", "4/mmm", "4/m", "mmm", "2/m", "-1"], id: \.self) { name in
+                        let key = OrientationKey(PointGroup.named(name)!)
+                        SmallOrientationKey(key, height: height, selected: SIMD3(1, 0.4, 2), image: SphereDrawing.image(key.raster(side: 640)))
+                    }
+                }
+            }
+        }
+        check(view, "small-keys", CGSize(width: 1400, height: 240))
+    }
+
     @MainActor func testMisorientations() throws {
         try skipUnlessCompared()
         // Bell-shaped by adding even numbers: a peak at 42 and a shoulder of small angles.

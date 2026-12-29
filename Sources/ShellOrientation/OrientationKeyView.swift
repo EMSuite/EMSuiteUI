@@ -23,7 +23,9 @@ public struct OrientationKeyView: View {
     ///   - title: What the colours stand for, "Along Z"; nil where the map beside it says so.
     ///   - selected: The crystal direction of the point selected on the map, in the map's crystal frame.
     public init(_ key: OrientationKey, title: String? = nil, selected: SIMD3<Double>? = nil) {
-        self.init(key, title: title, selected: selected, drawing: SphereDrawing())
+        var drawing = SphereDrawing()
+        drawing.image = KeyPictures.kept(key)
+        self.init(key, title: title, selected: selected, drawing: drawing)
     }
 
     init(_ key: OrientationKey, title: String?, selected: SIMD3<Double>?, drawing: SphereDrawing) {
@@ -49,9 +51,9 @@ public struct OrientationKeyView: View {
         .accessibilityValue(spokenReading(ring) ?? key.spokenColours)
         .modifier(SphereSteps(region: key.region, probe: Binding { ring } set: { touched = $0 }, canClear: touched != nil))
         .task(id: key.id) {
-            let raster = await OrientationKeyView.raster(key)
-            guard !Task.isCancelled else { return }
-            drawing = SphereDrawing(raster: raster)
+            guard drawn != key.id || drawing.image == nil, let image = await KeyPictures.image(key), !Task.isCancelled else { return }
+            drawing = SphereDrawing()
+            drawing.image = image
             drawn = key.id
         }
     }
@@ -65,8 +67,6 @@ public struct OrientationKeyView: View {
             [key.indices(near: direction).map { MillerText.spoken($0) }, OrientationKey.word(for: key.colour(of: direction))].compactMap(\.self).joined(separator: " ")
         }
     }
-
-    @concurrent private nonisolated static func raster(_ key: OrientationKey) async -> SphereRaster { key.raster(side: 640) }
 }
 
 /// "■ [213]" for a read place, the crystal symmetry otherwise.
