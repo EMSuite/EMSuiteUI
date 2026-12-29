@@ -100,7 +100,7 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   parallel projection, turned by drag, ⌥ drag, two fingers, the arrow keys and VoiceOver actions (on iPad also a tap for an
   atom's name and a menu in the corner); plain atoms, a cell and an orientation
   in, orientation changes out; its own element colours in one file; a still mode and an offscreen snapshot. Space filling,
-  coordination polyhedra, shared sites and perspective are drawn by `CrystalPicture`; `CrystalView` does not offer them yet.
+  coordination polyhedra, shared sites and perspective are drawn when `CrystalView` is given a `CrystalAppearance`.
 - Figures (`ShellExport`, since 0.14.0): a figure as one value, `FigureScene` (a picture at its own pixels, paths,
   markers in six shapes, one-line labels, a ruled table, a legend; 90, 140 or 190 mm wide, 7 pt Helvetica), drawn by
   `FigureRenderer` as PDF and SVG with live text and as PNG, each carrying its title, software line and methods record. Two shared
