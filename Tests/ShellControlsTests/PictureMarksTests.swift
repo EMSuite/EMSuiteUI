@@ -60,6 +60,20 @@ nonisolated final class PictureMarksTests: XCTestCase {
         XCTAssertEqual(SpotMark.found.path(at: place, hollow: true), SpotMark.found.path(at: place), "a ring is hollow in any case")
     }
 
+    /// The mark in hand is heavier, and Increase Contrast makes every line half as wide again; a hollow dot stays open under both.
+    /// Mutation: a width that takes neither - red.
+    func testALineIsHeavierForTheMarkInHandAndUnderIncreaseContrast() {
+        for mark in SpotMark.allCases {
+            XCTAssertEqual(mark.lineWidth(), PictureLook.markWidth)
+            XCTAssertGreaterThan(mark.lineWidth(selected: true), mark.lineWidth())
+            for hollow in [false, true] {
+                XCTAssertEqual(mark.lineWidth(hollow: hollow, increasedContrast: true), 1.5 * mark.lineWidth(hollow: hollow), accuracy: 1e-9, "\(mark)")
+            }
+        }
+        XCTAssertLessThan(SpotMark.predicted.lineWidth(hollow: true), PictureLook.markWidth)
+        XCTAssertGreaterThan(2 * SpotMark.hollowRadius - SpotMark.predicted.lineWidth(hollow: true, increasedContrast: true), 2, "its middle stays open")
+    }
+
     /// The dot says "it lies off", so it shows only where the eye can see that.
     func testAPredictionShowsInItsRingOnlyWhereItLiesOff() {
         let found = CGPoint(x: 10, y: 10)

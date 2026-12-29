@@ -26,7 +26,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   names, workshop terms, program numbers and foreign decimal marks in a text, for tests and UI journeys. Stored names and files do not change.
 - Picture tools (`ShellControls`, opt-in per pane; 4DSTEM Studio uses none): `pictureTools(_:selection:)` puts the app's tools beside the
   picture as a strip of icons with words, targets of at least 44 pt, one in hand; `pictureZoomControl(_:)` puts Zoom Out, Fit and Zoom In
-  in its trailing bottom corner, and `PaneFooter` keeps the scale bar and the colour key clear of them; `PictureToolLine` names the tool in
+  in its trailing bottom corner, on a dark plate of 28 pt whose targets reach past it to 44 (`PictureControlMetrics.zoomCorner` is what they take of
+  the pane), and `PaneFooter` keeps the scale bar and the colour key clear of them; `PictureToolLine` names the tool in
   hand and its instruction in the pane's header (`CentrePanel(toolLine:)`). The EDS room's region tools stand beside its maps when the app
   sets `EDXRoomState.toolsBesideMaps` (off by default on the Mac, on by default on iPad); `regionTools(_:room:answersShortcuts:zoom:)` does the same for an app's own map room.
   Under the region tools stand Zoom In, Fit and Zoom Out for all maps at once; an app's own room gets them by handing in `zoom`.

@@ -146,6 +146,25 @@ nonisolated final class SharedViewSnapshotTests: XCTestCase {
         }
     }
 
+    /// The zoom buttons over black and over white data, with a button off where it has nothing to do: at the fit, zoomed in, and at the
+    /// smallest zoom.
+    @MainActor func testZoomButtons() throws {
+        let models = ([1, 4, 0.25] as [CGFloat]).map { (zoom: CGFloat) -> PaneZoomModel in
+            let model = PaneZoomModel()
+            model.state.zoom = zoom
+            return model
+        }
+        try check("zoom-buttons", size: CGSize(width: 340, height: 180)) {
+            HStack(spacing: 0) {
+                ForEach([Color.black, .white], id: \.self) { data in
+                    VStack(spacing: 0) {
+                        ForEach(models.indices, id: \.self) { data.pictureZoomControl(models[$0]) }
+                    }
+                }
+            }
+        }
+    }
+
     /// The region tools beside a map room's maps, the tool in hand named above them (the EDS and EELS rooms).
     @MainActor func testRegionToolsBesideMaps() throws {
         try check("region-tools-maps", size: CGSize(width: 620, height: 400)) {

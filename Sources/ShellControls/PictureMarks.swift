@@ -60,7 +60,7 @@ public nonisolated enum SpotMark: CaseIterable, Sendable {
     /// The dot's radius on screen; its dark edge is one point more.
     public static let dotRadius: CGFloat = 1.8
     /// The radius of a hollow dot, wide enough to see into.
-    static let hollowRadius: CGFloat = 2.4
+    public static let hollowRadius: CGFloat = 2.4
     /// How far apart on screen a found and a predicted place are before both are drawn.
     static let visibleOffset: CGFloat = 2.5
 
@@ -85,6 +85,13 @@ public nonisolated enum SpotMark: CaseIterable, Sendable {
     /// A dot's radius on screen for a spot of `strength`, its intensity over the strongest one's, 0 to 1. The area grows about as the
     /// intensity does, and the weakest dot stays in sight. For a label that has to clear it.
     public static func dotRadius(strength: Double) -> CGFloat { 1.2 + 2.2 * CGFloat(max(0, min(strength, 1)).squareRoot()) }
+
+    /// The mark's line on screen: a hollow prediction's thinner than a ring's, so its middle stays open, the selected mark's heavier, and each half
+    /// as wide again under Increase Contrast.
+    func lineWidth(hollow: Bool = false, selected: Bool = false, increasedContrast: Bool = false) -> CGFloat {
+        let width = selected ? PictureLook.selectedMarkWidth : hollow && isPrediction ? 1.2 : PictureLook.markWidth
+        return increasedContrast ? 1.5 * width : width
+    }
 
     /// The mark's outline at every one of `points`, in the points of a layer drawn at `zoom`. `radius` is a ring's, in the same points; a
     /// prediction has its own size on screen, each its own where `strengths` has one for it.
@@ -112,16 +119,18 @@ public nonisolated enum SpotMark: CaseIterable, Sendable {
 }
 
 extension GraphicsContext {
-    /// Draws one kind of mark at every place in `points`, all in one pass, so a pattern of thousands costs two strokes.
+    /// Draws one kind of mark at every place in `points`, all in one pass, so a pattern of thousands costs two strokes. Its lines follow
+    /// Increase Contrast by themselves.
     ///
     /// - Parameters:
     ///   - strengths: For a prediction, how bright each spot should be: its intensity over the strongest one's, 0 to 1, in the order of `points`.
     ///     The marks are then drawn larger and smaller. Without them all are `SpotMark.dotRadius`.
     ///   - hollow: For a prediction, only its outline: a spot that only double diffraction gives. All of these have one size.
+    ///   - selected: Heavier lines, for the mark of the row in hand. A filled dot has none.
     ///   - radius: A ring's radius in the layer's own points, the probe's where it is known; nil for `SpotMark.ringRadius` on screen.
     ///   - zoom: The zoom of the layer this context is drawn in, 1 where the canvas is laid out in screen points.
-    public nonisolated func drawSpots(_ mark: SpotMark, at points: [CGPoint], strengths: [Double] = [], hollow: Bool = false, radius: CGFloat? = nil,
-                                      zoom: CGFloat = 1) {
+    public nonisolated func drawSpots(_ mark: SpotMark, at points: [CGPoint], strengths: [Double] = [], hollow: Bool = false, selected: Bool = false,
+                                      radius: CGFloat? = nil, zoom: CGFloat = 1) {
         guard !points.isEmpty else { return }
         let path = mark.path(at: points, strengths: strengths, hollow: hollow, radius: radius, zoom: zoom)
         if mark.isPrediction, !hollow {
@@ -130,7 +139,8 @@ extension GraphicsContext {
             stroke(path, with: .color(.black.opacity(PictureLook.edgeOpacity)), lineWidth: edge)
             fill(path, with: .color(mark.ink.color))
         } else {
-            strokeOnPicture(path, with: mark.ink.color, width: hollow && mark.isPrediction ? 1.2 : PictureLook.markWidth, dash: mark.dash, zoom: zoom)
+            let width = mark.lineWidth(hollow: hollow, selected: selected, increasedContrast: environment.colorSchemeContrast == .increased)
+            strokeOnPicture(path, with: mark.ink.color, width: width, dash: mark.dash, zoom: zoom)
         }
     }
 
