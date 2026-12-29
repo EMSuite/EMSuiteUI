@@ -68,6 +68,8 @@ private struct PadHandlesNotice: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: marks, initial: true) { board.set(marks, on: picture, by: owner) }
+            // Also when it comes back with the marks it had.
+            .onAppear { board.set(marks, on: picture, by: owner) }
             .onDisappear { board.remove(from: picture, by: owner) }
     }
 }

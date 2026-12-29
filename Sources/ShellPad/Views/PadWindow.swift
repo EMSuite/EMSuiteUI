@@ -240,20 +240,22 @@ private struct PadZoomRow: View {
     let marks: PadMarkBoard
     let activate: (PadPicture.ID) -> Void
     let swap: () -> Void
-    /// Counts the presses on the zoom buttons. For a moment after one they stay: a zoom that brings a handle under the finger must not hand
+    /// Counts the presses on the buttons. For a moment after one they stay: a zoom that brings a handle under the finger must not hand
     /// the next quick press to the picture.
     @State private var presses = 0
     @State private var isInUse = false
 
     var body: some View {
         HStack(spacing: 8) {
-            if isSwappable { PadSwapButton(identifier: identifiers.swap, action: swap) }
+            if isSwappable {
+                PadSwapButton(identifier: identifiers.swap) {
+                    pressed()
+                    swap()
+                }
+            }
             if let active, let slot = slots.first(where: { $0.id == active.id }) {
                 PadZoomControl(zoom: active.zoom, box: slot.fit.size, pictureName: slots.count > 1 ? active.picture.name : nil,
-                               others: pictures.filter { $0.id != active.id && !$0.isStill }, activate: activate, identifiers: identifiers) {
-                    isInUse = true
-                    presses += 1
-                }
+                               others: pictures.filter { $0.id != active.id && !$0.isStill }, activate: activate, identifiers: identifiers, pressed: pressed)
             }
         }
         .fixedSize()
@@ -263,6 +265,11 @@ private struct PadZoomRow: View {
             isInUse = false
         }
         .placed(in: CGRect(x: 0, y: place.minY, width: place.maxX, height: place.height), alignment: .trailing)
+    }
+
+    private func pressed() {
+        isInUse = true
+        presses += 1
     }
 }
 

@@ -338,24 +338,34 @@ public nonisolated enum PadPictureLayout {
                 return new.fit.width >= share * old.fit.width && new.fit.height >= share * old.fit.height
             }
         }
-        if let held {
+        /// Whether pictures keep enough of their size over a row, and the bar of a tall one does not come under it when that is zoomed.
+        func suits(_ row: Arrangement) -> Bool {
+            // Its resting place: a line that grows over the pictures decides nothing.
+            isCheap(row) && !Self.numbers(on: row.slots, keyed: keyed, isZoomed: true, in: layout).contains { $0.intersects(row.place?.rect ?? .zero) }
+        }
+        /// The bottom right corner of `area`, or its very edge where that keeps them off a picture that ends just beside them.
+        func ends(of area: CGRect) -> [CGRect] {
+            let corner = place(in: area)
+            return [corner, corner.offsetBy(dx: min(edge, max(0, area.maxX - corner.maxX)), dy: 0)]
+        }
+        let spectrum = slots.first { $0.kind == .spectrum }
+        // The border between a map and its spectrum moves with the map's proportions: a kept place on the curve is none.
+        if let held, !(spectrum?.fit.intersects(held.rect) ?? false) {
             // A row that would cost these pictures more than it may is none for them, unless they have no other place.
             let row = held.isRow ? inRow() : nil
-            if let row, isCheap(row) || arrange(pictures, keyed: keyed, buttons: buttons, held: nil, in: layout).place?.isRow == true { return row }
+            if let row, suits(row) || arrange(pictures, keyed: keyed, buttons: buttons, held: nil, in: layout).place?.isRow == true { return row }
             // Off a scale bar and off a small second picture, and no further.
             let small = slots.dropFirst().filter { $0.kind != .spectrum && !isRoomy($0, for: buttons) }.map { Hindrance(rect: $0.fit, reach: 10_000) }
             return arranged(slots, nearest(to: held.rect, clearOf: numbers, others: small, in: free))
         }
-        if let spectrum = slots.first(where: { $0.kind == .spectrum }) {
+        if let spectrum {
             // No row between a map and its spectrum: the ground beside the map, where that is wide enough.
-            let beside = place(in: main.clear.cut(at: spectrum.fit.minY >= main.clear.maxY ? spectrum.fit.minY : main.clear.maxY))
-            if isClear(beside, of: slots, by: gap) { return arranged(slots, beside) }
+            if let beside = ends(of: main.clear).first(where: { isClear($0, of: slots, by: gap) }) { return arranged(slots, beside) }
         } else {
-            // At the area's very edge where that keeps them off a picture that ends just beside them.
-            let ends = [corner, corner.offsetBy(dx: min(edge, max(0, free.maxX - corner.maxX)), dy: 0)]
+            let ends = ends(of: free)
             if let place = ends.first(where: { isClear($0, of: slots, by: gap) }) { return arranged(slots, place) }
             let other = inRow()
-            if isCheap(other) { return other }
+            if suits(other) { return other }
             if let place = ends.last, isClear(place, of: slots) { return arranged(slots, place) }
         }
         guard slots.count > 1 else {
@@ -366,8 +376,9 @@ public nonisolated enum PadPictureLayout {
         let onMain = place(in: main.fit)
         if isRoomy(main, for: buttons), isClear(onMain, of: Array(slots.dropFirst())) { return arranged(slots, onMain) }
         // Never on a spectrum's axis, also where the picture above it is too small.
-        if let spectrum = slots.first(where: { $0.kind == .spectrum }) { return arranged(slots, place(in: spectrum.fit, atTop: true)) }
+        if let spectrum { return arranged(slots, place(in: spectrum.fit, atTop: true)) }
         if isClear(corner, of: slots.filter { !isRoomy($0, for: buttons) }) { return arranged(slots, corner) }
+        // For want of another place, whatever it costs.
         if free.height >= PadMetrics.zoomRowLeastArea { return inRow() }
         // The open tray of a low window leaves no height for a row.
         return arranged(slots, nearest(to: corner, clearOf: numbers, others: slots.dropFirst().map { Hindrance(rect: $0.fit, reach: 10_000) }, in: free))
