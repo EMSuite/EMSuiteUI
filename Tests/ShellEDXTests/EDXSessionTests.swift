@@ -515,10 +515,11 @@ nonisolated final class EDXSessionTests: XCTestCase {
     }
 
     /// The reason uses the beam the file states, not only a typed one, and a line the fitted range leaves out counts as no line.
-    /// Red under: the method's typed beam alone (nil here), so Y at 15 kV reads "set to fit only"; the kit's groups taken for fitted lines.
+    /// Red under: the method's typed beam alone (nil here), so Y at 15 kV reads "set to fit only"; every group of the kit taken for a fitted one, or only
+    /// those whose line energy lies inside the range (B).
     @MainActor func testTheReasonKnowsTheFilesBeamAndTheFittedRange() async throws {
         let session = await openRoom(beam: 15)
-        for el in ["Y", "K"] {
+        for el in ["Y", "K", "B"] {
             if !session.picks.contains(where: { $0.symbol == el }) { session.toggle(el) }
             session.setRole(.fitOnly, of: el)
         }
@@ -529,6 +530,7 @@ nonisolated final class EDXSessionTests: XCTestCase {
         func reason(_ el: String) -> String? { session.notQuantified.first { $0.symbol == el }?.reason }
         XCTAssertEqual(reason("Y"), "fit only: no computed k for L/M lines; K\u{03B1} 14.96 keV is above half the 15 kV beam, too weakly excited")
         XCTAssertEqual(reason("K"), "set to fit only")
+        XCTAssertEqual(reason("B"), "set to fit only", "K\u{03B1} 0.183 keV reaches into the range from 0.2 keV: the kit fits it")
 
         session.changeMethod { $0.fitToKeV = 2.5 }
         await session.settled()
