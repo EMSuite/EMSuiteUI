@@ -416,8 +416,8 @@ nonisolated final class EDXMapsTests: XCTestCase {
     }
 
     /// A net map opens on its brightest structure (`EDXMapFilter.netRange`): one hot pixel does not set the top, a small particle does, and a map too
-    /// small or too empty to tell keeps its whole range. Red under: 0 to the maximum (one pixel of 1000 leaves counts of 4 black); a percentile
-    /// alone (the particle's 9 of 10,000 pixels cut to the ground's 4).
+    /// small or too empty to tell keeps its whole range. Red under: 0 to the maximum (one pixel of 1000 leaves counts of 3 black); a percentile
+    /// alone, or a 3 × 3 median (a precipitate of 2 × 2 pixels and a line one pixel wide drawn like the noise).
     func testANetMapOpensOnItsBrightestStructure() {
         let side = 100
         func top(_ values: [Double]) -> Double? { EDXMapFilter.netRange(of: values, width: side, height: side)?.upperBound }
@@ -426,8 +426,10 @@ nonisolated final class EDXMapsTests: XCTestCase {
         map[50 * side + 50] = 1000
         map[0] = .nan
         XCTAssertEqual(top(map), 3, "one hot pixel")
-        for y in 20..<23 { for x in 30..<33 { map[y * side + x] = 60 } }
-        XCTAssertEqual(top(map), 60, "a particle of 3 × 3 pixels, not the hot one")
+        for y in 20..<22 { for x in 30..<32 { map[y * side + x] = 40 } }
+        XCTAssertEqual(top(map), 40, "a precipitate of 2 × 2 pixels, not the hot one")
+        for step in 0..<10 { map[(70 + step) * side + 20 + step] = 60 }
+        XCTAssertEqual(top(map), 60, "a slanted line, one pixel wide")
         for y in 0..<side { map[y * side + 99] = 80 }
         XCTAssertEqual(top(map), 80, "a bright edge, one pixel wide but 1 % of the map")
 
@@ -436,6 +438,12 @@ nonisolated final class EDXMapsTests: XCTestCase {
         XCTAssertEqual(shown.upper, 1000, "the scale stays the whole one, so the histogram shows what lies beyond the window")
         let chosen = MapAdjustment(low: 0.1, high: 0.9)
         XCTAssertEqual(EDXTileDisplay.make(values: map, width: side, height: side, top: 1000, filter: .off, stored: chosen).adjustment, chosen, "the person's own stays")
+
+        // Reset Range: from the map's own window to the whole range, and from there or from a window set by hand back.
+        XCTAssertEqual(EDXTileDisplay.afterReset(shown.fallback, own: shown.fallback), MapAdjustment())
+        XCTAssertEqual(EDXTileDisplay.afterReset(MapAdjustment(), own: shown.fallback), shown.fallback)
+        XCTAssertEqual(EDXTileDisplay.afterReset(chosen, own: shown.fallback), shown.fallback)
+        XCTAssertNil(EDXTileDisplay.afterReset(MapAdjustment(gamma: 2), own: MapAdjustment()), "all of it is shown: no link that does nothing")
 
         XCTAssertEqual(EDXMapFilter.netRange(of: [4, 12], width: 2, height: 1), 0...12, "two pixels: the whole range")
         var empty = [Double](repeating: 0, count: side * side); empty[7] = 3

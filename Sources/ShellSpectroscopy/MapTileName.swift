@@ -2,7 +2,8 @@
 //  MapTileName.swift
 //  Role: the words on a map's plate: a dot in the map's colour, full while the map is in the colour mix and a ring while it is not (as on the
 //        chips over an iPad's maps), the element and its line. The colour mix names the maps in it instead, each behind its dot, so that the
-//        picture is its own key. A name is never cut: where the tile is small the unit goes first, then the line.
+//        picture is its own key. No word is cut: where the tile is small the unit goes first, then the line; a detail that is no
+//        unit stands under the name.
 //
 
 import ShellControls
@@ -46,6 +47,10 @@ struct MapTileName: View {
                 ViewThatFits(in: .horizontal) {
                     line { name(detail) }
                     line { name(Self.shortDetail(detail)) }
+                    VStack(alignment: .leading, spacing: 0) {
+                        line { name(nil) }
+                        if let words = Self.wholeDetail(detail) { Text(words).foregroundStyle(.white.opacity(PictureLook.secondaryOpacity)) }
+                    }
                     line { name(nil) }
                 }
             } else {
@@ -65,6 +70,9 @@ struct MapTileName: View {
 
     /// The first part of a detail, without its unit ("Kα" of "Kα · net counts"): the settings beside the maps name the unit too.
     nonisolated static func shortDetail(_ detail: String?) -> String? { detail?.components(separatedBy: " \u{00B7} ").first }
+
+    /// A detail of one part ("−1.2 to 8.1 eV", "every pixel 0 eV"), which nothing else in the room says: under the name where it does not fit beside it.
+    nonisolated static func wholeDetail(_ detail: String?) -> String? { shortDetail(detail) == detail ? detail : nil }
 
     /// A reading without its unit ("Mg 57"); one that has no number keeps what is missing ("Mg no at%").
     nonisolated static func shortReading(_ reading: String) -> String {

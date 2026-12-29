@@ -347,8 +347,15 @@ nonisolated struct EDXTileDisplay {
     var values: [Double]
     var upper: Double
     var adjustment: MapAdjustment
-    /// The window "Reset Range" returns to: the map's own.
+    /// The map's own window, which it opens with.
     var fallback: MapAdjustment
+
+    /// What Reset Range makes of the window `shown`: one set by hand goes back to the map's own, the map's own opens to the whole range, so that the
+    /// link always does something. nil where the whole range is the map's own and is shown.
+    static func afterReset(_ shown: MapAdjustment, own: MapAdjustment) -> MapAdjustment? {
+        guard shown.low == own.low, shown.high == own.high else { return own }
+        return own.low == 0 && own.high == 1 ? nil : MapAdjustment(gamma: shown.gamma)
+    }
 
     /// The tile a session's map draws. `memo` (the session's `filteredMaps`, the map's symbol and version) keeps the filtered values and the
     /// percentile window between pictures, so a contrast or gamma tick only recolours (MacEMUI#158); nil makes them afresh.
@@ -389,6 +396,7 @@ private struct EDXMapPopover: View {
     private var id: String? { switch item.kind { case .scan: "haadf"; case .map(let tile): tile.symbol; case .mix: nil } }
     private var fallback: MapAdjustment { shown?.fallback ?? MapAdjustment() }
     private var effective: MapAdjustment { id.flatMap { state.appearance.adjustments[$0] } ?? fallback }
+    private var afterReset: MapAdjustment? { EDXTileDisplay.afterReset(effective, own: fallback) }
     /// The window is stored unless it is the default one.
     private func commit(_ a: MapAdjustment) { if let id { state.appearance.adjustments[id] = a == fallback ? nil : a } }
     private func binding(_ keyPath: WritableKeyPath<MapAdjustment, Double>) -> Binding<Double> {
@@ -399,7 +407,9 @@ private struct EDXMapPopover: View {
         let scan = session.source?.scanImage, tiles = session.shownTiles
         ShellSpectroscopy.MapDisplayPopover(kind: kind(scan: scan, tiles: tiles), histogram: shown.map { MapDisplayHistogram(counts: $0.counts, statistics: $0.statistics, title: $0.title) },
                           low: binding(\.low), high: binding(\.high), gamma: binding(\.gamma),
-                          reset: { if let id { state.appearance.adjustments[id] = nil } })
+                          reset: { if let afterReset { commit(afterReset) } },
+                          resetHelp: afterReset == fallback ? "Back to the range the map opened with" : ShellSpectroscopy.MapDisplayPopover.fullRangeHelp,
+                          offersReset: afterReset != nil)
             .modifier(PopoverForm())
             .task(id: key) {
                 let made = await Self.histogram(of: item.kind, filter: state.mapFilter, memo: session.filteredMaps)

@@ -61,19 +61,21 @@ package nonisolated enum EDXMapFilter: String, CaseIterable, Identifiable, Senda
     }
 
     /// What a net map is drawn over: 0 to its brightest structure. Over the whole range one hot pixel left a weak element black, and a percentile
-    /// alone would cut a small particle. So at most 0.2 % of the pixels lie above the top, and it is never below the largest 3 × 3 median, which
-    /// a single pixel does not move. nil where nothing but single pixels is above 0.
+    /// alone would cut a small particle or a thin line. So at most 0.2 % of the pixels lie above the top, and it is never below the largest count
+    /// that a neighbour reaches too: two pixels are a structure, one is not. A map of fewer than 500 pixels keeps its largest value, since one of
+    /// its pixels can be a whole particle. nil where nothing but single pixels is above 0.
     package static func netRange(of values: [Double], width: Int, height: Int) -> ClosedRange<Double>? {
         let sorted = values.filter(\.isFinite).sorted()
         guard !sorted.isEmpty, width > 0, values.count == width * height else { return nil }
         var top = max(sorted[sorted.count - 1 - sorted.count / 500], 0)
         for index in values.indices where values[index] > top {
             let (y, x) = index.quotientAndRemainder(dividingBy: width)
-            var around: [Double] = []
             for row in max(y - 1, 0)...min(y + 1, height - 1) {
-                for column in max(x - 1, 0)...min(x + 1, width - 1) where values[row * width + column].isFinite { around.append(values[row * width + column]) }
+                for column in max(x - 1, 0)...min(x + 1, width - 1) where row != y || column != x {
+                    let beside = values[row * width + column]
+                    if beside > top { top = min(beside, values[index]) }
+                }
             }
-            top = max(top, around.sorted()[around.count / 2])
         }
         return top > 0 ? 0...top : nil
     }

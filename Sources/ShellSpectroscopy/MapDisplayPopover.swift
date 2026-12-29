@@ -58,14 +58,22 @@ public struct MapDisplayPopover: View {
     private let high: Binding<Double>
     private let gamma: Binding<Double>
     private let reset: (() -> Void)?
+    private let resetHelp: String
+    private let offersReset: Bool?
     // Only what a picked colour resolves against: `@Environment(\.self)` re-evaluated the popover on every environment change (#129).
     @Environment(\.colorScheme) private var colorScheme
 
-    /// `low`, `high`, `gamma`: the map's `MapAdjustment` fields (the window as fractions of the histogram's range). `reset`: what Reset Range does (nil: the full range).
+    /// `low`, `high`, `gamma`: the map's `MapAdjustment` fields (the window as fractions of the histogram's range). `reset`: what Reset Range does (nil: the full range),
+    /// `resetHelp` its tooltip, `offersReset` whether it would change something (nil: while the window is narrower than the range), as in `HistogramChart`.
     public init(kind: Kind, histogram: MapDisplayHistogram?,
-                low: Binding<Double>, high: Binding<Double>, gamma: Binding<Double>, reset: (() -> Void)? = nil) {
+                low: Binding<Double>, high: Binding<Double>, gamma: Binding<Double>, reset: (() -> Void)? = nil,
+                resetHelp: String = MapDisplayPopover.fullRangeHelp, offersReset: Bool? = nil) {
         self.kind = kind; self.histogram = histogram; self.low = low; self.high = high; self.gamma = gamma; self.reset = reset
+        self.resetHelp = resetHelp; self.offersReset = offersReset
     }
+
+    /// What Reset Range does where it opens the window to everything there is.
+    public nonisolated static let fullRangeHelp = "Show the full range of values"
 
     /// The environment a picked colour resolves in: the appearance it was picked under, nothing else read.
     static func resolving(_ scheme: ColorScheme) -> EnvironmentValues {
@@ -138,7 +146,7 @@ public struct MapDisplayPopover: View {
         HistogramChart(counts: histogram.counts, statistics: histogram.statistics,
                        rangeLo: Binding(get: { Float(low.wrappedValue) }, set: { low.wrappedValue = Double($0) }),
                        rangeHi: Binding(get: { Float(high.wrappedValue) }, set: { high.wrappedValue = Double($0) }),
-                       scale: histogram.scale, reset: reset)
+                       scale: histogram.scale, reset: reset, resetHelp: resetHelp, offersReset: offersReset)
     }
 
     private var form: some View {

@@ -219,7 +219,8 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
         .help(onToggleMix == nil || touchProbe != nil ? "" : (inMix == true ? "Shown in the colour mix: click to take it out" : "Click to show this map in the colour mix"))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityName)
-        .accessibilityValue(touchProbe?.reading ?? "")
+        // What the dot before the name shows; on iPad the corner button says it.
+        .accessibilityValue(touchProbe?.reading ?? (inMix == true && !isRoomy ? "In the colour mix" : ""))
         // VoiceOver's zoom and pan actions, the viewport's, listed once, on the labelled tile.
         .zoomPanAccessibilityActions(zoomModel, box: size)
         .modifier(MixAccessibilityAction(name: TileClickAction.mixActionName(inMix: inMix), toggle: onToggleMix))
@@ -237,6 +238,8 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
                 MapTileName(title: title, detail: detail, inMix: inMix, key: key, opens: true).pictureLabelPlate().contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            // A region can begin under the name while a tool is in hand.
+            .allowsHitTesting(regions.map { $0.tool == .pointer } ?? true)
             .help("Colour, range and gamma of this map")
             .popover(isPresented: $showControls, arrowEdge: .top) { controls.padding(12).frame(width: 260) }
             .accessibilityLabel("Colours of \(title)")

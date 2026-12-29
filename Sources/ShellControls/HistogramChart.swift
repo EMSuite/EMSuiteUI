@@ -34,6 +34,7 @@ public struct HistogramChart: View {
     let valueText: (Float) -> String
     let reset: (() -> Void)?
     let resetHelp: String
+    let offersReset: Bool?
     let detail: HistogramDetail?
 
     private static let barHeight: CGFloat = 100
@@ -66,10 +67,12 @@ public struct HistogramChart: View {
     /// - `valueText`: the readouts' text for a RAW value (apply `scale` yourself); nil takes `defaultValueText`.
     /// - `reset`: what "Reset Range" does; nil sets the window to the full range.
     /// - `resetHelp`: what the button's tooltip says it does, where that is something else (back to the automatic window, say).
+    /// - `offersReset`: whether the button is there, for a `reset` that leads somewhere else than to the full range: true while it would
+    ///   change something. nil: while the window is narrower than the range.
     /// - `detail`: the image's values, to draw a part of the range from; nil always draws `counts` over the whole range.
     public init(counts: [Int], statistics: HistogramStatistics?, rangeLo: Binding<Float>, rangeHi: Binding<Float>,
                 scale: Float = 1, valueText: ((Float) -> String)? = nil, reset: (() -> Void)? = nil,
-                resetHelp: String = "Show the full range of values again", detail: HistogramDetail? = nil) {
+                resetHelp: String = "Show the full range of values again", offersReset: Bool? = nil, detail: HistogramDetail? = nil) {
         self.counts = counts
         self.statistics = statistics
         self.rangeLo = rangeLo
@@ -78,6 +81,7 @@ public struct HistogramChart: View {
         self.valueText = valueText ?? { HistogramChart.defaultValueText($0, scale: scale) }
         self.reset = reset
         self.resetHelp = resetHelp
+        self.offersReset = offersReset
         // An image of one value has no range to show a part of.
         self.detail = statistics.map { $0.maximum > $0.minimum } == true ? detail : nil
     }
@@ -190,7 +194,7 @@ public struct HistogramChart: View {
     }
 
     /// The footer, under the plot it changes (control-placement §5: "A log switch for the histogram sits in its footer"): the small Log
-    /// y-axis switch leading, Reset Range trailing while the window is narrowed, one line where they fit. As a row of its own the switch
+    /// y-axis switch leading, Reset Range trailing while there is something to reset, one line where they fit. As a row of its own the switch
     /// read as a second "Log" beside the picture's (EMSuiteUI#253). Under it, where only a part of the range is drawn, the switch that
     /// draws all of it.
     @ViewBuilder private func footer(hasPart: Bool) -> some View {
@@ -233,7 +237,7 @@ public struct HistogramChart: View {
     }
 
     @ViewBuilder private var resetButton: some View {
-        if isWindowed {
+        if offersReset ?? isWindowed {
             Button("Reset Range") {
                 if let reset { reset() } else { rangeLo.wrappedValue = 0; rangeHi.wrappedValue = 1 }
             }
