@@ -108,6 +108,8 @@ public nonisolated enum LayoutPolicy {
     public static let centrePanelHeaderSpacing: CGFloat = 6
     /// The least gap a centre panel's header keeps between its title and its controls; the pointer readout lives in it.
     public static let centrePanelReadoutGap: CGFloat = 8
+    /// How much of a panel's name no neighbour can take: "Diffraction (CBED)" and every other name an app gives a panel, about 22 letters.
+    static let centrePanelNameWidth: CGFloat = 160
     public static let sciencePaneDividerWidth: CGFloat = 1
     public static let splitColumnDividerAllowance: CGFloat = 2
 

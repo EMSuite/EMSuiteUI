@@ -1,11 +1,6 @@
 import Observation
 import SwiftUI
 import XCTest
-#if os(macOS)
-import AppKit
-#else
-import UIKit
-#endif
 @testable import ShellLayout
 
 /// The rules that keep a room's picture still, as numbers (plan 2.26).
@@ -108,8 +103,9 @@ nonisolated final class SteadyPictureColumnTests: XCTestCase {
     @MainActor func testWordsRunsAndTabsLeaveThePictureWhereItIs() {
         for width in [CGFloat(726), 835, 1156] {
             let room = Room(), navigation = PanelNavigation()
-            let stage = Stage(size: CGSize(width: width, height: 748)) { Column(room: room, navigation: navigation, probe: $0) }
-            let resting = stage.pictureFrame()
+            let picture = PlatformProbe(frame: .zero)
+            let stage = ProbeStage(size: CGSize(width: width, height: 748)) { Column(room: room, navigation: navigation, probe: picture) }
+            let resting = stage.frame(of: picture)
             XCTAssertGreaterThan(resting.height, 600, "the picture is drawn")
             for status in ["", "Saved."] {
                 for step in [nil, "Next: Detect Disks", Self.long] {
@@ -118,7 +114,7 @@ nonisolated final class SteadyPictureColumnTests: XCTestCase {
                         room.step = step
                         room.isRunning = slot == .running
                         room.hasLastRun = slot == .lastRun
-                        XCTAssertEqual(stage.pictureFrame(), resting,
+                        XCTAssertEqual(stage.frame(of: picture), resting,
                                        "status \(status.count), step \(step?.count ?? 0) characters, \(slot), column \(width)")
                     }
                 }
@@ -126,11 +122,11 @@ nonisolated final class SteadyPictureColumnTests: XCTestCase {
             let spots = ProcessPaneID("Spots")
             room.tabs = [spots, ProcessPaneID("Peaks")]
             navigation.offerProcessPane(spots)
-            XCTAssertEqual(stage.pictureFrame(), resting, "tabs that come, and one that is offered")
+            XCTAssertEqual(stage.frame(of: picture), resting, "tabs that come, and one that is offered")
 
             // The stage does follow the room: without this a window that never redraws would pass.
             room.aspect = 2
-            XCTAssertNotEqual(stage.pictureFrame(), resting)
+            XCTAssertNotEqual(stage.frame(of: picture), resting)
         }
     }
 
@@ -138,89 +134,21 @@ nonisolated final class SteadyPictureColumnTests: XCTestCase {
     @MainActor func testTheBottomAreaLeavesAWidePictureWhereItIs() {
         let room = Room(), navigation = PanelNavigation()
         room.aspect = 2
-        let stage = Stage(size: CGSize(width: 726, height: 748)) { Column(room: room, navigation: navigation, probe: $0) }
-        let resting = stage.pictureFrame()
+        let picture = PlatformProbe(frame: .zero)
+        let stage = ProbeStage(size: CGSize(width: 726, height: 748)) { Column(room: room, navigation: navigation, probe: picture) }
+        let resting = stage.frame(of: picture)
         XCTAssertGreaterThan(resting.height, 300, "the picture is drawn")
         navigation.showProcessArea = true
-        XCTAssertEqual(stage.pictureFrame(), resting)
+        XCTAssertEqual(stage.frame(of: picture), resting)
         navigation.selectProcessPane(ProcessPaneID("Peaks"))
-        XCTAssertEqual(stage.pictureFrame(), resting)
+        XCTAssertEqual(stage.frame(of: picture), resting)
         // A picture as high as its pane has no room under it: it gets smaller, and its top stays.
         room.aspect = 1
-        let low = stage.pictureFrame()
+        let low = stage.frame(of: picture)
         navigation.showProcessArea = false
-        let tall = stage.pictureFrame()
+        let tall = stage.frame(of: picture)
         XCTAssertLessThan(low.height, tall.height)
         XCTAssertEqual(low.minY, tall.minY)
         XCTAssertEqual(low.midX, tall.midX, accuracy: 1)
     }
 }
-
-// MARK: - The stage
-
-/// A view of its size in a window that is never shown, and where its picture stands.
-@MainActor private final class Stage {
-    private let probe = PlatformProbe(frame: .zero)
-    private let window: PlatformWindow
-    private let controller: PlatformViewController
-    private let host: PlatformView
-
-    init<Content: View>(size: CGSize, @ViewBuilder content: (PlatformProbe) -> Content) {
-        let controller = PlatformHostingController(rootView: content(probe).frame(width: size.width, height: size.height))
-        self.controller = controller
-        host = controller.view
-        #if os(macOS)
-        _ = NSApplication.shared
-        window = PlatformWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        #else
-        window = PlatformWindow(frame: CGRect(origin: .zero, size: size))
-        controller.safeAreaRegions = []
-        window.rootViewController = controller
-        window.isHidden = false
-        #endif
-        host.frame = CGRect(origin: .zero, size: size)
-    }
-
-    /// The picture's frame in the window's content, whole points.
-    func pictureFrame() -> CGRect {
-        lay()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-        lay()
-        let frame = probe.convert(probe.bounds, to: host)
-        return CGRect(x: frame.minX.rounded(), y: frame.minY.rounded(), width: frame.width.rounded(), height: frame.height.rounded())
-    }
-
-    private func lay() {
-        #if os(macOS)
-        host.layoutSubtreeIfNeeded()
-        #else
-        host.layoutIfNeeded()
-        #endif
-    }
-}
-
-#if os(macOS)
-private typealias PlatformWindow = NSWindow
-private typealias PlatformView = NSView
-private typealias PlatformViewController = NSViewController
-private typealias PlatformProbe = NSView
-
-private struct ProbeView: NSViewRepresentable {
-    let view: PlatformProbe
-    func makeNSView(context: Context) -> PlatformProbe { view }
-    func updateNSView(_ view: PlatformProbe, context: Context) {}
-}
-#else
-private typealias PlatformWindow = UIWindow
-private typealias PlatformView = UIView
-private typealias PlatformViewController = UIViewController
-private typealias PlatformProbe = UIView
-
-private struct ProbeView: UIViewRepresentable {
-    let view: PlatformProbe
-    func makeUIView(context: Context) -> PlatformProbe { view }
-    func updateUIView(_ view: PlatformProbe, context: Context) {}
-}
-#endif
