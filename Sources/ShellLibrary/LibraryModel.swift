@@ -404,6 +404,7 @@ public final class LibraryModel {
     private func start(keeping kept: UUID? = nil, _ body: @escaping @MainActor (LibraryModel, Int) async -> Void) -> Task<Void, Never> {
         stop()
         openingWindow = window
+        problems[newOne] = nil
         // One of several picked files may be waiting for its folder still: only a new choice of files sends them away.
         if kept == nil {
             for one in newcomers { forget(one.id) }
@@ -558,8 +559,11 @@ public final class LibraryModel {
 
     /// What the app keeps, or brings with it, is nowhere else: there is nothing to find, only to try again.
     private static func ownProblem(_ error: any Error) -> LibraryProblem {
-        let problem = problem(error)
-        return problem.remedy == .tryAgain ? problem : .refused(error is LibraryProblem ? problem.sentence : error.localizedDescription)
+        switch problem(error) {
+        case .gone, .inTrash, .notReadable: .refused(LibraryWords.ownNotReadable)
+        case let problem where problem.remedy != .tryAgain: .refused(problem.sentence)
+        case let problem: problem
+        }
     }
 
     // MARK: Pictures

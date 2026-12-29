@@ -55,8 +55,8 @@ extension EnvironmentValues {
     @Entry public var libraryWindow: UUID?
     /// Set by the panel, which stays while its library has the file picker open.
     @Entry var libraryIsPicking: Binding<Bool>?
-    /// Set by a name being changed: Escape is its, not the panel's.
-    @Entry var libraryIsRenaming: Binding<Bool>?
+    /// The name being changed in the panel the library stands in: Escape ends it, and only then the panel.
+    @Entry var libraryNaming: LibraryNaming?
     /// The panel the library stands in, which its close button sends away.
     @Entry var libraryIsPresented: Binding<Bool>?
 }

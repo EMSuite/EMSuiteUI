@@ -33,11 +33,13 @@ public nonisolated struct LibraryFile: Codable, Identifiable, Hashable, Sendable
     public var modified: Date?
     /// When the app last opened it; nil for a file that was picked with others and not opened yet.
     public var opened: Date?
+    /// When it was picked with others and put into the list to wait; nil for one an older version of the app remembered.
+    public var listed: Date?
     /// The picture is a curve (a spectrum): shown whole, where a micrograph fills its frame.
     public var pictureIsCurve: Bool
 
     public init(id: UUID = UUID(), path: String, bookmark: Data?, partners: [Partner] = [], kind: String = "", bytes: Int64? = nil,
-                modified: Date? = nil, opened: Date? = nil, pictureIsCurve: Bool = false) {
+                modified: Date? = nil, opened: Date? = nil, listed: Date? = nil, pictureIsCurve: Bool = false) {
         self.id = id
         self.path = path
         self.bookmark = bookmark
@@ -46,16 +48,20 @@ public nonisolated struct LibraryFile: Codable, Identifiable, Hashable, Sendable
         self.bytes = bytes
         self.modified = modified
         self.opened = opened
+        self.listed = listed
         self.pictureIsCurve = pictureIsCurve
     }
 
     /// This file in the row of `old`: with its id, and so its picture, and what is known of it only there.
     func inRow(of old: LibraryFile) -> LibraryFile {
         LibraryFile(id: old.id, path: path, bookmark: bookmark ?? old.bookmark, partners: partners, kind: kind.isEmpty ? old.kind : kind, bytes: bytes,
-                    modified: modified, opened: opened ?? old.opened, pictureIsCurve: old.pictureIsCurve)
+                    modified: modified, opened: opened ?? old.opened, listed: listed ?? old.listed, pictureIsCurve: old.pictureIsCurve)
     }
 
     public var name: String { LibraryPath.name(path) }
+
+    /// Since when it has its place in the list.
+    var placed: Date { max(opened ?? .distantPast, listed ?? .distantPast) }
 }
 
 /// A folder the person opened: its files can be opened without asking again, after a restart too.

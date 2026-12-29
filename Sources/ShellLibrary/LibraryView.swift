@@ -61,6 +61,10 @@ private struct LibraryContent: View {
     @Environment(\.libraryIsPicking) private var panelIsPicking
     @Environment(\.libraryIsPresented) private var isPresented
     @Environment(\.accessibilityVoiceOverEnabled) private var hasVoiceOver
+    @Environment(\.libraryNaming) private var panelNaming
+    @State private var ownNaming = LibraryNaming()
+
+    private var naming: LibraryNaming { panelNaming ?? ownNaming }
 
     private var leave: (() -> Void)? { close ?? isPresented.map { panel in { panel.wrappedValue = false } } }
 
@@ -85,6 +89,16 @@ private struct LibraryContent: View {
             if model.path.isEmpty { files } else { LibraryFolderView(model: model, isPage: isPage, open: { chosen().open($0) }, helpFor: help, chooseFolder: { pick(.folder) }, close: leave) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .contentShape(.rect)
+        // A tap anywhere but in the field keeps the name, beside what else the tap does.
+        .simultaneousGesture(SpatialTapGesture(coordinateSpace: .global).onEnded { naming.tapped(at: $0.location) }, including: naming.id == nil ? .subviews : .all)
+        .background {
+            // In a panel its own Escape does this.
+            if panelNaming == nil, ownNaming.id != nil {
+                Button("Cancel") { ownNaming.end(keeping: false) }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true)
+            }
+        }
+        .environment(\.libraryNaming, naming)
         .fileImporter(isPresented: $isPicking, allowedContentTypes: ask.wantsFolder ? [.folder] : contentTypes, allowsMultipleSelection: picksSeveral) { answer in
             // Cancelled, or the picker could not open: the library stays as it is.
             if case .success(let urls) = answer { picked(urls) }

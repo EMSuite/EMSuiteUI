@@ -32,8 +32,7 @@ private struct LibraryPanel: ViewModifier {
     @Environment(\.libraryWindow) private var root
     /// The file picker is over the panel and would go with it.
     @State private var isPicking = false
-    /// A name is being changed: Escape brings the old one back and leaves the panel.
-    @State private var isRenaming = false
+    @State private var naming = LibraryNaming()
     /// How far down from the window's top its own buttons reach, on an iPad in a window that does not fill the screen; and the safe area there.
     @State private var windowButtons: CGFloat = 0
     @State private var safeTop: CGFloat = 0
@@ -82,9 +81,9 @@ private struct LibraryPanel: ViewModifier {
                         .accessibilityAction(.escape) { isPresented = false }
                         // Escape as a button's key: a panel nobody has clicked in has no focus, and gets no exit command.
                         .background {
-                            Button("Close Library") { isPresented = false }
+                            // While a name is changed it brings the old one back and leaves the panel.
+                            Button("Close Library") { if naming.id == nil { isPresented = false } else { naming.end(keeping: false) } }
                                 .keyboardShortcut(.cancelAction)
-                                .disabled(isRenaming)
                                 .opacity(0)
                                 .accessibilityHidden(true)
                         }
@@ -94,7 +93,7 @@ private struct LibraryPanel: ViewModifier {
             .animation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.28), value: isPresented)
             .environment(\.libraryWindow, window)
             .environment(\.libraryIsPicking, $isPicking)
-            .environment(\.libraryIsRenaming, $isRenaming)
+            .environment(\.libraryNaming, naming)
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { safeTop = $0 }
             .background {
                 // Measured from the window's edge, under its buttons.

@@ -39,15 +39,15 @@ struct LibraryRow: View {
     var isEditing = false
     let actions: LibraryEntryActions
 
-    @State private var isRenaming = false
+    @Environment(\.libraryNaming) private var naming
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
                 if isEditing, let remove = actions.remove { LibraryRemoveButton(name: entry.name, remove: remove) }
-                if isRenaming, let rename = actions.rename {
-                    content { LibraryNameField(entry: entry, isRenaming: $isRenaming, rename: rename) }
+                if let naming, naming.id == entry.id {
+                    content { LibraryNameField(entry: entry, naming: naming) }
                 } else {
                     Button(action: actions.open) {
                         content { LibraryEntryText(entry: entry, nameLines: typeSize.isAccessibilitySize ? 3 : 1) }
@@ -59,7 +59,7 @@ struct LibraryRow: View {
                     if entry.isWorking {
                         LibraryStopButton(name: entry.name, stop: actions.stop).padding(.trailing, 8)
                     } else if actions.hasMore, !isEditing {
-                        LibraryMoreButton(entry: entry, actions: actions, isRenaming: $isRenaming) {
+                        LibraryMoreButton(entry: entry, actions: actions) {
                             Image(systemName: "ellipsis")
                                 .font(.body.weight(.semibold))
                                 .frame(width: LibraryMetrics.target, height: LibraryMetrics.target)
@@ -76,7 +76,7 @@ struct LibraryRow: View {
             }
         }
         .background(Color.primary.opacity(entry.isOpen ? 0.1 : 0), in: .rect(cornerRadius: LibraryMetrics.rowRadius))
-        .contextMenu { LibraryEntryMenu(entry: entry, actions: actions, isRenaming: $isRenaming) }
+        .contextMenu { LibraryEntryMenu(entry: entry, actions: actions) }
     }
 
     private func content(@ViewBuilder words: () -> some View) -> some View {
@@ -100,12 +100,12 @@ struct LibraryCard: View {
     var isEditing = false
     let actions: LibraryEntryActions
 
-    @State private var isRenaming = false
+    @Environment(\.libraryNaming) private var naming
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if isRenaming, let rename = actions.rename {
-                content { LibraryNameField(entry: entry, isRenaming: $isRenaming, rename: rename) }
+            if let naming, naming.id == entry.id {
+                content { LibraryNameField(entry: entry, naming: naming) }
             } else {
                 Button(action: actions.open) {
                     content { LibraryEntryText(entry: entry, nameLines: 2) }.contentShape(.rect(cornerRadius: LibraryMetrics.cardRadius))
@@ -120,8 +120,8 @@ struct LibraryCard: View {
         .overlay(alignment: .topTrailing) {
             if entry.isWorking {
                 LibraryStopButton(name: entry.name, stop: actions.stop).padding(4)
-            } else if actions.hasMore, !isEditing, !isRenaming {
-                LibraryMoreButton(entry: entry, actions: actions, isRenaming: $isRenaming) {
+            } else if actions.hasMore, !isEditing, naming?.id != entry.id {
+                LibraryMoreButton(entry: entry, actions: actions) {
                     LibrarySymbolLabel(symbol: "ellipsis.circle.fill", ground: Color(white: 0.42))
                 }
                 .padding(4)
@@ -130,7 +130,7 @@ struct LibraryCard: View {
         .overlay(alignment: .topLeading) {
             if isEditing, let remove = actions.remove { LibraryRemoveButton(name: entry.name, remove: remove) }
         }
-        .contextMenu { LibraryEntryMenu(entry: entry, actions: actions, isRenaming: $isRenaming) }
+        .contextMenu { LibraryEntryMenu(entry: entry, actions: actions) }
     }
 
     private func content(@ViewBuilder words: () -> some View) -> some View {
@@ -248,15 +248,18 @@ private struct LibrarySymbolLabel: View {
 private struct LibraryEntryMenu: View {
     let entry: LibraryEntry
     let actions: LibraryEntryActions
-    @Binding var isRenaming: Bool
+    @Environment(\.libraryNaming) private var naming
 
     var body: some View {
-        // The name in full: a row may shorten it.
-        Text(entry.name)
-        if actions.hasMore {
-            LibraryOwnMenu(entry: entry, actions: actions, isRenaming: $isRenaming)
-        } else if let remove = actions.remove {
-            Button("Remove from Library", systemImage: "minus.circle", role: .destructive, action: remove)
+        // None over a name that is a field: a long press there is the field's.
+        if naming?.id != entry.id {
+            // The name in full: a row may shorten it.
+            Text(entry.name)
+            if actions.hasMore {
+                LibraryOwnMenu(entry: entry, actions: actions)
+            } else if let remove = actions.remove {
+                Button("Remove from Library", systemImage: "minus.circle", role: .destructive, action: remove)
+            }
         }
     }
 }
@@ -265,12 +268,12 @@ private struct LibraryEntryMenu: View {
 private struct LibraryOwnMenu: View {
     let entry: LibraryEntry
     let actions: LibraryEntryActions
-    @Binding var isRenaming: Bool
+    @Environment(\.libraryNaming) private var naming
 
     var body: some View {
         // While the app opens it, it can be stopped and nothing else.
         if !entry.isWorking {
-            if actions.rename != nil { Button(LibraryWords.rename, systemImage: "pencil") { isRenaming = true } }
+            if let rename = actions.rename { Button(LibraryWords.rename, systemImage: "pencil") { naming?.begin(entry.id, name: entry.name, keep: rename) } }
             if let duplicate = actions.duplicate { Button(LibraryWords.duplicate, systemImage: "plus.square.on.square", action: duplicate) }
             // Not "from Library" as for a file: it is deleted.
             if let remove = actions.remove { Button(LibraryWords.remove, systemImage: "trash", role: .destructive, action: remove) }
@@ -281,11 +284,10 @@ private struct LibraryOwnMenu: View {
 private struct LibraryMoreButton<Sign: View>: View {
     let entry: LibraryEntry
     let actions: LibraryEntryActions
-    @Binding var isRenaming: Bool
     @ViewBuilder let sign: () -> Sign
 
     var body: some View {
-        Menu { LibraryOwnMenu(entry: entry, actions: actions, isRenaming: $isRenaming) } label: { sign() }
+        Menu { LibraryOwnMenu(entry: entry, actions: actions) } label: { sign() }
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
@@ -297,17 +299,13 @@ private struct LibraryMoreButton<Sign: View>: View {
 /// The name in its row as a field. Return, or a tap anywhere else, keeps it; Escape, or an empty field, brings the old one back.
 private struct LibraryNameField: View {
     let entry: LibraryEntry
-    @Binding var isRenaming: Bool
-    let rename: (String) -> Void
+    @Bindable var naming: LibraryNaming
 
-    @State private var text = ""
-    @State private var isDone = false
     @FocusState private var isFocused: Bool
-    @Environment(\.libraryIsRenaming) private var panel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            TextField("Name", text: $text)
+            TextField("Name", text: $naming.text)
                 .textFieldStyle(.plain)
                 .font(.body.weight(.semibold))
                 .padding(.horizontal, 10)
@@ -317,29 +315,19 @@ private struct LibraryNameField: View {
                 .focused($isFocused)
                 .submitLabel(.done)
                 .onSubmit { end(keeping: true) }
-                .onKeyPress(.escape) {
-                    end(keeping: false)
-                    return .handled
-                }
+                .onEscape { end(keeping: false) }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { naming.frame = $0 }
             Text(entry.line).font(.subheadline).foregroundStyle(LibraryMetrics.second)
         }
-        .onAppear {
-            text = entry.name
-            panel?.wrappedValue = true
-            isFocused = true
-        }
+        // After the field is in the window: a focus set in the same pass is dropped (as `NumberEntryField`).
+        .onAppear { DispatchQueue.main.async { isFocused = true } }
+        // The Tab key, and the key that puts an iPad's keyboard away.
         .onChange(of: isFocused) { _, isFocused in if !isFocused { end(keeping: true) } }
         // Scrolled away, or the panel was closed.
         .onDisappear { end(keeping: true) }
     }
 
-    private func end(keeping: Bool) {
-        guard !isDone else { return }
-        isDone = true
-        panel?.wrappedValue = false
-        isRenaming = false
-        if keeping { rename(text) }
-    }
+    private func end(keeping: Bool) { naming.end(keeping: keeping, only: entry.id) }
 }
 
 /// In the place of one that was removed, as large as it was, so that nothing under it moves until Undo is gone.
@@ -347,6 +335,8 @@ struct LibraryRemovedView: View {
     let name: String
     let isCard: Bool
     let undo: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         if isCard {
@@ -359,13 +349,10 @@ struct LibraryRemovedView: View {
             }
         } else {
             // The largest text sizes leave no room for both on one line.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    words
-                    Spacer(minLength: 8)
-                    button
-                }
-                VStack(alignment: .leading, spacing: 8) { words; button }
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+            layout {
+                words.frame(maxWidth: .infinity, alignment: .leading)
+                button
             }
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: LibraryMetrics.rowPicture + 16, alignment: .leading)

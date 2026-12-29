@@ -28,6 +28,9 @@ public nonisolated enum LibraryWords {
     public static let undo = "Undo"
     public static let removed = "Removed"
 
+    /// Of what the app keeps itself, or brings with it.
+    public static let ownNotReadable = "The app can’t read this any more."
+
     /// Said by VoiceOver when Undo has come in the place of a row.
     public static func wasRemoved(_ name: String) -> String { "\(name) removed. Undo is in its place for a short time." }
     public static func more(_ name: String) -> String { "More for \(name)" }

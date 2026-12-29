@@ -86,8 +86,26 @@ import Testing
         _ = store.add("middle", 5)
         #expect(names(model(store)) == ["new", "middle", "old"])
         #expect(names(model(store, [file("a", day: 7), file("b", day: 3)])) == ["new", "a", "middle", "b", "old"])
-        #expect(names(model(store, [file("waits", day: nil), file("a", day: 7), file("b", day: 3)])) == ["waits", "new", "a", "middle", "b", "old"])
         #expect(names(model(Store(), [file("a", day: 7)])) == ["a"])
+    }
+
+    /// Files from an older version's list have no date, and files that wait have the one they were picked at.
+    @Test func whatWasMadeLastStandsFirst() {
+        let store = Store(), old = model(store, [file("a", day: nil), file("b", day: nil)])
+        _ = store.add("Silicon", 1)
+        #expect(names(old) == ["Silicon", "a", "b"])
+        let model = model(store, [file("a", day: 3)])
+        model.recents.add(waiting: [file("waits", day: nil), file("a", day: 3), file("too", day: nil)])
+        #expect(names(model) == ["waits", "a", "too", "Silicon"])
+        store.items.append(LibraryKept(id: UUID(), name: "Now", kind: "Simulation", opened: Date().addingTimeInterval(1)))
+        #expect(names(model) == ["Now", "waits", "a", "too", "Silicon"])
+    }
+
+    @Test func aFileOnItsWayInStandsAboveAll() async {
+        let store = Store(), model = model(store)
+        store.items.append(LibraryKept(id: UUID(), name: "Now", kind: "Simulation", opened: Date()))
+        await model.open([URL(fileURLWithPath: "/lab/gone.dm4")])?.value
+        #expect(names(model) == ["gone.dm4", "Now"])
     }
 
     @Test func oneOpensAndIsNotOpenedTwice() async {
@@ -103,9 +121,12 @@ import Testing
     /// Nothing was moved or deleted by the person, so Find would help nobody.
     @Test func whatCantBeOpenedOffersToTryAgain() async {
         let store = Store(), item = store.add("Silicon", 1), model = model(store)
-        for refusal in [CocoaError(.fileReadNoSuchFile), LibraryProblem.gone, LibraryNeedsFolder("No.")] as [any Error] {
+        let refusals: [(any Error, String)] = [(CocoaError(.fileReadNoSuchFile), LibraryWords.ownNotReadable), (LibraryProblem.gone, LibraryWords.ownNotReadable),
+                                               (LibraryNeedsFolder("The phase is not here."), "The phase is not here."), (LibraryProblem.refused("No."), "No.")]
+        for (refusal, sentence) in refusals {
             store.refusal = refusal
             await model.open(item)?.value
+            #expect(model.problems[item.id] == .refused(sentence))
             #expect(model.problems[item.id]?.remedy == .tryAgain)
         }
         store.refusal = nil
@@ -128,6 +149,9 @@ import Testing
         #expect(model.problems[model.newOne]?.remedy == .tryAgain)
         #expect(model.openFile == new.id, "what was on screen is there still")
         #expect(names(model) == ["Silicon 2", "Silicon"])
+        store.refusal = nil
+        await model.open(old)?.value
+        #expect(model.problems[model.newOne] == nil, "said until something else is chosen")
     }
 
     @Test func aNameIsTrimmedAndNeverEmpty() {
@@ -136,6 +160,30 @@ import Testing
         #expect(store.renamed == ["Silicon, thin edge"])
         model.duplicate(item)
         #expect(store.duplicated == [item.id])
+    }
+
+    /// The name being changed: Escape drops what was typed, everything else keeps it.
+    @Test func oneNameIsChangedAtATime() {
+        let naming = LibraryNaming(), first = LibraryEntry.ID.known(UUID()), second = LibraryEntry.ID.known(UUID())
+        var kept: [String] = []
+        naming.begin(first, name: "Silicon") { kept.append("1 " + $0) }
+        naming.text = "Silicon, thin"
+        naming.begin(second, name: "Gold") { kept.append("2 " + $0) }
+        #expect(kept == ["1 Silicon, thin"])
+        // The first field leaves the screen after the second has come.
+        naming.end(keeping: true, only: first)
+        #expect(naming.id == second)
+        naming.frame = CGRect(x: 10, y: 10, width: 100, height: 44)
+        naming.tapped(at: CGPoint(x: 20, y: 20))
+        #expect(naming.id == second)
+        naming.text = "Gold 2"
+        naming.end(keeping: false)
+        naming.end(keeping: true, only: second)
+        #expect(naming.id == nil)
+        naming.begin(first, name: "Silicon, thin") { kept.append("3 " + $0) }
+        naming.tapped(at: CGPoint(x: 20, y: 20))
+        #expect(naming.id == nil)
+        #expect(kept == ["1 Silicon, thin", "3 Silicon, thin"])
     }
 
     @Test func undoStandsInThePlaceOfOneThatWasRemoved() async {

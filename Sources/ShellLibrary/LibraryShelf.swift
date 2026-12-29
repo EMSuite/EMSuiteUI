@@ -87,21 +87,18 @@ public enum LibraryRecent: Identifiable {
 }
 
 extension LibraryModel {
-    /// The rows under Recent: the files in the order they have, and what the app keeps itself between them by its date. A file that waits to be opened has
-    /// no date and keeps its place above the older ones.
+    /// The rows under Recent: the files in the order they have, and what the app keeps itself between them by its date. Files on their way in stand above all.
     public var recent: [LibraryRecent] {
         let kept = (shelf?.items() ?? []).map { ($0, LibraryRecent.kept($0)) }
         // Undone by the app itself, or not gone at all: then the row is there.
         let here = Set(kept.map(\.0.id))
         let gone = removed.filter { !here.contains($0.id) }.map { ($0.item, LibraryRecent.removed($0)) }
         var left = (kept + gone).sorted { ($0.0.opened, $0.0.id.uuidString) > ($1.0.opened, $1.0.id.uuidString) }[...]
-        var recent: [LibraryRecent] = []
-        for file in rows {
-            if let opened = file.opened {
-                while let next = left.first, next.0.opened > opened {
-                    recent.append(next.1)
-                    left.removeFirst()
-                }
+        var recent = newcomers.map(LibraryRecent.file)
+        for file in recents.files {
+            while let next = left.first, next.0.opened > file.placed {
+                recent.append(next.1)
+                left.removeFirst()
             }
             recent.append(.file(file))
         }
