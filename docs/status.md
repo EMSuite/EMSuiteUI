@@ -73,7 +73,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   restore could not use, and work of a newer version comes back unchanged (#325). `complete(from:on:)` adds work read after the
   person's first click to what they did; `settled()` returns once Auto ID has answered on the image.
 - The crystal view (`ShellCrystal`, `docs/crystal-view.md`): a phase's unit cell in 3D with RealityKit, seen down the beam in
-  parallel projection, turned by drag, ⌥ drag, the arrow keys and VoiceOver actions; plain atoms, a cell and an orientation
+  parallel projection, turned by drag, ⌥ drag, two fingers, the arrow keys and VoiceOver actions (on iPad also a tap for an
+  atom's name and a menu in the corner); plain atoms, a cell and an orientation
   in, orientation changes out; its own element colours in one file; a still mode and an offscreen snapshot.
 - Figures (`ShellExport`, since 0.14.0): a figure as one value, `FigureScene` (a picture at its own pixels, paths,
   markers in six shapes, one-line labels, a ruled table, a legend; 90, 140 or 190 mm wide, 7 pt Helvetica), drawn by
@@ -98,6 +99,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   An app that sets `AgentDoor.jobHost` also has `run_steps`, `get_job` and `cancel_job`: a list of its tools run as one job.
   Named accesses (unreleased): a key per agent that looks only or looks and runs, expires and is revoked by itself, with the MCP
   configuration written to a file; an app shows them with `AgentDoorSettingsSection(accessList: true)`. The one token stays good.
+  On iPad the door is for tests: only a debug build has the listener, no pane turns it on, and a test that launches the app opens
+  it (`openForTest`, `docs/agent-door.md`). No iPad app opens it yet.
 - Snapshot tests (`ShellSnapshotTesting`, test support for this package and the apps): a view drawn in light and dark and
   compared with its committed PNG on CI's macos-26 leg; new and changed pictures are attached to the pull request. In the
   iPad Simulator a view has a picture of its own, `<name>.ipad.<light|dark>.png` (run by hand, no CI leg yet).
@@ -130,7 +133,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   My Phases (the sheet's second page, `MyPhasesView`): each phase's name and notes, its source and credit, Reset to Source and
   Delete. `PhaseLatticeFields`, for a room's inspector: a field for each lattice parameter the phase's symmetry leaves free
   (DiffractoKit's `editingLattice`; the tied ones follow, a change of Laue class is refused), an edit marking the phase
-  edited, and Reset to Source reading its source again.
+  edited, and Reset to Source reading its source again. On iPad both pages of the sheet show the list and the chosen entry one at a
+  time where the window is narrower than 600 points or the text is at an accessibility size.
 - Memory (`ShellMemory`, unreleased, used by no app yet): how much a scan, a spectrum image or a calculation may take on this device.
   `MemoryBudget` answers in bytes, which the app claims in the ledger and hands to a kit as a plain limit: on a Mac the shares of its memory both apps used
   before, on an iPad the same shares of what the system gives the app, and never more than is free less an eighth in reserve. `plan(_:)` says for a 4D scan: kept, read

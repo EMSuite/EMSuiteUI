@@ -100,7 +100,8 @@ own. A key also works wherever this page says token: in Codex's file, and in the
 ## Security
 
 - Off by default. The switch is in the app's Settings > Agents and says what an agent can and cannot do.
-- Listens on 127.0.0.1 with `acceptLocalOnly`: no other computer reaches it.
+- Listens on 127.0.0.1 with `acceptLocalOnly`: no other computer reaches it. The iPad Simulator refuses every connection with that setting,
+  so there the address alone does it.
 - A bearer token, 32 random bytes, made once and kept in the app's preferences until the person presses New Token (which shuts
   out every copy of the old). Beside it, named accesses that expire, of which only hashes are kept (above). The person hands it to the agent with Settings > Agents > Copy Connection Command, as sandboxed
   Mac apps hand out an API key. Nothing is written for a helper to find: a sandboxed app's container is closed to other
@@ -168,6 +169,32 @@ AgentTool(name: "run_disk_detection", title: "Run disk detection", summary: "Det
 
 The app sets `door.runsAllowed` from its own preference and passes `runs:` and `canRun:` to `AgentDoorSettingsSection`
 (and `accessList: true` for the list of named accesses).
+
+## The door of the iPad app, for tests
+
+A recipe replayed on the Mac and on the iPad has to give the same numbers, so an iPad app can have the door too, in debug builds only. This is
+the package's part: no iPad app opens the door yet. Settings has no Agents pane there to turn it on (`AgentDoorSettingsSection` is in Mac builds only, so an app with an iPad target puts `#if os(macOS)`
+around it), and a release build has no listener at all.
+
+A test on the Mac launches the app in the Simulator, which shares the Mac's loopback address, with a key it made for this run:
+
+```sh
+key=$(openssl rand -hex 32)
+SIMCTL_CHILD_EMSUITE_DOOR_KEY=$key SIMCTL_CHILD_EMSUITE_DOOR_RUNS=1 xcrun simctl launch <device> <bundle id>
+```
+
+For this an app calls the door once at launch, after it has registered its tools and before its first window appears:
+
+```swift
+#if DEBUG && os(iOS)
+door.openForTest()
+#endif
+```
+
+- Ports are set aside for the iPad apps, beside the Mac apps' 47811 and 47812: 47821 for 4DSTEM Studio and 47822 for Electron Microscopy
+  Studio (`preferredPort`). `EMSUITE_DOOR_PORT` gives another, for two simulators at once.
+- `EMSUITE_DOOR_RUNS=1` lets tools that act run; without it they are refused. The app's own preferences have no say in either.
+- The key is not kept, and the door never moves to another port: when its port is taken it stays shut. The app's log says why.
 
 ## A list of steps as one job
 

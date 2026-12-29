@@ -26,6 +26,12 @@
 //  `list_windows` is the door's own tool: every window enrols with a one-line summary of itself.
 //  The sandbox needs `com.apple.security.network.server` for the listener.
 //
+//  On iPad the door is for tests alone: a debug build that a test on the Mac launched in the Simulator, with a key in the app's
+//  environment, answers on a port of its own (`openForTest`), so the same recipe can be replayed on both and the numbers compared. The
+//  Simulator shares the Mac's loopback address. A release build for iPad has no listener and makes no key: the tools compile, and
+//  nothing can reach them. In a debug build `setEnabled` opens the door too, with the app's own token as on the Mac; the iPad apps have no
+//  switch that calls it.
+//
 
 #if os(macOS)
 import AppKit
@@ -82,7 +88,14 @@ public final class AgentDoor {
         return false   // iPadOS runs an app once
         #endif
     }
+    #if os(macOS) || DEBUG
     @ObservationIgnored private var server: AgentDoorServer?
+    #endif
+    /// Whether the test that opened the door lets tools act; nil: no test did. Then neither a key nor a switch the app keeps counts.
+    @ObservationIgnored private var testAllowsRuns: Bool?
+    var servesATest: Bool { testAllowsRuns != nil }
+    /// Whether a tool that acts may run now.
+    var allowsRuns: Bool { testAllowsRuns ?? runsAllowed }
     @ObservationIgnored private var askedForPreferredPort = false
     /// Counts the openings, so a look at the port that outlives its opening is dropped.
     @ObservationIgnored private var opening = 0
@@ -122,12 +135,18 @@ public final class AgentDoor {
             tokenHandedOut = !defaults.bool(forKey: Self.tokenUnusedKey)
             tokenLastUsed = defaults.object(forKey: Self.tokenLastUsedKey) as? Date
         } else {
+            #if os(macOS) || DEBUG
             let made = Self.makeToken()
             token = made
             tokenHandedOut = false
             tokenLastUsed = nil
             defaults.set(made, forKey: Self.tokenKey)
             defaults.set(true, forKey: Self.tokenUnusedKey)
+            #else
+            token = ""   // no door, no key
+            tokenHandedOut = false
+            tokenLastUsed = nil
+            #endif
         }
     }
 
@@ -147,7 +166,7 @@ public final class AgentDoor {
 
     /// Reads the token again: New Token or Revoke in a second running copy of the app shuts the old one out here too, and ends its jobs.
     func reloadToken() {
-        guard let kept = defaults.string(forKey: Self.tokenKey), Self.isToken(kept), kept != token else { return }
+        guard !servesATest, let kept = defaults.string(forKey: Self.tokenKey), Self.isToken(kept), kept != token else { return }
         token = kept
         tokenHandedOut = !defaults.bool(forKey: Self.tokenUnusedKey)
         tokenLastUsed = defaults.object(forKey: Self.tokenLastUsedKey) as? Date
@@ -162,6 +181,7 @@ public final class AgentDoor {
     }
 
     func noteTokenUse() {
+        guard !servesATest else { return }   // the kept token is another one
         noteTokenHandedOut()
         guard isNews(tokenLastUsed) else { return }
         let used = now()
@@ -233,11 +253,51 @@ public final class AgentDoor {
 
     // MARK: Open and close
 
-    /// Opens or closes the door. Asking for the state it already has does nothing, so every window may ask.
+    /// Opens or closes the door. Asking for the state it already has does nothing, so every window may ask. A door a test opened stays
+    /// open, whatever the app's preference says.
     public func setEnabled(_ enabled: Bool) {
+        guard !servesATest else { return }
         if enabled { open() } else { close() }
     }
 
+    #if DEBUG && !os(macOS)
+    /// What a test on the Mac launches the app with (`SIMCTL_CHILD_` before each name for `xcrun simctl launch`, or XCUITest's
+    /// `launchEnvironment`): the key its requests carry, 64 hexadecimal digits; `1` to let tools that act run; and another port than
+    /// the app's, for two simulators at once.
+    public nonisolated static let testKeyVariable = "EMSUITE_DOOR_KEY"
+    public nonisolated static let testRunsVariable = "EMSUITE_DOOR_RUNS"
+    public nonisolated static let testPortVariable = "EMSUITE_DOOR_PORT"
+
+    /// Opens the door for the test that launched the app, and says whether a test asked for it. Without a key in the environment nothing
+    /// happens. Called once at launch, before the first window: from then on the app's preferences have no say.
+    /// The door answers on the port it was asked for or not at all: a test that found another app there would compare the wrong numbers.
+    @discardableResult
+    public func openForTest(environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
+        guard let key = environment[Self.testKeyVariable] else { return false }
+        close()
+        guard Self.isToken(key) else { return refuseTest("\(Self.testKeyVariable) is not 64 hexadecimal digits.") }
+        var port = preferredPort
+        if let stated = environment[Self.testPortVariable] {
+            guard let number = UInt16(stated), number > 0 else { return refuseTest("\(Self.testPortVariable) is not a port.") }
+            port = number
+        }
+        testAllowsRuns = environment[Self.testRunsVariable] == "1"
+        token = key
+        opening += 1
+        requestCount = 0
+        askedForPreferredPort = false
+        listen(on: port)
+        return true
+    }
+
+    private func refuseTest(_ why: String) -> Bool {
+        status = .failed(why)
+        NSLog("The agent door did not open: %@", why)   // the test on the Mac sees no more than a refused connection
+        return false
+    }
+    #endif
+
+    #if os(macOS) || DEBUG
     private func open() {
         guard server == nil else { return }
         opening += 1
@@ -257,7 +317,7 @@ public final class AgentDoor {
         made.start(port: port)
     }
 
-    private func close() {
+    func close() {
         cancelJobs(message: "The agent door was closed.")
         guard let running = server else { status = .off; return }
         running.onStateChange = nil
@@ -288,6 +348,7 @@ public final class AgentDoor {
             }
             cancelJobs(message: "The agent door closed.")
             status = .failed(why)
+            if servesATest { NSLog("The agent door closed: %@", why) }
         }
     }
 
@@ -306,6 +367,11 @@ public final class AgentDoor {
         reloadAccesses()
         for access in accesses where access.standing(at: now()) == .active { revokeAccess(access.id, because: reason) }
     }
+
+    #else
+    private func open() {}   // a release build for iPad
+    func close() {}
+    #endif
 
     /// 32 random bytes as hex, from the system's generator.
     nonisolated static func makeToken() -> String {
@@ -375,7 +441,7 @@ public final class AgentDoor {
         switch parts {
         case ["v1"]:
             return .json(["app": appName, "app_version": appVersion, "api": Self.apiVersion,
-                          "access": tools.contains(where: \.acts) && runsAllowed && mayRun(accessID) ? "look and run" : "read-only",
+                          "access": tools.contains(where: \.acts) && allowsRuns && mayRun(accessID) ? "look and run" : "read-only",
                           "tools": tools.map(\.name)])
         case ["v1", "tools"]:
             return .json(["tools": tools.map(\.descriptor)])
@@ -390,15 +456,21 @@ public final class AgentDoor {
         }
     }
 
+    private var howToAllowRuns: String {
+        #if DEBUG && !os(macOS)
+        if servesATest { return "The test that opened the door allows it with \(Self.testRunsVariable)=1." }
+        #endif
+        return "The person can allow it with \"Let agents run analyses\" in \(appName)'s Settings > Agents."
+    }
+
     func run(_ tool: AgentTool, query: [String: String], as accessID: String) -> AgentHTTPResponse {
         if tool.acts, !mayRun(accessID) {
             return .error(403, "This access lets an agent look but not run analyses, so \(tool.name) was not run. The person can make "
                 + "one that runs in \(appName)'s Settings > Agents.")
         }
         // Ending a job is always allowed: the switch may have gone off while it ran.
-        if tool.acts, !runsAllowed, tool.name != Self.cancelJobName {
-            return .error(403, "\(appName) lets agents look but not run analyses. The person can allow it with "
-                + "\"Let agents run analyses\" in \(appName)'s Settings > Agents.")
+        if tool.acts, !allowsRuns, tool.name != Self.cancelJobName {
+            return .error(403, "\(appName) lets agents look but not run analyses. \(howToAllowRuns)")
         }
         if let problem = tool.problem(with: query) { return .error(400, problem) }
         var window: AgentWindow?
