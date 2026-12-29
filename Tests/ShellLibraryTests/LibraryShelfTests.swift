@@ -14,7 +14,7 @@ import Testing
     /// The app's store of simulations.
     @MainActor final class Store {
         var items: [LibraryKept] = []
-        var opened: [UUID] = [], renamed: [String] = [], duplicated: [UUID] = []
+        var opened: [UUID] = [], renamed: [String] = []
         var refusal: (any Error)?
         /// What `begin` answers.
         var new: UUID?
@@ -48,6 +48,10 @@ import Testing
             return { self.items += gone }
         }
 
+        private func duplicate(_ id: UUID) -> UUID? {
+            items.first { $0.id == id }.map { add($0.name + " 2", 20).id }
+        }
+
         private func begin() throws -> UUID? {
             if let refusal { throw refusal }
             return new
@@ -55,7 +59,7 @@ import Testing
 
         var shelf: LibraryShelf {
             LibraryShelf(newTitle: "New Simulation", begin: { try self.begin() }, items: { self.items }, open: { try await self.open($0) },
-                         rename: { self.rename($0, $1) }, duplicate: { self.duplicated.append($0) }, remove: { self.remove($0) })
+                         rename: { self.rename($0, $1) }, duplicate: { self.duplicate($0) }, remove: { self.remove($0) })
         }
 
         weak var model: LibraryModel?
@@ -161,8 +165,8 @@ import Testing
         let store = Store(), item = store.add("Silicon", 1), model = model(store)
         for name in ["  Silicon, thin edge\n", "", "   ", "Silicon, thin edge "] { model.rename(item, to: name) }
         #expect(store.renamed == ["Silicon, thin edge"])
-        model.duplicate(item)
-        #expect(store.duplicated == [item.id])
+        #expect(model.duplicate(item)?.name == "Silicon, thin edge 2")
+        #expect(names(model) == ["Silicon, thin edge 2", "Silicon, thin edge"])
     }
 
     /// The name being changed: Escape drops what was typed, everything else keeps it.

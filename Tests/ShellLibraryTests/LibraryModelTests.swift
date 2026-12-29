@@ -558,6 +558,24 @@ import Testing
         await settle(world)
     }
 
+    /// Offline, with only the text file in iCloud: the picture is there and opens.
+    @Test func aPictureOpensWhereItsTextDoesNotCome() async {
+        let world = World(), app = App(world)
+        world.add(scans + "/steel.bmp")
+        world.add(scans + "/steel.txt", elsewhere: true)
+        world.downloadError = URLError(.notConnectedToInternet)
+        let model = model(world, app, sets: LibraryFileSet.electronMicroscopyStudio)
+        await model.open(world.pick(scans + "/steel.bmp", scans + "/steel.txt"))?.value
+        #expect(app.opened.map(\.partners.count) == [0])
+        #expect(model.problems.isEmpty)
+        world.downloadError = nil
+        model.openFile = nil
+        await model.open(model.rows[0])?.value
+        #expect(app.opened.last?.partners.map(\.lastPathComponent) == ["steel.txt"], "the next opening asks again")
+        app.closeAll()
+        await settle(world)
+    }
+
     @Test func aRememberedFolderBringsThePicturesScale() async {
         let world = World(), app = App(world)
         for name in ["steel.bmp", "steel.txt"] { world.add(scans + "/" + name) }

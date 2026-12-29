@@ -89,6 +89,9 @@ public nonisolated final class LibraryAccess: Sendable {
     }
 
     public func release() { scopes.release() }
+
+    /// The same access, to be released once, without one of the files the lead is read with.
+    func without(_ partner: URL) -> LibraryAccess { LibraryAccess(url: url, partners: partners.filter { $0 != partner }, scopes: scopes) }
 }
 
 /// Scopes begun and not yet ended. Each is ended once, however often it is released: the system counts, and an extra end would take

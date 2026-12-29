@@ -139,7 +139,7 @@ struct LibraryViewSnapshotTests {
         }
         let silicon = kept("Silicon, thin edge", .lattice, hours: 3), second = kept("Silicon 2", .pattern, hours: 2), gold = kept("Gold", nil, hours: -1)
         var items = [silicon, second, gold]
-        let shelf = LibraryShelf(newTitle: "New Simulation", begin: { nil }, items: { items }, open: { _ in }, rename: { _, _ in }, duplicate: { _ in }, remove: { id in
+        let shelf = LibraryShelf(newTitle: "New Simulation", begin: { nil }, items: { items }, open: { _ in }, rename: { _, _ in }, duplicate: { _ in nil }, remove: { id in
             items.removeAll { $0.id == id }
             return {}
         })

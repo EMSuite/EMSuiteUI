@@ -61,8 +61,11 @@ private struct LibraryContent: View {
     @Environment(\.libraryIsPicking) private var panelIsPicking
     @Environment(\.libraryIsPresented) private var isPresented
     @Environment(\.accessibilityVoiceOverEnabled) private var hasVoiceOver
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.libraryNaming) private var panelNaming
     @State private var ownNaming = LibraryNaming()
+    /// A copy that was just made: the list goes to it.
+    @State private var shownCopy: UUID?
 
     private var naming: LibraryNaming { panelNaming ?? ownNaming }
 
@@ -110,7 +113,18 @@ private struct LibraryContent: View {
 
     private var files: some View {
         let rows = model.recent, canEdit = !rows.isEmpty || !model.recents.folders.isEmpty
-        return ScrollView {
+        return ScrollViewReader { list in
+            fileList(rows, canEdit: canEdit)
+                .onChange(of: shownCopy) { _, copy in
+                    guard let copy else { return }
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) { list.scrollTo(copy) }
+                    shownCopy = nil
+                }
+        }
+    }
+
+    private func fileList(_ rows: [LibraryRecent], canEdit: Bool) -> some View {
+        ScrollView {
             VStack(alignment: .leading, spacing: isPage ? 28 : 18) {
                 VStack(alignment: .leading, spacing: 12) {
                     header(canEdit: canEdit)
@@ -302,7 +316,13 @@ private struct LibraryContent: View {
     private func actions(for item: LibraryKept) -> LibraryEntryActions {
         // While it opens it can be stopped, not removed.
         LibraryEntryActions(open: { chosen().open(item) }, stop: model.stop, remedy: { _ in chosen().open(item) },
-                            remove: model.stage(of: item.id) == nil ? { remove(item) } : nil, rename: { model.rename(item, to: $0) }, duplicate: { model.duplicate(item) })
+                            remove: model.stage(of: item.id) == nil ? { remove(item) } : nil, rename: { model.rename(item, to: $0) }, duplicate: { duplicate(item) })
+    }
+
+    private func duplicate(_ item: LibraryKept) {
+        guard let copy = model.duplicate(item) else { return }
+        shownCopy = copy.id
+        AccessibilityNotification.Announcement(LibraryWords.isCopied(copy.name)).post()
     }
 
     /// With VoiceOver the way to Undo is longer, and it is said that it is there.

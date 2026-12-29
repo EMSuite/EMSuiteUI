@@ -43,14 +43,15 @@ public struct LibraryShelf {
     public var open: @MainActor (UUID) async throws -> Void
     /// The name is trimmed, not empty and not the one it has.
     public var rename: @MainActor (UUID, String) -> Void
-    public var duplicate: @MainActor (UUID) -> Void
+    /// Returns the id of the copy; the list goes to it, and VoiceOver says its name.
+    public var duplicate: @MainActor (UUID) -> UUID?
     /// Deletes it at once, and closes it where it is on screen. Returns what brings it back, which the library keeps for as long as it offers Undo;
     /// nil where it can't be brought back.
     public var remove: @MainActor (UUID) -> (@MainActor () -> Void)?
 
     public init(newTitle: String, begin: @escaping @MainActor () async throws -> UUID?, items: @escaping @MainActor () -> [LibraryKept],
                 open: @escaping @MainActor (UUID) async throws -> Void, rename: @escaping @MainActor (UUID, String) -> Void,
-                duplicate: @escaping @MainActor (UUID) -> Void, remove: @escaping @MainActor (UUID) -> (@MainActor () -> Void)?) {
+                duplicate: @escaping @MainActor (UUID) -> UUID?, remove: @escaping @MainActor (UUID) -> (@MainActor () -> Void)?) {
         self.newTitle = newTitle
         self.begin = begin
         self.items = items
@@ -119,5 +120,10 @@ extension LibraryModel {
         shelf.rename(item.id, name)
     }
 
-    public func duplicate(_ item: LibraryKept) { shelf?.duplicate(item.id) }
+    /// Returns the copy.
+    @discardableResult
+    public func duplicate(_ item: LibraryKept) -> LibraryKept? {
+        guard let shelf, let copy = shelf.duplicate(item.id) else { return nil }
+        return shelf.items().first { $0.id == copy }
+    }
 }

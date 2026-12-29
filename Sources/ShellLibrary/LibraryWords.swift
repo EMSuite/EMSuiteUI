@@ -33,6 +33,7 @@ public nonisolated enum LibraryWords {
 
     /// Said by VoiceOver when Undo has come in the place of a row.
     public static func wasRemoved(_ name: String) -> String { "\(name) removed. Undo is in its place for a short time." }
+    public static func isCopied(_ name: String) -> String { "\(name) made." }
     public static func more(_ name: String) -> String { "More for \(name)" }
 
     public static func open(device: LibraryPlace.Device = .current) -> String { device == .mac ? "Open File…" : "Open from Files" }

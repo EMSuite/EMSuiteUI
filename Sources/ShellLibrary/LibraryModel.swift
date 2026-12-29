@@ -483,7 +483,7 @@ public final class LibraryModel {
                 working = (file.id, .downloading(bytes: reached.bytesToLoad))
                 wish(true, in: openingWindow)
                 do {
-                    try await door.fetch(reached)
+                    reached = try await door.fetch(reached)
                 } catch {
                     reached.access.release()
                     throw error
