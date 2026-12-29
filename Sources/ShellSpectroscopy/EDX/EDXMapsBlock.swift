@@ -230,6 +230,8 @@ struct EDXMapTileHost: View {
         var isEmpty = false
         /// The picture is drawn through the display filter (the tile's "filtered" tag).
         var filtered = false
+        /// The colour bar that reads the picture, for a figure; nil for the scan image and the colour mix.
+        var colourBar: @Sendable () -> EDXFigureColourBar? = { nil }
     }
 
     /// The filter a tile is drawn through: composition tiles only, never the net maps or the HAADF.
@@ -254,7 +256,11 @@ struct EDXMapTileHost: View {
         case .map(let tile):
             let coloring = appearance.coloring(for: tile.symbol, default: EDXRegionBridge.defaultColoring(tile.symbol)), stored = appearance.adjustments[tile.symbol]
             let values = tile.values, width = tile.width, height = tile.height, top = tile.maxValue, filter = Self.filter(of: tile, chosen)
-            let symbol = tile.symbol, version = tile.version, drawing = tile.drawing
+            let symbol = tile.symbol, version = tile.version, drawing = tile.drawing, unit = tile.mode.unit
+            let display = { @Sendable in
+                EDXTileDisplay.make(values: values, width: width, height: height, top: top, filter: filter, stored: stored,
+                                    drawing: drawing, memo: memo.map { (maps: $0, symbol: symbol, version: version) })
+            }
             return Spec(title: tile.symbol, detail: tile.line.replacingOccurrences(of: tile.symbol + " ", with: ""),
                         valueText: { [symbol = tile.symbol, mode = tile.mode] x, y in
                             let i = y * width + x
@@ -264,12 +270,17 @@ struct EDXMapTileHost: View {
                             return mode == .net ? nil : "\(symbol) no \(mode.unit) in this pixel alone"
                         },
                         raster: { @Sendable in
-                            let d = EDXTileDisplay.make(values: values, width: width, height: height, top: top, filter: filter, stored: stored,
-                                                       drawing: drawing, memo: memo.map { (maps: $0, symbol: symbol, version: version) })
+                            let d = display()
                             // A missing pixel is the scale's bottom: no width, no hatching.
                             return MapRaster.rgba(values: d.values, coloring: coloring, upper: d.upper > 0 ? d.upper : nil, adjustment: d.adjustment)
                         },
-                        pictureKey: "\(tile.symbol)-\(tile.version)-\(coloring.hashValue)-\(stored.hashValue)-\(filter.rawValue)", filtered: filter.isOn)
+                        pictureKey: "\(tile.symbol)-\(tile.version)-\(coloring.hashValue)-\(stored.hashValue)-\(filter.rawValue)", filtered: filter.isOn,
+                        colourBar: { @Sendable in
+                            let d = display()
+                            return EDXFigureColourBar.make(upper: d.upper, adjustment: d.adjustment, unit: unit) {
+                                MapRaster.rgba(values: $0, coloring: coloring, upper: 1, adjustment: d.adjustment)
+                            }
+                        })
         case .mix(let members):
             let parts = members.map { member -> (layer: @Sendable () -> MapRaster.MixLayer, key: String) in
                 if let tile = member.tile {

@@ -30,8 +30,11 @@ public nonisolated struct EDXMapTile: Identifiable, Equatable {
     public let note: String?
     /// What the values are: net counts, or a composition from the quantification maps.
     public var mode: EDXMapMode = .net
-    /// Under the picture, for a composition tile: the k source, what was not applied and the failed pixels. nil for net counts.
-    public var footer: String?
+    /// How a composition tile was made, one statement each (`EDXQuantMaps.words`): the pixels without a composition, the k source, what was not
+    /// applied. Empty for net counts.
+    package private(set) var words: [String] = []
+    /// The same as one line. nil for net counts.
+    public var footer: String? { words.isEmpty ? nil : words.joined(separator: " \u{00B7} ") }
     /// The largest finite value, found once when the tile is made (the colorbar's upper end), not per render.
     package let maxValue: Double
     /// What a composition tile draws in place of `values`, which stay the numbers; nil for net counts.
@@ -41,12 +44,18 @@ public nonisolated struct EDXMapTile: Identifiable, Equatable {
     public init(symbol: String, width: Int, height: Int, values: [Double], version: Int, line: String, note: String?,
                  mode: EDXMapMode = .net, footer: String? = nil) {
         self.symbol = symbol; self.width = width; self.height = height; self.values = values; self.version = version
-        self.line = line; self.note = note; self.mode = mode; self.footer = footer
+        self.line = line; self.note = note; self.mode = mode; self.words = footer.map { [$0] } ?? []
         self.maxValue = values.reduce(0.0) { max($0, $1.isFinite ? $1 : 0) }
     }
 
+    package init(symbol: String, width: Int, height: Int, values: [Double], version: Int, line: String, mode: EDXMapMode, words: [String],
+                 drawing: EDXTileDrawing?) {
+        self.init(symbol: symbol, width: width, height: height, values: values, version: version, line: line, note: nil, mode: mode)
+        self.words = words; self.drawing = drawing
+    }
+
     public static func == (a: EDXMapTile, b: EDXMapTile) -> Bool {
-        a.symbol == b.symbol && a.version == b.version && a.note == b.note && a.mode == b.mode && a.footer == b.footer
+        a.symbol == b.symbol && a.version == b.version && a.note == b.note && a.mode == b.mode && a.words == b.words
     }
 }
 
@@ -1509,31 +1518,30 @@ public final class EDXSession {
             return
         }
         var byMode: [EDXMapMode: [EDXMapTile]] = [:]
+        func words(absorption: String) -> [String] {
+            EDXQuantMaps.words(factorText: prepared.factorText, absorptionText: absorption,
+                               dose: prepared.setup.beamCurrentNA == nil ? nil : usedDose, result: result, masked: 0)
+        }
+        let shared = words(absorption: prepared.absorptionText)
         for mode in [EDXMapMode.weight, .atomic] {
-            let footer = EDXQuantMaps.footer(mode: mode, factorText: prepared.factorText, absorptionText: prepared.absorptionText,
-                                             dose: prepared.setup.beamCurrentNA == nil ? nil : usedDose, result: result, masked: 0)
             byMode[mode] = result.elements.indices.compactMap { i in
                 guard let values = EDXQuantMaps.values(result, element: i, mode: mode) else { return nil }
                 tileVersion += 1
                 let symbol = result.elements[i]
                 let net = tiles.first { $0.symbol == symbol }
-                var tile = EDXMapTile(symbol: symbol, width: source.nx, height: source.ny, values: values, version: tileVersion,
-                                      line: (net?.line ?? symbol) + " \u{00B7} " + mode.title, note: nil, mode: mode, footer: footer)
-                tile.drawing = EDXTileDrawing(composition: drawn, element: i, mode: mode)
-                return tile
+                return EDXMapTile(symbol: symbol, width: source.nx, height: source.ny, values: values, version: tileVersion,
+                                  line: (net?.line ?? symbol) + " \u{00B7} " + mode.title, mode: mode, words: shared,
+                                  drawing: EDXTileDrawing(composition: drawn, element: i, mode: mode))
             }
         }
         if let mass = result.massThickness {
             tileVersion += 1
             // One thickness and one density for all: the map is a number the person typed, not a measurement.
             let isTyped = prepared.setup.densityGPerCm3 != nil
-            var tile = EDXMapTile(symbol: EDXMapMode.massThickness.title, width: source.nx, height: source.ny, values: mass, version: tileVersion,
-                                  line: "mass thickness", note: nil, mode: .massThickness,
-                                  footer: EDXQuantMaps.footer(mode: .massThickness, factorText: prepared.factorText,
-                                                              absorptionText: prepared.absorptionText + (isTyped ? ", so the same in every pixel" : ""),
-                                                              dose: prepared.setup.beamCurrentNA == nil ? nil : usedDose, result: result, masked: 0))
-            tile.drawing = EDXTileDrawing(composition: drawn, element: 0, mode: .massThickness)
-            byMode[.massThickness] = [tile]
+            byMode[.massThickness] = [EDXMapTile(symbol: EDXMapMode.massThickness.title, width: source.nx, height: source.ny, values: mass,
+                                                 version: tileVersion, line: "mass thickness", mode: .massThickness,
+                                                 words: words(absorption: prepared.absorptionText + (isTyped ? ", so the same in every pixel" : "")),
+                                                 drawing: EDXTileDrawing(composition: drawn, element: 0, mode: .massThickness))]
         }
         quantTiles = byMode
         quantMaps = result

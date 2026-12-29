@@ -2,7 +2,7 @@
 //  FigurePlot+Panels.swift
 //  Role: maps side by side as one vector figure (Electron-Microscopy-Studio#902, plan row X10): a title line, then the panels in
 //        rows, each its title, its picture at its own pixels with the lines drawn over it (regions) and a vector scale bar on a plate,
-//        and under it a colour ramp with its two ends' values and a footer, wrapped. The EDS and EELS rooms' maps figures are laid
+//        and under it a colour ramp with its two ends' values and a footer, wrapped; a note for all of them across the page below. The EDS and EELS rooms' maps figures are laid
 //        out here; `FigureRenderer` writes them as PDF, SVG or PNG.
 //
 
@@ -50,8 +50,9 @@ extension FigurePlot {
     static let panelGap = 6.0
 
     /// The panels as a figure `style.width` wide under `title` and `subtitle`: two a row at 90 mm, three at 140 and 190 mm, each
-    /// picture scaled to its column's width.
-    public static func panels(_ panels: [Panel], title: String, subtitle: String = "", style: FigureStyle = FigureStyle()) -> FigureScene {
+    /// picture scaled to its column's width; `note`, what holds for all of them, wrapped across the page under them.
+    public static func panels(_ panels: [Panel], title: String, subtitle: String = "", note: String = "",
+                              style: FigureStyle = FigureStyle()) -> FigureScene {
         let t = style.typeSize, width = style.widthPoints
         let columns = max(1, min(style.width == .mm90 ? 2 : 3, panels.count))
         let column = (width - Double(columns - 1) * panelGap) / Double(columns)
@@ -73,6 +74,13 @@ extension FigurePlot {
             }
             top += rowHeight + panelGap
             start += columns
+        }
+        if !note.isEmpty {
+            for line in wrapped(note, width: width, size: t) {
+                layers.append(.text(FigureText(line, at: FigurePoint(x: 0, y: top + t), color: FigureColor(gray: 0.35))))
+                top += 1.2 * t
+            }
+            top += panelGap + 0.3 * t   // the last line's descenders stay on the page
         }
         return FigureScene(style: style, heightMM: (top - panelGap) / FigureScene.pointsPerMillimetre, layers: layers)
     }

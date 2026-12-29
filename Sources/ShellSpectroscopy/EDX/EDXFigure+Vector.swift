@@ -2,7 +2,7 @@
 //  EDXFigure+Vector.swift
 //  Role: the EDS and EELS rooms' figures as vectors (Electron-Microscopy-Studio#902, plan row X10): the maps figure as ShellExport
 //        panels (each map at its own pixels as the room draws it, the regions as lines over it, a vector scale bar, the colour bar as a
-//        ramp, the footer as text) and the shown spectrum as one path with its lines marked (`FigurePlot.spectrum`), written as PDF or
+//        ramp, the words as text) and the shown spectrum as one path with its lines marked (`FigurePlot.spectrum`), written as PDF or
 //        SVG by `FigureRenderer`. The PNG stays `EDXMapsFigure`.
 //
 
@@ -41,7 +41,8 @@ extension EDXFigureContent {
         }
         for tile in tiles {
             let rgba = rasters[tile.symbol] ?? EDXMapRaster.rgba(values: tile.values, hue: EDXRoomFormat.hue(symbol: tile.symbol), width: tile.width)
-            if let panel = panel(tile.symbol, tile.line, rgba: rgba, width: tile.width, height: tile.height, footer: footer(of: tile)) {
+            if let panel = panel(tile.symbol, tile.line, rgba: rgba, width: tile.width, height: tile.height,
+                                 ramp: colourBar(of: tile).map(Self.ramp), footer: footer(of: tile)) {
                 panels.append(panel)
             }
         }
@@ -54,7 +55,7 @@ extension EDXFigureContent {
         guard !panels.isEmpty else { return nil }
         // One map is a single column's figure; several sit side by side across the page.
         let style = style ?? FigureStyle(width: panels.count == 1 ? .mm90 : .mm190)
-        return FigurePlot.panels(panels, title: title, subtitle: subtitle, style: style)
+        return FigurePlot.panels(panels, title: title, subtitle: subtitle, note: method ?? "", style: style)
     }
 
     /// One map's panel: its RGB pixels (the room's are opaque), the regions when it draws them, the scale bar when shown.

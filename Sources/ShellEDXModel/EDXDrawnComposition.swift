@@ -115,6 +115,6 @@ package nonisolated struct EDXTileDrawing: Sendable {
         case .gaussian1px: "picture from counts pooled with a Gaussian of \u{03C3} 1 px"
         }
         let empty = values.count { !$0.isFinite }
-        return source + ", negative ones as 0" + (empty > 0 ? ", \(empty) px without a composition" : "")
+        return source + ", negative ones as 0" + (empty > 0 ? "; \(empty) of \(values.count) pixels without a composition \(empty == 1 ? "is" : "are") black" : "")
     }
 }
