@@ -131,6 +131,36 @@ nonisolated final class NumberEntryCommitRuleTests: XCTestCase {
         XCTAssertEqual(NumberRefusal(typed: String(repeating: "7,", count: 40), kept: nil).headline.count, 24 + 1 + 2 + " is not a number.".count)
     }
 
+    /// Return refuses, and the loss of the focus that follows leaves the note. The field is done once, when the note is closed.
+    func testTheNoteStaysUntilItIsClosedAndThenTheFieldIsDone() {
+        let refusal = NumberRefusal(typed: "254,7250,5", kept: "254,7")
+        var note = NumberNote()
+        XCTAssertTrue(note.committed(.keep), "a field left alone is done at once")
+        XCTAssertFalse(note.committed(.refused(refusal)))
+        XCTAssertFalse(note.committed(.keep), "the loss of the focus after Return")
+        XCTAssertEqual(note.refusal, refusal)
+        XCTAssertTrue(note.closed())
+        XCTAssertNil(note.refusal)
+        XCTAssertFalse(note.closed(), "done once")
+    }
+
+    /// The note names the value that holds, so it ends before that changes.
+    func testTheNoteEndsWhenThePersonTypesOnOrTheFieldGoes() {
+        let refusal = NumberRefusal(typed: "254,7250,5", kept: "254,7")
+        var note = NumberNote()
+        _ = note.committed(.refused(refusal))
+        note.typed()
+        XCTAssertNil(note.refusal)
+        XCTAssertFalse(note.closed(), "the popover closes after it, and the field is still in use")
+        XCTAssertTrue(note.committed(.set), "the good number ends the field")
+        _ = note.committed(.refused(refusal))
+        XCTAssertTrue(note.committed(.set))
+        XCTAssertNil(note.refusal)
+        _ = note.committed(.refused(refusal))
+        XCTAssertTrue(note.committed(.keep, isLeaving: true), "the field is taken away")
+        XCTAssertNil(note.refusal)
+    }
+
     func testAnEmptyFieldKeepsOrClearsAsTheFieldSays() {
         XCTAssertEqual(Field.resolve(typed: "  ", current: 0.1904, emptyClears: false, entry: entry), .keep)
         XCTAssertEqual(Field.resolve(typed: "", current: 0.3, emptyClears: true, entry: entry), .set(nil))

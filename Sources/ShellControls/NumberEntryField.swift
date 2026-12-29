@@ -135,8 +135,7 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
     /// The user typed since the field last set its text from `value` (appear, an outside change, a commit, Escape).
     /// Only then is the shown text an edit (`resolve`'s `edited`).
     @State private var edited = false
-    /// The text that was not taken, while the note about it is open.
-    @State private var refusal: NumberRefusal?
+    @State private var note = NumberNote()
     @FocusState private var isFocused: Bool
 
     private var entry: DecimalEntryFormat<Format> { DecimalEntryFormat(format) }
@@ -149,7 +148,7 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
             .onSubmit { commit() }
             .onChange(of: isFocused) { _, focused in if !focused { commit() } }
             // Escape abandons the edit, as in any Mac text field.
-            .onEscape { PendingEdits.forget(editID); refresh(); onFinish?() }
+            .onEscape { PendingEdits.forget(editID); note.typed(); refresh(); onFinish?() }
             .onAppear {
                 refresh()
                 // After the field is in the window: a focus set in the same pass is dropped.
@@ -159,7 +158,11 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
             .onDisappear { commit(isLeaving: true) }
             // Only a commit or an outside change moves `value` now, so the
             // text follows it even while the field keeps focus.
-            .onChange(of: value) { _, _ in refresh() }
+            .onChange(of: value) { _, _ in
+                refresh()
+                // A note names the old value.
+                if note.closed(), !isFocused { onFinish?() }
+            }
             // A click on a toolbar or inspector button does not take focus
             // from a Mac text field, so an uncommitted edit is registered and
             // every action that starts work commits it first
@@ -167,43 +170,55 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
             .onChange(of: text) { _, typed in
                 // Only typing makes the text differ from `shown`: `refresh` sets it equal and clears `edited`. Once
                 // typed, the shown text retyped is an edit too (MacEMUI#42).
-                if typed != shown { edited = true }
+                if typed != shown { edited = true; note.typed() }
                 if !edited {
                     PendingEdits.forget(editID)
                 } else {
                     PendingEdits.register(editID) { [value, emptyClears, entry, onCommit] in
                         switch Self.resolve(typed: typed, current: value, emptyClears: emptyClears, entry: entry, edited: true) {
                         case .set(let newValue): onCommit(newValue)
-                        // The work starts with the old value: the field shows that one, and the note says why.
-                        case .refused: refuse(typed); refresh()
+                        case .refused: refuseBeforeWork(typed)
                         case .keep: break
                         }
                     }
                 }
             }
-            .popover(item: Binding { refusal } set: { if $0 == nil, refusal != nil { refusal = nil; onFinish?() } }) { NumberRefusalNote(refusal: $0) }
+            .popover(item: Binding { note.refusal } set: { if $0 == nil, note.closed() { onFinish?() } }) { NumberRefusalNote(refusal: $0) }
     }
 
     /// - Parameter isLeaving: The field is being taken away, and a note with it.
     private func commit(isLeaving: Bool = false) {
         PendingEdits.forget(editID)
+        var outcome = NumberNote.Outcome.keep
         switch Self.resolve(typed: text, current: value, emptyClears: emptyClears, entry: entry, edited: edited) {
-        case .set(let newValue): onCommit(newValue)
-        case .refused: if !isLeaving { refuse(text) }
+        case .set(let newValue):
+            onCommit(newValue)
+            outcome = .set
+        case .refused: if !isLeaving { outcome = .refused(refused(text)) }
         case .keep: break
         }
         refresh()
-        if isLeaving { refusal = nil }
-        if refusal == nil { onFinish?() }
+        if note.committed(outcome, isLeaving: isLeaving) { onFinish?() }
     }
 
-    private func refuse(_ typed: String) {
-        let refused = NumberRefusal(typed: typed.trimmingCharacters(in: .whitespaces), kept: value.map { entry.format($0) },
+    /// What the note says about `typed`, also said aloud on the Mac.
+    private func refused(_ typed: String) -> NumberRefusal {
+        let refusal = NumberRefusal(typed: typed.trimmingCharacters(in: .whitespaces), kept: value.map { entry.format($0) },
                                     isWhole: Value.self is any BinaryInteger.Type)
-        refusal = refused
         #if os(macOS)
         // The note does not take VoiceOver's cursor on the Mac.
-        AccessibilityNotification.Announcement("\(refused.headline) \(refused.detail)").post()
+        AccessibilityNotification.Announcement("\(refusal.headline) \(refusal.detail)").post()
+        #endif
+        return refusal
+    }
+
+    /// An action has started with the old value: the field shows that one, and the note says why. On iPad the editing ends, so that the next
+    /// tap selects the number again.
+    private func refuseBeforeWork(_ typed: String) {
+        _ = note.committed(.refused(refused(typed)))
+        refresh()
+        #if os(iOS)
+        isFocused = false
         #endif
     }
 
