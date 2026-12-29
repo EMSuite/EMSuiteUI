@@ -144,10 +144,12 @@ public nonisolated struct EDXRoomSentence: Equatable, Sendable {
             }
         } else if facts.isAutoIDRunning { self.init(.working, "Auto ID is looking for elements")
         } else if !facts.hasElements {
-            if let failure = facts.autoIDFailure { self.init(.check, Self.sentence(failure), detail: "Pick elements in the periodic table.")
+            // A file that was just opened: Auto ID follows its first sum by itself.
+            if facts.isSumming { self.init(.working, "\(facts.region): summing its spectrum")
+            } else if let failure = facts.autoIDFailure { self.init(.check, Self.sentence(failure), detail: "Pick elements in the periodic table.")
             } else { self.init(.empty, EDXRoomFormat.noElementsDetail) }
         } else if let size = facts.size { self.init(.result, "\(facts.region): \(size)")
-        } else if facts.isSumming { self.init(.working, facts.region)
+        } else if facts.isSumming { self.init(.working, "\(facts.region): summing its spectrum")
         } else { self.init(.check, "\(facts.region): stopped before its spectrum was summed") }
     }
 
@@ -175,9 +177,7 @@ extension EDXRoomState {
         facts.hasElements = session.canQuantify; facts.isFitting = session.isFitting; facts.failure = session.fitFailure
         facts.composition = fit?.rows.map { ($0.element, $0.failure == nil ? $0.atomicPercent : nil) }
         facts.refusal = fit?.abundanceRefusal; facts.isIntensitiesOnly = session.intensitiesOnly != nil
-        facts.caveat = fit.flatMap { fit in
-            EDXRoomFormat.absorptionCaveat(fit) ?? EDXRoomFormat.densityCaveat(fit) ?? EDXRoomFormat.misfitCaveat(fit) ?? (session.isChecking ? nil : fit.abundanceCaveat)
-        }
+        facts.caveat = fit.flatMap { EDXRoomFormat.caveat(of: $0, isChecking: session.isChecking) }
         return EDXRoomSentence(facts)
     }
 

@@ -170,6 +170,9 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
         let room = EDXRoom(session: session, state: EDXRoomState(), actions: EDXRoomActions(report: { _ in }, present: { _ in }), openExtensions: ["emd"])
         #if os(macOS)
         await check("room-regions", room, size: CGSize(width: 835, height: 780))
+        await check("room-regions-1280", room, size: CGSize(width: 726, height: 700))
+        // The least width the results' pane takes: the regions beside each other, their at% in sight.
+        await check("results-narrow", EDXResults(session: session), size: CGSize(width: 300, height: 320))
         #else
         await check("room-regions", room, size: CGSize(width: 820, height: 1060))
         #endif

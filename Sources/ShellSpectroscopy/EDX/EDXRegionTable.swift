@@ -47,6 +47,37 @@ nonisolated struct EDXRegionRows: Equatable {
         showsNet = !hasFit || !hasComposition
     }
 
+    /// One number of a region: a column of the table, a line where the columns do not fit.
+    struct Number: Equatable, Identifiable {
+        /// The end of its accessibility identifier: "pixels", "Mg.at".
+        var id: String
+        var name: String
+        var value: String
+        /// VoiceOver reads neither the dots nor the dash of `value`.
+        var spoken: String
+    }
+
+    /// Every region has the same numbers in the same order.
+    func numbers(of row: Row, locale: Locale = .autoupdatingCurrent) -> [Number] {
+        var out = [Number(id: "pixels", name: "Pixels", value: "\(row.pixels)", spoken: "\(row.pixels)"),
+                   Number(id: "counts", name: "Counts", value: EDXRoomFormat.counts(Double(row.counts)), spoken: "\(row.counts)")]
+        if hasComposition {
+            for (i, symbol) in row.elements.enumerated() {
+                let percent = row.atomicPercent?[i]
+                out.append(Number(id: "\(symbol).at", name: "\(symbol) at%", value: Self.percent(percent, isFitting: row.isFitting, locale: locale),
+                                  spoken: Self.spokenPercent(percent, isFitting: row.isFitting)))
+            }
+        }
+        if showsNet {
+            for (symbol, net) in zip(row.elements, row.net) {
+                let none = row.isFitting ? "…" : "–", spokenNone = row.isFitting ? "still fitting" : "none"
+                out.append(Number(id: "\(symbol).net", name: "\(symbol) net", value: net.map { EDXRoomFormat.counts($0) } ?? none,
+                                  spoken: net.map { String(format: "%.0f", $0) } ?? spokenNone))
+            }
+        }
+        return out
+    }
+
     /// A number still to come is no dash: that one means there is none.
     static func percent(_ v: Double?, isFitting: Bool, locale: Locale = .autoupdatingCurrent) -> String {
         isFitting ? "…" : EDXRoomFormat.regionPercent(v, locale: locale)
@@ -56,11 +87,11 @@ nonisolated struct EDXRegionRows: Equatable {
     static func spokenPercent(_ v: Double?, isFitting: Bool) -> String {
         if isFitting { return "still fitting" }
         guard let v else { return "none" }
-        return v > 0 ? String(format: "%.1f", v) : EDXRoomFormat.notDetected
+        return v > 0 ? String(format: v < 1 ? "%.2g" : "%.1f", v) : EDXRoomFormat.notDetected
     }
 }
 
-/// The regions in the accessibility text sizes: each with its numbers under its name.
+/// The regions one under the other, each with its numbers under its name: the accessibility text sizes, and a place too narrow for a table.
 struct EDXRegionStack: View {
     let regions: EDXRegionRows
 
@@ -73,8 +104,10 @@ struct EDXRegionStack: View {
                     } icon: {
                         Circle().fill(EDXRegionBridge.color(row.pin.color, number: row.pin.number).color).frame(width: LayoutPolicy.regionSwatchSize, height: LayoutPolicy.regionSwatchSize)
                     }
-                    ForEach(Self.numbers(of: row, showsNet: regions.showsNet), id: \.name) { number in
-                        NamedNumber(name: number.name, number: number.value).accessibilityElement(children: .combine)
+                    ForEach(regions.numbers(of: row)) { number in
+                        NamedNumber(name: number.name, number: number.value)
+                            .accessibilityElement(children: .ignore)
+                            .modifier(RegionNumberSpoken(number: number, region: row.pin.name))
                     }
                 }
                 Divider()
@@ -83,29 +116,28 @@ struct EDXRegionStack: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, 8)
     }
+}
 
-    nonisolated struct Number: Equatable {
-        var name: String
-        var value: String
-    }
+/// What VoiceOver and a UI test read of a number, the same in every layout.
+private struct RegionNumberSpoken: ViewModifier {
+    let number: EDXRegionRows.Number
+    let region: String
 
-    /// The table's columns, in its order.
-    nonisolated static func numbers(of row: EDXRegionRows.Row, showsNet: Bool, locale: Locale = .autoupdatingCurrent) -> [Number] {
-        var out = [Number(name: "Pixels", value: "\(row.pixels)"), Number(name: "Counts", value: EDXRoomFormat.counts(Double(row.counts)))]
-        let percents = row.atomicPercent ?? (row.isFitting ? row.elements.map { _ in nil } : [])
-        for (symbol, percent) in zip(row.elements, percents) {
-            out.append(Number(name: "\(symbol) at%", value: EDXRegionRows.percent(percent, isFitting: row.isFitting, locale: locale)))
-        }
-        if showsNet { for (symbol, net) in zip(row.elements, row.net) { out.append(Number(name: "\(symbol) net", value: net.map { EDXRoomFormat.counts($0) } ?? "–")) } }
-        return out
+    func body(content: Content) -> some View {
+        content
+            .accessibilityLabel("\(region) \(number.name)")
+            .accessibilityValue(number.spoken)
+            .accessibilityIdentifier("edx.regionTable.\(region).\(number.id)")
     }
 }
 
 struct EDXRegionTable: View {
     let regions: EDXRegionRows
-    /// False where the panel around it scrolls.
-    var scrolls = true
+    /// As high as its rows up to this, then it scrolls; nil where the panel around it scrolls.
+    var maxHeight: CGFloat?
     @Environment(\.roomyControls) private var isRoomy
+    /// The height the layout that fits the width needs; two rows until it is measured.
+    @State private var contentHeight: CGFloat = 78
 
     var body: some View {
         if regions.listed.isEmpty {
@@ -113,91 +145,91 @@ struct EDXRegionTable: View {
                                    description: Text("Draw a rectangle, ellipse or polygon on a map to list its spectrum here."))
                 .accessibilityIdentifier("edx.regionTable.empty")
         } else {
-            // A pane too narrow for the columns brings them nearer to each other, then puts the net counts under the composition, then each
-            // region's numbers under its name. Never sideways: a number cut at the edge ("267" of 26704) reads as another number.
             Group {
-                if scrolls { ScrollView(.vertical) { fitted } } else { fitted }
+                if let maxHeight {
+                    ScrollView(.vertical) {
+                        fitted.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollIndicatorsFlash(trigger: contentHeight > maxHeight)
+                    .frame(height: min(contentHeight, maxHeight))
+                } else { fitted }
             }
-            .scrollBounceBehavior(.basedOnSize)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("edx.regionTable")
         }
     }
 
+    /// A pane too narrow for the columns brings them nearer to each other, then lists the numbers downwards with a column for each region, then
+    /// each region under the other. Never sideways: a number cut at the edge ("267" of 26704) reads as another number.
     private var fitted: some View {
         ViewThatFits(in: .horizontal) {
             grid(spacing: 14)
             grid(spacing: 8)
             // An iPad held upright: smaller numbers show the last element, which a finger would otherwise have to find.
             if isRoomy { grid(spacing: 8, font: .footnote, headerFont: .caption2) }
-            if regions.hasComposition, regions.showsNet {
-                VStack(alignment: .leading, spacing: 0) {
-                    grid(spacing: 8, showsNet: false)
-                    grid(spacing: 8, showsSize: false, hasComposition: false)
-                }
-            }
+            downwards
             EDXRegionStack(regions: regions)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The columns of `regions`, or fewer: `showsSize` pixels and counts, `hasComposition` at%, `showsNet` the net counts.
-    private func grid(spacing: CGFloat, font: Font = .callout, headerFont: Font = .caption, showsSize: Bool = true, hasComposition: Bool? = nil,
-                      showsNet: Bool? = nil) -> some View {
-        let elements = regions.listed.first?.elements ?? []
-        let hasComposition = hasComposition ?? regions.hasComposition, showsNet = showsNet ?? regions.showsNet
-        return Grid(alignment: .trailing, horizontalSpacing: spacing, verticalSpacing: isRoomy ? 6 : 4) {
+    private var names: [EDXRegionRows.Number] { regions.listed.first.map { regions.numbers(of: $0) } ?? [] }
+
+    /// A row for each region.
+    private func grid(spacing: CGFloat, font: Font = .callout, headerFont: Font = .caption) -> some View {
+        Grid(alignment: .trailing, horizontalSpacing: spacing, verticalSpacing: isRoomy ? 6 : 4) {
             GridRow {
                 Text("Region").gridColumnAlignment(.leading)
-                if showsSize { Text("Pixels"); Text("Counts") }
-                if hasComposition { ForEach(elements, id: \.self) { Text("\($0) at%") } }
-                if showsNet { ForEach(elements, id: \.self) { Text("\($0) net") } }
+                ForEach(names) { Text($0.name) }
             }
             .font(headerFont.weight(.semibold)).foregroundStyle(.secondary)
             Divider().gridCellUnsizedAxes(.horizontal)
             ForEach(regions.listed) { row in
                 GridRow {
-                    HStack(spacing: 6) {
-                        Circle().fill(EDXRegionBridge.color(row.pin.color, number: row.pin.number).color).frame(width: LayoutPolicy.regionSwatchSize, height: LayoutPolicy.regionSwatchSize)
-                        Text(row.pin.name).lineLimit(1)
-                        // A hidden region says so with a glyph, not only by fading (EMSuiteUI Q8).
-                        if !row.pin.isVisible {
-                            Image(systemName: "eye.slash").foregroundStyle(.secondary).help("Hidden on the maps")
-                                .accessibilityLabel("hidden")
-                        }
-                    }
-                    .gridColumnAlignment(.leading)
-                    .opacity(row.pin.isVisible ? 1 : 0.5)
-                    if showsSize {
-                        Text("\(row.pixels)").monospacedDigit()
-                            .accessibilityLabel("\(row.pin.name) pixels").accessibilityValue("\(row.pixels)")
-                            .accessibilityIdentifier("edx.regionTable.\(row.pin.name).pixels")
-                        Text(EDXRoomFormat.counts(Double(row.counts))).monospacedDigit()
-                            .accessibilityLabel("\(row.pin.name) counts").accessibilityValue("\(row.counts)")
-                            .accessibilityIdentifier("edx.regionTable.\(row.pin.name).counts")
-                    }
-                    if hasComposition {
-                        ForEach(Array(elements.enumerated()), id: \.offset) { i, symbol in
-                            let at = row.atomicPercent?[i]
-                            Text(EDXRegionRows.percent(at, isFitting: row.isFitting)).monospacedDigit()
-                                .accessibilityLabel("\(row.pin.name) \(symbol) at%")
-                                .accessibilityValue(EDXRegionRows.spokenPercent(at, isFitting: row.isFitting))
-                                .accessibilityIdentifier("edx.regionTable.\(row.pin.name).\(symbol).at")
-                        }
-                    }
-                    if showsNet {
-                        ForEach(Array(elements.enumerated()), id: \.offset) { i, symbol in
-                            let net = row.net[i]
-                            Text(net.map { EDXRoomFormat.counts($0) } ?? "–").monospacedDigit()
-                                .accessibilityLabel("\(row.pin.name) \(symbol) net counts")
-                                .accessibilityValue(net.map { String(format: "%.0f", $0) } ?? "")
-                                .accessibilityIdentifier("edx.regionTable.\(row.pin.name).\(symbol).net")
-                        }
-                    }
+                    name(of: row).gridColumnAlignment(.leading)
+                    ForEach(regions.numbers(of: row)) { cell($0, of: row) }
                 }
                 .font(font)
             }
         }
         .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, isRoomy ? 8 : 5)
+    }
+
+    /// A column for each region.
+    private var downwards: some View {
+        let columns = regions.listed.map { (row: $0, numbers: regions.numbers(of: $0)) }
+        return Grid(alignment: .trailing, horizontalSpacing: 14, verticalSpacing: isRoomy ? 6 : 4) {
+            GridRow {
+                Text("Region").font(.caption.weight(.semibold)).foregroundStyle(.secondary).gridColumnAlignment(.leading)
+                ForEach(regions.listed) { name(of: $0) }
+            }
+            Divider().gridCellUnsizedAxes(.horizontal)
+            ForEach(Array(names.enumerated()), id: \.element.id) { i, number in
+                GridRow {
+                    Text(number.name).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    ForEach(columns, id: \.row.id) { cell($0.numbers[i], of: $0.row) }
+                }
+            }
+        }
+        .font(.callout)
+        .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, isRoomy ? 8 : 5)
+    }
+
+    private func name(of row: EDXRegionRows.Row) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(EDXRegionBridge.color(row.pin.color, number: row.pin.number).color).frame(width: LayoutPolicy.regionSwatchSize, height: LayoutPolicy.regionSwatchSize)
+            Text(row.pin.name).lineLimit(1)
+            // A hidden region says so with a glyph, not only by fading (EMSuiteUI Q8).
+            if !row.pin.isVisible {
+                Image(systemName: "eye.slash").foregroundStyle(.secondary).help("Hidden on the maps")
+                    .accessibilityLabel("hidden")
+            }
+        }
+        .opacity(row.pin.isVisible ? 1 : 0.5)
+    }
+
+    private func cell(_ number: EDXRegionRows.Number, of row: EDXRegionRows.Row) -> some View {
+        Text(number.value).monospacedDigit().modifier(RegionNumberSpoken(number: number, region: row.pin.name))
     }
 }

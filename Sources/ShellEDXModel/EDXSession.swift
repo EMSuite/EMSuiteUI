@@ -269,7 +269,7 @@ public final class EDXSession {
     private var settings: Settings { Settings(method: method, mapMode: mapMode, mapMethod: mapMethod, dose: dose) }
     @ObservationIgnored private var pinDataTask: Task<Void, Never>?
     /// The kept regions' fits by region, for one method and one set of elements: choosing another region runs none of them again.
-    @ObservationIgnored private var pinFits: (method: QuantificationMethod, intensitiesOnly: String?, byRegion: [String: EDXPins.Fitted])?
+    @ObservationIgnored private var pinFits: (method: QuantificationMethod, symbols: [String], intensitiesOnly: String?, byRegion: [String: EDXPins.Fitted])?
     @ObservationIgnored private var pinDataRun = 0
 
     /// The app the room sits in: its names in the export files and its file opener.
@@ -1032,7 +1032,7 @@ public final class EDXSession {
         let run = pinDataRun, pins = pins, cache = cache, symbols = quantifiedSymbols, beam = beamEnergy
         let setup = try? EDXQuantMaps.setup(method: method, mapMethod: mapMethod, dose: dose, symbols: symbols)
         let request = quantifyActive && canQuantify && fitFailure == nil ? fitRequest : nil, reason = intensitiesOnly
-        if pinFits?.method != request || pinFits?.intensitiesOnly != reason { pinFits = request.map { ($0, reason, [:]) } }
+        if pinFits?.method != request || pinFits?.intensitiesOnly != reason { pinFits = request.map { ($0, symbols, reason, [:]) } }
         // The results' own region is fitted already.
         if !isRefreshing, !isFitting, let fit, let summedRegion { pinFits?.byRegion[summedRegion.cacheKey] = EDXPins.Fitted(fit, elements: symbols) }
         let known = pinFits?.byRegion ?? [:]
@@ -1072,6 +1072,13 @@ public final class EDXSession {
         if let i = pinRows.firstIndex(where: { $0.pin.id == id }) { pinRows[i].fitted = fitted }
     }
 
+    /// The kept regions' fits when all are there and are of the elements and the method on screen, else nil.
+    private var pinFitsNow: [String: EDXPins.Fitted]? {
+        guard fit != nil, let pinFits, pinFits.symbols == quantifiedSymbols, pinFits.method == fitRequest,
+              pins.allSatisfy({ pinFits.byRegion[$0.region.cacheKey] != nil }) else { return nil }
+        return pinFits.byRegion
+    }
+
     /// The method with the elements as a fit takes them.
     private var fitRequest: QuantificationMethod {
         var m = method
@@ -1083,13 +1090,14 @@ public final class EDXSession {
     /// The pins CSV: each pin's pixels, counts, net counts and (with complete factors) composition, summed off the main actor. After Quantify
     /// also the numbers of each region's own fit, as the room shows them; fits still running are waited for.
     public func pinsCSV() async -> String? {
-        await refreshTask?.value
-        while isFittingRegions, let task = pinDataTask {
-            await task.value
-            if task == pinDataTask { break }
+        // A change made meanwhile starts them again: the export is of the room once it has come to rest. The bound is for a hand that never does.
+        for _ in 0 ..< 100 {
+            await refreshTask?.value
+            await pinDataTask?.value
+            if !isRefreshing, !isFitting, pinFitsNow != nil || fit == nil { break }
         }
         guard let source, !pins.isEmpty else { return nil }
-        let fits = fit == nil ? [:] : pinFits?.byRegion ?? [:]
+        let fits = pinFitsNow ?? [:]
         let pins = pins, cache = cache, name = fileName, title = host.regionsTitle, beam = beamEnergy
         let symbols = quantifiedSymbols
         let setup = try? EDXQuantMaps.setup(method: method, mapMethod: mapMethod, dose: dose, symbols: symbols)

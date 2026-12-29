@@ -31,7 +31,7 @@ public enum EDXAgentTools {
         return [
             AgentTool(name: "get_eds", title: "EDS room",
                       summary: "What the EDS room holds: the file, the picked elements and their roles, the selected region, the kept "
-                          + "regions with their pixels, counts and (once Quantify has run) the net counts, at% and wt% of each region's own fit, the fit's settings (method), each line window's net counts with σ, Auto ID's suggestions, and once Quantify has run the "
+                          + "regions with their pixels, counts, net counts, at% and wt% (numbers_from: line_windows, or once Quantify has run each region's own fit), the fit's settings (method), each line window's net counts with σ, Auto ID's suggestions, and once Quantify has run the "
                           + "results table (the room's CSV: k-factors, wt% and at% with their uncertainties) or why the fit failed.",
                       input: .window) { call in
                 switch room(call) {
@@ -266,16 +266,22 @@ public enum EDXAgentTools {
     /// A kept region as the room's table shows it; "fitting" while its fit is still to come.
     private static func regionRow(_ row: EDXPins.Row, hasFit: Bool) -> [String: Any] {
         var out: [String: Any] = ["name": row.pin.name, "pixels": row.pixels, "counts": Int(clamping: row.counts)]
-        guard let fitted = row.fitted, hasFit else {
-            out["fitting"] = hasFit
-            return out
-        }
         func byElement(_ values: [Double?]) -> [String: Any] {
             var out: [String: Any] = [:]
             for (symbol, value) in zip(row.elements, values) { out[symbol] = finite(value ?? .nan) }
             return out
         }
-        out["net"] = byElement(fitted.net); out["at_percent"] = byElement(fitted.atomicPercent); out["wt_percent"] = byElement(fitted.weightPercent)
+        if let fitted = row.fitted, hasFit {
+            out["numbers_from"] = "fit"
+            out["net"] = byElement(fitted.net); out["at_percent"] = byElement(fitted.atomicPercent); out["wt_percent"] = byElement(fitted.weightPercent)
+        } else if hasFit {
+            out["fitting"] = true
+        } else {
+            out["numbers_from"] = "line_windows"
+            out["net"] = byElement(row.net)
+            if let at = row.atomicPercent { out["at_percent"] = byElement(at) }
+            if let wt = row.weightPercent { out["wt_percent"] = byElement(wt) }
+        }
         return out
     }
 

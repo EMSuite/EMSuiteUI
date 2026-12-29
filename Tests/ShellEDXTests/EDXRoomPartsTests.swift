@@ -39,8 +39,8 @@ nonisolated final class EDXRoomPartsTests: XCTestCase {
         let rows = [row("Region 1"), row("Region 2", fitted: nil)]
         let fitted = EDXRegionRows(rows, resultsOf: nil, hasFit: true)
         XCTAssertFalse(fitted.showsNet)
-        XCTAssertEqual(EDXRegionStack.numbers(of: fitted.listed[0], showsNet: fitted.showsNet, locale: english).map(\.value), ["208", "45213", "25", "75"])
-        XCTAssertEqual(EDXRegionStack.numbers(of: fitted.listed[1], showsNet: fitted.showsNet, locale: english).map(\.value), ["208", "45213", "…", "…"],
+        XCTAssertEqual(fitted.numbers(of: fitted.listed[0], locale: english).map(\.value), ["208", "45213", "25.0", "75.0"])
+        XCTAssertEqual(fitted.numbers(of: fitted.listed[1], locale: english).map(\.value), ["208", "45213", "…", "…"],
                        "still fitting: never the windows' numbers meanwhile")
 
         let refused = EDXRegionRows([row("Region 1", fitted: [nil, nil]), row("Region 2", fitted: [nil, nil])], resultsOf: nil, hasFit: true)
@@ -57,6 +57,12 @@ nonisolated final class EDXRoomPartsTests: XCTestCase {
         XCTAssertEqual(EDXRegionRows.spokenPercent(nil, isFitting: true), "still fitting")
         XCTAssertEqual(EDXRegionRows.spokenPercent(nil, isFitting: false), "none")
         XCTAssertEqual(EDXRegionRows.spokenPercent(62.34, isFitting: false), "62.3")
+        XCTAssertEqual(EDXRegionRows.spokenPercent(0.04, isFitting: false), "0.04")
+        var none = row("Region 1", fitted: [nil, 75])
+        none.fitted?.net[0] = nil
+        let regions = EDXRegionRows([none, row("Region 2", fitted: nil)], resultsOf: nil, hasFit: true)
+        XCTAssertEqual(regions.numbers(of: regions.listed[0], locale: english).map(\.spoken), ["208", "45213", "none", "75.0"])
+        XCTAssertEqual(regions.numbers(of: regions.listed[1], locale: english).map(\.spoken), ["208", "45213", "still fitting", "still fitting"])
     }
 
     // MARK: The sentence
@@ -85,6 +91,7 @@ nonisolated final class EDXRoomPartsTests: XCTestCase {
         XCTAssertEqual(said { $0.failure = "no counts"; $0.composition = [("O", 100)] }, EDXRoomSentence(.check, "No counts"))
         XCTAssertEqual(said { $0.isFitting = true; $0.composition = [("O", 100)] }, EDXRoomSentence(.working, "Region 1: fitting"), "the fit on screen is of before")
         XCTAssertEqual(said { $0.size = nil; $0.isSumming = true }.status, .working)
+        XCTAssertEqual(said { $0.size = nil; $0.isSumming = true; $0.hasElements = false }.status, .working, "just opened: Auto ID follows")
         XCTAssertEqual(said { $0.size = nil }, EDXRoomSentence(.check, "Region 1: stopped before its spectrum was summed"), "nothing runs")
         XCTAssertEqual(said { $0.hasImage = false; $0.hasElements = false }, EDXRoomSentence(.empty, "Open a spectrum image"))
         XCTAssertEqual(said { $0.isOpening = true; $0.composition = [("O", 100)] }, EDXRoomSentence(.working, "Opening the file"))

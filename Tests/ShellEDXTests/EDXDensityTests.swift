@@ -84,6 +84,19 @@ nonisolated final class EDXDensityTests: XCTestCase {
         XCTAssertEqual(try oxygen(session), before, "cleared: the elements' mean again")
     }
 
+    /// The bottom line has room for one caveat: where the fit misses its spectrum (this planted one, by more than its noise) it is that, not the
+    /// absorption. Red under: other words for it in SpectroKit, which the room looks for.
+    @MainActor func testAFitThatMissesTheSpectrumSaysSoFirst() async throws {
+        let session = try await openRoom()
+        session.changeMethod { $0.thickness = nil }
+        await session.settled()
+        let fit = try XCTUnwrap(session.fit, session.fitFailure ?? "no fit")
+        XCTAssertTrue(fit.rows.contains { $0.misfitFactor > 1.2 })
+        XCTAssertNotNil(EDXRoomFormat.absorptionCaveat(fit))
+        let misfit = try XCTUnwrap(EDXRoomFormat.misfitCaveat(fit), "\(fit.warnings)")
+        XCTAssertEqual(EDXRoomFormat.caveat(of: fit, isChecking: false), misfit)
+    }
+
     /// The room reads the density out of the kit's sentences until the fit carries it as a number (EMSuite/SpectroKit#172). When SpectroKit words
     /// them another way the room would go silent, neither the density nor the warning shown: this test says so first.
     @MainActor func testTheRoomStillReadsTheKitsSentences() async throws {

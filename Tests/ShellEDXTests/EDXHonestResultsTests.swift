@@ -46,6 +46,8 @@ nonisolated final class EDXHonestResultsTests: XCTestCase {
         XCTAssertEqual(EDXRoomFormat.regionPercent(0), "not detected")
         XCTAssertEqual(EDXRoomFormat.regionPercent(12.34, locale: german), "12,3")
         XCTAssertEqual(EDXRoomFormat.regionPercent(nil), "–")
+        XCTAssertEqual(EDXRoomFormat.regionPercent(19, locale: german), "19,0", "the results say 19,0 too")
+        XCTAssertEqual(EDXRoomFormat.regionPercent(0.0412, locale: german), "0,041")
     }
 
     /// The caveat stands while absorption is off or was refused, and goes when it was applied or there is no composition.

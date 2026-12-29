@@ -203,10 +203,12 @@ public nonisolated enum EDXRoomFormat {
 
     package static let notDetected = "not detected"
 
-    /// A region's at%: an element its windows did not find says so.
+    /// A region's at%, with a decimal like the results' (19,0 beside 68,4); an element that was not found says so.
     static func regionPercent(_ v: Double?, locale: Locale = .autoupdatingCurrent) -> String {
         guard let v else { return "–" }
-        return v > 0 ? Num.sig(v, 3, locale: locale) : notDetected
+        guard v > 0 else { return notDetected }
+        let precision: FloatingPointFormatStyle<Double>.Configuration.Precision = v < 1 ? .significantDigits(2) : .fractionLength(1)
+        return v.formatted(.number.locale(locale).grouping(.never).precision(precision))
     }
 
     /// Below this line energy a foil of usual thickness keeps back a visible share of the X-rays (O Kα is at 0.525 keV).
@@ -252,6 +254,12 @@ public nonisolated enum EDXRoomFormat {
     static func shortDensityCaveat(_ fit: PooledQuantification, locale: Locale = .autoupdatingCurrent) -> String? {
         guard densityCaveat(fit) != nil, let used = density(of: fit).flatMap({ Double($0.text) }) else { return nil }
         return "Density not typed, using \(Num.sig(used, 3, locale: locale)) g/cm³"
+    }
+
+    /// What to know before the composition is used, for the one line that has room for one: a fit that misses its spectrum first, since then every
+    /// number is in doubt. The results under it say the others too.
+    static func caveat(of fit: PooledQuantification, isChecking: Bool) -> String? {
+        misfitCaveat(fit) ?? absorptionCaveat(fit) ?? densityCaveat(fit) ?? (isChecking ? nil : fit.abundanceCaveat)
     }
 
     /// The kit's warning that the fit misses the spectrum by more than its noise, or nil.

@@ -88,4 +88,24 @@ nonisolated final class EDXRegionFitTests: XCTestCase {
         }
         XCTAssertEqual(EDXPins.parse(csv)?.map(\.region), session.pins.map(\.region), "it reads back")
     }
+
+    /// Red under: the export taking the elements of now with the fits of before, which put one element's at% under another's name.
+    @MainActor func testAnExportDuringAChangeIsOfTheRoomAfterIt() async throws {
+        let session = try await openWithARegionStillFitting()
+        await session.settled()
+        let out = session.quantifiedSymbols[0]
+        for change in [{ session.toggle(out) }, { session.toggle(out) }, { session.changeMethod { $0.background = .empiricalWithAlEdge } }] {
+            // Another change is on its way when the export is asked for, and this one comes while it waits.
+            session.changeMethod { $0.lockEnergyAxis = $0.lockEnergyAxis == true ? nil : true }
+            let export = Task { await session.pinsCSV() }
+            await Task.yield()
+            change()
+            let made = await export.value
+            let csv = try XCTUnwrap(made)
+            await session.settled()
+            let again = await session.pinsCSV()
+            XCTAssertEqual(csv, again, "as it is once everything has come to rest")
+            XCTAssertTrue(session.quantifiedSymbols.allSatisfy { csv.contains("fit_at_\($0)") }, "the fits are in it")
+        }
+    }
 }

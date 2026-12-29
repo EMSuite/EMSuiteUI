@@ -50,7 +50,6 @@ struct EDXResultsPanel: View {
     let session: EDXSession
     @Environment(\.roomyControls) private var isRoomy
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .callout) private var regionRow: CGFloat = 32
     /// In the accessibility text sizes the numbers stand under their names (iPad).
     private var isStacked: Bool { isRoomy && typeSize.isAccessibilitySize }
 
@@ -95,8 +94,7 @@ struct EDXResultsPanel: View {
                     // The regions, one row each: a result of the same standing as the composition (it was a tab of its own). In the pane of a
                     // window 1280 pt wide three elements and a region are in sight together.
                     Divider()
-                    EDXRegionTable(regions: regions)
-                        .frame(height: regionsHeight(regions.listed.count))
+                    EDXRegionTable(regions: regions, maxHeight: 170)
                 }
             }
             if let failure {
@@ -108,11 +106,6 @@ struct EDXResultsPanel: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("edx.results")
-    }
-
-    private func regionsHeight(_ count: Int) -> CGFloat {
-        let row: CGFloat = isRoomy ? regionRow : 22, titles: CGFloat = isRoomy ? regionRow + 12 : 34   // science: a table's rows
-        return min(CGFloat(count) * row + titles, 170)
     }
 
     private func header(fit: PooledQuantification?, isFitting: Bool) -> some View {
@@ -193,7 +186,7 @@ struct EDXResultsPanel: View {
             if !regions.listed.isEmpty {
                 // Its own first column names it.
                 Divider()
-                EDXRegionTable(regions: regions, scrolls: false)
+                EDXRegionTable(regions: regions)
             }
         }
     }

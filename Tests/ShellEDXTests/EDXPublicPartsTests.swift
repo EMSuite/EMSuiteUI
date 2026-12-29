@@ -1,7 +1,7 @@
 //
 //  EDXPublicPartsTests.swift
-//  Role: the EDS room's parts put together as an app does it, from another package: without `@testable`, so a part or an initializer that is
-//        not public does not compile here (EMSuiteUI#385).
+//  Role: the EDS room's parts put together as an app does it, without `@testable`: an internal part or initializer does not
+//        compile here (EMSuiteUI#385). One that is `package` still does, since these tests are in the package.
 //
 
 import ShellEDXModel
