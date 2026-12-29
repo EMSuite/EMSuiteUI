@@ -133,9 +133,13 @@ nonisolated final class EDXLineNamesTests: XCTestCase {
         }
         let bounds: ClosedRange<CGFloat> = 10...300
         func fits(_ middles: [CGFloat], _ widths: [CGFloat]) -> Bool {
-            let ends = zip(middles, widths).map { (left: $0 - $1 / 2, right: $0 + $1 / 2) }
-            return ends[0].left >= bounds.lowerBound - 1e-6 && ends[ends.count - 1].right <= bounds.upperBound + 1e-6
-                && zip(ends, ends.dropFirst()).allSatisfy { $1.left - $0.right >= 5 - 1e-6 }
+            let slack: CGFloat = 1e-6
+            var right = bounds.lowerBound - 5
+            for (middle, width) in zip(middles, widths) {
+                guard middle - width / 2 - right >= 5 - slack else { return false }
+                right = middle + width / 2
+            }
+            return right <= bounds.upperBound + slack
         }
         func cost(_ middles: [CGFloat], _ wanted: [CGFloat]) -> CGFloat { zip(middles, wanted).reduce(0) { $0 + ($1.0 - $1.1) * ($1.0 - $1.1) } }
         for _ in 0..<300 {
