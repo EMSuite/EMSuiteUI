@@ -51,7 +51,11 @@ nonisolated final class EDXFigureAsShownTests: XCTestCase {
                 XCTAssertEqual(Double(picture[4 * i + channel]), Double(bar.rgba[4 * step + channel]), accuracy: 3, "value \(value), channel \(channel)")
             }
         }
-        XCTAssertNil(EDXFigureColourBar.make(upper: 0, adjustment: adjustment, unit: "wt%") { _ in [] }, "a map without a value above 0 has no scale")
+        XCTAssertNil(EDXFigureColourBar.make(of: [0], upper: 0, adjustment: adjustment, unit: "wt%") { _ in [] }, "a map without a value above 0 has no scale")
+        let counts = try XCTUnwrap(EDXFigureColourBar.make(of: [-2, .nan, 8], upper: 8, adjustment: MapAdjustment(), unit: "net counts") { _ in [] })
+        XCTAssertEqual(counts.low, "\u{2264} 0", "a net count below 0 is drawn like 0"); XCTAssertEqual(counts.high, "8 net counts")
+        let pure = try XCTUnwrap(EDXFigureColourBar.make(of: [0, 100], upper: 100, adjustment: MapAdjustment(high: 0.9997), unit: "wt%") { _ in [] })
+        XCTAssertEqual(pure.high, "100 wt%", "nothing is above 100 wt%")
     }
 
     /// A composition tile and the colour mix are drawn from the counts, the readout and the figure's words tell that from the pixel's own number

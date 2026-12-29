@@ -46,15 +46,18 @@ public nonisolated struct EDXFigureColourBar: Equatable, Sendable {
         self.rgba = rgba; self.width = width; self.low = low; self.high = high
     }
 
-    /// The bar of a map drawn from 0 to `upper` through `adjustment`: `colours` paints values on a scale of 0 to 1 with the map's own colours and
+    /// The bar of `values` drawn from 0 to `upper` through `adjustment`: `colours` paints values on a scale of 0 to 1 with the map's own colours and
     /// gamma. Its ends are the values at the window's two ends, in the figure's locale (a point, as its other numbers), with ≤ or ≥
     /// where the window leaves out values of the map: they are drawn in the end's colour. nil with no scale.
-    package static func make(upper: Double, adjustment: MapAdjustment, unit: String, colours: ([Double]) -> [UInt8]) -> EDXFigureColourBar? {
+    package static func make(of values: [Double], upper: Double, adjustment: MapAdjustment, unit: String, colours: ([Double]) -> [UInt8]) -> EDXFigureColourBar? {
         guard upper > 0, upper.isFinite, adjustment.high > adjustment.low else { return nil }
         let steps = 256
         let fractions = (0..<steps).map { adjustment.low + (adjustment.high - adjustment.low) * Double($0) / Double(steps - 1) }
-        return EDXFigureColourBar(rgba: colours(fractions), width: steps, low: (adjustment.low > 0 ? "\u{2264} " : "") + end(adjustment.low * upper),
-                                  high: (adjustment.high < 1 ? "\u{2265} " : "") + end(adjustment.high * upper) + " " + unit)
+        let low = end(adjustment.low * upper), high = end(adjustment.high * upper)
+        // A net count can be below 0. An end that rounds to the largest value is that value.
+        let isBelow = adjustment.low > 0 || values.contains { $0 < 0 }, isAbove = high != end(upper)
+        return EDXFigureColourBar(rgba: colours(fractions), width: steps, low: (isBelow ? "\u{2264} " : "") + low,
+                                  high: (isAbove ? "\u{2265} " : "") + high + " " + unit)
     }
 
     private static func end(_ value: Double) -> String {
@@ -100,7 +103,7 @@ public struct EDXFigureContent {
     /// The colour bar under a map: its picture's, or the default colouring's from 0 to the largest value.
     package func colourBar(of tile: EDXMapTile) -> EDXFigureColourBar? {
         if rasters[tile.symbol] != nil { return colourBars[tile.symbol] }
-        return EDXFigureColourBar.make(upper: tile.maxValue, adjustment: MapAdjustment(), unit: tile.mode.unit) {
+        return EDXFigureColourBar.make(of: tile.values, upper: tile.maxValue, adjustment: MapAdjustment(), unit: tile.mode.unit) {
             EDXMapRaster.rgba(values: $0, hue: EDXRoomFormat.hue(symbol: tile.symbol))
         }
     }

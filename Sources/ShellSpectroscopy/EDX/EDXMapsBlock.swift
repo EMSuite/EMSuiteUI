@@ -277,7 +277,7 @@ struct EDXMapTileHost: View {
                         pictureKey: "\(tile.symbol)-\(tile.version)-\(coloring.hashValue)-\(stored.hashValue)-\(filter.rawValue)", filtered: filter.isOn,
                         colourBar: { @Sendable in
                             let d = display()
-                            return EDXFigureColourBar.make(upper: d.upper, adjustment: d.adjustment, unit: unit) {
+                            return EDXFigureColourBar.make(of: d.values, upper: d.upper, adjustment: d.adjustment, unit: unit) {
                                 MapRaster.rgba(values: $0, coloring: coloring, upper: 1, adjustment: d.adjustment)
                             }
                         })
