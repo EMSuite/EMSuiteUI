@@ -36,8 +36,15 @@ public nonisolated enum PadMetrics {
     static let toolRowHeight: CGFloat = 52
     static let toolSpacing: CGFloat = 2
     static let stripPadding: CGFloat = 5
+    /// Between the tools and the zoom buttons in one row.
+    static let rowGap: CGFloat = 8
 
     public static let lineHeight: CGFloat = 60
+    /// The same under 700 pt, where the second words stand under the first.
+    static let narrowLineHeight: CGFloat = 76
+    /// The same under 440 pt, for three rows of words, and with the verb's row under them.
+    static let slimLineHeight: CGFloat = 92
+    static let slimLineHeightWithVerb: CGFloat = 140
     /// The open tray's least height under its line: a plot or two table rows. The picture and the tool row give way for it in a low window; it
     /// is lower only where the line at the largest text sizes leaves no more.
     static let leastTrayBody: CGFloat = 120
@@ -60,6 +67,8 @@ public nonisolated enum PadMetrics {
     static let scaleBar = CGSize(width: 126, height: 54)
     /// What the open tray must leave of a small window for the picture.
     static let leastPictureHeight: CGFloat = 120
+    /// A plot in the tray under the sentence's words at the accessibility sizes; lower, its axis and its curve would be on each other.
+    static let leastPlotHeight: CGFloat = 140
 }
 
 /// Distances from the four edges. SwiftUI's `EdgeInsets` without SwiftUI.
@@ -128,6 +137,8 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         public var trayBodyHeight: CGFloat?
         /// Whether a colour key stands above the picture.
         public var hasKey = false
+        /// The size of the zoom buttons, which share a narrow window's tool row where both fit; zero without any.
+        public var zoomButtons = CGSize.zero
 
         public init(window: CGSize) { self.window = window }
     }
@@ -135,11 +146,17 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
     public let window: CGSize
     public let settingsPlacement: PadSettingsPlacement
     public let toolAxis: PadToolAxis
-    /// The tool strip; nil without tools. A column is as high as its tools, less where the free area is lower: it scrolls then.
+    /// The tool strip; nil without tools. It is as long as its tools, less where the window has no room for them: it scrolls then.
     public let strip: CGRect?
+    /// The zoom buttons at the right end of the tool row; nil where they stand on the pictures (`PadPictureLayout.arrange`).
+    public let zoomButtons: CGRect?
     /// The bottom line, with the tray above it when that is open.
     public let tray: CGRect
-    /// The bottom line's height in this window, and the height the tray has when it is open: the two ends of a drag on the line.
+    /// The bottom line's height in the tray as it is now. An open tray keeps the resting height for it.
+    let lineHeight: CGFloat
+    /// The line's height in the open tray.
+    let openLineHeight: CGFloat
+    /// The closed tray's height, which is the bottom line's, and the open one's: the two ends of a drag on the line.
     public let closedTrayHeight: CGFloat
     public let openTrayHeight: CGFloat
     /// The settings panel; nil while it is closed, makes room for the tray, or the settings are in the tray.
@@ -180,6 +197,8 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         let isTyping = placement == .tray && input.isTrayOpen && input.trayShowsSettings && input.keyboard > 0
         let trayBottom = isTyping ? min(bottom, window.height - input.keyboard - margin) : bottom
         let line = max(PadMetrics.lineHeight, input.lineHeight), restingLine = max(PadMetrics.lineHeight, input.restingLineHeight)
+        // A line that has become lower (its verb is gone) leaves the tools and an open tray where they are.
+        let keptLine = max(line, restingLine)
         let leastBody = placement == .tray ? PadMetrics.leastTrayBodyWithTabs : PadMetrics.leastTrayBody
         // In a low window the open tray takes the tool row's place, before the picture gives up more than its least height.
         let isRowHidden = axis == .row && input.isTrayOpen
@@ -188,10 +207,10 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         let rowHeight = hasTools && axis == .row && !isRowHidden ? PadMetrics.toolRowHeight + 2 * PadMetrics.stripPadding + PadMetrics.gap : 0
         let leastPicture = PadMetrics.leastPictureHeight + rowHeight + (input.hasKey ? PadMetrics.keyHeight : 0)
         func openHeight(line: CGFloat, above bottom: CGFloat, leaving picture: CGFloat) -> CGFloat {
-            Self.openTrayHeight(line: line, body: input.trayBodyHeight, leastBody: leastBody, window: window, placement: placement,
+            Self.openTrayHeight(line: line, body: input.trayBodyHeight, leastBody: leastBody, window: window, placement: placement, text: input.text,
                                 available: bottom - top - PadMetrics.gap - picture, most: bottom - top)
         }
-        let open = openHeight(line: line, above: trayBottom, leaving: isTyping ? 0 : leastPicture)
+        let open = openHeight(line: keptLine, above: trayBottom, leaving: isTyping ? 0 : leastPicture)
         let height = input.isTrayOpen ? open : line
         let tray = CGRect(x: trayLeft, y: trayBottom - height, width: max(0, trayRight - trayLeft), height: height)
 
@@ -201,7 +220,7 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
             bottom - (input.isTrayOpen ? openHeight(line: line, above: bottom, leaving: leastPicture) : line)
         }
         let restingTop = trayTop(under: restingLine)
-        let lineTop = trayTop(under: line)
+        let lineTop = trayTop(under: keptLine)
         let freeTop = top + (input.hasKey ? PadMetrics.keyHeight : 0)
         let freeBottom = max(freeTop, restingTop - PadMetrics.gap - rowHeight)
         let free = CGRect(x: freeLeft, y: freeTop, width: freeRight - freeLeft, height: freeBottom - freeTop)
@@ -211,6 +230,8 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         self.toolAxis = axis
         self.settings = settings
         self.tray = tray
+        self.lineHeight = input.isTrayOpen ? keptLine : line
+        self.openLineHeight = keptLine
         self.closedTrayHeight = line
         self.openTrayHeight = open
         self.free = free
@@ -218,6 +239,7 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         self.key = input.hasKey ? CGRect(x: free.minX, y: top, width: free.width, height: PadMetrics.keyHeight) : nil
         if !hasTools || isRowHidden {
             self.strip = nil
+            self.zoomButtons = nil
         } else if axis == .column {
             let count = CGFloat(input.toolCount)
             let natural = count * PadMetrics.toolSize.height + (count - 1) * PadMetrics.toolSpacing + 2 * PadMetrics.stripPadding
@@ -225,11 +247,29 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
             // It stands still like the picture, and gives way only where the line reaches it.
             let height = max(0, min(natural, room, lineTop - PadMetrics.gap - top))
             self.strip = CGRect(x: left, y: min(top + (room - height) / 2, lineTop - PadMetrics.gap - height), width: columnWidth, height: height)
+            self.zoomButtons = nil
         } else {
-            let height = PadMetrics.toolRowHeight + 2 * PadMetrics.stripPadding
-            self.strip = CGRect(x: left, y: lineTop - PadMetrics.gap - height, width: max(0, right - left), height: height)
+            let height = PadMetrics.toolRowHeight + 2 * PadMetrics.stripPadding, width = max(0, right - left), count = CGFloat(input.toolCount)
+            let natural = count * PadMetrics.toolSize.width + (count - 1) * PadMetrics.toolSpacing + 2 * PadMetrics.stripPadding
+            let strip = CGRect(x: left, y: lineTop - PadMetrics.gap - height, width: min(natural, width), height: height)
+            let buttons = input.zoomButtons, isShared = buttons.width > 0 && natural + PadMetrics.rowGap + buttons.width <= width
+            self.strip = strip
+            self.zoomButtons = isShared
+                ? CGRect(x: right - buttons.width, y: strip.midY - buttons.height / 2, width: buttons.width, height: buttons.height) : nil
         }
     }
+
+    /// The bottom line's height in a tray that a finger has dragged to `height`: a line that keeps more room in the open tray gets it on the way.
+    func lineHeight(inTray height: CGFloat) -> CGFloat { min(openLineHeight, max(closedTrayHeight, height)) }
+
+    /// What the open tray has under its line, its tabs and over its lower margin.
+    func plotHeight(hasTabs: Bool) -> CGFloat {
+        max(0, openTrayHeight - openLineHeight - (hasTabs ? PadTrayHeights.tabs : 0) - PadTrayHeights.bottomPadding)
+    }
+
+    /// Whether the zoom buttons have a place off the other controls. In the very lowest windows an open tray, or a line that has grown, leaves
+    /// the pictures less than their height; two fingers still zoom there.
+    var hasRoomForZoomButtons: Bool { zoomButtons != nil || glassBottom - free.minY >= PadMetrics.target }
 
     /// The same window with the pictures' area ending at `bottom`.
     func withFree(to bottom: CGFloat) -> PadFrameLayout {
@@ -243,15 +283,15 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         placement == .panel && isWanted && !(isTrayOpen && window.height < PadMetrics.panelBesideTrayLeastHeight)
     }
 
-    /// As high as its content, never above 34 % of the window (300 pt) beside a panel's column, 40 % (420 pt) otherwise. At the largest text
-    /// sizes the line alone may pass that, so the body keeps a least height.
+    /// As high as its content, never above 34 % of the window (300 pt) beside a panel's column, 40 % (420 pt) otherwise, 55 % at the
+    /// accessibility sizes. The line alone may pass that there, so the body keeps a least height.
     ///
     /// - Parameters:
     ///   - available: What the window has to give beside the picture's least height.
     ///   - most: What it has at all, for the body's least height.
     private static func openTrayHeight(line: CGFloat, body: CGFloat?, leastBody: CGFloat, window: CGSize, placement: PadSettingsPlacement,
-                                       available: CGFloat, most: CGFloat) -> CGFloat {
-        let cap = placement == .panel ? min(300, window.height * 0.34) : min(420, window.height * 0.4)
+                                       text: PadTextClass, available: CGFloat, most: CGFloat) -> CGFloat {
+        let cap = text == .accessibility ? window.height * 0.55 : placement == .panel ? min(300, window.height * 0.34) : min(420, window.height * 0.4)
         let least = line + leastBody
         let wanted = min(body.map { line + $0 } ?? .infinity, max(cap, least))
         return max(line, min(wanted, max(available, min(least, most))))

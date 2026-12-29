@@ -40,7 +40,9 @@ struct PadBottomLine: View {
         .frame(maxWidth: .infinity)
         // At its own height, not the tray's: that follows this one.
         .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: PadMeasured.self) { [moment] in PadMeasured(height: $0.size.height, moment: moment) } action: { measured($0) }
+        .onGeometryChange(for: PadMeasured.self) { [moment, hasVerb = verb != nil] in
+            PadMeasured(height: $0.size.height, moment: moment, hasVerb: hasVerb)
+        } action: { measured($0) }
         .frame(minHeight: height)
         .onChange(of: sentence.status) { old, new in announce(sentence, from: old, to: new) }
     }
@@ -48,7 +50,7 @@ struct PadBottomLine: View {
     @ViewBuilder private func say(_ sentence: PadSentence, hasVerb: Bool) -> some View {
         let words = HStack(spacing: 12) {
             PadStatusMark(status: sentence.status)
-            PadSentenceText(sentence: sentence)
+            PadSentenceText(sentence: sentence, showsDetail: sentence.showsDetail(atAccessibilitySize: typeSize.isAccessibilitySize))
             if canOpen {
                 Image(systemName: "chevron.up")
                     .rotationEffect(.degrees(isOpen ? 180 : 0))
@@ -87,6 +89,7 @@ struct PadBottomLine: View {
 /// The first words in bold, the rest after them or, where that does not fit, under them.
 private struct PadSentenceText: View {
     let sentence: PadSentence
+    let showsDetail: Bool
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -106,12 +109,19 @@ private struct PadSentenceText: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var title: some View { Text(sentence.title).font(.headline) }
+    private var title: some View { Text(sentence.title).font(.headline).dynamicTypeSize(...PadLook.largestTitle) }
 
     @ViewBuilder private var detail: some View {
-        if let detail = sentence.detail {
-            Text(verbatim: detail).font(.subheadline).foregroundStyle(.padSecondary)
-        }
+        if showsDetail, let detail = sentence.detail { PadSentenceDetail(detail: detail) }
+    }
+}
+
+/// The sentence's second words, on the line or on top of the open tray.
+struct PadSentenceDetail: View {
+    let detail: String
+
+    var body: some View {
+        Text(verbatim: detail).font(.subheadline).foregroundStyle(.padSecondary).dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }
 
@@ -165,19 +175,22 @@ private struct PadVerbButton: View {
     let isWide: Bool
 
     var body: some View {
-        Button(action: verb.action) {
+        // Quiet or off it is the grey button: blue is for what can be done next.
+        let isBlue = !verb.isQuiet && verb.disabledReason == nil, shape = Capsule()
+        PadReasonButton(disabledReason: verb.disabledReason, action: verb.action) {
             Text(verb.title)
-                .fontWeight(.semibold)
+                .font(.body.weight(.semibold))
                 .lineLimit(isWide ? nil : 1)
-                .padding(.horizontal, 8)
-                .frame(maxWidth: isWide ? .infinity : nil, minHeight: 34)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(isBlue ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                .padding(.horizontal, 20)
+                .padding(.vertical, PadTrayHeights.verbPadding)
+                .frame(maxWidth: isWide ? .infinity : nil, minHeight: PadMetrics.target)
+                .background(isBlue ? AnyShapeStyle(PadLook.accentFill) : AnyShapeStyle(.quaternary), in: shape)
+                .contentShape(shape)
         }
-        .buttonStyle(.borderedProminent)
-        .buttonBorderShape(.capsule)
-        .tint(PadLook.accentFill)
-        .disabled(verb.disabledReason != nil)
+        .dynamicTypeSize(...PadLook.largestVerb)
         .fixedSize(horizontal: !isWide, vertical: false)
-        .accessibilityHint(verb.disabledReason ?? "")
         .padPointer()
     }
 }

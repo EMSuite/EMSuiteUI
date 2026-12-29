@@ -1,9 +1,9 @@
 //
 //  MyPhasesView.swift
 //  Role: My Phases, the library's own page in the Add Phase sheet (EMSuiteUI#191, plan sections 3 and 9): the phases on
-//        this Mac on the left, the chosen one's details on the right: its name and notes to edit, where it came from with
-//        its credit, its lattice (edited in the room's inspector, not here), Reset to Source and Delete. Records the library
-//        could not read are listed with their reason, never dropped in silence.
+//        this Mac or iPad and the chosen one's details, side by side or in a narrow iPad window one at a time: its name and
+//        notes to edit, where it came from with its credit, its lattice (edited in the room's inspector, not here), Reset to
+//        Source and Delete. Records the library could not read are listed with their reason, never dropped in silence.
 //
 
 import DiffractoCore
@@ -20,11 +20,13 @@ public struct MyPhasesView: View {
     }
 
     public var body: some View {
-        HStack(spacing: 0) {
+        ListAndDetail(listColumn: .init(least: 240, ideal: 280), detailColumn: .init(least: 280, ideal: 340),
+                      hasChoice: chosen != nil, listName: "My Phases", clearChoice: { selection = nil }) {
             VStack(spacing: 0) {
                 if library.phases.isEmpty {
                     ContentUnavailableView("No Phases Yet", systemImage: "cube.transparent",
                                            description: Text("Search the Materials Project or open a CIF to add one."))
+                        .scrollsAtLargestText()
                 } else {
                     List(library.phases, selection: $selection) { phase in
                         MyPhasesRow(phase: phase)
@@ -39,20 +41,20 @@ public struct MyPhasesView: View {
                         .accessibilityIdentifier("myPhases.unreadable")
                 }
             }
-            .frame(minWidth: 240, idealWidth: 280, maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-            Group {
-                if let id = selection, library.phases.contains(where: { $0.id == id }) {
-                    PhaseDetails(library: library, phaseID: id) { selection = nil }
-                        .id(id)
-                } else {
-                    ContentUnavailableView("No Phase Chosen", systemImage: "list.bullet.rectangle",
-                                           description: Text("Choose a phase to rename it, add notes or reset it to its source."))
-                }
+        } detail: {
+            if let chosen {
+                PhaseDetails(library: library, phaseID: chosen) { selection = nil }
+                    .id(chosen)
+            } else {
+                ContentUnavailableView("No Phase Chosen", systemImage: "list.bullet.rectangle",
+                                       description: Text("Choose a phase to rename it, add notes or reset it to its source."))
+                    .scrollsAtLargestText()
             }
-            .frame(minWidth: 280, idealWidth: 340, maxWidth: .infinity, maxHeight: .infinity)
         }
     }
+
+    /// The selection while the library still has it.
+    private var chosen: String? { selection.flatMap { id in library.phases.contains { $0.id == id } ? id : nil } }
 }
 
 /// One phase: name, source and whether its lattice was edited.
@@ -81,6 +83,34 @@ struct MyPhasesRow: View {
     }
 }
 
+/// A text field in a Form with its name beside it. The Mac's Form writes the field's title there by itself; iPad's shows it only as the
+/// prompt of an empty field.
+private struct LabelledField<Field: View>: View {
+    let title: String
+    @ViewBuilder let field: Field
+
+    init(_ title: String, @ViewBuilder field: () -> Field) { self.title = title; self.field = field() }
+
+    #if !os(macOS)
+    @Environment(\.dynamicTypeSize) private var textSize
+    #endif
+
+    var body: some View {
+        #if os(macOS)
+        field
+        #else
+        // Not LabeledContent, which sets the title beside the middle of a field of several lines, below the row's edge.
+        // The accessibility text sizes leave no room beside the name.
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        layout {
+            Text(title).accessibilityHidden(true)   // the field says it
+            field
+        }
+        #endif
+    }
+}
+
 /// The chosen phase: name and notes, source and credit, lattice, Reset to Source and Delete.
 struct PhaseDetails: View {
     let library: PhaseLibrary
@@ -92,19 +122,33 @@ struct PhaseDetails: View {
     @State private var confirmDelete = false
     @State private var resetting = false
 
+    #if os(macOS)
+    private static let notesPrompt: Text? = nil
+    #else
+    private static let notesPrompt: Text? = Text("Optional")   // else the empty field repeats its name
+    #endif
+
     var body: some View {
         if let phase = library.phases.first(where: { $0.id == phaseID }) {
             // The stored cell as it is: rebuilding the structure would run its symmetry search again on every pass.
             let cell = phase.snapshot.cell
             Form {
                 Section {
-                    TextField("Name", text: $name)
-                        .onSubmit { commitName() }
-                        .accessibilityIdentifier("myPhases.name")
-                    TextField("Notes", text: $notes, axis: .vertical)
-                        .lineLimit(3...6)
-                        .onSubmit { commitNotes() }
-                        .accessibilityIdentifier("myPhases.notes")
+                    LabelledField("Name") {
+                        TextField("Name", text: $name)
+                            .onSubmit { commitName() }
+                            .accessibilityIdentifier("myPhases.name")
+                    }
+                    LabelledField("Notes") {
+                        TextField("Notes", text: $notes, prompt: Self.notesPrompt, axis: .vertical)
+                            #if os(macOS)
+                            .lineLimit(3...6)
+                            #else
+                            .lineLimit(1...6)   // a row of iPad's Form does not make room for lines that are still empty
+                            #endif
+                            .onSubmit { commitNotes() }
+                            .accessibilityIdentifier("myPhases.notes")
+                    }
                 }
                 Section("Source") {
                     LabeledContent("From", value: Self.from(phase.source))

@@ -182,7 +182,26 @@ nonisolated final class SharedViewSnapshotTests: XCTestCase {
         }
     }
 
-    /// A tight header: the long file name shortens, the readout and the tool line stay whole.
+    /// One header from wide to narrow: the instruction goes, then the tool's name, then the readout; the panel's name stays whole.
+    @MainActor func testPanelHeaderFromWideToNarrow() throws {
+        let tools = Self.diffractionTools()
+        try check("panel-header-narrowing", size: CGSize(width: 480, height: 320)) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach([480.0, 360, 250, 180], id: \.self) { width in
+                    CentrePanel(title: "Pattern", toolLine: PictureToolLine(tools[1])) {
+                        Color.secondary.opacity(0.2)
+                    } controls: {
+                        Button("Fit") {}
+                    } readout: {
+                        Text("0.0999 nm⁻¹/px")
+                    }
+                    .frame(width: width, height: 80)
+                }
+            }
+        }
+    }
+
+    /// A tight header with a file's name: the name shortens in the middle, the readout stays whole.
     @MainActor func testPanelHeaderWithALongTitle() throws {
         let tools = Self.diffractionTools()
         try check("panel-header-long-title", size: CGSize(width: 420, height: 90)) {

@@ -188,11 +188,13 @@ private struct PictureControlButtonStyle: ButtonStyle {
 // MARK: - The line above the picture
 
 /// The tool in hand and what to do with it, on one line for the pane's header ("**Spot tool** Click a spot to measure it."). It
-/// shortens from its end, so it never pushes the pane wider. A `CentrePanel` takes one as `toolLine`.
+/// shortens from its end, so it never pushes the pane wider. A `CentrePanel` takes one as `toolLine` and shows the whole line, the tool's
+/// name alone (`nameOnly`) or nothing.
 public struct PictureToolLine: View {
     private let name: String
     private let instruction: String
     private let lines: Int?
+    private var showsInstruction = true
 
     public init(name: String, instruction: String) {
         self.init(name: name, instruction: instruction, lines: 1)
@@ -202,6 +204,13 @@ public struct PictureToolLine: View {
         self.name = name
         self.instruction = instruction
         self.lines = lines
+    }
+
+    /// The tool's name without the instruction, which stays its help: for a header with no room for both.
+    public var nameOnly: PictureToolLine {
+        var line = self
+        line.showsInstruction = false
+        return line
     }
 
     /// The line of `tool`; while the tool is off, why.
@@ -217,7 +226,7 @@ public struct PictureToolLine: View {
     public var body: some View {
         let bold = Text(name).fontWeight(.semibold)
         let rest = Text(instruction).foregroundStyle(.secondary)
-        Text("\(bold)  \(rest)")
+        (showsInstruction ? Text("\(bold)  \(rest)") : bold)
             .font(.callout)
             .lineLimit(lines)
             .truncationMode(.tail)

@@ -41,6 +41,23 @@ nonisolated final class CrystalProjectionTests: XCTestCase {
         XCTAssertNil(p.atom(at: CGPoint(x: 5, y: 5), in: scene))
     }
 
+    /// A finger beside a small atom means it, the nearest one and not the front one; far from every atom it means none.
+    func testAFingerReachesTheNearestAtom() {
+        let scene = CrystalScene(atoms: [CrystalAtom(position: [0, 0, 0], atomicNumber: 14),
+                                         CrystalAtom(position: [0, 0, 4], atomicNumber: 8),
+                                         CrystalAtom(position: [40, 0, 9], atomicNumber: 26)])
+        let p = CrystalProjection(scene: scene, orientation: CrystalTurn.lookingDown([0, 0, 1], up: [0, 1, 0]), size: Self.size)
+        let column = p.project([0, 0, 0]).point
+        let ball = CrystalElements.ballRadius(z: 14) * p.scale
+        XCTAssertLessThan(ball, 10, "the atoms are small in this scene")
+        let beside = CGPoint(x: column.x - 15, y: column.y)
+        XCTAssertNil(p.atom(at: beside, in: scene), "a pointer there is on no atom")
+        XCTAssertEqual(p.atom(touchedAt: beside, in: scene), 1, "the front atom of the column")
+        XCTAssertEqual(p.atom(touchedAt: column, in: scene), 1)
+        XCTAssertNil(p.atom(touchedAt: CGPoint(x: column.x - 30, y: column.y), in: scene))
+        XCTAssertNil(p.atom(touchedAt: column, in: .empty))
+    }
+
     /// Symbols go only on atoms not hidden behind a nearer one: down [001] a column of three shows one label.
     func testSymbolsSkipHiddenAtoms() {
         let scene = CrystalScene(atoms: [CrystalAtom(position: [0, 0, 0], atomicNumber: 14),
@@ -50,6 +67,15 @@ nonisolated final class CrystalProjectionTests: XCTestCase {
         let labels = p.labelledAtoms(in: scene)
         XCTAssertEqual(Set(labels.map(\.index)), [1, 2])
         XCTAssertEqual(p.labelledAtoms(in: scene, limit: 1).count, 1)
+    }
+
+    /// A long name at the edge stays inside the view. Red under: an offset that takes the chip for 140 points wide.
+    func testTheTappedAtomsNameStaysInsideTheView() {
+        let chip = CGSize(width: 220, height: 40)
+        XCTAssertEqual(CrystalProjection.chipOffset(above: CGPoint(x: 180, y: 200), chip: chip, width: 375), CGSize(width: 70, height: 130))
+        XCTAssertEqual(CrystalProjection.chipOffset(above: CGPoint(x: 370, y: 200), chip: chip, width: 375).width, 151)
+        XCTAssertEqual(CrystalProjection.chipOffset(above: CGPoint(x: 3, y: 20), chip: chip, width: 375), CGSize(width: 54, height: 4), "beside the menu button")
+        XCTAssertEqual(CrystalProjection.chipOffset(above: CGPoint(x: 3, y: 200), chip: chip, width: 375).width, 4)
     }
 
     /// Outside changes spin, or crossfade under Reduce Motion; drags and key steps are set at once.
