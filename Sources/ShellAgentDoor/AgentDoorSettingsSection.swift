@@ -8,7 +8,10 @@
 //  on the clipboard (`AgentDoor.connectionCommand`): the person pastes it into Terminal once. New Token shuts out whoever had the old.
 //  An app that passes `accessList: true` also shows who has access, one row each, and makes named ones (`AgentAccessSection`).
 //
+//  Mac only: on iPad the door serves tests, which open it with a key of their own (`AgentDoor.openForTest`).
+//
 
+#if os(macOS)
 import SwiftUI
 
 public struct AgentDoorSettingsSection: View {
@@ -115,3 +118,4 @@ public struct AgentDoorSettingsSection: View {
             + "while someone else is signed in: their programs can reach the same port."
     }
 }
+#endif

@@ -243,6 +243,7 @@ nonisolated final class AgentDoorTests: XCTestCase {
         XCTAssertEqual(door.liveWindows.count, 0, "the door holds a window weakly")
     }
 
+    #if os(macOS)
     @MainActor func testTheStatusRowSaysWhatTheDoorIsDoing() {
         XCTAssertEqual(AgentDoorSettingsSection.statusText(.off, requests: 0), "Off")
         XCTAssertEqual(AgentDoorSettingsSection.statusText(.listening(port: 5000), requests: 0), "On (port 5000), no agent has asked yet")
@@ -255,6 +256,7 @@ nonisolated final class AgentDoorTests: XCTestCase {
         XCTAssertTrue(runs.contains("Stop in the window cancels it"))
         XCTAssertFalse(runs.contains("cannot change anything"))
     }
+    #endif
 
     @MainActor func testTheTokenIsNewAndLong() {
         let a = AgentDoor.makeToken(), b = AgentDoor.makeToken()
@@ -343,7 +345,9 @@ nonisolated final class AgentDoorTests: XCTestCase {
             XCTAssertEqual(door.tokenHandedOut, copyRuns)
             XCTAssertEqual(door.accesses.first { $0.id == access.id }?.standing(at: Date()) == .active, copyRuns)
         }
+        #if os(macOS)
         XCTAssertTrue(AgentDoorSettingsSection.portTakenText(appName: "TestApp", port: port).contains("port \(port)"))
+        #endif
     }
 
     /// Off and on in quick succession, the door may find its own closing listener on the port. That is no stranger.

@@ -172,6 +172,7 @@ extension AgentDoor {
 
     /// The access `secret` is the key of. Every access is compared, each in constant time.
     private func accessHeld(by secret: String) -> AgentAccess? {
+        guard !servesATest else { return nil }   // the test's key is the only one
         reloadAccesses()
         let hash = AgentAccess.hash(secret)
         var found: AgentAccess?

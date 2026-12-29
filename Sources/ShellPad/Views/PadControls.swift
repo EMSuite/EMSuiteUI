@@ -53,7 +53,7 @@ private struct PadToolButton<ToolID: Hashable>: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: PadLook.toolRadius, style: .continuous)
-        Button(action: action) {
+        PadReasonButton(disabledReason: tool.disabledReason, hint: tool.instruction, action: action) {
             VStack(spacing: 4) {
                 Image(systemName: tool.systemImage)
                     .font(typeSize.isAccessibilitySize ? .title : .title3)
@@ -74,17 +74,67 @@ private struct PadToolButton<ToolID: Hashable>: View {
             .background(isInHand ? PadLook.accentFill : .clear, in: shape)
             .contentShape(shape)
         }
-        .buttonStyle(.plain)
-        .disabled(tool.disabledReason != nil)
         .keyboardShortcut(shortcut)
         .padPointer()
         .id(tool.id)
         .accessibilityLabel(tool.name)
-        .accessibilityHint(tool.disabledReason ?? tool.instruction)
         .accessibilityAddTraits(isInHand ? .isSelected : [])
         .accessibilityShowsLargeContentViewer { Label(tool.title, systemImage: tool.systemImage) }
         .accessibilityIdentifier(tool.accessibilityIdentifier ?? identifier + String(describing: tool.id))
     }
+}
+
+/// The tools' keys where a low window's open tray has taken the strip's place.
+struct PadToolKeys<ToolID: Hashable>: View {
+    let tools: [PictureTool<ToolID>]
+    @Binding var tool: ToolID
+
+    var body: some View {
+        ZStack {
+            ForEach(tools) { item in
+                Button(item.name) { tool = item.id }
+                    .keyboardShortcut(item.shortcut)
+                    .disabled(item.disabledReason != nil)
+            }
+        }
+        .frame(width: 0, height: 0)
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A button that is off for a reason looks it, and a press says why: a finger has no hover to read it from.
+struct PadReasonButton<Label: View>: View {
+    let disabledReason: String?
+    var hint = ""
+    let action: () -> Void
+    @ViewBuilder let label: Label
+    @State private var isReasonShown = false
+
+    var body: some View {
+        let isOff = disabledReason != nil
+        Button { if isOff { isReasonShown = true } else { action() } } label: { label.opacity(isOff ? 0.4 : 1) }
+            .buttonStyle(PadPressStyle())
+            .popover(isPresented: $isReasonShown) {
+                Text(verbatim: disabledReason ?? "")
+                    .font(.callout)
+                    // As large as the verb: a popover that is higher than a low window would be cut.
+                    .dynamicTypeSize(...PadLook.largestVerb)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(idealWidth: 280, maxWidth: 280, alignment: .leading)
+                    .padding()
+                    .presentationCompactAdaptation(.popover)
+            }
+            .onChange(of: isOff) { if !isOff { isReasonShown = false } }
+            .accessibilityValue(isOff ? "Not available" : "")
+            .accessibilityHint(disabledReason ?? hint)
+    }
+}
+
+/// The label as it is, lighter while a finger is on it.
+private struct PadPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.6 : 1) }
 }
 
 /// Minus, Fit and plus for the active picture, about the middle of what is shown. Fit says how far the picture is zoomed.
@@ -94,6 +144,9 @@ struct PadZoomControl: View {
     let box: CGSize
     /// The picture's name when there are two, for VoiceOver.
     let pictureName: String?
+    /// The other pictures that zoom. VoiceOver has no touch that makes one of them the active one, so the buttons offer it.
+    var others: [PadPicture] = []
+    var activate: (PadPicture.ID) -> Void = { _ in }
     let identifiers: PadIdentifiers
 
     var body: some View {
@@ -114,6 +167,7 @@ struct PadZoomControl: View {
             .accessibilityLabel(spoken("Zoom to Fit"))
             .accessibilityShowsLargeContentViewer { Text(verbatim: ZoomPan.badgeNumber(zoom: state.drawZoom).map { "\($0)×" } ?? "Fit") }
             .accessibilityValue(ZoomPan.badgeSpoken(zoom: state.drawZoom) ?? "Fitted")
+            .accessibilityActions { offers }
             .accessibilityIdentifier(identifiers.zoomFit)
             button("Zoom In", systemImage: "plus", identifier: identifiers.zoomIn, isOff: state.zoom >= ZoomPan.maximumZoom) {
                 zoom.update { $0.step(by: ZoomPan.accessibilityStepFactor, in: box) }
@@ -136,8 +190,13 @@ struct PadZoomControl: View {
         .disabled(isOff)
         .padPointer()
         .accessibilityLabel(spoken(title))
+        .accessibilityActions { offers }
         .accessibilityShowsLargeContentViewer { Label(title, systemImage: systemImage) }
         .accessibilityIdentifier(identifier)
+    }
+
+    private var offers: some View {
+        ForEach(others) { other in Button("Zoom \(other.name) Instead") { activate(other.id) } }
     }
 
     private func spoken(_ title: String) -> String { pictureName.map { "\(title), \($0)" } ?? title }

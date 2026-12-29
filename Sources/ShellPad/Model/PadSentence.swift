@@ -25,18 +25,21 @@ public nonisolated struct PadSentence: Equatable, Sendable {
     /// The first words, in bold. Attributed, for a subscript or a bar over an index.
     public let title: AttributedString
     public let detail: String?
+    /// Whether the second words name a doubt ("Brightness is not final" while an image is still summed). The line keeps those at every text size.
+    public let detailIsDoubt: Bool
     /// The sentence as VoiceOver says it, where the signs on screen would be read wrong ("Strain epsilon x x").
     private let spokenTitle: String?
 
-    public init(_ status: Status, _ title: AttributedString, detail: String? = nil, spokenTitle: String? = nil) {
+    public init(_ status: Status, _ title: AttributedString, detail: String? = nil, detailIsDoubt: Bool = false, spokenTitle: String? = nil) {
         self.status = status
         self.title = title
         self.detail = detail
+        self.detailIsDoubt = detailIsDoubt || status == .check
         self.spokenTitle = spokenTitle
     }
 
-    public init(_ status: Status, _ title: String, detail: String? = nil, spokenTitle: String? = nil) {
-        self.init(status, AttributedString(title), detail: detail, spokenTitle: spokenTitle)
+    public init(_ status: Status, _ title: String, detail: String? = nil, detailIsDoubt: Bool = false, spokenTitle: String? = nil) {
+        self.init(status, AttributedString(title), detail: detail, detailIsDoubt: detailIsDoubt, spokenTitle: spokenTitle)
     }
 
     /// The whole line for VoiceOver.
@@ -51,6 +54,10 @@ public nonisolated struct PadSentence: Equatable, Sendable {
         return [head, words].compactMap(\.self).joined(separator: ": ")
     }
 
+    /// Whether the line has room for the second words. At the accessibility sizes the headline is alone, and the tray has them on top; a doubt
+    /// is always named.
+    func showsDetail(atAccessibilitySize isLarge: Bool) -> Bool { !isLarge || detailIsDoubt }
+
     /// Whole percent, 100 only when the work is done.
     static func percent(_ part: Double) -> Int {
         guard part.isFinite else { return 0 }
@@ -62,12 +69,15 @@ public nonisolated struct PadSentence: Equatable, Sendable {
 /// setting has changed or the result suggests a next action.
 public struct PadVerb {
     public let title: String
-    /// Why it cannot run now; nil when it can.
+    /// Why it cannot run now; nil when it can. A press shows it.
     public let disabledReason: String?
+    /// A grey button instead of the blue one: Stop and Continue of a long run.
+    public let isQuiet: Bool
     public let action: @MainActor () -> Void
 
-    public init(_ title: String, disabledReason: String? = nil, action: @escaping @MainActor () -> Void) {
+    public init(_ title: String, isQuiet: Bool = false, disabledReason: String? = nil, action: @escaping @MainActor () -> Void) {
         self.title = title
+        self.isQuiet = isQuiet
         self.disabledReason = disabledReason
         self.action = action
     }
@@ -122,6 +132,11 @@ public nonisolated enum PadTopRow {
         return min(0.4 * window, max(100, window - windowControls - buttons * buttonWidth - gaps))
     }
 
+    /// The most the file's name takes in a room without steps, where no menu shortens it: all its buttons stay in the row.
+    static func nameWidth(window: CGFloat, windowControls: CGFloat = 0) -> CGFloat {
+        min(nameWidth, max(60, window - windowControls - 5 * buttonWidth - gaps))
+    }
+
     /// Under this width the steps' menu has Library and Redo at its end, and the row only the menu, Undo, Export and Settings.
     public static func menuHasCommands(window: CGFloat, stepsAreMenu: Bool) -> Bool { stepsAreMenu && window < PadMetrics.verbBesideSentenceLeastWidth }
 
@@ -129,5 +144,14 @@ public nonisolated enum PadTopRow {
     /// steps' menu has it.
     public static func showsRedo(window: CGFloat, canRedo: Bool, stepsAreMenu: Bool) -> Bool {
         window >= PadMetrics.toolColumnLeastWidth || canRedo && !menuHasCommands(window: window, stepsAreMenu: stepsAreMenu)
+    }
+}
+
+/// The frame's words about words.
+nonisolated enum PadWording {
+    /// "Undo Move Detector" from "Move Detector", and from the system's own title, which has the verb already.
+    static func title(_ verb: String, _ name: String?) -> String {
+        guard let name, !name.isEmpty, name != verb else { return verb }
+        return name.hasPrefix(verb + " ") ? name : "\(verb) \(name)"
     }
 }

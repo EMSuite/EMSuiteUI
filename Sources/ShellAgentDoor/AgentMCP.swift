@@ -153,8 +153,11 @@ extension AgentDoor {
     var mcpInstructions: String {
         let lists = jobHost == nil ? ""
             : "For several steps in a row, show the person the list, hand it over with run_steps and follow it with get_job. "
-        return "\(appName), an electron microscopy app on this Mac. Read-only tools look at what its open windows show. "
-            + "Tools that are not read-only change a window as its own controls do, only while the person allows it in Settings > Agents; "
+        // A test's door is an iPad app's, which has no Agents pane.
+        let place = servesATest ? "an iPad" : "this Mac"
+        let leave = servesATest ? "if the test that opened the door allows it" : "while the person allows it in Settings > Agents"
+        return "\(appName), an electron microscopy app on \(place). Read-only tools look at what its open windows show. "
+            + "Tools that are not read-only change a window as its own controls do, only \(leave); "
             + "after one, wait until get_window no longer says busy before the next. "
             + lists
             + "Start with list_windows; each other tool takes a window id from it (or none while one window is open). "

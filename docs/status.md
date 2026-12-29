@@ -19,8 +19,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   disabled, with its reason), the inspector row kit (on/off rows are `InspectorSwitchRow`; a host sets `inspectorDensity` to `.roomy` for 44-pt rows, buttons and segmented controls on one grouped ground and a larger histogram readout, the default `.regular` is the Mac size; a row's `help` text is its hover help, and in `.roomy` a press on its label opens it).
 - `zoomKeepsScale(_:box:)` (`ShellControls`, opt-in per pane): a zoomed picture keeps its size on screen, and its place
   under the pane's top centre, when its pane changes size, within the limits of zoom and pan.
-- Words for units and code names (`ShellControls`, unreleased; no room uses them yet): `UnitWords` gives a stored unit its label, its name and what
-  VoiceOver says ("detector_px" is "detector px", "nm^-1" is "nm⁻¹"); `CodeNames` turns a stored key into a row title; `CodeNameCheck` finds code
+- Words for units and code names (`ShellControls`, unreleased; the shared rooms do not use them yet): `UnitWords` gives a stored unit its label, its name and what
+  VoiceOver says ("detector_px" is "detector px", "nm^-1" is "nm⁻¹"); `UnitReading` writes a number with its unit, a length in the unit that suits its size ("2.57 nm" for 0.00257 µm); `CodeNames` turns a stored key into a row title; `CodeNameCheck` finds code
   names, workshop terms, program numbers and foreign decimal marks in a text, for tests and UI journeys. Stored names and files do not change.
 - Picture tools (`ShellControls`, opt-in per pane; 4DSTEM Studio uses none): `pictureTools(_:selection:)` puts the app's tools beside the
   picture as a strip of icons with words, targets of at least 44 pt, one in hand; `pictureZoomControl(_:)` puts Zoom Out, Fit and Zoom In
@@ -35,7 +35,10 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   bottom line with its sentence, verb and tray, the settings (a panel, or the tray's second tab) and the zoom buttons; one
   picture, or a main one with an equal, a small one in its corner, a strip under it or a spectrum (`PadPane`,
   `PadPictureView`, `padPictureCorner`). The picture moves only when the tray or the settings open or close, the window or the text size changes, another
-  step or file is opened or the app changes the step's parts (`PadStage`), never because words or a table change. `PadFrameLayout` holds every place as arithmetic on the window's size; `PadFrameState` holds what is open; `PadIdentifiers` names the controls for UI tests.
+  step or file is opened or the app changes the step's parts (`PadStage`), never because words or a table change. Under 700 pt the zoom buttons
+  stand at the end of the tool row where both fit; in the lowest windows an open tray or a grown line can leave them no room, and they go, with Swap. At the accessibility text sizes the line has the headline, a doubt if one is named, and the tray the rest; a verb or
+  tool that is off says why when it is pressed. The settings' rows use `InspectorLegibility.high` (values in the primary colour, no label and no read-only value cut at
+  larger text), which an app on the Mac gets only by asking (`\.inspectorLegibility`). `PadFrameLayout` holds every place as arithmetic on the window's size; `PadFrameState` holds what is open; `PadIdentifiers` names the controls for UI tests.
 - One undo for every change (`ShellUndo`): `UndoRecorder` puts what a person changes by hand (marks, the FFT box, a detector, a
   calibration ring) on the window's own `UndoManager`, for the Edit menu, ⌘Z and iPad's three fingers. A drag is one step, and so is a
   held arrow key; a cancelled drag is none. A step runs only where the state is as it left it, on the same file, and
@@ -64,6 +67,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
 - On iPad (`ShellMetal`, `ShellControls`, `ShellInspector`, `ShellLayout`, `ShellHelp`; seen in the Simulator, not on a real iPad): two fingers
   zoom and move a picture together and one drags it (`TouchZoomPan`), a trackpad and a mouse work as on the Mac, controls and inspector
   rows are 44 pt high by default, the divider between two panels has a handle. The Mac's code stands beside it unchanged.
+- The canvas (`ShellCanvas`, `docs/canvas.md`): marks on a picture by finger, Pencil or pointer: spots, lines, frames, outlines and
+  angles, with handles, a loupe beside the finger, a value and buttons beside the mark. The Pencil is simulated, never used for real.
 - The spectroscopy room (`ShellSpectroscopy`): map tiles (with an overlay slot) and the fitted map grid, the colour mix, regions
   (draw, edit, list, a keyboard route; Esc returns to the arrow tool), spectrum and profile panes, the periodic table, the map display popover.
 - The shared EDS room (`ShellEDXModel` and `EDXRoom` in `ShellSpectroscopy`, 0.4.0): the model and session (`EDXSession`, regions,
@@ -79,7 +84,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   restore could not use, and work of a newer version comes back unchanged (#325). `complete(from:on:)` adds work read after the
   person's first click to what they did; `settled()` returns once Auto ID has answered on the image.
 - The crystal view (`ShellCrystal`, `docs/crystal-view.md`): a phase's unit cell in 3D with RealityKit, seen down the beam in
-  parallel projection, turned by drag, ⌥ drag, the arrow keys and VoiceOver actions; plain atoms, a cell and an orientation
+  parallel projection, turned by drag, ⌥ drag, two fingers, the arrow keys and VoiceOver actions (on iPad also a tap for an
+  atom's name and a menu in the corner); plain atoms, a cell and an orientation
   in, orientation changes out; its own element colours in one file; a still mode and an offscreen snapshot.
 - Figures (`ShellExport`, since 0.14.0): a figure as one value, `FigureScene` (a picture at its own pixels, paths,
   markers in six shapes, one-line labels, a ruled table, a legend; 90, 140 or 190 mm wide, 7 pt Helvetica), drawn by
@@ -104,6 +110,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   An app that sets `AgentDoor.jobHost` also has `run_steps`, `get_job` and `cancel_job`: a list of its tools run as one job.
   Named accesses (unreleased): a key per agent that looks only or looks and runs, expires and is revoked by itself, with the MCP
   configuration written to a file; an app shows them with `AgentDoorSettingsSection(accessList: true)`. The one token stays good.
+  On iPad the door is for tests: only a debug build has the listener, no pane turns it on, and a test that launches the app opens
+  it (`openForTest`, `docs/agent-door.md`). No iPad app opens it yet.
 - Snapshot tests (`ShellSnapshotTesting`, test support for this package and the apps): a view drawn in light and dark and
   compared with its committed PNG on CI's macos-26 leg; new and changed pictures are attached to the pull request. In the
   iPad Simulator a view has a picture of its own, `<name>.ipad.<light|dark>.png` (run by hand, no CI leg yet).
@@ -136,7 +144,16 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   My Phases (the sheet's second page, `MyPhasesView`): each phase's name and notes, its source and credit, Reset to Source and
   Delete. `PhaseLatticeFields`, for a room's inspector: a field for each lattice parameter the phase's symmetry leaves free
   (DiffractoKit's `editingLattice`; the tied ones follow, a change of Laue class is refused), an edit marking the phase
-  edited, and Reset to Source reading its source again.
+  edited, and Reset to Source reading its source again. On iPad both pages of the sheet show the list and the chosen entry one at a
+  time where the window is narrower than 600 points or the text is at an accessibility size.
+- Memory (`ShellMemory`, unreleased, used by no app yet): how much a scan, a spectrum image or a calculation may take on this device.
+  `MemoryBudget` answers in bytes, which the app claims in the ledger and hands to a kit as a plain limit: on a Mac the shares of its memory both apps used
+  before, on an iPad the same shares of what the system gives the app, and never more than is free less an eighth in reserve. `plan(_:)` says for a 4D scan: kept, read
+  from the file in tiles, or refused in words. `MemoryLedger` counts what is promised but not yet taken, so that two files opened
+  together do not pass the limit; `MemoryRelief` gives caches back when the system warns. `ScanMemory` holds a scan, its tiles or a
+  cache in memory that stops counting when it is let go, which a large Swift array does not (macOS 27). For tests a debug build takes
+  `--memory-limit-gb 3` and `--address-limit-gb 8`: the Simulator, which has the Mac's memory, then warns and ends the app as an
+  iPad would.
 
 Since 0.3.2: 0.4.0 (2026-10-29) brought the shared EDS room; 0.5.0 (2026-11-01) `ImageViewport`, the keyboard and zoom routes,
 the narrowed EDS room API and the deletion of the superseded map tile API; 0.5.1 (2026-11-05) the EDS sheet and header fixes.
