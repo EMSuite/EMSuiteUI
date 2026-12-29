@@ -35,31 +35,24 @@ private struct PlotAxes: ViewModifier {
 
     func body(content: Content) -> some View {
         // The top number stands half over the plot's edge, so the name keeps more than a line's distance from it.
+        let room = x.labelRoom(digitWidth: PlotLook.digitWidth)
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
-                Text(y.name).font(PlotLook.nameFont).foregroundStyle(.secondary).lineLimit(1).layoutPriority(1)
+                Text(y.name).font(PlotLook.nameFont).foregroundStyle(PlotLook.words).lineLimit(1).layoutPriority(1)
                 if !key.isEmpty { PlotKey(key).frame(maxWidth: .infinity, alignment: .trailing) }
             }
             // The marks' values carry the axes' names, and the chart's own label says what the curves are.
             .accessibilityHidden(true)
             content
-                .chartXScale(domain: x.domain, range: .plotDimension(startPadding: 0, endPadding: roomAfterTheAxis), type: x.scale)
+                .chartXScale(domain: x.domain, range: .plotDimension(startPadding: room.start, endPadding: room.end), type: x.scale)
                 .chartYScale(domain: y.domain, type: y.scale)
                 .chartXAxis { horizontal }
                 .chartYAxis { vertical }
                 .chartXAxisLabel(position: .bottom, alignment: .center, spacing: 2) {
-                    Text(x.name).font(PlotLook.nameFont).foregroundStyle(.secondary)
+                    Text(x.name).font(PlotLook.nameFont).foregroundStyle(PlotLook.words)
                 }
         }
         .dynamicTypeSize(...PlotLook.largestText)
-    }
-
-    /// The last number is centred under its tick, so at the very end of the axis half of it stands beyond the data. The plot keeps that room
-    /// inside the chart's own frame, where nothing cuts the number off, and the quiet lines run on across it. A plot narrower than 150 pt has
-    /// no room for these numbers in any case.
-    private var roomAfterTheAxis: CGFloat {
-        guard let last = x.ticks.last else { return 4 }
-        return max(CGFloat(last.label.count) * PlotLook.digitWidth / 2 - CGFloat(1 - x.share(of: last.value)) * 150, 4)
     }
 
     private var horizontal: some AxisContent {
@@ -72,7 +65,7 @@ private struct PlotAxes: ViewModifier {
                            collisionResolution: .greedy(priority: value.index == x.ticks.count - 1 ? 1 : 0, minimumSpacing: 4),
                            verticalSpacing: PlotLook.tickLength + 2)
                 .font(PlotLook.numberFont)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(PlotLook.words)
         }
     }
 
@@ -83,7 +76,7 @@ private struct PlotAxes: ViewModifier {
             // Greedy: on a plot dragged very low, every second number goes rather than all of them touching.
             AxisValueLabel(y.label(at: value.index), anchor: .trailing, collisionResolution: .greedy, horizontalSpacing: 6)
                 .font(PlotLook.numberFont)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(PlotLook.words)
         }
         AxisMarks(position: .leading, values: [y.base]) { _ in
             AxisGridLine(stroke: StrokeStyle(lineWidth: PlotLook.baseWidth))
@@ -149,7 +142,7 @@ public struct PlotKey: View {
             rows(of: (entries.count + 2) / 3)
         }
         .font(PlotLook.numberFont)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(PlotLook.words)
     }
 
     private func rows(of length: Int) -> some View {

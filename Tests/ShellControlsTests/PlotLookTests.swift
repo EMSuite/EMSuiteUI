@@ -190,6 +190,24 @@ nonisolated final class PlotAxisTests: XCTestCase {
 
     // MARK: The numbers
 
+    /// Every number along the horizontal axis stands within the plot, the first and the last one too, each centred under its tick: Charts leaves
+    /// out a number that would stand beyond it. Red before: the plot kept room at its end only, and the "0" of every chart was missing.
+    func testEveryNumberStandsWithinThePlot() {
+        let axes: [PlotAxis] = [.spanning("Angle", [0, 60]), .spanning("Distance", [0, 1003], about: 4), .spanning("Frequency", [0.05, 8.03]),
+                                .spanning("Shift", [-12.5, 12.5]), .spanning("Energy", [12500.25, 12500.75]), .log("Power", [3, 4e9])]
+        for axis in axes {
+            let room = axis.labelRoom(digitWidth: 7)
+            for width in [220.0, 256, 400, 900] {
+                for tick in axis.ticks {
+                    let middle = Double(room.start) + axis.share(of: tick.value) * (width - Double(room.start) - Double(room.end))
+                    let half = Double(tick.label.count) * 3.5
+                    XCTAssertGreaterThanOrEqual(middle - half, 0, "\(tick.label) of \(axis.name) at \(width) pt")
+                    XCTAssertLessThanOrEqual(middle + half, width, "\(tick.label) of \(axis.name) at \(width) pt")
+                }
+            }
+        }
+    }
+
     /// Over 4000 ranges of every size: round steps, equally spaced, inside the axis, and as many of them as asked for, one more or fewer.
     func testTheNumbersAreRoundAndNeverCrowd() {
         var seed: UInt64 = 7

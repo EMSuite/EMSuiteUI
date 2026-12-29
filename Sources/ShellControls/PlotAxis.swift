@@ -89,6 +89,17 @@ public nonisolated struct PlotAxis: Equatable, Sendable {
         return isLog ? Foundation.log(value / low) / Foundation.log(high / low) : (value - low) / (high - low)
     }
 
+    /// The room the plot keeps before and after the data, in points. A number is centred under its tick, so at the very end of the axis half of
+    /// it stands beyond the data, and Charts leaves out a number that would stand beyond the plot. The room is inside the chart's own frame, and
+    /// the quiet lines run on across it. A plot narrower than 150 pt has no room for these numbers in any case.
+    func labelRoom(digitWidth: CGFloat) -> (start: CGFloat, end: CGFloat) {
+        func room(_ tick: Tick?, _ fromTheEnd: (Double) -> Double) -> CGFloat {
+            guard let tick else { return 4 }
+            return max(CGFloat(tick.label.count) * digitWidth / 2 - CGFloat(fromTheEnd(share(of: tick.value))) * 150, 4)
+        }
+        return (room(ticks.first) { $0 }, room(ticks.last) { 1 - $0 })
+    }
+
     // MARK: Words
 
     private static func numbered(_ name: String, _ domain: ClosedRange<Double>, _ numbers: RoundNumbers, locale: Locale) -> PlotAxis {

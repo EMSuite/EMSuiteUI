@@ -33,6 +33,10 @@ public nonisolated enum PlotLook {
         #endif
     }
 
+    /// The gray of the numbers, of the axes' names and of a key. The colour itself, not the style `.secondary`: that one is a paler shade of
+    /// the ink around it, and inside a chart this is the marks' blue.
+    @MainActor public static var words: Color { .secondary }
+
     /// The axes' names: the size of their numbers, a little heavier.
     public static var nameFont: Font { numberFont.weight(.medium) }
 
