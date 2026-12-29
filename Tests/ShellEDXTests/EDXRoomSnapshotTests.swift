@@ -221,6 +221,12 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
         await checkSettings("settings", await openRoom())
     }
 
+    /// The sheet for typed k-factors, empty: "required" and "default" are all that says what a field wants (EMSuiteUI#393).
+    @MainActor func testTheTypedKSheet() async throws {
+        try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set")
+        await check("typed-k-sheet", EDXTypedKSheet(session: await openRoom()), size: CGSize(width: 420, height: 420))
+    }
+
     @MainActor private func checkSettings(_ name: String, _ session: EDXSession) async {
         let settings = ScrollView {
             VStack(alignment: .leading, spacing: 0) {

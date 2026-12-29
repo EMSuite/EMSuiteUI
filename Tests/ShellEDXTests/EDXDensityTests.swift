@@ -125,6 +125,17 @@ nonisolated final class EDXDensityTests: XCTestCase {
 
         fit.unlistedCheck = .init(candidates: [.init(element: "Lu", group: "Lu_Ma", net: 900, detectionLimit: 300, sumPeakQuestion: false, besideLine: "Al Kα")], moves: [])
         XCTAssertEqual(EDXRoomFormat.shortCaveat(of: fit), "Unexplained excess in the spectrum", "beside a listed line it is no element")
+        XCTAssertNil(EDXRoomFormat.cleanCheck(fit), "what was found stands among the notes, not again below them")
+
+        fit.unlistedCheck = .failed("the proposer has no axis"); fit.abundanceCaveat = nil
+        XCTAssertEqual(EDXRoomFormat.shortCaveat(of: fit), "Unlisted lines not checked", "a check that could not run is said in sight")
+        XCTAssertEqual(EDXRoomFormat.notes(of: fit), ["Unlisted lines: not checked (the proposer has no axis)"], "and it counts as a note")
+        XCTAssertNil(EDXRoomFormat.cleanCheck(fit))
+
+        fit.unlistedCheck = .init(candidates: [], moves: [])
+        XCTAssertNil(EDXRoomFormat.caveat(of: fit))
+        XCTAssertEqual(EDXRoomFormat.notes(of: fit), [])
+        XCTAssertEqual(EDXRoomFormat.cleanCheck(fit), "Unlisted lines: none at or above L_D")
     }
 
     /// The room reads the density out of the kit's sentences until the fit carries it as a number (EMSuite/SpectroKit#172). When SpectroKit words

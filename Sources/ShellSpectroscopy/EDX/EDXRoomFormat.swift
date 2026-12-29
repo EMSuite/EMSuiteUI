@@ -270,9 +270,17 @@ public nonisolated enum EDXRoomFormat {
         misfitCaveat(fit).map { $0.prefix { $0 != ":" } + ": the values can be off by more than their σ" } ?? caveat(of: fit)
     }
 
-    /// Lines in the spectrum that no listed element explains, once the check for them has landed ("check running" is no caveat).
+    /// Lines in the spectrum that no listed element explains, once the check for them has landed ("check running" is no caveat), or that the
+    /// check could not run.
     static func unlistedCaveat(_ fit: PooledQuantification) -> String? {
-        fit.hasAbundance && fit.unlistedCheck != nil ? fit.abundanceCaveat.map { "the at% " + $0 } : nil
+        guard let check = fit.unlistedCheck else { return nil }
+        if check.candidates.isEmpty { return check.failure == nil ? nil : check.line }
+        return fit.hasAbundance ? fit.abundanceCaveat.map { "the at% " + $0 } : nil
+    }
+
+    /// The good news of the check, for the end of the notes: what it found stands among the notes already, with its numbers.
+    static func cleanCheck(_ fit: PooledQuantification) -> String? {
+        fit.unlistedCheck.flatMap { $0.candidates.isEmpty && $0.failure == nil ? $0.line : nil }
     }
 
     /// Everything the fit says about its abundances and its lines, `caveat` first and each thing once.
@@ -295,6 +303,7 @@ public nonisolated enum EDXRoomFormat {
         }
         return absorptionCaveat(fit).map(shortAbsorptionCaveat) ?? shortDensityCaveat(fit, locale: locale)
             ?? unlistedCaveat(fit).map { _ in
+                if let check = fit.unlistedCheck, check.candidates.isEmpty { return "Unlisted lines not checked" }
                 // An excess beside a listed line is no element: the kit does not call it one either.
                 let elements = fit.unlistedCheck?.elementNames ?? []
                 return elements.isEmpty ? "Unexplained excess in the spectrum" : "Unlisted lines: " + elements.joined(separator: ", ")

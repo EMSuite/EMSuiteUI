@@ -355,10 +355,7 @@ private struct FitFooter: View {
                         ForEach(autoID.suggestions, id: \.symbol) { InspectorNote("\($0.symbol): \($0.reason)") }
                     }
                     if let fit {
-                        if let check = fit.unlistedCheck {
-                            InspectorNote(check.line).help(check.summary)
-                            if isRoomy, check.summary != check.line { InspectorNote(check.summary) }
-                        }
+                        if let clean = EDXRoomFormat.cleanCheck(fit) { InspectorNote(clean) }
                         Text("Fit · \(EDXRoomFormat.fitQuality(fit))").font(.caption.weight(.semibold))
                         ForEach(fit.footerLines, id: \.self) { InspectorNote($0) }
                     }
