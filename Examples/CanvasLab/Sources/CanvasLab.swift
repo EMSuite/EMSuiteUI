@@ -1,7 +1,8 @@
 //
 //  CanvasLab.swift
 //  Role: tries ShellCanvas on a made-up lattice: draw by finger or Pencil, zoom with two fingers, take a mark by its handles.
-//        `-canvas.play <CanvasSeries>` plays a made-up hand and Pencil, which the Simulator has not.
+//        `-canvas.play <CanvasSeries>` plays a made-up hand and Pencil, which the Simulator has not. `-lab.options YES` starts with what a
+//        room can switch on: square boxes that move by their inside, and a wide line beside the zoom buttons.
 //
 
 import ShellCanvas
@@ -24,6 +25,7 @@ private struct LabRoom: View {
     /// Where a squeeze of the Pencil asked for the tools.
     @State private var palette: UnitPoint?
     @Environment(\.undoManager) private var undo
+    private let hasOptions = UserDefaults.standard.bool(forKey: "lab.options")
 
     private let tools: [PictureTool<LabTool>] = [
         PictureTool(id: .move, title: "Move", systemImage: "hand.draw", instruction: "Drag the picture, or a mark."),
@@ -58,6 +60,13 @@ private struct LabRoom: View {
             }
         }
         .onAppear {
+            if hasOptions, model.marks.isEmpty {
+                model.boxesAreSquare = true
+                model.boxesMoveByInside = true
+                let wide = CanvasMark(shape: .line, points: [CGPoint(x: 700, y: 560), CGPoint(x: 940, y: 690)], width: 30)
+                model.marks = [wide]
+                model.selection = wide.id
+            }
             model.onChange = { register($0) }
             model.onPalette = { place in
                 let pane = model.pane
@@ -70,7 +79,7 @@ private struct LabRoom: View {
     }
 
     private var canvas: some View {
-        PictureCanvas(model, label: Self.name, value: Self.value) { geometry in
+        PictureCanvas(model, covered: hasOptions ? [zoomButtons] : [], label: Self.name, value: Self.value) { geometry in
             Image(decorative: Lattice.picture, scale: 1).resizable().interpolation(.none).canvasPlacement(geometry)
         } actions: { mark in
             HStack(spacing: 0) {
@@ -94,6 +103,12 @@ private struct LabRoom: View {
             .padding(8)
         }
         .overlay { Color.clear.accessibilityElement().accessibilityIdentifier("lab.pane").allowsHitTesting(false) }
+    }
+
+    /// Where `pictureZoomControl` stands, with a little to spare.
+    private var zoomButtons: CGRect {
+        let size = CGSize(width: 160, height: 60)
+        return CGRect(origin: CGPoint(x: model.pane.width - size.width, y: model.pane.height - size.height), size: size)
     }
 
     private var readout: some View {
