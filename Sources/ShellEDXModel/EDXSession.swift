@@ -1514,6 +1514,8 @@ public final class EDXSession {
     public var notQuantified: [EDXNotQuantified] { fit.map { EDXNotQuantified.elements(of: $0, fileBeamEnergy: fileBeamEnergy) } ?? [] }
     /// The same as one line, for the results panel and the CSV; nil when every picked element has a row.
     public var notQuantifiedLine: String? { EDXNotQuantified.line(notQuantified) }
+    /// Their names alone, where only one line has room (the Mac's results with regions, or with three and more of them).
+    package var notQuantifiedShortLine: String? { EDXNotQuantified.shortLine(notQuantified) }
 
     public var resultsCSV: String? {
         guard let fit else { return nil }

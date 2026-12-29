@@ -40,4 +40,9 @@ public nonisolated struct EDXNotQuantified: Equatable, Sendable {
     package static func line(_ all: [EDXNotQuantified]) -> String? {
         all.isEmpty ? nil : "Not quantified: " + all.map { "\($0.symbol) (\($0.reason))" }.joined(separator: ", ")
     }
+
+    /// The names alone, for a place with room for one line, or nil: "Not quantified: Pt, Au, Pb (see the notes)". Every element is named, none is cut off.
+    package static func shortLine(_ all: [EDXNotQuantified]) -> String? {
+        all.isEmpty ? nil : "Not quantified: " + all.map(\.symbol).joined(separator: ", ") + " (see the notes)"
+    }
 }

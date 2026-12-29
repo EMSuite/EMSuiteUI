@@ -100,7 +100,7 @@ struct EDXResultsPanel: View {
                     .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if fit != nil || autoID.outcome != nil { FitFooter(fit: fit, autoID: autoID.outcome, isChecking: isChecking) }
+            if fit != nil || autoID.outcome != nil { FitFooter(fit: fit, notQuantified: isRoomy ? nil : session.notQuantifiedLine, autoID: autoID.outcome, isChecking: isChecking) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("edx.results")
@@ -181,13 +181,13 @@ struct EDXResultsPanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// A picked element without a row says why, right under the table and not only among the notes (Electron-Microscopy-Studio#1466). On iPad it scrolls
-    /// with the rows and is whole; on the Mac the table keeps the room, and the rest of a long line is in its help.
+    /// A picked element without a row says why, right under the table (Electron-Microscopy-Studio#1466). On iPad it scrolls with the rows and is whole.
+    /// The Mac's table keeps the room: with regions below it, or three elements and more, one line names them all and the notes hold the reasons.
     @ViewBuilder private var notQuantifiedLine: some View {
-        if let left = session.notQuantifiedLine {
+        let isShort = !isRoomy && (!session.pinRows.isEmpty || session.notQuantified.count > 2)
+        if let left = isShort ? session.notQuantifiedShortLine : session.notQuantifiedLine {
             Text(left)
-                .font(.caption).foregroundStyle(.secondary).lineLimit(isRoomy ? nil : 3).fixedSize(horizontal: false, vertical: true)
-                .help(left)
+                .font(.caption).foregroundStyle(.secondary).lineLimit(isRoomy ? nil : isShort ? 1 : 3).fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("edx.notQuantified")
@@ -307,15 +307,17 @@ private struct FitTable: View {
 /// fit's own footer lines) in a popover, so the table is never squeezed.
 private struct FitFooter: View {
     let fit: PooledQuantification?
+    /// The picked elements without a row and why (`EDXSession.notQuantifiedLine`); nil on iPad, where the results show it whole.
+    let notQuantified: String?
     let autoID: EDXCompute.AutoIDOutcome?
     let isChecking: Bool
     @State private var open = false
     @Environment(\.roomyControls) private var isRoomy
 
     /// What the fit says about its abundances and its lines, each the kit's own sentence (the method is in the panel header), then what the last Auto ID run found and doubted.
-    /// `caveat` stands first.
-    private static func notes(of fit: PooledQuantification?, autoID: EDXCompute.AutoIDOutcome?, caveat: String?) -> [String] {
-        var out: [String] = caveat.map { [$0] } ?? []
+    /// `caveat` stands first, then the elements without a row.
+    private static func notes(of fit: PooledQuantification?, notQuantified: String?, autoID: EDXCompute.AutoIDOutcome?, caveat: String?) -> [String] {
+        var out = [caveat, notQuantified].compactMap { $0 }
         if let fit {
             if let why = fit.abundanceRefusal, !fit.hasAbundance { out.append("at% not computed: \(why)") }
             if let caveat = fit.abundanceCaveat { out.append("at% caveat: \(caveat)") }
@@ -335,7 +337,7 @@ private struct FitFooter: View {
         // In sight, not only among the notes: it can be as large as the error of the k-factors and always goes one way. A line of its own
         // took the regions' rows in a low pane, and in the largest text the whole table.
         let caveat = fit.flatMap { EDXRoomFormat.absorptionCaveat($0) }
-        let notes = Self.notes(of: fit, autoID: autoID, caveat: caveat)
+        let notes = Self.notes(of: fit, notQuantified: notQuantified, autoID: autoID, caveat: caveat)
         Button { open.toggle() } label: {
             HStack(spacing: 6) {
                 let count = notes.isEmpty ? nil : "\(notes.count) \(notes.count == 1 ? "note" : "notes")"

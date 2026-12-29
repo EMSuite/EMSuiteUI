@@ -501,6 +501,7 @@ nonisolated final class EDXSessionTests: XCTestCase {
         let lead = try XCTUnwrap(left.first { $0.symbol == "Pb" }?.reason)
         XCTAssertTrue(lead.hasPrefix("fit only: no computed k for L/M lines; K\u{03B1} 74.97 keV is past the "), lead)
         let line = try XCTUnwrap(session.notQuantifiedLine)
+        XCTAssertEqual(session.notQuantifiedShortLine, "Not quantified: " + left.map(\.symbol).joined(separator: ", ") + " (see the notes)", "both names, for one line")
         let csv = try XCTUnwrap(session.resultsCSV).split(separator: "\n", omittingEmptySubsequences: false)
         XCTAssertEqual(csv[1], "# " + line, "under the title line")
         XCTAssertTrue(csv.contains { $0.hasPrefix("element,line,") })
