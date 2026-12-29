@@ -294,22 +294,9 @@ private struct FitFooter: View {
     @State private var open = false
     @Environment(\.roomyControls) private var isRoomy
 
-    /// What the fit says about its abundances and its lines, each the kit's own sentence (the method is in the panel header), then what the last Auto ID run found and doubted.
-    /// `caveat` stands first.
-    private static func notes(of fit: PooledQuantification?, autoID: EDXCompute.AutoIDOutcome?, caveat: String?) -> [String] {
-        var out: [String] = caveat.map { [$0] } ?? []
-        if let fit {
-            if let why = fit.abundanceRefusal, !fit.hasAbundance { out.append("at% not computed: \(why)") }
-            if let caveat = fit.abundanceCaveat { out.append("at% caveat: \(caveat)") }
-            out += fit.warnings.filter { $0 != caveat }
-        }
-        if let autoID { out += autoID.suspects + autoID.excesses + autoID.uncorroborated }
-        return out
-    }
-
-    private static func short(_ caveat: String, uncorrected: String?, fit: PooledQuantification?) -> String {
-        if let uncorrected { return EDXRoomFormat.shortAbsorptionCaveat(uncorrected) }
-        return fit.flatMap { EDXRoomFormat.shortDensityCaveat($0) } ?? caveat
+    /// What the fit says about itself (the method is in the panel header), then what the last Auto ID run found and doubted.
+    private var notes: [String] {
+        (fit.map { EDXRoomFormat.notes(of: $0) } ?? []) + (autoID.map { $0.suspects + $0.excesses + $0.uncorroborated } ?? [])
     }
 
     private var summary: String {
@@ -321,10 +308,9 @@ private struct FitFooter: View {
     var body: some View {
         // In sight, not only among the notes: it can be as large as the error of the k-factors and always goes one way. A line of its own
         // took the regions' rows in a low pane, and in the largest text the whole table.
-        let uncorrected = fit.flatMap { EDXRoomFormat.absorptionCaveat($0) }
-        let caveat = uncorrected ?? fit.flatMap { EDXRoomFormat.densityCaveat($0) }
+        let caveat = fit.flatMap { EDXRoomFormat.caveat(of: $0) }
         let density = fit.flatMap { EDXRoomFormat.densityUsed($0) }
-        let notes = Self.notes(of: fit, autoID: autoID, caveat: caveat)
+        let notes = self.notes
         Button { open.toggle() } label: {
             HStack(spacing: 6) {
                 let count = notes.isEmpty ? nil : "\(notes.count) \(notes.count == 1 ? "note" : "notes")"
@@ -332,8 +318,8 @@ private struct FitFooter: View {
                 if let caveat {
                     Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
                     // Without a typed density the number that was taken instead stands in the short words too.
-                    let short = Self.short(caveat, uncorrected: uncorrected, fit: fit)
-                    let origin = uncorrected == nil ? short + " (mean of the elements)" : short
+                    let short = fit.flatMap { EDXRoomFormat.shortCaveat(of: $0) } ?? caveat
+                    let origin = fit.flatMap { EDXRoomFormat.densityCaveat($0) } == caveat ? short + " (mean of the elements)" : short
                     ViewThatFits(in: .horizontal) {
                         Text([origin, count, summary].compactMap { $0 }.joined(separator: " · "))
                         Text([short, count, summary].compactMap { $0 }.joined(separator: " · "))

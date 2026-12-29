@@ -94,7 +94,37 @@ nonisolated final class EDXDensityTests: XCTestCase {
         XCTAssertTrue(fit.rows.contains { $0.misfitFactor > 1.2 })
         XCTAssertNotNil(EDXRoomFormat.absorptionCaveat(fit))
         let misfit = try XCTUnwrap(EDXRoomFormat.misfitCaveat(fit), "\(fit.warnings)")
-        XCTAssertEqual(EDXRoomFormat.caveat(of: fit, isChecking: false), misfit)
+        XCTAssertEqual(EDXRoomFormat.caveat(of: fit), misfit, "the line under the results names the same one")
+        let sentence = try XCTUnwrap(EDXRoomFormat.sentenceCaveat(of: fit))
+        XCTAssertEqual(sentence, misfit.prefix { $0 != ":" } + ": the values can be off by more than their σ", "without the advice")
+        let notes = EDXRoomFormat.notes(of: fit)
+        XCTAssertEqual(notes.first, misfit)
+        XCTAssertTrue(notes.contains(try XCTUnwrap(EDXRoomFormat.absorptionCaveat(fit))), "the second warning is still to be read: \(notes)")
+        XCTAssertEqual(Set(notes).count, notes.count, "each once: \(notes)")
+        let bad = fit.rows.filter { $0.misfitFactor >= 1.2 }.map(\.element).joined(separator: ", ")
+        XCTAssertEqual(EDXRoomFormat.shortCaveat(of: fit), "Poor fit, affects \(bad)")
+    }
+
+    /// A corrected fit whose only doubt is a line nobody listed: the sentence and the line under the results both say so, and the notes say it once.
+    @MainActor func testUnlistedLinesAreNamedInBothPlaces() async throws {
+        let session = try await openRoom()
+        session.changeMethod { $0.densityGPerCm3 = 3.58 }
+        await session.settled()
+        var fit = try XCTUnwrap(session.fit, session.fitFailure ?? "no fit")
+        fit.warnings = []; fit.unlistedCheck = nil; fit.abundanceCaveat = "unlisted-line check running"
+        XCTAssertNil(EDXRoomFormat.caveat(of: fit), "a check that runs is no caveat")
+        XCTAssertNil(EDXRoomFormat.shortCaveat(of: fit))
+
+        let words = "assumes the listed elements only; unlisted: Cu (net 900)"
+        fit.unlistedCheck = .init(candidates: [.init(element: "Cu", group: "Cu_Ka", net: 900, detectionLimit: 300, sumPeakQuestion: false)], moves: [])
+        fit.abundanceCaveat = words
+        XCTAssertEqual(EDXRoomFormat.caveat(of: fit), "the at% " + words)
+        XCTAssertEqual(EDXRoomFormat.sentenceCaveat(of: fit), "the at% " + words)
+        XCTAssertEqual(EDXRoomFormat.shortCaveat(of: fit), "Unlisted lines: Cu")
+        XCTAssertEqual(EDXRoomFormat.notes(of: fit), ["the at% " + words])
+
+        fit.unlistedCheck = .init(candidates: [.init(element: "Lu", group: "Lu_Ma", net: 900, detectionLimit: 300, sumPeakQuestion: false, besideLine: "Al Kα")], moves: [])
+        XCTAssertEqual(EDXRoomFormat.shortCaveat(of: fit), "Unexplained excess in the spectrum", "beside a listed line it is no element")
     }
 
     /// The room reads the density out of the kit's sentences until the fit carries it as a number (EMSuite/SpectroKit#172). When SpectroKit words

@@ -137,10 +137,10 @@ public nonisolated struct EDXRoomSentence: Equatable, Sendable {
         } else if let composition = facts.composition {
             if let refusal = facts.refusal {
                 self.init(facts.isIntensitiesOnly ? .result : .check, "\(facts.region): \(facts.isIntensitiesOnly ? "line intensities only" : "at% not computed")",
-                          detail: Self.sentence(refusal))
+                          detail: Self.sentence(refusal) + Self.stop(refusal))
             } else {
                 self.init(facts.caveat == nil ? .result : .check, "\(facts.region): \(Self.composition(composition, locale: locale))",
-                          detail: facts.caveat.map(Self.sentence))
+                          detail: facts.caveat.map { Self.sentence($0) + Self.stop($0) })
             }
         } else if facts.isAutoIDRunning { self.init(.working, "Auto ID is looking for elements")
         } else if !facts.hasElements {
@@ -162,6 +162,7 @@ public nonisolated struct EDXRoomSentence: Equatable, Sendable {
     }
 
     private static func sentence(_ words: String) -> String { words.prefix(1).uppercased() + words.dropFirst() }
+    private static func stop(_ words: String) -> String { words.last.map { ".!?…".contains($0) } == false ? "." : "" }
 }
 
 extension EDXRoomState {
@@ -177,7 +178,7 @@ extension EDXRoomState {
         facts.hasElements = session.canQuantify; facts.isFitting = session.isFitting; facts.failure = session.fitFailure
         facts.composition = fit?.rows.map { ($0.element, $0.failure == nil ? $0.atomicPercent : nil) }
         facts.refusal = fit?.abundanceRefusal; facts.isIntensitiesOnly = session.intensitiesOnly != nil
-        facts.caveat = fit.flatMap { EDXRoomFormat.caveat(of: $0, isChecking: session.isChecking) }
+        facts.caveat = fit.flatMap { EDXRoomFormat.sentenceCaveat(of: $0) }
         return EDXRoomSentence(facts)
     }
 
