@@ -105,6 +105,8 @@ nonisolated final class RegionDrawingTests: XCTestCase {
         XCTAssertTrue(RegionDrawing.closesPolygon(v, click: CGPoint(x: 12, y: 8), in: size, scanWidth: 16, scanHeight: 8, radius: 9))
         XCTAssertFalse(RegionDrawing.closesPolygon(v, click: CGPoint(x: 60, y: 8), in: size, scanWidth: 16, scanHeight: 8, radius: 9))
         XCTAssertFalse(RegionDrawing.closesPolygon(Array(v.prefix(2)), click: CGPoint(x: 12, y: 8), in: size, scanWidth: 16, scanHeight: 8, radius: 9), "two vertices are not a polygon")
+        // Zoomed in eight times, 9 points on screen are little more than one of the picture's: a vertex set 5 of them away is a vertex.
+        XCTAssertFalse(RegionDrawing.closesPolygon(v, click: CGPoint(x: 15, y: 10), in: size, scanWidth: 16, scanHeight: 8, radius: 9, zoom: 8))
         XCTAssertEqual(RegionTool.allCases.map(\.title), ["Select", "Rectangle", "Ellipse", "Polygon", "Line"])
     }
 }

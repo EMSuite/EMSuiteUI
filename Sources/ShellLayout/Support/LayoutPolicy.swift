@@ -227,6 +227,11 @@ public nonisolated enum LayoutPolicy {
         isRunning ? (status: 0, run: -1, glance: -2) : (status: 0, run: -1, glance: -1)
     }
 
+    /// The floor of the "Last run" line: the glance's own. While idle the two have one priority, and a stack offers views of one priority equal
+    /// shares; a share under the glance's floor made the row wider than the strip (#330). The line's floor and not the slot's: an app's own buttons
+    /// in that slot keep the width they need.
+    public static let infobarLastRunMinimumWidth: CGFloat = statusGlanceMinimumWidth
+
     /// The live run's readout in the infobar — done / total · rate · elapsed
     /// · ETA — at 12-pt monospaced digits, the `operationReadoutWidth` rule.
     /// **396, measured 2026-09-22, not chosen:** the widest line
@@ -292,6 +297,21 @@ public nonisolated enum LayoutPolicy {
     static let dividerHandleSize = CGSize(width: 5, height: 40)
     static let dividerHandleZone = CGSize(width: 44, height: 100)
     #endif
+
+    /// The height of a `SteadyRow`: two lines of `callout`, or a button a finger can hit.
+    static let steadyRowHeight: CGFloat = 44
+
+    /// Where a fitted picture stands in its pane: at the top, centred across. The bottom area, the status strip and the divider above them
+    /// take their height from a pane's bottom edge; a picture centred in its pane moves by half of every such change, this one only once
+    /// there is no room left under it. Meant for every picture pane of both apps.
+    public static let pictureAlignment = Alignment.top
+
+    /// A fitted picture's rectangle in a pane of `size`, by `fitted(in:aspect:)` and `pictureAlignment`: for marks and shaders that are
+    /// laid out over the whole pane.
+    public static func pictureFrame(in size: CGSize, aspect: CGFloat) -> CGRect {
+        let box = fitted(in: size, aspect: aspect)
+        return CGRect(origin: CGPoint(x: (size.width - box.width) / 2, y: 0), size: box)
+    }
 
     /// Largest box with `aspect` (width / height) that fits inside `size`.
     /// Letterboxing is the pane's job everywhere an image is drawn: a

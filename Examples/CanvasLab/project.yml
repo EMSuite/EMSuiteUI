@@ -1,0 +1,25 @@
+# CanvasLab: a small iPad app to try ShellCanvas on a made-up lattice. `xcodegen` makes the project (not committed).
+name: CanvasLab
+options: {bundleIdPrefix: com.example, deploymentTarget: {iOS: "26.0"}}
+packages:
+  EMSuiteUI: {path: ../..}
+targets:
+  CanvasLab:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    info: {path: Info.plist, properties: {UILaunchScreen: {}, UIApplicationSupportsIndirectInputEvents: true, UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortraitUpsideDown]}}
+    settings: {TARGETED_DEVICE_FAMILY: "2", CODE_SIGNING_ALLOWED: "NO", SWIFT_VERSION: "6.0", SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor}
+    dependencies:
+      - {package: EMSuiteUI, product: ShellCanvas}
+      - {package: EMSuiteUI, product: ShellControls}
+  CanvasLabUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings: {GENERATE_INFOPLIST_FILE: "YES", TARGETED_DEVICE_FAMILY: "2", CODE_SIGNING_ALLOWED: "NO", SWIFT_VERSION: "6.0"}
+    dependencies: [{target: CanvasLab}]
+schemes:
+  CanvasLab:
+    build: {targets: {CanvasLab: all, CanvasLabUITests: [test]}}
+    test: {targets: [CanvasLabUITests]}
