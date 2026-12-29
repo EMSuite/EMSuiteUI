@@ -62,19 +62,31 @@ public nonisolated struct UnitWords: Equatable, Sendable {
         default: break
         }
         if let (label, spoken) = length(folded) { return UnitWords(label, spoken: spoken) }
+        if let (label, spoken) = squareBase(folded).flatMap(lengthOrPixels) { return UnitWords(label + "²", spoken: "square " + spoken) }
         if let base = inverseBase(folded) {
-            if ["px", "pixel", "pixels"].contains(base) { return inverse("px", spoken: "pixels") }
-            if let (label, spoken) = length(base) { return inverse(label, spoken: spoken) }
+            if let (label, spoken) = lengthOrPixels(base) { return inverse(label, spoken: spoken) }
+            if let (label, spoken) = squareBase(base).flatMap(lengthOrPixels) { return UnitWords(label + "⁻²", spoken: "inverse square " + spoken) }
         }
         return nil
     }
 
+    private static func lengthOrPixels(_ unit: String) -> (label: String, spoken: String)? {
+        ["px", "pixel", "pixels"].contains(unit) ? ("px", "pixels") : length(unit)
+    }
+
     private static func inverse(_ label: String, spoken: String) -> UnitWords { UnitWords(label + "⁻¹", spoken: "inverse " + spoken) }
 
-    /// The "nm" of "1/nm", "nm^-1" and "nm⁻¹".
+    /// The "nm" of "1/nm", "nm^-1" and "nm⁻¹", the "nm²" of "1/nm²", "nm^-2" and "nm⁻²".
     private static func inverseBase(_ folded: String) -> String? {
         if folded.hasPrefix("1/") { return String(folded.dropFirst(2)) }
+        for ending in ["^-2", "⁻²"] where folded.hasSuffix(ending) { return String(folded.dropLast(ending.count)) + "²" }
         for ending in ["^-1", "⁻¹"] where folded.hasSuffix(ending) { return String(folded.dropLast(ending.count)) }
+        return nil
+    }
+
+    /// The "nm" of "nm²" and "nm^2".
+    private static func squareBase(_ folded: String) -> String? {
+        for ending in ["^2", "²"] where folded.hasSuffix(ending) { return String(folded.dropLast(ending.count)) }
         return nil
     }
 
