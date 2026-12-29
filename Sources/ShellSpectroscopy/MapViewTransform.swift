@@ -56,6 +56,11 @@ public nonisolated struct MapViewTransform: Equatable, Sendable {
         zoomPan = next
     }
 
+    /// A double tap under a finger: four times as large about the tapped point, and from any zoom back to the whole scan.
+    mutating func zoomByDoubleTap(at point: CGPoint, in size: CGSize) {
+        if isFit { zoom(by: 4, about: picturePoint(forTile: point, in: size)) } else { reset() }
+    }
+
     /// Move the view by a drag of `translation` points over a tile of `size` points: the picture follows the pointer.
     public mutating func pan(by translation: CGSize, in size: CGSize) {
         guard size.width > 0, size.height > 0, zoom > 1 else { return }

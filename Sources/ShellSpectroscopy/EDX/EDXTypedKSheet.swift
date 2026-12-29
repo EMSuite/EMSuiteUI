@@ -37,10 +37,10 @@ struct EDXTypedKSheet: View {
                         GridRow {
                             Text(row.element).font(.body.weight(.semibold))
                             TextField("k", value: $row.k, format: EDXSheetNumber.format(digits: 1...6), prompt: Text("required"))
-                                .labelsHidden().multilineTextAlignment(.trailing).frame(width: EDXLayout.kFieldWidth)
+                                .labelsHidden().multilineTextAlignment(.trailing).numberKeyboard().frame(width: EDXLayout.kFieldWidth)
                                 .accessibilityLabel("k of \(row.element)")
                             TextField("σ", value: $row.sigmaPercent, format: EDXSheetNumber.format(digits: 1...4), prompt: Text("default"))
-                                .labelsHidden().multilineTextAlignment(.trailing).frame(width: EDXLayout.sigmaFieldWidth)
+                                .labelsHidden().multilineTextAlignment(.trailing).numberKeyboard().frame(width: EDXLayout.sigmaFieldWidth)
                                 .accessibilityLabel("σ of \(row.element) in percent")
                         }
                     }
@@ -65,7 +65,7 @@ struct EDXTypedKSheet: View {
             }
         }
         .padding(20)
-        .frame(width: EDXLayout.typedKSheetWidth)
+        .modifier(FactorSheetFrame(width: EDXLayout.typedKSheetWidth))
         // A container of its own (as `edx.room`): without it the identifier lands on every child and hides theirs
         // (`.source`, `.done`), MacEMUI#73.
         .accessibilityElement(children: .contain)

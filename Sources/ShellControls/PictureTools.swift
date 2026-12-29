@@ -74,6 +74,9 @@ public nonisolated enum PictureControlMetrics {
     public static let gap: CGFloat = 8
     static let cornerRadius: CGFloat = 12
     static let padding: CGFloat = 4
+    /// The largest type of the strip and the zoom buttons: beyond it they would take the picture's room. A long press shows the tool large
+    /// at the accessibility text sizes (`accessibilityShowsLargeContentViewer`).
+    static let largestType: DynamicTypeSize = .xxxLarge
 }
 
 /// The picture's tools in a column: an icon over its word each, at least 44 pt, one in hand. A pane hosts it with
@@ -107,6 +110,7 @@ public struct PictureToolStrip<ID: Hashable>: View {
             }
         }
         .fixedSize(horizontal: true, vertical: false)
+        .dynamicTypeSize(...PictureControlMetrics.largestType)
         .modifier(PictureControlGround())
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Picture tools")
@@ -116,19 +120,12 @@ public struct PictureToolStrip<ID: Hashable>: View {
         VStack(spacing: 2) {
             ForEach(tools) { tool in
                 Button { selection = tool.id } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: tool.systemImage)
-                            .font(.title3)
-                            .frame(height: 20)
-                        Text(tool.title)
-                            .font(.caption)
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 6)
+                    PictureToolLabel(title: tool.title, systemImage: tool.systemImage)
                 }
                 .buttonStyle(PictureControlButtonStyle(isSelected: tool.id == selection, minWidth: 56, minHeight: 52))
                 .keyboardShortcut(answersShortcuts ? tool.shortcut : nil)
                 .disabled(tool.disabledReason != nil)
+                .accessibilityShowsLargeContentViewer { Label(tool.title, systemImage: tool.systemImage) }
                 .help(tool.help)
                 .accessibilityLabel(tool.name)
                 .accessibilityHint(tool.disabledReason ?? tool.instruction)
@@ -137,6 +134,25 @@ public struct PictureToolStrip<ID: Hashable>: View {
             }
         }
         .padding(PictureControlMetrics.padding)
+    }
+}
+
+/// The icon over its word. A view of its own, so that the icon's height follows the strip's capped type and not the window's.
+private struct PictureToolLabel: View {
+    let title: String
+    let systemImage: String
+    @ScaledMetric(relativeTo: .title3) private var iconHeight: CGFloat = 20
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Image(systemName: systemImage)
+                .font(.title3)
+                .frame(height: iconHeight)
+            Text(title)
+                .font(.caption)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 6)
     }
 }
 
@@ -172,27 +188,47 @@ private struct PictureControlButtonStyle: ButtonStyle {
 // MARK: - The line above the picture
 
 /// The tool in hand and what to do with it, on one line for the pane's header ("**Spot tool** Click a spot to measure it."). It
-/// shortens from its end, so it never pushes the pane wider. A `CentrePanel` takes one as `toolLine`.
+/// shortens from its end, so it never pushes the pane wider. A `CentrePanel` takes one as `toolLine` and shows the whole line, the tool's
+/// name alone (`nameOnly`) or nothing.
 public struct PictureToolLine: View {
     private let name: String
     private let instruction: String
+    private let lines: Int?
+    private var showsInstruction = true
 
     public init(name: String, instruction: String) {
+        self.init(name: name, instruction: instruction, lines: 1)
+    }
+
+    private init(name: String, instruction: String, lines: Int?) {
         self.name = name
         self.instruction = instruction
+        self.lines = lines
+    }
+
+    /// The tool's name without the instruction, which stays its help: for a header with no room for both.
+    public var nameOnly: PictureToolLine {
+        var line = self
+        line.showsInstruction = false
+        return line
     }
 
     /// The line of `tool`; while the tool is off, why.
     public init<ID>(_ tool: PictureTool<ID>) {
-        self.init(name: tool.name, instruction: tool.disabledReason ?? tool.instruction)
+        self.init(tool, lines: 1)
+    }
+
+    /// The same on up to `lines` lines, nil for as many as it needs, for a place that gives it the height.
+    package init<ID>(_ tool: PictureTool<ID>, lines: Int?) {
+        self.init(name: tool.name, instruction: tool.disabledReason ?? tool.instruction, lines: lines)
     }
 
     public var body: some View {
         let bold = Text(name).fontWeight(.semibold)
         let rest = Text(instruction).foregroundStyle(.secondary)
-        Text("\(bold)  \(rest)")
+        (showsInstruction ? Text("\(bold)  \(rest)") : bold)
             .font(.callout)
-            .lineLimit(1)
+            .lineLimit(lines)
             .truncationMode(.tail)
             .help(instruction)
     }
@@ -226,6 +262,7 @@ public struct PictureZoomControl: View {
         }
         .buttonStyle(PictureControlButtonStyle(minWidth: PictureControlMetrics.target, minHeight: PictureControlMetrics.target))
         .padding(2)
+        .dynamicTypeSize(...PictureControlMetrics.largestType)
         .fixedSize(horizontal: axis == .horizontal, vertical: true)
         .modifier(PictureControlGround())
         .accessibilityElement(children: .contain)
@@ -235,6 +272,7 @@ public struct PictureZoomControl: View {
     private var zoomOut: some View {
         Button { model.stepAboutCentre(1 / ZoomPan.accessibilityStepFactor) } label: { Image(systemName: "minus") }
             .disabled(!model.canZoomOut(to: minimumZoom))
+            .accessibilityShowsLargeContentViewer { Label("Zoom Out", systemImage: "minus") }
             .help("Zoom Out")
             .accessibilityLabel("Zoom Out")
             .accessibilityIdentifier("picture.zoomOut")
@@ -243,6 +281,7 @@ public struct PictureZoomControl: View {
     private var fit: some View {
         Button("Fit") { resetZoom(model: model, reduceMotion: reduceMotion) }
             .disabled(model.isFitted)
+            .accessibilityShowsLargeContentViewer { Text("Fit") }
             .help("Zoom to Fit")
             .accessibilityLabel("Zoom to Fit")
             .accessibilityIdentifier("picture.zoomToFit")
@@ -251,6 +290,7 @@ public struct PictureZoomControl: View {
     private var zoomIn: some View {
         Button { model.stepAboutCentre(ZoomPan.accessibilityStepFactor) } label: { Image(systemName: "plus") }
             .disabled(!model.canZoomIn)
+            .accessibilityShowsLargeContentViewer { Label("Zoom In", systemImage: "plus") }
             .help("Zoom In")
             .accessibilityLabel("Zoom In")
             .accessibilityIdentifier("picture.zoomIn")

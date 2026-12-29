@@ -61,7 +61,7 @@ struct LibraryRow: View {
             LibraryPictureView(entry: entry, radius: LibraryMetrics.rowPictureRadius, symbol: .title3)
                 .frame(width: LibraryMetrics.rowPicture, height: LibraryMetrics.rowPicture)
                 .opacity(entry.problem == nil ? 1 : 0.5)
-            LibraryEntryText(entry: entry)
+            LibraryEntryText(entry: entry, nameLines: typeSize.isAccessibilitySize ? 3 : 1)
             if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
         }
         .padding(8)
@@ -85,7 +85,7 @@ struct LibraryCard: View {
                         .overlay {
                             if entry.isOpen { RoundedRectangle(cornerRadius: LibraryMetrics.cardRadius).strokeBorder(.tint, lineWidth: 3) }
                         }
-                    LibraryEntryText(entry: entry)
+                    LibraryEntryText(entry: entry, nameLines: 2)
                 }
                 .contentShape(.rect(cornerRadius: LibraryMetrics.cardRadius))
             }
@@ -108,14 +108,15 @@ struct LibraryCard: View {
 /// Name, place where another file has the same name, and what it is.
 private struct LibraryEntryText: View {
     let entry: LibraryEntry
+    let nameLines: Int
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(LibraryWords.breakable(entry.name))
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.primary)
-                .lineLimit(2)
-                // Names differ at the end: scan_0041.dm4 and scan_0042.dm4.
+                .lineLimit(nameLines)
+                // Names differ at the end: scan_0041.dm4 and scan_0042.dm4. The whole name is in the menu.
                 .truncationMode(.middle)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 if entry.isElsewhere, !entry.isWorking { Image(systemName: "icloud.and.arrow.down") }
@@ -204,6 +205,8 @@ private struct LibraryEntryMenu: View {
     let actions: LibraryEntryActions
 
     var body: some View {
+        // The name in full: a row may shorten it.
+        Text(entry.name)
         if let remove = actions.remove {
             Button("Remove from Library", systemImage: "minus.circle", role: .destructive, action: remove)
         }
