@@ -138,6 +138,15 @@ public nonisolated struct SphereRegion: Sendable, Equatable {
     /// Whether a unit direction lies in the region or on its edge.
     func contains(_ direction: SIMD3<Double>) -> Bool { normals.allSatisfy { Vector3.dot($0, direction) > -1e-9 } }
 
+    /// A direction that the crystal's symmetry has brought into the region, on the edge where it stopped just short of it: the kit's search ends up
+    /// to 0.1 degrees outside for one direction in a thousand of m-3. Nil where it is not in the region at all: orix gives 312, 211 and m11
+    /// the sector of a group with other axes, and a mark there would stand at a wrong place.
+    func settled(_ folded: SIMD3<Double>) -> SIMD3<Double>? {
+        if contains(folded) { return folded }
+        let near = nearestDirection(to: Self.place(of: folded))
+        return Vector3.angle(near, folded) < 0.01 ? near : nil
+    }
+
     /// The unit direction at any place of the plane; beyond the circle it is on the lower hemisphere.
     static func anyDirection(at place: SIMD2<Double>) -> SIMD3<Double> { projection.xyToVector(place) }
 

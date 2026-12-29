@@ -227,11 +227,15 @@ struct SphereMarks: View {
     var markRadius: CGFloat = 5
 
     var body: some View {
-        Canvas { context, size in
-            let frame = SphereFrame(region: region, size: size)
+        // A canvas cuts at its bounds, and a mark on the outline reaches past the picture's.
+        let past = markRadius + 3
+        return Canvas { context, size in
+            let frame = SphereFrame(region: region, size: CGSize(width: size.width - 2 * past, height: size.height - 2 * past))
+            context.translateBy(x: past, y: past)
             context.drawSpots(.found, at: marks.map(frame.point), radius: markRadius)
             for line in circle { context.strokeOnPicture(frame.path(line), with: .yellow, width: PictureLook.selectedMarkWidth) }
         }
+        .padding(-past)
         .pictureMarks()
         .allowsHitTesting(false)
     }

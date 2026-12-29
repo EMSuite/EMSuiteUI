@@ -67,16 +67,12 @@ public nonisolated struct OrientationKey: Sendable, Identifiable {
     // MARK: Places
 
     /// Where a crystal direction lies on the key, moved into the sector by the crystal's symmetry; nil for a vector that is none, and where the
-    /// symmetry does not bring it into the sector: orix gives 312, 211 and m11 the sector of a group with other axes.
+    /// symmetry does not bring it into the sector (`SphereRegion.settled`).
     public func place(of direction: SIMD3<Double>) -> SIMD2<Double>? {
         let length = Vector3.dot(direction, direction)
         guard length.isFinite, length > 0 else { return nil }
         let folded = crystal.laue.projectToFundamentalSector([crystal.turn.inverse * Vector3.unit(direction)], sector: sector)[0]
-        let place = SphereRegion.place(of: folded)
-        guard region.direction(at: place) == nil else { return place }
-        // On the outline, or past it by a rounding.
-        let miss = SphereRegion.place(of: region.nearestDirection(to: place)) - place
-        return (miss * miss).sum() < 1e-4 ? place : nil
+        return region.settled(folded).map(SphereRegion.place(of:))
     }
 
     /// The crystal direction at a place of the key, in the map's frame; nil outside the sector.
@@ -97,6 +93,17 @@ public nonisolated struct OrientationKey: Sendable, Identifiable {
             guard let direction = direction(at: corner.place) else { return nil }
             return corner.spoken + " " + Self.word(for: colour(of: direction))
         }.joined(separator: ", ")
+    }
+
+    /// The picked direction with its colour, "picked point 2 1 3 orange", then the key; the key alone where nothing is picked.
+    public func spoken(selected: SIMD3<Double>?) -> String {
+        guard let selected, place(of: selected) != nil else { return spokenColours }
+        return "picked point \(spokenReading(selected)); \(spokenColours)"
+    }
+
+    /// "2 1 3 orange", or the colour alone where the lattice is not known.
+    func spokenReading(_ direction: SIMD3<Double>) -> String {
+        [indices(near: direction).map { MillerText.spoken($0) }, Self.word(for: colour(of: direction))].compactMap(\.self).joined(separator: " ")
     }
 
     /// The nearest plain colour word to `rgb`.

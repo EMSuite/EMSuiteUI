@@ -168,6 +168,23 @@ nonisolated final class OrientationLinkTests: XCTestCase {
         }
     }
 
+    /// orix gives these three groups the sector of a group with other axes, so some directions have no copy in it. They have no mark; every mark
+    /// there is stands at the map point's own direction. Red before: the nearest edge, up to 44 degrees away.
+    func testAGroupWithAnotherGroupsSectorHasNoWrongMark() throws {
+        for name in ["312", "211", "m11"] {
+            let group = try XCTUnwrap(PointGroup.named(name))
+            let figure = try OrientationFigure.inversePole(even(500, group), direction: Vector3.z, name: "Z", content: .points)
+            var marked = 0
+            for number in 0..<500 {
+                guard let mark = figure.poles(ofMapPoint: number).first else { continue }
+                marked += 1
+                XCTAssertTrue(figure.mapPoints(within: 1, of: mark).contains(number), "\(name), point \(number)")
+            }
+            XCTAssertGreaterThan(marked, 100, name)
+            XCTAssertLessThan(marked, 500, name)
+        }
+    }
+
     func testTheStrongestDirectionIsTheSamples() throws {
         let grain = Orientations(quaternions: [Rotation.fromAxisAngle(Vector3.y, 30, degrees: true).inverse.q], symmetry: .d6h)
         let figure = try OrientationFigure.pole(grain, family: [0, 0, 0, 1], lattice: titanium, axes: SampleAxes(x: .down))

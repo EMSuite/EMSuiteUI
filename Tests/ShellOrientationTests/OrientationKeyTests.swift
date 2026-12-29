@@ -113,6 +113,13 @@ nonisolated final class OrientationKeyTests: XCTestCase {
         XCTAssertEqual(OrientationKey(.d6h, lattice: titanium).indices(near: SIMD3(1, 0, 0)), [2, -1, -1, 0])
     }
 
+    func testThePickedPointIsSpokenBeforeTheKey() {
+        let key = OrientationKey(PointGroup.oh)
+        XCTAssertEqual(key.spoken(selected: SIMD3(0, -1, 0)), "picked point 0 minus 1 0 red; " + key.spokenColours)
+        XCTAssertEqual(key.spoken(selected: nil), key.spokenColours)
+        XCTAssertEqual(OrientationKey(PointGroup.d6h).spoken(selected: SIMD3(0, 0, 1)), "picked point red; " + OrientationKey(PointGroup.d6h).spokenColours)
+    }
+
     func testMillerText() {
         XCTAssertEqual(MillerText.text([1, 0, -1, 0]), "[101\u{0305}0]")
         XCTAssertEqual(MillerText.text([1, 1, -2, 0], .family), "{112\u{0305}0}")

@@ -110,7 +110,7 @@ public nonisolated struct OrientationFigure: Sendable, Identifiable {
             let sample = sampled(orientations, limit: pointLimit)
             shown = sample.count
             points = laue.projectToFundamentalSector(PoleFigures.crystalDirections(sample, sampleDirection: direction))
-                .map(SphereRegion.place).filter { $0.x.isFinite && $0.y.isFinite }
+                .map { SphereRegion.place(of: region.settled($0) ?? $0) }.filter { $0.x.isFinite && $0.y.isFinite }
         }
         let cubic = laue.system == "cubic" ? CrystalLattice.defaultLattice(system: "cubic") : nil
         return OrientationFigure(kind: .inversePole, title: name, spokenTitle: "Inverse pole figure along \(name)", region: region,

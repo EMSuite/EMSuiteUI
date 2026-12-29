@@ -81,7 +81,8 @@ nonisolated final class OrientationSnapshotTests: XCTestCase {
               CGSize(width: 116, height: 300))
     }
 
-    /// The small key of every crystal class, as high as the strip under a map leaves it, and the picked point on it.
+    /// The small key of every crystal class, as high as the strip under a map leaves it, and the picked point on it, below at a corner of the key,
+    /// where nothing may cut its mark.
     @MainActor func testSmallKeys() throws {
         try skipUnlessCompared()
         let view = VStack(alignment: .leading, spacing: 20) {
@@ -89,7 +90,7 @@ nonisolated final class OrientationSnapshotTests: XCTestCase {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(["m-3m", "m-3", "6/mmm", "6/m", "-3m", "-3", "4/mmm", "4/m", "mmm", "2/m", "-1"], id: \.self) { name in
                         let key = OrientationKey(PointGroup.named(name)!)
-                        SmallOrientationKey(key, height: height, selected: SIMD3(1, 0.4, 2), image: SphereDrawing.image(key.raster(side: 640)))
+                        SmallOrientationKey(key, height: height, selected: height > 80 ? SIMD3(1, 0.4, 2) : SIMD3(0, 0, 1), image: SphereDrawing.image(key.raster(side: 640)))
                     }
                 }
             }

@@ -52,7 +52,7 @@ public struct SmallOrientationKey: View {
         .padding(-SphereLayout.clipMargin)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Colour key, crystal symmetry \(key.spokenLaueSymbol)")
-        .accessibilityValue(key.spokenColours)
+        .accessibilityValue(key.spoken(selected: selected))
         .task(id: key.id) {
             guard drawn?.id != key.id, let image = await KeyPictures.image(key), !Task.isCancelled else { return }
             drawn = (key.id, image)

@@ -48,7 +48,7 @@ public struct OrientationKeyView: View {
         .onChange(of: selected) { touched = nil }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel((title.map { $0 + ", " } ?? "") + "colour key, crystal symmetry \(key.spokenLaueSymbol)")
-        .accessibilityValue(spokenReading(ring) ?? key.spokenColours)
+        .accessibilityValue(ring.flatMap(key.direction(at:)).map(key.spokenReading) ?? key.spokenColours)
         .modifier(SphereSteps(region: key.region, probe: Binding { ring } set: { touched = $0 }, canClear: touched != nil))
         .task(id: key.id) {
             guard drawn != key.id || drawing.image == nil, let image = await KeyPictures.image(key), !Task.isCancelled else { return }
@@ -60,12 +60,6 @@ public struct OrientationKeyView: View {
 
     private var cornerColours: [Color] {
         key.region.corners.map { corner in key.direction(at: corner.place).map { Color(key.colour(of: $0)) } ?? .clear }
-    }
-
-    private func spokenReading(_ place: SIMD2<Double>?) -> String? {
-        place.flatMap(key.direction(at:)).map { direction in
-            [key.indices(near: direction).map { MillerText.spoken($0) }, OrientationKey.word(for: key.colour(of: direction))].compactMap(\.self).joined(separator: " ")
-        }
     }
 }
 

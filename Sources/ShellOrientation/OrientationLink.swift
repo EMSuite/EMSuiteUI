@@ -45,17 +45,15 @@ nonisolated extension OrientationFigure {
     /// Where a direction lies: its other end where that is the one shown, on an inverse pole figure its copy in the sector.
     public func place(of direction: SIMD3<Double>) -> SIMD2<Double>? {
         guard Vector3.dot(direction, direction).isFinite, Vector3.dot(direction, direction) > 0 else { return nil }
-        return SphereRegion.place(of: shown(frame * Vector3.unit(direction)))
+        return shown(frame * Vector3.unit(direction)).map(SphereRegion.place(of:))
     }
 
     /// The end or copy of a direction of the figure's frame that lies in the region. One on the edge stays where it is: its copy may lie on
-    /// the far side.
-    private func shown(_ direction: SIMD3<Double>) -> SIMD3<Double> {
+    /// the far side. Nil where the symmetry does not bring it into the sector.
+    private func shown(_ direction: SIMD3<Double>) -> SIMD3<Double>? {
         if region.contains(direction) { return direction }
         if kind == .pole { return -direction }
-        // The kit's search ends up to 0.1 degrees outside for one direction in a thousand of m-3.
-        let copy = crystal.laue.projectToFundamentalSector([direction])[0]
-        return region.nearestDirection(to: SphereRegion.place(of: copy))
+        return region.settled(crystal.laue.projectToFundamentalSector([direction])[0])
     }
 
     /// The same axis everywhere the figure's symmetry puts it, both ends, in the figure's frame.
@@ -100,7 +98,7 @@ nonisolated extension OrientationFigure {
         guard quaternions.indices.contains(number), CrystalFrame.isOrientation(quaternions[number]) else { return [] }
         let orientation = Rotation(quaternions[number])
         if let sampleDirection {
-            return [frame.inverse * shown(frame * (orientation * sampleDirection))]
+            return shown(frame * (orientation * sampleDirection)).map { [frame.inverse * $0] } ?? []
         }
         return poles.map { orientation.inverse * $0 }.filter { $0.z >= -1e-9 }
     }
