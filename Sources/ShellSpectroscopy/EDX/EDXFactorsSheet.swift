@@ -38,7 +38,7 @@ struct EDXFactorsSheet: View {
                         GridRow {
                             Text(row.element).font(.body.weight(.semibold))
                             TextField(method.factorName, value: $row.value, format: EDXSheetNumber.format(digits: 1...6), prompt: Text("required"))
-                                .labelsHidden().multilineTextAlignment(.trailing).frame(width: EDXLayout.factorFieldWidth)
+                                .labelsHidden().multilineTextAlignment(.trailing).numberKeyboard().frame(width: EDXLayout.factorFieldWidth)
                                 .accessibilityLabel("\(method.factorName) of \(row.element)")
                             Text(unit).font(.caption).foregroundStyle(.secondary)
                         }
@@ -46,20 +46,20 @@ struct EDXFactorsSheet: View {
                     GridRow {
                         Text("Beam current")
                         TextField("Beam current", value: $draft.beamCurrentNA, format: EDXSheetNumber.format(digits: 1...6), prompt: Text("required"))
-                            .labelsHidden().multilineTextAlignment(.trailing).frame(width: EDXLayout.factorFieldWidth)
+                            .labelsHidden().multilineTextAlignment(.trailing).numberKeyboard().frame(width: EDXLayout.factorFieldWidth)
                         Text("nA").font(.caption).foregroundStyle(.secondary)
                     }
                     GridRow {
                         Text("Live time")
                         TextField("Live time", value: $draft.liveTimeSeconds, format: EDXSheetNumber.format(digits: 1...6), prompt: Text("required"))
-                            .labelsHidden().multilineTextAlignment(.trailing).frame(width: EDXLayout.factorFieldWidth)
+                            .labelsHidden().multilineTextAlignment(.trailing).numberKeyboard().frame(width: EDXLayout.factorFieldWidth)
                         Text("s per pixel").font(.caption).foregroundStyle(.secondary)
                     }
                     if method == .crossSection {
                         GridRow {
                             Text("Probe area")
                             TextField("Probe area", value: $draft.probeAreaNm2, format: EDXSheetNumber.format(digits: 1...6), prompt: Text("required"))
-                                .labelsHidden().multilineTextAlignment(.trailing).frame(width: EDXLayout.factorFieldWidth)
+                                .labelsHidden().multilineTextAlignment(.trailing).numberKeyboard().frame(width: EDXLayout.factorFieldWidth)
                             Text("nm²").font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -84,7 +84,7 @@ struct EDXFactorsSheet: View {
             }
         }
         .padding(20)
-        .frame(width: EDXLayout.factorsSheetWidth)
+        .modifier(FactorSheetFrame(width: EDXLayout.factorsSheetWidth))
         // A container of its own (as `edx.room`): without it the identifier lands on every child and hides theirs
         // (`.source`, `.done`), MacEMUI#73.
         .accessibilityElement(children: .contain)

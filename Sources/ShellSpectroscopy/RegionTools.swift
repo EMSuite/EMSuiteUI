@@ -38,14 +38,41 @@ extension View {
     public func regionTools(_ selection: Binding<RegionTool>, room: String, answersShortcuts: Bool = true,
                             zoom: Binding<MapViewTransform>? = nil) -> some View {
         VStack(spacing: 0) {
-            PictureToolLine(selection.wrappedValue.pictureTool(room: room))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: LayoutPolicy.paneHeaderHeight)
+            RegionToolLine(tool: selection.wrappedValue, room: room)
             self.pictureTools(RegionTool.allCases.map { $0.pictureTool(room: room) }, selection: selection, answersShortcuts: answersShortcuts) {
                 if let zoom { MapZoomButtons(transform: zoom) }
             }
         }
         // The line and the strip keep a panel's distance from the pane's edge (`CentrePanel`); the maps keep their own at the other sides.
         .padding(.leading, LayoutPolicy.centrePanelPadding)
+    }
+}
+
+/// The tool in hand over the maps. Under a finger there is no tooltip to read the rest of the sentence in, so it takes more lines where
+/// the window is narrow or the type is large, and the height the longest tool needs: a change of tool must not move the maps.
+private struct RegionToolLine: View {
+    let tool: RegionTool
+    let room: String
+    @Environment(\.roomyControls) private var isRoomy
+
+    var body: some View {
+        if isRoomy {
+            ZStack(alignment: .leading) {
+                ForEach(RegionTool.allCases, id: \.self) { line($0).hidden() }
+                line(tool)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: LayoutPolicy.paneHeaderHeight, alignment: .leading)
+            .padding(.trailing, LayoutPolicy.centrePanelPadding)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        } else {
+            PictureToolLine(tool.pictureTool(room: room))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: LayoutPolicy.paneHeaderHeight)
+        }
+    }
+
+    private func line(_ tool: RegionTool) -> some View {
+        PictureToolLine(tool.pictureTool(room: room), lines: nil)
     }
 }

@@ -30,6 +30,8 @@ public nonisolated enum EDXLayout {
     public static let openingBarWidth: CGFloat = 260
     /// The lower pane (spectrum and results) is never less than 230 pt, so the maps keep the rest.
     public static let lowerPaneMinimumHeight: CGFloat = 230
+    /// The same with the spectrum's line of buttons and, in a narrow window, the switch between the spectrum and the results over it.
+    static let touchLowerPaneMinimumHeight: CGFloat = 320
     /// The spectrum needs 280 pt to read; the results table 300, ideally 420, at most 520.
     public static let spectrumMinimumWidth: CGFloat = 280
     public static let resultsWidth: (min: CGFloat, ideal: CGFloat, max: CGFloat) = (300, 420, 520)
@@ -82,6 +84,11 @@ public nonisolated enum EDXRoomFormat {
         guard sigma.isFinite, sigma > 0 else { return Num.fixed(value, 2, locale: locale) }
         let places = max(0, min(4, 1 - Int(floor(log10(sigma)))))
         return "\(Num.fixed(value, places, locale: locale)) \u{00B1} \(Num.fixed(sigma, places, locale: locale))"
+    }
+
+    /// Where the regions' numbers come from: a region's at% is made from its window counts, without the fit's absorption correction.
+    static func regionsSource(hasComposition: Bool) -> String {
+        hasComposition ? "Net and at% here are from the line windows, not the fit." : "Net here is from the line windows, not the fit."
     }
 
     /// "Whole map" or "Region · x 10–40, y 5–30 (900 px)".
@@ -184,11 +191,45 @@ public nonisolated enum EDXRoomFormat {
             if let f = r.failure { note.append(f) }
             if let n = r.lineNote, r.failure == nil { note.append(n) }
             if r.atBound && r.failure == nil { note.append("held at 0 by the non-negativity bound: not detected, read σ as an upper-limit scale") }
+            // Held at 0 the at% would be a measured-looking "0 ± σ": the words stand there instead, and the net keeps the 0 and its σ.
+            let isAbsent = r.atBound && r.failure == nil && r.atomicPercent != nil
             return FitRow(element: r.element, line: ElementWindows.label(ofLineID: r.groupID), net: plusMinus(r.net, r.sigma), isReference: r.isReference,
-                          atPercent: r.atomicPercent.map { plusMinus($0, r.atomicSigma ?? 0) } ?? "–",
-                          wtPercent: r.weightPercent.map { plusMinus($0, r.weightSigma ?? 0) } ?? "–", wtValue: r.weightPercent,
+                          atPercent: isAbsent ? notDetected : r.atomicPercent.map { plusMinus($0, r.atomicSigma ?? 0) } ?? "–",
+                          wtPercent: isAbsent ? "–" : r.weightPercent.map { plusMinus($0, r.weightSigma ?? 0) } ?? "–",
+                          wtValue: isAbsent ? nil : r.weightPercent,
                           note: note.isEmpty ? nil : note.joined(separator: "; "))
         }
+    }
+
+    package static let notDetected = "not detected"
+
+    /// A region's at%: an element its windows did not find says so.
+    static func regionPercent(_ v: Double?, locale: Locale = .autoupdatingCurrent) -> String {
+        guard let v else { return "–" }
+        return v > 0 ? Num.sig(v, 3, locale: locale) : notDetected
+    }
+
+    /// Below this line energy a foil of usual thickness keeps back a visible share of the X-rays (O Kα is at 0.525 keV).
+    private static let softLineKeV = 1.0
+
+    /// What a composition without an absorption correction does not say by itself, or nil when it was corrected or there is none. The
+    /// elements on soft lines read low with computed k-factors; typed ones may hold the absorption of the standard they come from.
+    static func absorptionCaveat(_ fit: PooledQuantification) -> String? {
+        guard fit.hasAbundance else { return nil }
+        if case .applied = fit.absorption { return nil }
+        let found = fit.rows.filter { $0.failure == nil && !$0.atBound }.compactMap { r in XRayLines.line(r.groupID).map { (element: r.element, keV: $0.energy) } }
+        return absorptionCaveat(lines: found, isComputedK: fit.method.kFactorSource == .computed)
+    }
+
+    /// The caveat in the few words that the line under the results has room for: "O reads low", or that nothing was corrected.
+    static func shortAbsorptionCaveat(_ caveat: String) -> String {
+        caveat.split(separator: ":").count > 1 ? String(caveat.prefix { $0 != ":" }) : "Absorption not corrected"
+    }
+
+    static func absorptionCaveat(lines: [(element: String, keV: Double)], isComputedK: Bool) -> String {
+        let soft = lines.filter { $0.keV < softLineKeV }.map(\.element)
+        guard isComputedK, !soft.isEmpty, soft.count < lines.count else { return "Absorption in the specimen is not corrected." }
+        return "\(soft.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))) \(soft.count == 1 ? "reads" : "read") low: absorption in the specimen is not corrected."
     }
 
     /// The lowest upper end of the fitted range the Fit to field takes, keV: below it no line of the table is left to fit.
@@ -204,8 +245,11 @@ public nonisolated enum EDXRoomFormat {
     }
 
     /// "Fit quality · χ²ᵣ 1.04 · Pearson": the kit's own text.
-    package static func fitQuality(_ q: PooledQuantification) -> String {
-        let t = q.qualityText
+    package static func fitQuality(_ q: PooledQuantification) -> String { fitQuality(q.qualityText) }
+
+    /// The kit writes the number with a point; the numbers beside it have the reader's decimal separator.
+    static func fitQuality(_ kitText: String, locale: Locale = .autoupdatingCurrent) -> String {
+        let t = kitText.replacingOccurrences(of: ".", with: locale.decimalSeparator ?? ".")
         guard t.hasSuffix(")"), let open = t.range(of: " (", options: .backwards) else { return t }
         return String(t[..<open.lowerBound]) + " \u{00B7} " + t[open.upperBound..<t.index(before: t.endIndex)]
     }
