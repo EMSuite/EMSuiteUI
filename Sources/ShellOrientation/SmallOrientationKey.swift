@@ -18,7 +18,8 @@ public struct SmallOrientationKey: View {
     @State private var drawn: (id: String, image: CGImage)?
 
     /// - Parameters:
-    ///   - height: The height with the names; the key is as wide as it then is.
+    ///   - height: The height with the names; the key is as wide as it then is. The names follow the reader's text size, so a room gives more
+    ///     height with larger text (`@ScaledMetric`); where they find no place they are left out, and VoiceOver still reads them.
     ///   - maxWidth: The width it may take at most, with the names; a wide key gets lower.
     ///   - selected: The crystal direction of the point selected on the map, in the map's crystal frame.
     public init(_ key: OrientationKey, height: CGFloat, maxWidth: CGFloat = .infinity, selected: SIMD3<Double>? = nil) {
@@ -72,20 +73,22 @@ struct SmallKeyLayout: Layout {
 
     static let gap: CGFloat = 2
 
-    private func fit(_ subviews: Subviews) -> FigureFit {
+    /// The fit, made again when the key, the room or a name changes: a room asks for the size many times.
+    func makeCache(subviews: Subviews) -> FigureFit {
         let margin = 2 * FigurePlacement.margin
         return FigureFit(region, sizes: subviews.dropFirst().map { $0.sizeThatFits(.unspecified) },
                          in: CGSize(width: max(room.width - margin, 0), height: max(room.height - margin, 0)), gap: Self.gap)
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let used = fit(subviews).used
-        return CGSize(width: used.width + 2 * FigurePlacement.margin, height: used.height + 2 * FigurePlacement.margin)
+    /// Never more than the room, not by a rounding either: a strip that holds exactly that height would not take the key.
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout FigureFit) -> CGSize {
+        let used = cache.used, margin = 2 * FigurePlacement.margin
+        return CGSize(width: min(used.width + margin, room.width), height: min(used.height + margin, room.height))
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout FigureFit) {
         guard let picture = subviews.first else { return }
-        let margin = FigurePlacement.margin, fit = fit(subviews)
+        let margin = FigurePlacement.margin, fit = cache
         let start = CGPoint(x: bounds.minX - fit.used.minX, y: bounds.minY - fit.used.minY)
         picture.place(at: CGPoint(x: start.x + fit.picture.minX, y: start.y + fit.picture.minY),
                       proposal: ProposedViewSize(width: fit.picture.width + 2 * margin, height: fit.picture.height + 2 * margin))

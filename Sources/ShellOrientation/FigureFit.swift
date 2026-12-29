@@ -70,7 +70,8 @@ public nonisolated struct FigureFit: Sendable, Equatable {
     private static func fits(_ region: SphereRegion, _ sizes: [CGSize], scale: Double, gap: CGFloat, in room: CGSize) -> Bool {
         let all = place(region, sizes, scale: scale, gap: gap)
             .reduce(CGRect(x: 0, y: 0, width: region.width * scale, height: region.height * scale)) { $0.union($1) }
-        return all.width <= room.width + 1e-6 && all.height <= room.height + 1e-6
+        // A hair less than the room, so no rounding makes the drawing larger than what a room offers.
+        return all.width <= room.width - 1e-6 && all.height <= room.height - 1e-6
     }
 
     /// The names' frames for a region drawn at `scale` with its bounding box at the origin.

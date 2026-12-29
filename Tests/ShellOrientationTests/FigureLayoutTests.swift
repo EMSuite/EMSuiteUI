@@ -71,8 +71,9 @@ nonisolated final class FigureLayoutTests: XCTestCase {
                 for room in [CGSize(width: 4000, height: 66), CGSize(width: 4000, height: 84), CGSize(width: 160, height: 140)] {
                     let fit = FigureFit(region, sizes: sizes, in: room, gap: 2), place = "\(laue) \(setting) \(room.height) pt"
                     XCTAssertTrue(fit.showsNames, place)
-                    XCTAssertLessThanOrEqual(fit.used.width, room.width + 0.01, place)
-                    XCTAssertLessThanOrEqual(fit.used.height, room.height + 0.01, place)
+                    // Exactly: a view that is a millionth of a point too high does not fit a strip of that height.
+                    XCTAssertLessThanOrEqual(fit.used.width, room.width, place)
+                    XCTAssertLessThanOrEqual(fit.used.height, room.height, place)
                     if room.width > 1000 { XCTAssertGreaterThanOrEqual(fit.picture.height, room.height - 32, place) }
                     let outline = region.outline.map(fit.point)
                     for (n, frame) in fit.labels.enumerated() {

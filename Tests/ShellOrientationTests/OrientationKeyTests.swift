@@ -32,6 +32,10 @@ nonisolated final class OrientationKeyTests: XCTestCase {
                 let direction = SIMD3(r * cos(turn), r * sin(turn), z)
                 let shown = key.colour(of: direction), painted = kit.color(of: [direction])[0]
                 for channel in 0..<3 { XCTAssertEqual(shown[channel], painted[channel], accuracy: 1e-12, "\(name) \(direction)") }
+                // A dot on the key stands on its colours; only three groups whose sector is another one's leave some directions without a dot.
+                guard let place = key.place(of: direction) else { XCTAssertTrue(["312", "211", "m11"].contains(name), "\(name) \(direction)"); continue }
+                let near = SphereRegion.place(of: key.region.nearestDirection(to: place)) - place
+                XCTAssertLessThan((near * near).sum(), 1e-4, "\(name) \(direction)")
             }
         }
     }
