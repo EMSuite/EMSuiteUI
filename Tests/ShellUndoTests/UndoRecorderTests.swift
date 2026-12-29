@@ -440,24 +440,46 @@ nonisolated final class UndoRecorderTests: XCTestCase {
         XCTAssertEqual(other.box?.x, 30)
     }
 
-    /// The app's group and a registration of the app's own both leave the event's group open; a step after either is still its own undo.
-    @MainActor func testAStepDoesNotJoinWhatElseWasRegisteredInItsEvent() {
+    /// When something else registered in the event, a step joins it, as anything in one event does. A step never closes a group it did not
+    /// open: the manager would stop the app at the `endUndoGrouping()` of whoever opened it.
+    @MainActor func testAStepLeavesAGroupItDidNotOpenToItsOwner() {
         let picture = Picture(), other = Picture(), undo = UndoManager(), recorder = boxRecorder(picture)
+        recorder.perform(.move(.fftBox), in: undo) { $0.box?.x = 15 }
+        XCTAssertEqual(undo.groupingLevel, 0)
         undo.registerUndo(withTarget: other) { $0.box?.x = 5 }
         recorder.perform(.move(.fftBox), in: undo) { $0.box?.x = 20 }
-        undo.beginUndoGrouping()
-        recorder.perform(.move(.fftBox), in: undo) { $0.box?.x = 30 }
-        recorder.perform(.change(.fftBox), in: undo) { $0.box?.side = 32 }
-        undo.endUndoGrouping()
-        recorder.perform(.clear(.fftBox), in: undo) { $0.box = nil }
+        XCTAssertEqual(undo.groupingLevel, 1, "the event's group is still open")
+        for x in [30.0, 40] {
+            undo.beginUndoGrouping()
+            recorder.perform(.move(.fftBox), in: undo) { $0.box?.x = x }
+            recorder.perform(.change(.fftBox), in: undo) { $0.box?.side = x }
+            undo.endUndoGrouping()
+            XCTAssertEqual(undo.groupingLevel, 1)
+        }
         undo.undo()
-        XCTAssertEqual(picture.box?.x, 30)
-        undo.undo()
-        XCTAssertEqual(picture.box?.x, 20, "the app's group is one undo")
+        XCTAssertEqual(picture.box?.x, 15, "one undo for what shared the event")
         XCTAssertEqual(picture.box?.side, 64)
+        XCTAssertEqual(other.box?.x, 5)
+        undo.undo()
+        XCTAssertEqual(picture.box?.x, 10, "the step before it had a group of its own")
+        XCTAssertFalse(undo.canUndo)
+    }
+
+    /// The same when the event's group was closed by hand: the manager opens it once per event, so the app's own is then the only one.
+    @MainActor func testAStepDoesNotCloseTheAppsGroupForTheEvents() {
+        let picture = Picture(), other = Picture(), undo = UndoManager(), recorder = boxRecorder(picture)
+        undo.registerUndo(withTarget: other) { $0.box?.x = 5 }
+        undo.endUndoGrouping()
+        undo.beginUndoGrouping()
+        let level = undo.groupingLevel
+        recorder.perform(.move(.fftBox), in: undo) { $0.box?.x = 20 }
+        recorder.perform(.change(.fftBox), in: undo) { $0.box?.side = 32 }
+        XCTAssertEqual(undo.groupingLevel, level)
+        undo.endUndoGrouping()
         undo.undo()
         XCTAssertEqual(picture.box?.x, 10)
-        XCTAssertEqual(other.box?.x, 10, "what was registered before the step stays")
+        XCTAssertEqual(picture.box?.side, 64)
+        XCTAssertEqual(other.box?.x, 10, "an undo of its own")
         undo.undo()
         XCTAssertEqual(other.box?.x, 5)
         XCTAssertFalse(undo.canUndo)

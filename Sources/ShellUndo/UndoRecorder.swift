@@ -37,8 +37,9 @@ private enum UndoShared {
 /// The undo of one thing in one model: its marks, its FFT box, its detector. Keep it beside the model, as long as the model lives: when
 /// the recorder goes, its steps go. The closures get the model as their argument and must not capture it. Always hand in the same window's
 /// undo manager: with another one, the steps on the first are dropped. Each step is an undo of its own; to make one of several, put them
-/// between the manager's `beginUndoGrouping()` and `endUndoGrouping()`. Two such groups in one event are one undo, and one in which
-/// nothing changes can leave an undo that does nothing, as the manager has it: open one only for a change.
+/// between the manager's `beginUndoGrouping()` and `endUndoGrouping()`. Two such groups in one event are one undo, as is a step with what
+/// the app registered itself just before it. A group in which nothing changes can leave an undo that does nothing, as the manager has it:
+/// open one only for a change.
 // `@MainActor` is the module's default anyway, but without the word Swift 6.2 refuses the `isolated deinit` when a release build imports the module.
 @MainActor
 public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
@@ -265,14 +266,13 @@ public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
     }
 
     /// Runs `body` in an undo group of its own, closed when it returns. A manager that groups by event keeps the event's group open until
-    /// the run loop turns, so two steps in one event, or two key presses the main thread got late, would be one undo. Inside a group the
-    /// app opened around several steps, or the manager's while it undoes, the step goes into that one.
+    /// the run loop turns, so two steps in one event, or two key presses the main thread got late, would be one undo. Inside a group that
+    /// is open already the step goes into that one: the app's around several steps, the manager's while it undoes, or the event's when
+    /// something else registered in this event. None of those is closed here: the manager doesn't say whose group is open, and a group
+    /// closed for its owner stops the app when the owner ends it.
     private func inOwnGroup(on manager: UndoManager, _ body: () -> Void) {
-        guard manager.isUndoRegistrationEnabled, !manager.isUndoing, !manager.isRedoing else { return body() }
+        guard manager.isUndoRegistrationEnabled, !manager.isUndoing, !manager.isRedoing, manager.groupingLevel == 0 else { return body() }
         let groupsByEvent = manager.groupsByEvent
-        // The event's group, left open by something else that registered in this event. A group the app opened lies inside it, at level 2.
-        if groupsByEvent, manager.groupingLevel == 1 { manager.endUndoGrouping() }
-        guard manager.groupingLevel == 0 else { return body() }
         // Off while the group opens: otherwise the manager opens its event's group around it.
         manager.groupsByEvent = false
         manager.beginUndoGrouping()
