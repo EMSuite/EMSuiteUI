@@ -274,7 +274,10 @@ private struct EDXQuantificationSection: View {
                     .disabled(unavailable != nil)
                     .switchOnTheLine()
             }
-            if unavailable == nil, method.absorptionCorrection, method.thickness == nil {
+            if let unavailable {
+                // A grey switch says why without a pointer over it.
+                InspectorNote(unavailable).accessibilityIdentifier("edx.absorption.unavailable")
+            } else if method.absorptionCorrection, method.thickness == nil {
                 InspectorNote("Not corrected yet: type the thickness.").accessibilityIdentifier("edx.absorption.needsThickness")
             }
             InspectorRow("Thickness") {
@@ -309,7 +312,7 @@ private struct EDXQuantificationSection: View {
             }
             if let fit {
                 InspectorValueRow("Fit quality", EDXRoomFormat.fitQuality(fit))
-                // With the switch disabled for this file its help says why, and without a thickness the note above the field does; the fit's own
+                // Where the switch is disabled, and without a thickness, the note under it says why; the fit's own
                 // sentence would say it a second time.
                 if case .refused(let why) = fit.absorption, unavailable == nil, method.thickness != nil {
                     InspectorNote("Absorption not applied: \(why)")
