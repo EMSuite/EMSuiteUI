@@ -86,6 +86,7 @@ struct EDXResultsPanel: View {
                 }
             }
             .frame(maxHeight: .infinity)
+            if !isRoomy { notQuantifiedLine(besideRegions: !regions.listed.isEmpty) }
             if !isRoomy || (fit == nil && rows.isEmpty) {
                 if let only = regions.only {
                     Divider()
@@ -102,7 +103,7 @@ struct EDXResultsPanel: View {
                     .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if fit != nil || autoID.outcome != nil { FitFooter(fit: fit, autoID: autoID.outcome, isChecking: isChecking) }
+            if fit != nil || autoID.outcome != nil { FitFooter(fit: fit, notQuantified: isRoomy ? nil : session.notQuantifiedLine, autoID: autoID.outcome, isChecking: isChecking) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("edx.results")
@@ -175,10 +176,24 @@ struct EDXResultsPanel: View {
             .accessibilityIdentifier("edx.region.size")
     }
 
+    /// A picked element without a row says why, right under the table (Electron-Microscopy-Studio#1466). On iPad it scrolls with the rows and is whole.
+    /// The Mac's table keeps the room: with regions below it, or three elements and more, one line names them all and the notes hold the reasons.
+    @ViewBuilder private func notQuantifiedLine(besideRegions hasRegions: Bool = false) -> some View {
+        let isShort = !isRoomy && (hasRegions || session.notQuantified.count > 2)
+        if let left = isShort ? session.notQuantifiedShortLine : session.notQuantifiedLine {
+            Text(left)
+                .font(.caption).foregroundStyle(.secondary).lineLimit(isRoomy ? nil : isShort ? 1 : 3).fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("edx.notQuantified")
+        }
+    }
+
     private func listed(fit: PooledQuantification?, rows: [EDXWindowRow], regions: EDXRegionRows) -> some View {
         VStack(spacing: 0) {
             if let fit {
                 EDXResultGrid(titles: ["Net", "at%", "wt%"], rows: EDXResultRow.rows(of: EDXRoomFormat.fitRows(fit)), identifier: "edx.compositionTable", scrolls: false)
+                notQuantifiedLine()
             } else {
                 EDXResultGrid(titles: ["Net counts"], rows: EDXResultRow.rows(of: rows), identifier: "edx.results.table", footer: Self.sigmaNote, scrolls: false)
             }
@@ -195,6 +210,7 @@ struct EDXResultsPanel: View {
         VStack(spacing: 0) {
             if let fit {
                 EDXResultStack(titles: ["Net", "at%", "wt%"], rows: EDXResultRow.rows(of: EDXRoomFormat.fitRows(fit)), identifier: "edx.compositionTable")
+                notQuantifiedLine()
             } else {
                 EDXResultStack(titles: ["Net counts"], rows: EDXResultRow.rows(of: rows), identifier: "edx.results.table", footer: Self.sigmaNote)
             }
@@ -289,14 +305,16 @@ private struct FitTable: View {
 /// fit's own footer lines) in a popover, so the table is never squeezed.
 private struct FitFooter: View {
     let fit: PooledQuantification?
+    /// The picked elements without a row and why (`EDXSession.notQuantifiedLine`); nil on iPad, where the results show it whole.
+    let notQuantified: String?
     let autoID: EDXCompute.AutoIDOutcome?
     let isChecking: Bool
     @State private var open = false
     @Environment(\.roomyControls) private var isRoomy
 
-    /// What the fit says about itself (the method is in the panel header), then what the last Auto ID run found and doubted.
+    /// What the fit says about itself (the method is in the panel header), the elements without a row, then what the last Auto ID run found and doubted.
     private var notes: [String] {
-        (fit.map { EDXRoomFormat.notes(of: $0) } ?? []) + (autoID.map { $0.suspects + $0.excesses + $0.uncorroborated } ?? [])
+        (fit.map { EDXRoomFormat.notes(of: $0) } ?? []) + [notQuantified].compactMap { $0 } + (autoID.map { $0.suspects + $0.excesses + $0.uncorroborated } ?? [])
     }
 
     private var summary: String {

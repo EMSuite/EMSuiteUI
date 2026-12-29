@@ -251,6 +251,12 @@ public nonisolated enum EDXCompute {
         public var symbol: String
         public var role: EDXRole
         public var reason: String
+        /// What `reason` would be if no k were needed; nil unless the missing computed k made this one fit only.
+        var reasonWithoutK: String?
+
+        /// The suggestion where the room gives line intensities only (an SEM spectrum). Fit only keeps an element out of the at%, for the lack of a k or as
+        /// Ga of the ion beam; with no at% there is nothing to keep it out of, and its net counts are wanted.
+        var withoutK: Suggestion { Suggestion(symbol: symbol, role: .quantify, reason: reasonWithoutK ?? reason) }
     }
 
     public struct AutoIDOutcome: Equatable, Sendable {
@@ -271,6 +277,14 @@ public nonisolated enum EDXCompute {
         /// The phase regions whose own spectra were searched as well as `region`'s (mac4DSTEM: the 4D scan's phase pools), in order.
         public var alsoSearched: [String] = []
 
+        /// This outcome for a room that gives line intensities only: no suggestion is fit only (`Suggestion.withoutK`).
+        var withoutK: AutoIDOutcome {
+            var out = self
+            out.suggestions = suggestions.map(\.withoutK)
+            out.possible = possible.map(\.withoutK)
+            return out
+        }
+
         /// This outcome with what a phase region's own spectrum showed. An element a small phase holds can fail the proposer's bar
         /// in the whole map's sum and pass it in that phase's spectrum (Mg in beta'' precipitates in Al, mac4DSTEM#108: 3.2 times the detection
         /// limit in the whole map, where adding it improves the fit by 81 against the 100 a new line needs; 6.1 times in the precipitates), so each
@@ -280,11 +294,11 @@ public nonisolated enum EDXCompute {
             var out = self
             out.alsoSearched.append(pool.region)
             for s in pool.suggestions where !out.suggestions.contains(where: { $0.symbol == s.symbol }) {
-                out.suggestions.append(Suggestion(symbol: s.symbol, role: s.role, reason: "in \(pool.region): \(s.reason)"))
+                out.suggestions.append(Suggestion(symbol: s.symbol, role: s.role, reason: "in \(pool.region): \(s.reason)", reasonWithoutK: s.reasonWithoutK.map { "in \(pool.region): \($0)" }))
             }
             out.possible.removeAll { p in out.suggestions.contains { $0.symbol == p.symbol } }
             for p in pool.possible where !out.suggestions.contains(where: { $0.symbol == p.symbol }) && !out.possible.contains(where: { $0.symbol == p.symbol }) {
-                out.possible.append(Suggestion(symbol: p.symbol, role: p.role, reason: "in \(pool.region): \(p.reason)"))
+                out.possible.append(Suggestion(symbol: p.symbol, role: p.role, reason: "in \(pool.region): \(p.reason)", reasonWithoutK: p.reasonWithoutK.map { "in \(pool.region): \($0)" }))
             }
             return out
         }
@@ -311,6 +325,7 @@ public nonisolated enum EDXCompute {
     package static func refinementMethod(listed: [String], anchors: [String], beam: Double) -> QuantificationMethod {
         var method = QuantificationMethod()
         method.background = .empiricalWithAlEdge
+        method.estimator = .leastSquares
         method.elements = (listed + anchors.filter { !listed.contains($0) }).map { QuantificationMethod.ElementState(symbol: $0, role: .quantify, isManual: false) }
         method.beamEnergyKeV = beam
         return method
@@ -371,7 +386,7 @@ public nonisolated enum EDXCompute {
             return String(format: "; K\u{03B1} %.2f keV is above half the %.0f kV beam, too weakly excited", line.energy, beamEnergy)
         }
         let upper = fitToKeV ?? FitPolicy.default.defaultUpperLimitKeV
-        if line.energy >= upper { return String(format: "; K\u{03B1} %.2f keV is past the %.0f keV fit", line.energy, upper) }
+        if line.energy >= upper { return String(format: "; K\u{03B1} %.2f keV is past the %.3g keV fit", line.energy, upper) }
         return ""
     }
 
@@ -415,13 +430,13 @@ public nonisolated enum EDXCompute {
             let kAlpha = foundByK ? nil : quantifiableKAlpha(of: c.element, axis: axis, beamEnergy: settings.beamEnergy, fitToKeV: fitToKeV)
             let noK = computedK && !foundByK && kAlpha == nil
             let fib = c.conflicts.contains { $0.kind == .fibContamination }
-            var reason = (noK ? "fit only (no computed k for L/M lines\(kAlphaShortfall(of: c.element, axis: axis, beamEnergy: settings.beamEnergy, fitToKeV: fitToKeV))): " : "")
-                + (computedK ? kAlpha.map { String(format: "quantified on K\u{03B1} (%.2f keV), found by %@: ", $0, UnlistedLineChecker.displayName(c.group)) } ?? "" : "")
+            let lack = noK ? "fit only (no computed k for L/M lines\(kAlphaShortfall(of: c.element, axis: axis, beamEnergy: settings.beamEnergy, fitToKeV: fitToKeV))): " : ""
+            var reason = (computedK ? kAlpha.map { String(format: "quantified on K\u{03B1} (%.2f keV), found by %@: ", $0, UnlistedLineChecker.displayName(c.group)) } ?? "" : "")
                 + stats(c)
             let questions = c.conflicts.map(\.question)
             if !questions.isEmpty { reason += ". " + questions.joined(separator: " ") }
             if let rule = ruled.ruleReason(for: c.element) { reason += (reason.hasSuffix(".") ? " " : ". ") + rule }
-            suggestions.append(Suggestion(symbol: c.element, role: (noK || fib) ? .fitOnly : .quantify, reason: reason))
+            suggestions.append(Suggestion(symbol: c.element, role: (noK || fib) ? .fitOnly : .quantify, reason: lack + reason, reasonWithoutK: noK ? reason : nil))
         }
         // The kit's own confirmation rule: a find by an L or M line whose K or L line the fitted range cannot hold is possible only (shown, never added).
         for c in strongestFirst(result.candidates.filter { $0.unconfirmable }) {
@@ -445,10 +460,10 @@ public nonisolated enum EDXCompute {
             // fit only, so its lines leave the continuum and the lines beside them while at% stays the listed elements' (Au Lα, YAlO₃).
             let foundByK = XRayLines.line(c.group).map { $0.family == .K } ?? true
             let noK = computedK && !foundByK && quantifiableKAlpha(of: c.element, axis: axis, beamEnergy: settings.beamEnergy, fitToKeV: fitToKeV) == nil
+            let doubt = c.unconfirmable ? "unconfirmed, " : ""
+            let found = "by \(UnlistedLineChecker.displayName(c.group)): " + (c.possibleReason.map { $0 + " " } ?? "") + stats(c)
             possible.append(Suggestion(symbol: c.element, role: noK ? .fitOnly : .quantify,
-                                       reason: (c.unconfirmable ? "unconfirmed, " : "") + (noK ? "fit only (no computed k for L/M lines), " : "")
-                                           + "by \(UnlistedLineChecker.displayName(c.group)): "
-                                           + (c.possibleReason.map { $0 + " " } ?? "") + stats(c)))
+                                       reason: doubt + (noK ? "fit only (no computed k for L/M lines), " : "") + found, reasonWithoutK: noK ? doubt + found : nil))
             offeredGroups += EDSLineModel.build(elements: [c.element], axis: axis, beamEnergy: settings.beamEnergy,
                                                 resolutionMnKaEV: settings.resolutionMnKaEV, escapePeaks: false).groups
         }

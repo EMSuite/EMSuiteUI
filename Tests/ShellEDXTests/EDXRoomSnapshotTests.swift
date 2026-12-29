@@ -186,6 +186,29 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
         #endif
     }
 
+    /// A fitted element without at% (Pb: its Kα lies past the spectrum) is named under the results with the reason; beside a second region the Mac's line is
+    /// short and the reason is in the notes (Electron-Microscopy-Studio#1466).
+    @MainActor func testAnElementWithoutAtPercent() async throws {
+        try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set")
+        let session = await openRoom()
+        session.toggle("Pb")
+        session.setRole(.fitOnly, of: "Pb")
+        await session.settled()
+        XCTAssertEqual(session.notQuantified.map(\.symbol), ["Pb"], "the picture is of this line")
+        XCTAssertFalse(session.fit?.rows.contains { $0.element == "Pb" } ?? true)
+        let results = EDXResults(session: session)
+        #if os(macOS)
+        await check("not-quantified", results, size: CGSize(width: 300, height: 320))
+        #else
+        await check("not-quantified", results, size: CGSize(width: 400, height: 480))
+        await check("not-quantified-largest-text", results.dynamicTypeSize(.accessibility5), size: CGSize(width: 400, height: 1400))
+        #endif
+        session.drawEllipse(PixelRect(x0: 45, y0: 26, x1: 59, y1: 40))
+        await session.settled()
+        XCTAssertEqual(session.pinRows.count, 2)
+        await check("not-quantified-regions", results, size: CGSize(width: 400, height: 480))
+    }
+
     #if !os(macOS)
     /// The room's public parts laid out by somebody else, as the iPad's window does: no pane, no tool strip, no hint of the room's own.
     @MainActor func testTheRoomFromItsParts() async throws {

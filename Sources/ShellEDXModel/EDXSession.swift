@@ -439,6 +439,7 @@ public final class EDXSession {
         boundSettings = settings
         isFitQuick = false; isMapsPassQuick = false
         if let work { apply(work, on: source) }
+        giveEveryFoundElementItsRow()
         let meta = source.metadata
         let opened = Self.openedLine(fileName: meta.fileName, width: meta.scanWidth, height: meta.scanHeight, channels: meta.channelCount)
         onEvent?(workLeftOut.map { "\(opened). \($0)" } ?? opened)
@@ -601,6 +602,7 @@ public final class EDXSession {
             if dose == opened.dose { dose = work.dose }
         }
         if intensitiesOnly == nil { intensitiesOnly = work.intensitiesOnly }
+        giveEveryFoundElementItsRow()
         if let left = Self.leftOut(elements: work.picks.count(where: { $0.pick == nil }), regions: kept.regionsLeftOut,
                                    lines: work.lines.count - kept.lines.count, isMethodRead: isMethodRead,
                                    areMapsRead: EDXMapMethod(rawValue: work.mapMethod) != nil) {
@@ -1202,7 +1204,8 @@ public final class EDXSession {
         }
         autoID = .running
         isAutoIDDue = true
-        let cache = cache, listed = picks.map(\.symbol), computedK = method.kFactorSource == .computed, fitToKeV = method.fitToKeV
+        // Where the room gives line intensities only (an SEM spectrum), no element needs a k: one found by its L or M line has its row too (#407).
+        let cache = cache, listed = picks.map(\.symbol), computedK = method.kFactorSource == .computed && intensitiesOnly == nil, fitToKeV = method.fitToKeV
         let phasePools = EDXCompute.autoIDPools(pools, region: region)
         autoIDRun += 1
         let run = autoIDRun
@@ -1259,7 +1262,8 @@ public final class EDXSession {
         guard run == autoIDRun, case .running = autoID else { return }
         isAutoIDDue = false
         let announce = run == announcedAutoIDRun
-        guard let outcome else {
+        // The mark of an SEM spectrum can come while Auto ID runs (`setIntensitiesOnly`).
+        guard let outcome = intensitiesOnly == nil ? outcome : outcome?.withoutK else {
             autoID = .failed(failure ?? "Auto ID failed.")
             if announce { onEvent?(Self.autoIDStatusLine(added: [], region: keptName, failure: failure ?? "Auto ID failed.")) }
             return
@@ -1424,7 +1428,17 @@ public final class EDXSession {
     public func setIntensitiesOnly(_ reason: String?) {
         guard reason != intensitiesOnly else { return }
         intensitiesOnly = reason
-        if quantifyActive { refresh() } else if mapMode != .net { startMaps() }
+        let picksBefore = picks
+        giveEveryFoundElementItsRow()
+        if quantifyActive || picks != picksBefore { refresh() } else if mapMode != .net { startMaps() }
+    }
+
+    /// Where the room gives line intensities only, there is no at% to keep an element out of: what Auto ID added as fit only gets its row, and what it offers is
+    /// offered so (`Suggestion.withoutK`). The mark can come after Auto ID, or with work kept from an earlier opening. A role given by hand stays.
+    private func giveEveryFoundElementItsRow() {
+        guard intensitiesOnly != nil else { return }
+        if case .done(let outcome) = autoID { autoID = .done(outcome.withoutK) }
+        for i in picks.indices where picks[i].role == .fitOnly && !picks[i].manual { picks[i].role = .quantify }
     }
 
     /// The composition maps' refusal for an intensities-only spectrum image: no wt%, at% or mass thickness map, as no at% in the table.
@@ -1607,12 +1621,22 @@ public final class EDXSession {
 
     // MARK: Export
 
+    /// The picked elements the fit's results have no row for, each with the reason (Electron-Microscopy-Studio#1466).
+    public var notQuantified: [EDXNotQuantified] { fit.map { EDXNotQuantified.elements(of: $0, fileBeamEnergy: fileBeamEnergy, needsK: intensitiesOnly == nil) } ?? [] }
+    /// The same as one line, for the results panel and the CSV; nil when every picked element has a row.
+    public var notQuantifiedLine: String? { EDXNotQuantified.line(notQuantified) }
+    /// Their names alone, where only one line has room (the Mac's results beside listed regions, or with three and more of them).
+    package var notQuantifiedShortLine: String? { EDXNotQuantified.shortLine(notQuantified) }
+
     public var resultsCSV: String? {
         guard let fit else { return nil }
         let csv = EDXCompute.resultsCSV(fit, regionName: isRegionSummed ? keptName : resultsName, host: host)
-        guard let why = intensitiesOnly, let end = csv.firstIndex(of: "\n") else { return csv }
-        // The reason, under the title line: the file says why it holds no at%.
-        return String(csv[...end]) + "# line intensities only: " + why.replacingOccurrences(of: "\n", with: " ") + "\n" + String(csv[csv.index(after: end)...])
+        // Under the title line: why the file holds no at%, and which picked elements have no row.
+        var notes: [String] = []
+        if let why = intensitiesOnly { notes.append("line intensities only: " + why.replacingOccurrences(of: "\n", with: " ")) }
+        if let notQuantifiedLine { notes.append(notQuantifiedLine) }
+        guard !notes.isEmpty, let end = csv.firstIndex(of: "\n") else { return csv }
+        return String(csv[...end]) + notes.map { "# " + $0 + "\n" }.joined() + String(csv[csv.index(after: end)...])
     }
     public var methodJSON: String? { fit.map { SpectroscopyExport.methodJSON($0.method) } }
     /// The region's spectrum as an `.msa` file (FormatoKit's writer); nil before there is a spectrum.

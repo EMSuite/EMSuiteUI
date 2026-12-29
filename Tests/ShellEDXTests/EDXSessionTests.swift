@@ -332,6 +332,125 @@ nonisolated final class EDXSessionTests: XCTestCase {
         XCTAssertNil(session.intensitiesOnly)
     }
 
+    /// L lines of Sn (Lα 3.444 keV; its Kα, 25.3 keV, lies past the spectrum) and lines of Gd (Mα 1.185, Lα 6.057 keV), energies in keV and counts.
+    static let tin = [(3.444, 60_000.0), (3.663, 26_000), (3.750, 4_500), (3.905, 10_000), (4.131, 3_200)]
+    static let gadolinium = [(1.185, 60_000.0), (6.057, 60_000.0), (6.713, 32_000), (6.831, 4_000), (7.103, 11_000), (7.786, 6_000)]
+
+    /// The planted spectrum with more lines, at 130 eV resolution.
+    static func source(adding lines: [(Double, Double)]) -> LoadedSpectrumImage {
+        let plain = source(), p = planted
+        var (left, right) = spectra()
+        for (energy, counts) in lines {
+            let sigma = (0.130 * 0.130 + 0.0025 * (energy - 5.895)).squareRoot() / 2.3548
+            for i in left.indices {
+                let away = (p.axis.offset_keV + Double(i) * p.axis.scale_keV - energy) / sigma
+                let more = UInt32((counts * p.axis.scale_keV / (sigma * (2 * Double.pi).squareRoot()) * exp(-away * away / 2)).rounded())
+                left[i] += more; right[i] += more / 2
+            }
+        }
+        return LoadedSpectrumImage(image: DenseSpectrumImage(ny: 1, nx: 2, channels: p.axis.channels, counts: left + right), metadata: plain.metadata,
+                                   energyAxis: plain.energyAxis, scanImage: plain.scanImage)
+    }
+
+    /// Line intensities need no k: in a room marked so, an element found by its L line is offered to Quantify and has its row (EMSuiteUI#407), whether the
+    /// mark comes after Auto ID or before it. Red under: Auto ID judging by the computed k alone, so Sn was added fit only and had no net counts.
+    @MainActor func testAnLLineElementHasItsRowWhereOnlyIntensitiesAreGiven() async throws {
+        for marksFirst in [false, true] {
+            let session = EDXSession(host: .test)
+            await session.bind(Self.source(adding: Self.tin)).value
+            await session.settled()
+            let offered = try XCTUnwrap(session.alsoPossible.first { $0.symbol == "Sn" }, "\(session.autoID)")
+            XCTAssertEqual(offered.role, .fitOnly, "with at%, no computed k for Sn L")
+            XCTAssertTrue(offered.reason.contains("fit only (no computed k"), offered.reason)
+            session.setIntensitiesOnly("SEM spectrum")
+            if marksFirst { await session.runAutoID()?.value }
+            await session.settled()
+            let now = try XCTUnwrap(session.alsoPossible.first { $0.symbol == "Sn" })
+            XCTAssertEqual(now.role, .quantify)
+            XCTAssertFalse(now.reason.contains("fit only"), now.reason)
+            session.addPossible("Sn")
+            await session.quantify()?.value
+            await session.settled()
+            let fit = try XCTUnwrap(session.fit, session.fitFailure ?? "")
+            let row = try XCTUnwrap(fit.rows.first { $0.element == "Sn" })
+            XCTAssertEqual(row.groupID, "Sn_La")
+            XCTAssertGreaterThan(row.net, 10 * row.sigma)
+            XCTAssertTrue(fit.rows.allSatisfy { $0.atomicPercent == nil })
+            XCTAssertEqual(session.notQuantified, [])
+            session.setRole(.fitOnly, of: "Sn")
+            await session.settled()
+            XCTAssertEqual(session.notQuantified, [EDXNotQuantified(symbol: "Sn", reason: "set to fit only")], "the lack of a k is no reason here")
+        }
+    }
+
+    /// The same for an element Auto ID adds by itself (Gd by Lα), with the mark after its run and during it; a role set by hand stays (EMSuiteUI#407).
+    /// Red under: the added pick left fit only by `setIntensitiesOnly`, or by the landing of a run that had begun before the mark.
+    @MainActor func testAnElementAddedFitOnlyGetsItsRowWithTheMark() async throws {
+        func role(_ session: EDXSession) -> EDXRole? { session.picks.first { $0.symbol == "Gd" }?.role }
+        let after = EDXSession(host: .test)
+        await after.bind(Self.source(adding: Self.gadolinium)).value
+        await after.settled()
+        XCTAssertEqual(role(after), .fitOnly, "\(after.autoID)")
+        after.setIntensitiesOnly("SEM spectrum")
+        XCTAssertEqual(role(after), .quantify)
+        XCTAssertNil(after.work, "nothing was done by hand")
+
+        let during = EDXSession(host: .test)
+        let opening = during.bind(Self.source(adding: Self.gadolinium))
+        for _ in 0 ..< 10_000 { if case .running = during.autoID { break } else { try await Task.sleep(for: .milliseconds(1)) } }
+        guard case .running = during.autoID else { return XCTFail("Auto ID runs with the open: \(during.autoID)") }
+        during.setIntensitiesOnly("SEM spectrum")
+        await opening.value
+        await during.settled()
+        XCTAssertEqual(role(during), .quantify)
+
+        let byHand = EDXSession(host: .test)
+        await byHand.bind(Self.source(adding: Self.gadolinium)).value
+        await byHand.settled()
+        byHand.setRole(.quantify, of: "Gd")
+        byHand.setRole(.fitOnly, of: "Gd")
+        byHand.setIntensitiesOnly("SEM spectrum")
+        XCTAssertEqual(role(byHand), .fitOnly)
+    }
+
+    /// Nor does it matter whether Auto ID's last answer still names the element: after a new region, after a second run, and in work kept from before
+    /// (EMSuiteUI#407). Red under: only the elements of the current answer getting their row; restored or completed work left as it was kept.
+    @MainActor func testAnElementAddedFitOnlyGetsItsRowLaterToo() async throws {
+        func role(_ session: EDXSession) -> EDXRole? { session.picks.first { $0.symbol == "Gd" }?.role }
+        let source = Self.source(adding: Self.gadolinium)
+        let session = EDXSession(host: .test)
+        await session.bind(source).value
+        await session.settled()
+        session.selectRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
+        await session.settled()
+        await session.runAutoID()?.value
+        await session.settled()
+        XCTAssertEqual(role(session), .fitOnly)
+        session.toggle("Cu")
+        let kept = try XCTUnwrap(session.work)
+        XCTAssertNil(kept.intensitiesOnly)
+        session.setIntensitiesOnly("SEM spectrum")
+        XCTAssertEqual(role(session), .quantify, "added by the first run, listed in the second")
+        await session.settled()
+
+        var marked = kept
+        marked.intensitiesOnly = "SEM spectrum"
+        let restored = EDXSession(host: .test)
+        await restored.bind(source, restoring: marked).value
+        XCTAssertEqual(role(restored), .quantify, "kept fit only by an earlier version")
+
+        for work in [kept, marked] {
+            let completed = EDXSession(host: .test)
+            await completed.bind(source).value
+            await completed.settled()
+            completed.toggle("Fe")
+            if work.intensitiesOnly == nil { completed.setIntensitiesOnly("SEM spectrum") }
+            XCTAssertTrue(completed.complete(from: work, on: source))
+            XCTAssertEqual(role(completed), .quantify)
+            await completed.settled()
+        }
+    }
+
     /// Quantify refuses with no quantified element; a fit-only room has no verb. Red under: the verb running on an empty set.
     @MainActor func testTheVerbNeedsAQuantifiedElement() async {
         let session = await openRoom()
@@ -484,6 +603,60 @@ nonisolated final class EDXSessionTests: XCTestCase {
         XCTAssertTrue(fit.rows.contains { $0.element == "Al" })
     }
 
+    /// A picked element without a row says why, on screen and in the CSV (Electron-Microscopy-Studio#1466); one with a row is not named.
+    /// Red under: the element left out of the table without a word; the reason of one given to the other; the CSV without the line.
+    @MainActor func testAPickedElementWithoutARowSaysWhy() async throws {
+        let session = await openRoom()
+        session.toggle("Pb")
+        session.setRole(.fitOnly, of: "Pb")
+        session.setRole(.fitOnly, of: "Si")
+        session.selectRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
+        await session.quantify()?.value
+        await session.settled()
+        XCTAssertNotNil(session.fit, session.fitFailure ?? "")
+        let left = session.notQuantified
+        XCTAssertEqual(Set(left.map(\.symbol)), ["Pb", "Si"])
+        XCTAssertEqual(left.first { $0.symbol == "Si" }?.reason, "set to fit only", "Si has a K line that can carry a k")
+        let lead = try XCTUnwrap(left.first { $0.symbol == "Pb" }?.reason)
+        XCTAssertTrue(lead.hasPrefix("fit only: no computed k for L/M lines; K\u{03B1} 74.97 keV is past the "), lead)
+        let line = try XCTUnwrap(session.notQuantifiedLine)
+        XCTAssertEqual(session.notQuantifiedShortLine, "Not quantified: " + left.map(\.symbol).joined(separator: ", ") + " (see the notes)", "both names, for one line")
+        let csv = try XCTUnwrap(session.resultsCSV).split(separator: "\n", omittingEmptySubsequences: false)
+        XCTAssertEqual(csv[1], "# " + line, "under the title line")
+        XCTAssertTrue(csv.contains { $0.hasPrefix("element,line,") })
+
+        session.setRole(.quantify, of: "Si")
+        session.toggle("Pb")
+        await session.settled()
+        XCTAssertNotNil(session.fit, session.fitFailure ?? "")
+        XCTAssertEqual(session.notQuantified, [], "every picked element has a row")
+        XCTAssertNil(session.notQuantifiedLine)
+        XCTAssertFalse(try XCTUnwrap(session.resultsCSV).contains("Not quantified"))
+    }
+
+    /// The reason uses the beam the file states, not only a typed one, and a line the fitted range leaves out counts as no line.
+    /// Red under: the method's typed beam alone (nil here), so Y at 15 kV reads "set to fit only"; every group of the kit taken for a fitted one, or only
+    /// those whose line energy lies inside the range (B).
+    @MainActor func testTheReasonKnowsTheFilesBeamAndTheFittedRange() async throws {
+        let session = await openRoom(beam: 15)
+        for el in ["Y", "K", "B"] {
+            if !session.picks.contains(where: { $0.symbol == el }) { session.toggle(el) }
+            session.setRole(.fitOnly, of: el)
+        }
+        await session.quantify()?.value
+        await session.settled()
+        XCTAssertNotNil(session.fit, session.fitFailure ?? "")
+        XCTAssertNil(session.method.beamEnergyKeV, "the file states the beam")
+        func reason(_ el: String) -> String? { session.notQuantified.first { $0.symbol == el }?.reason }
+        XCTAssertEqual(reason("Y"), "fit only: no computed k for L/M lines; K\u{03B1} 14.96 keV is above half the 15 kV beam, too weakly excited")
+        XCTAssertEqual(reason("K"), "set to fit only")
+        XCTAssertEqual(reason("B"), "set to fit only", "K\u{03B1} 0.183 keV reaches into the range from 0.2 keV: the kit fits it")
+
+        session.changeMethod { $0.fitToKeV = 2.5 }
+        await session.settled()
+        XCTAssertEqual(reason("K"), "no line in the fitted range, 0.2 to 2.5 keV", session.fitFailure ?? "")
+    }
+
     /// Auto ID's report lists only what it applied: an element the person removed is not claimed. Red under: all suggestions stored.
     /// An automatic run (open, a region change) does not claim what the person took out; the Auto ID button asks for the whole proposal and does.
     /// Red under: the button honouring the dismissals (drive 6: deselect all, then Auto ID found nothing).
@@ -608,6 +781,7 @@ nonisolated final class EDXSessionTests: XCTestCase {
     func testAutoIDRefinesOnTheProposersContinuum() {
         let method = EDXCompute.refinementMethod(listed: ["Al"], anchors: ["Al", "Cu"], beam: 200)
         XCTAssertEqual(method.background, .empiricalWithAlEdge)
+        XCTAssertEqual(method.estimator, .leastSquares)
         XCTAssertEqual(method.elements.map(\.symbol), ["Al", "Cu"], "an anchor already listed is not added twice")
         XCTAssertEqual(method.beamEnergyKeV, 200)
     }
@@ -663,6 +837,10 @@ nonisolated final class EDXSessionTests: XCTestCase {
         let sem = try suggestion(beam: 15, axis: EnergyAxis(offset: 0, scale: 0.01, size: 2000))
         XCTAssertEqual(sem.role, .fitOnly, "Y K\u{03B1} at an overvoltage of 1.003 carries no k")
         XCTAssertTrue(sem.reason.contains("above half the 15 kV beam"), sem.reason)
+        XCTAssertEqual(sem.withoutK, try suggestion(beam: 15, axis: EnergyAxis(offset: 0, scale: 0.01, size: 2000), computedK: false), "line intensities need no k (#407)")
+        XCTAssertEqual(tem.withoutK, tem)
+        let gallium = EDXCompute.Suggestion(symbol: "Ga", role: .fitOnly, reason: "of the ion beam?")
+        XCTAssertEqual(gallium.withoutK, EDXCompute.Suggestion(symbol: "Ga", role: .quantify, reason: "of the ion beam?"), "no at% to keep it out of")
 
         let short = try suggestion(beam: 200, axis: EnergyAxis(offset: 0, scale: 0.01, size: 1000))   // 0 to 10 keV
         XCTAssertEqual(short.role, .fitOnly)

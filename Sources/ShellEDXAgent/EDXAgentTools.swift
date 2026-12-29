@@ -32,7 +32,8 @@ public enum EDXAgentTools {
             AgentTool(name: "get_eds", title: "EDS room",
                       summary: "What the EDS room holds: the file, the picked elements and their roles, the selected region, the kept "
                           + "regions with their pixels, counts, net counts, at% and wt% (numbers_from: line_windows, or once Quantify has run each region's own fit), the fit's settings (method), each line window's net counts with σ, Auto ID's suggestions, and once Quantify has run the "
-                          + "results table (the room's CSV: k-factors, wt% and at% with their uncertainties) or why the fit failed.",
+                          + "results table (the room's CSV: k-factors, wt% and at% with their uncertainties), the picked elements it has no row for with "
+                          + "the reason (not_quantified), or why the fit failed.",
                       input: .window) { call in
                 switch room(call) {
                 case .failure(let refusal): return refusal.output
@@ -260,6 +261,9 @@ public enum EDXAgentTools {
         case .idle: break
         }
         if let csv = s.resultsCSV { out["results_csv"] = csv }
+        // The picked elements the table has no row for, each with the reason, as the line under the room's table.
+        let left = s.notQuantified
+        if !left.isEmpty { out["not_quantified"] = left.map { ["symbol": $0.symbol, "reason": $0.reason] } }
         if let why = s.intensitiesOnly { out["intensities_only"] = why }
         if let failure = s.fitFailure { out["fit_failure"] = failure }
         return out
