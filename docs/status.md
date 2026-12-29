@@ -27,7 +27,7 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   picture as a strip of icons with words, targets of at least 44 pt, one in hand; `pictureZoomControl(_:)` puts Zoom Out, Fit and Zoom In
   in its trailing bottom corner, and `PaneFooter` keeps the scale bar and the colour key clear of them; `PictureToolLine` names the tool in
   hand and its instruction in the pane's header (`CentrePanel(toolLine:)`). The EDS room's region tools stand beside its maps when the app
-  sets `EDXRoomState.toolsBesideMaps` (off by default); `regionTools(_:room:answersShortcuts:zoom:)` does the same for an app's own map room.
+  sets `EDXRoomState.toolsBesideMaps` (off by default on the Mac, on by default on iPad); `regionTools(_:room:answersShortcuts:zoom:)` does the same for an app's own map room.
   Under the region tools stand Zoom In, Fit and Zoom Out for all maps at once; an app's own room gets them by handing in `zoom`.
   An app whose own menu lists the EDS room's files sets `EDXRoomState.showsExportSection` to false (default true), and the inspector
   has no Export section.
@@ -62,6 +62,15 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   angles, with handles, a loupe beside the finger, a value and buttons beside the mark. The Pencil is simulated, never used for real.
 - The spectroscopy room (`ShellSpectroscopy`): map tiles (with an overlay slot) and the fitted map grid, the colour mix, regions
   (draw, edit, list, a keyboard route; Esc returns to the arrow tool), spectrum and profile panes, the periodic table, the map display popover.
+- By touch (iPad, and a Mac whose host sets `inspectorDensity` to `.roomy`): a tap on a map marks the pixel on every map with each map's
+  value and lays its spectrum over the region's (in the selected region too; the region stays, a button leaves it), a tap on the spectrum reads the peak under it and names its line with those too near to tell apart
+  (`EDXPeakNames`), and what the Mac does by click, key or right click has a button
+  (a map in or out of the mix, delete a region, close a polygon, an element's role and lines). `PeriodicTable` is chips and a sheet with
+  44-pt cells there. An app's own map tiles take part by passing `MapTileProbe`. The EDS room is one large
+  picture there with a chip per element over it (`EDXElementChips`), the three strongest in colour at the start, and the spectrum shows
+  in the same colours what each map is summed over; the maps side by side are a press away. The spectrum and the results share one
+  place where the window is too narrow for both. The tool strip and the zoom buttons stop growing at `xxxLarge` and show large under a
+  long press; the sentence over the maps takes the lines it needs. Seen in test pictures from the Simulator, not yet in an app.
 - The shared EDS room (`ShellEDXModel` and `EDXRoom` in `ShellSpectroscopy`, 0.4.0): the model and session (`EDXSession`, regions,
   pins, maps, exports) that both apps showed as copies; each app passes `EDXRoomHost`, `EDXRoomActions` and its Open panel
   extensions. Results name the kept region, carry the whole value and its sigma, and say no "unvalidated"; the typed-k and
@@ -111,7 +120,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   analyses" (`runsAllowed`). The EDS room's tools are written once for both apps (`ShellEDXAgent`): `get_eds`, `set_eds` (elements,
   regions, lines, and the background and other fit settings), `run_eds`, and `EDXDisplayAgentTools`
   for how the maps are drawn: `get_eds_display` (each map's colour, window, gamma, histogram and percentiles, the colour mix), `set_eds_display` (named colours, a colour-blind-safe set, colormap, window,
-  percentile clip, gamma, Reset Range, the mix, the figure's switches) and `get_eds_figure` (the maps as Maps as PNG… draws them,
+  percentile clip, gamma, Reset Range, the mix, the figure's switches), `read_eds_point` (each map's value at a pixel, the counts and
+  the likely lines at an energy) and `get_eds_figure` (the maps as Maps as PNG… draws them,
   all or a chosen few side by side).
   An app that sets `AgentDoor.jobHost` also has `run_steps`, `get_job` and `cancel_job`: a list of its tools run as one job.
   Named accesses (unreleased): a key per agent that looks only or looks and runs, expires and is revoked by itself, with the MCP
