@@ -272,29 +272,33 @@ public nonisolated enum EDXRoomFormat {
 
     /// Lines in the spectrum that no listed element explains, once the check for them has landed ("check running" is no caveat).
     static func unlistedCaveat(_ fit: PooledQuantification) -> String? {
-        fit.hasAbundance && fit.unlistedCheck != nil ? fit.abundanceCaveat : nil
+        fit.hasAbundance && fit.unlistedCheck != nil ? fit.abundanceCaveat.map { "the at% " + $0 } : nil
     }
 
     /// Everything the fit says about its abundances and its lines, `caveat` first and each thing once.
     static func notes(of fit: PooledQuantification) -> [String] {
         let first = caveat(of: fit)
         var out = first.map { [$0] } ?? []
-        // A misfit went first; the missing correction is still to be read.
-        if let uncorrected = absorptionCaveat(fit), uncorrected != first { out.append(uncorrected) }
+        // What did not go first is still to be read, in the same order.
+        out += [absorptionCaveat(fit), densityCaveat(fit)].compactMap { $0 }.filter { $0 != first }
         if let why = fit.abundanceRefusal, !fit.hasAbundance { out.append("at% not computed: \(why)") }
-        if let caveat = fit.abundanceCaveat, caveat != first { out.append("at% caveat: \(caveat)") }
-        return out + fit.warnings.filter { $0 != first }
+        if let unlisted = unlistedCaveat(fit) { if unlisted != first { out.append(unlisted) } } else if let caveat = fit.abundanceCaveat { out.append("at% caveat: \(caveat)") }
+        return out + fit.warnings.filter { !out.contains($0) }
     }
 
     /// `caveat` in the few words that the line under the results has room for.
     static func shortCaveat(of fit: PooledQuantification, locale: Locale = .autoupdatingCurrent) -> String? {
         if let misfit = misfitCaveat(fit) {
-            // The kit names the elements after "which concerns".
+            // The kit names the elements whose values it affects after "which concerns"; the misfit itself can lie elsewhere in the spectrum.
             let words = misfit.prefix { $0 != ":" }
-            return words.range(of: "which concerns ").map { "The fit is poor at " + words[$0.upperBound...] } ?? "The fit is poor"
+            return words.range(of: "which concerns ").map { "Poor fit, affects " + words[$0.upperBound...] } ?? "Poor fit"
         }
         return absorptionCaveat(fit).map(shortAbsorptionCaveat) ?? shortDensityCaveat(fit, locale: locale)
-            ?? unlistedCaveat(fit).map { _ in fit.unlistedCheck?.line ?? "Unlisted lines found" }
+            ?? unlistedCaveat(fit).map { _ in
+                // An excess beside a listed line is no element: the kit does not call it one either.
+                let elements = fit.unlistedCheck?.elementNames ?? []
+                return elements.isEmpty ? "Unexplained excess in the spectrum" : "Unlisted lines: " + elements.joined(separator: ", ")
+            }
     }
 
     /// The kit's warning that the fit misses the spectrum by more than its noise, or nil.

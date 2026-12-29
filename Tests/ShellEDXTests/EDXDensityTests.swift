@@ -102,7 +102,7 @@ nonisolated final class EDXDensityTests: XCTestCase {
         XCTAssertTrue(notes.contains(try XCTUnwrap(EDXRoomFormat.absorptionCaveat(fit))), "the second warning is still to be read: \(notes)")
         XCTAssertEqual(Set(notes).count, notes.count, "each once: \(notes)")
         let bad = fit.rows.filter { $0.misfitFactor >= 1.2 }.map(\.element).joined(separator: ", ")
-        XCTAssertEqual(EDXRoomFormat.shortCaveat(of: fit), "The fit is poor at \(bad)")
+        XCTAssertEqual(EDXRoomFormat.shortCaveat(of: fit), "Poor fit, affects \(bad)")
     }
 
     /// A corrected fit whose only doubt is a line nobody listed: the sentence and the line under the results both say so, and the notes say it once.
@@ -118,10 +118,13 @@ nonisolated final class EDXDensityTests: XCTestCase {
         let words = "assumes the listed elements only; unlisted: Cu (net 900)"
         fit.unlistedCheck = .init(candidates: [.init(element: "Cu", group: "Cu_Ka", net: 900, detectionLimit: 300, sumPeakQuestion: false)], moves: [])
         fit.abundanceCaveat = words
-        XCTAssertEqual(EDXRoomFormat.caveat(of: fit), words)
-        XCTAssertEqual(EDXRoomFormat.sentenceCaveat(of: fit), words)
-        XCTAssertEqual(EDXRoomFormat.shortCaveat(of: fit), "Unlisted lines found: Cu")
-        XCTAssertEqual(EDXRoomFormat.notes(of: fit), [words])
+        XCTAssertEqual(EDXRoomFormat.caveat(of: fit), "the at% " + words)
+        XCTAssertEqual(EDXRoomFormat.sentenceCaveat(of: fit), "the at% " + words)
+        XCTAssertEqual(EDXRoomFormat.shortCaveat(of: fit), "Unlisted lines: Cu")
+        XCTAssertEqual(EDXRoomFormat.notes(of: fit), ["the at% " + words])
+
+        fit.unlistedCheck = .init(candidates: [.init(element: "Lu", group: "Lu_Ma", net: 900, detectionLimit: 300, sumPeakQuestion: false, besideLine: "Al Kα")], moves: [])
+        XCTAssertEqual(EDXRoomFormat.shortCaveat(of: fit), "Unexplained excess in the spectrum", "beside a listed line it is no element")
     }
 
     /// The room reads the density out of the kit's sentences until the fit carries it as a number (EMSuite/SpectroKit#172). When SpectroKit words

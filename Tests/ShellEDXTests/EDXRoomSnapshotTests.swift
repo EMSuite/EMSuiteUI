@@ -138,7 +138,9 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
     @MainActor func testAnOxideWithAndWithoutADensity() async throws {
         try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set")
         let session = await openRoom(oxide: true)
-        XCTAssertNotNil(session.fit.flatMap { EDXRoomFormat.densityCaveat($0) }, "the picture is of the caveat")
+        let fit = try XCTUnwrap(session.fit)
+        XCTAssertNotNil(EDXRoomFormat.densityCaveat(fit))
+        XCTAssertEqual(EDXRoomFormat.caveat(of: fit), EDXRoomFormat.densityCaveat(fit), "the picture is of this caveat")
         let actions = EDXRoomActions(report: { _ in }, present: { _ in })
         #if os(macOS)
         let size = CGSize(width: 835, height: 780)
