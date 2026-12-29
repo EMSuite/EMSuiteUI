@@ -25,6 +25,10 @@ public nonisolated struct PadIdentifiers: Equatable, Sendable {
     public var zoomFit = "pad.zoomFit"
     public var zoomIn = "pad.zoomIn"
     public var swap = "pad.swap"
+    /// The number pad beside a field.
+    public var numberPad = "pad.numberPad"
+    /// Before a key's name: "pad.key.5", "pad.key.separator", "pad.key.minus", "pad.key.delete", "pad.key.done".
+    public var keyPrefix = "pad.key."
     /// Before a tool's own id, for a tool without an `accessibilityIdentifier`: "pad.tool.pan".
     public var toolPrefix = "pad.tool."
     /// Before a picture's id: "pad.picture.pattern".

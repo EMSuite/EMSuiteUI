@@ -1,0 +1,83 @@
+//
+//  PadNumberPadFieldTests.swift
+//  The number pad with a real text field: the frame's fields get it in the keyboard's place, its keys reach the value, and other fields keep
+//  the system's keyboard. iPad only.
+//
+
+#if os(iOS)
+import ShellControls
+import SwiftUI
+import UIKit
+import XCTest
+@testable import ShellPad
+
+nonisolated final class PadNumberPadFieldTests: XCTestCase {
+    /// Mutations: without the empty `inputView` the keyboard rises; without `insertText` SwiftUI never hears of the text and commits nothing.
+    @MainActor func testTheKeysReachTheValueOfAFieldInTheFrame() throws {
+        let pad = PadNumberPad()
+        var committed: Double?
+        let window = show(ZStack {
+            NumberEntryField(title: "Length", value: 254.7, format: .number.precision(.fractionLength(0 ... 2)), allowsNegative: false) { committed = $0 }
+                .frame(width: 120, height: 44)
+            layer(pad)
+        })
+        defer { window.isHidden = true }
+        let field = try XCTUnwrap(Self.field(in: window))
+        XCTAssertEqual(field.keyboardType, .decimalPad)
+        guard field.becomeFirstResponder() else { throw XCTSkip("A test without an app gives no field the keyboard here.") }
+        turn(window)
+        XCTAssertNotNil(field.inputView)
+        XCTAssertEqual(pad.field?.keys, PadNumberKeys())
+        XCTAssertEqual(pad.field?.rect.width ?? 0, field.bounds.width, accuracy: 1)
+        for key in [.digit(1), .digit(0), .separator, .digit(5), .digit(3), .delete] as [PadNumberKey] {
+            pad.press(key)
+            turn(window)
+        }
+        XCTAssertEqual(field.text, "10\(Locale.autoupdatingCurrent.decimalSeparator ?? ".")5")
+        pad.press(.done)
+        turn(window)
+        XCTAssertNil(pad.field)
+        XCTAssertFalse(field.isFirstResponder)
+        XCTAssertEqual(committed, 10.5)
+    }
+
+    /// The field of another screen, and one for words, keep the keyboard.
+    @MainActor func testOnlyANumberFieldOfTheFrameGetsThePad() throws {
+        let pad = PadNumberPad()
+        let window = show(ZStack {
+            TextField("Name", text: .constant("Words"))
+            layer(pad)
+        })
+        let other = show(TextField("Length", text: .constant("5")).keyboardType(.decimalPad))
+        defer { window.isHidden = true; other.isHidden = true }
+        for field in try [XCTUnwrap(Self.field(in: window)), XCTUnwrap(Self.field(in: other))] {
+            NotificationCenter.default.post(name: UITextField.textDidBeginEditingNotification, object: field)
+            XCTAssertNil(field.inputView)
+            XCTAssertNil(pad.field)
+        }
+    }
+
+    @MainActor private func layer(_ pad: PadNumberPad) -> some View {
+        PadNumberPadLayer(layout: PadFrameLayout(PadFrameLayout.Input(window: CGSize(width: 1000, height: 700))), safeTop: 0, identifiers: PadIdentifiers(), pad: pad)
+    }
+
+    @MainActor private func show(_ view: some View) -> UIWindow {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1000, height: 700))
+        window.rootViewController = UIHostingController(rootView: view)
+        window.makeKeyAndVisible()
+        turn(window)
+        return window
+    }
+
+    @MainActor private static func field(in view: UIView) -> UITextField? {
+        (view as? UITextField) ?? view.subviews.lazy.compactMap(field(in:)).first
+    }
+
+    @MainActor private func turn(_ window: UIWindow) {
+        for _ in 0 ..< 5 {
+            window.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+    }
+}
+#endif

@@ -11,6 +11,17 @@ import UIKit
 #endif
 
 extension View {
+    /// The keyboard type of a number field on iPad. The iPad frame shows its small number pad for these types (`ShellPad`); elsewhere the system
+    /// shows its keyboard with the digits. A field that takes a minus asks for the type that has one.
+    @ViewBuilder
+    func numberKeys(allowsNegative: Bool, isWhole: Bool) -> some View {
+        #if os(iOS)
+        keyboardType(allowsNegative ? .numbersAndPunctuation : isWhole ? .numberPad : .decimalPad)
+        #else
+        self
+        #endif
+    }
+
     /// Selects the text of the number field when editing begins in it: by a tap, the Tab key or a focus set by the app. A second tap sets the
     /// cursor. Does nothing on the Mac.
     ///

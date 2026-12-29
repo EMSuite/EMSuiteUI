@@ -151,6 +151,9 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
                     identifiers: content.identifiers, heights: $heights, moment: moment, results: results, settings: settings)
                 // A verb that comes or goes while a keyboard is up; with the keyboard itself it moves anyway.
                 .animation(motion, value: layout.isRaised)
+            #if os(iOS)
+            PadNumberPadLayer(layout: layout, safeTop: safeTop, identifiers: content.identifiers)
+            #endif
         }
     }
 

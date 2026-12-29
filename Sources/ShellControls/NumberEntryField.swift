@@ -113,19 +113,22 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
     /// The field takes keyboard focus when it appears (a readout that turns into a field on a click: the next keystrokes
     /// are its own, drive 2026-10-07). Off, as everywhere else, for a field in a form.
     var focusOnAppear = false
+    /// Whether a value below zero makes sense: a minus on the iPad's number pad.
+    var allowsNegative = true
     /// Called after every commit or cancel (Return, blur, Escape), whether or not a value was set: the owner of a transient
     /// field takes it away again. After a refused text it waits until its note is closed.
     var onFinish: (() -> Void)?
     let onCommit: (Value?) -> Void
 
     public init(title: String, value: Value?, format: Format, prompt: String? = nil, emptyClears: Bool = false,
-                focusOnAppear: Bool = false, onFinish: (() -> Void)? = nil, onCommit: @escaping (Value?) -> Void) {
+                focusOnAppear: Bool = false, allowsNegative: Bool = true, onFinish: (() -> Void)? = nil, onCommit: @escaping (Value?) -> Void) {
         self.title = title
         self.value = value
         self.format = format
         self.prompt = prompt
         self.emptyClears = emptyClears
         self.focusOnAppear = focusOnAppear
+        self.allowsNegative = allowsNegative
         self.onFinish = onFinish
         self.onCommit = onCommit
     }
@@ -143,6 +146,7 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
 
     public var body: some View {
         TextField(title, text: $text, prompt: prompt.map { Text($0) })
+            .numberKeys(allowsNegative: allowsNegative, isWhole: Value.self is any BinaryInteger.Type)
             .focused($isFocused)
             .selectsNumberWhenEditingBegins($isFocused)
             .onSubmit { commit() }
