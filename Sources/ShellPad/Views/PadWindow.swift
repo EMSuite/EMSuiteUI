@@ -20,6 +20,8 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
     let export: Export
 
     @State private var heights = PadTrayHeights()
+    @State private var zoomPlaces = PadZoomPlaces()
+    @State private var marks = PadMarkBoard()
     /// The bottom safe area with the keyboard in it.
     @State private var bottomInset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
@@ -41,7 +43,8 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
             GeometryReader { proxy in
                 let safe = proxy.safeAreaInsets
                 let window = CGSize(width: proxy.size.width + safe.leading + safe.trailing, height: proxy.size.height + safe.top + safe.bottom)
-                let situation = PadSituation(window: window, hasResults: content.stage.results != .none, text: PadTextClass(typeSize))
+                let situation = PadSituation(window: window, hasResults: content.stage.results != .none, hasSettings: hasSettings,
+                                             text: PadTextClass(typeSize))
                 let isOpen = state.showsTray(in: situation)
                 parts(layout: layout(window: window, safe: safe, situation: situation), situation: situation, safeTop: safe.top,
                       moment: PadTrayHeights.Moment(step: content.step.wrappedValue, document: content.document?.name, width: window.width,
@@ -72,9 +75,11 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
         // Kept free for the step as it opened, and drawn as high as it is now needed.
         input.restingLineHeight = restingLine(width: window.width, text: situation.text, hasVerb: startsWithVerb)
         input.lineHeight = max(heights.line, restingLine(width: window.width, text: situation.text, hasVerb: heights.lineHasVerb ?? startsWithVerb))
-        input.trayBodyHeight = heights.body(tab: tab, results: content.stage.results, hasTabs: situation.hasTabs)
+        // The words of a tab are as large as the verb's.
+        input.tabsHeight = !situation.hasTabs ? 0 : situation.text == .accessibility ? PadTrayHeights.largeTabs(row: verbRow) : PadTrayHeights.tabs
+        input.trayBodyHeight = heights.body(tab: tab, results: content.stage.results, tabs: input.tabsHeight)
         input.hasKey = content.stage.hasColourKey && !content.stage.panes.isEmpty
-        if content.stage.panes.contains(where: { !$0.picture.isStill }) { input.zoomButtons = zoomButtons }
+        input.zoomButtons = zoomButtons
         return PadFrameLayout(input)
     }
 
@@ -85,9 +90,16 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
                                           verb: isStacked && hasVerb ? max(PadMetrics.target, min(40, verbRow) + 2 * PadTrayHeights.verbPadding) : nil)
     }
 
+    private var hasSettings: Bool { content.stage.hasSettings ?? (content.document != nil || !content.stage.panes.isEmpty) }
+
     private var isSwappable: Bool { PadFrameState.swappable(content.stage.panes.map(\.picture)) != nil }
 
-    private var zoomButtons: CGSize { CGSize(width: PadMetrics.zoomWidth + (isSwappable ? PadMetrics.swapWidth : 0), height: PadMetrics.target) }
+    /// What the zoom control and Swap take together; nothing without a picture that zooms or two that change places.
+    private var zoomButtons: CGSize {
+        let zooms = content.stage.panes.contains { !$0.picture.isStill }
+        let width = (zooms ? PadMetrics.zoomWidth : 0) + (isSwappable ? PadMetrics.swapWidth : 0)
+        return width > 0 ? CGSize(width: width, height: PadMetrics.target) : .zero
+    }
 
     /// Whether the step had a verb when it opened: the picture has made room for it since. One that comes later stands over the picture.
     private var startsWithVerb: Bool {
@@ -97,14 +109,17 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
 
     private func parts(layout: PadFrameLayout, situation: PadSituation, safeTop: CGFloat, moment: PadTrayHeights.Moment) -> some View {
         let stage = content.stage, pictures = stage.panes.map(\.picture)
-        let arrangement = PadPictureLayout.arrange(state.ordered(pictures), keyed: pictures.first?.id, buttons: zoomButtons, in: layout)
+        let ordered = state.ordered(pictures)
+        let arrangement = zoomPlaces.arrange(ordered, keyed: pictures.first?.id, buttons: zoomButtons, step: content.step.wrappedValue,
+                                             document: content.document?.name, in: layout)
         let slots = arrangement.slots
         let active = state.activePicture(of: pictures).flatMap { picture in stage.panes.first { $0.id == picture.id } }
         return ZStack(alignment: .topLeading) {
             // A press animates what it changes, inside `withAnimation` where it is taken, so nothing moves when a window opens, turns or is
             // resized. Only the glass moves: a picture that is drawn again at every step of an animation would stutter.
-            PadPictures(slots: slots, glassBottom: layout.glassBottom, panes: stage.panes, activeID: active?.id, state: state, identifierPrefix: content.identifiers.picturePrefix,
-                        picture: picture)
+            PadPictures(slots: slots, glassBottom: layout.glassBottom,
+                        zoomButtons: layout.hasRoomForZoomButtons ? arrangement.zoomButtons : .zero, panes: stage.panes, activeID: active?.id, state: state, marks: marks,
+                        identifierPrefix: content.identifiers.picturePrefix, picture: picture)
                 .animation(nil, value: slots)
             PadGround(topFade: safeTop + PadMetrics.topGap)
             // The key goes with the step's main picture, also where that has changed places with the second.
@@ -112,8 +127,8 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
                 PadColourKeyPlace(slot: slot, slots: slots, zoom: main.zoom, layout: layout, key: colourKey)
                     .animation(nil, value: slots)
             }
-            // Where no buttons are (before a picture is there, or in the lowest windows), it has the whole area.
-            notice.placed(in: active == nil || !layout.hasRoomForZoomButtons ? layout.free.cut(at: layout.glassBottom) : arrangement.notice(in: layout), alignment: .bottom)
+            // Without a picture that zooms there are no buttons, but for Swap between two still ones.
+            notice.placed(in: arrangement.notice(in: layout, hasButtons: active != nil || isSwappable), alignment: .bottom)
             if let strip = layout.strip, let tool = stage.tool {
                 PadToolStrip(tools: stage.tools, tool: tool, answersShortcuts: stage.answersShortcuts, axis: layout.toolAxis, size: strip.size,
                              identifierPrefix: content.identifiers.toolPrefix)
@@ -123,7 +138,8 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
             }
             if layout.hasRoomForZoomButtons {
                 PadZoomRow(active: active, pictures: pictures, slots: slots, place: arrangement.zoomButtons, isSwappable: isSwappable,
-                           identifiers: content.identifiers, activate: state.touch) { state.swap(pictures) }
+                           identifiers: content.identifiers, panes: layout.zoomButtons == nil ? stage.panes : [], marks: marks,
+                           activate: state.touch) { state.swap(pictures) }
             }
             if let panel = layout.settings {
                 PadSettingsPanel(settings: settings, identifier: content.identifiers.settingsPanel)
@@ -157,9 +173,11 @@ private struct PadStepStart<StepID: Hashable>: Equatable {
 private struct PadPictures<Picture: View>: View {
     let slots: [PadPictureSlot]
     let glassBottom: CGFloat
+    let zoomButtons: CGRect
     let panes: [PadPane]
     let activeID: String?
     let state: PadFrameState
+    let marks: PadMarkBoard
     let identifierPrefix: String
     let picture: (PadPictureContext) -> Picture
     @Environment(\.colorScheme) private var scheme
@@ -172,7 +190,8 @@ private struct PadPictures<Picture: View>: View {
             // By identity, not by place: pictures that change places keep their views.
             ForEach(slots) { slot in
                 if let pane = panes.first(where: { $0.id == slot.id }) {
-                    let context = PadPictureContext(slot: slot, glassBottom: glassBottom, zoom: pane.zoom, isActive: slot.id == activeID)
+                    let context = PadPictureContext(slot: slot, glassBottom: glassBottom, zoomButtons: zoomButtons, zoom: pane.zoom, isActive: slot.id == activeID,
+                                                    marks: marks)
                     picture(context)
                         .frame(width: slot.cell.width, height: slot.cell.height)
                         .modifier(PadPictureEdge(context: context, isLinked: isLinked))
@@ -216,19 +235,64 @@ private struct PadZoomRow: View {
     let place: CGRect
     let isSwappable: Bool
     let identifiers: PadIdentifiers
+    /// The pictures the buttons can stand on: none where they have a place in the tool row.
+    let panes: [PadPane]
+    let marks: PadMarkBoard
     let activate: (PadPicture.ID) -> Void
     let swap: () -> Void
+    /// Counts the presses on the buttons. For a moment after one they stay: a zoom that brings a handle under the finger must not hand
+    /// the next quick press to the picture.
+    @State private var presses = 0
+    @State private var isInUse = false
 
     var body: some View {
         HStack(spacing: 8) {
-            if isSwappable { PadSwapButton(identifier: identifiers.swap, action: swap) }
+            if isSwappable {
+                PadSwapButton(identifier: identifiers.swap) {
+                    pressed()
+                    swap()
+                }
+            }
             if let active, let slot = slots.first(where: { $0.id == active.id }) {
                 PadZoomControl(zoom: active.zoom, box: slot.fit.size, pictureName: slots.count > 1 ? active.picture.name : nil,
-                               others: pictures.filter { $0.id != active.id && !$0.isStill }, activate: activate, identifiers: identifiers)
+                               others: pictures.filter { $0.id != active.id && !$0.isStill }, activate: activate, identifiers: identifiers, pressed: pressed)
             }
         }
         .fixedSize()
+        .modifier(PadGivesWay(place: place, slots: isInUse ? [] : slots, panes: panes, marks: marks))
+        .task(id: presses) {
+            guard isInUse, (try? await Task.sleep(for: .seconds(1))) != nil else { return }
+            isInUse = false
+        }
         .placed(in: CGRect(x: 0, y: place.minY, width: place.maxX, height: place.height), alignment: .trailing)
+    }
+
+    private func pressed() {
+        isInUse = true
+        presses += 1
+    }
+}
+
+/// The zoom buttons where a mark is being drawn or can be taken: hardly there, and touches go through them. Its own view, so a drag re-evaluates
+/// nothing else. VoiceOver and the keyboard still reach the buttons.
+private struct PadGivesWay: ViewModifier {
+    let place: CGRect
+    let slots: [PadPictureSlot]
+    let panes: [PadPane]
+    let marks: PadMarkBoard
+
+    func body(content: Content) -> some View {
+        let givesWay = slots.contains { slot in
+            let held = marks.marks(on: slot.id)
+            // A pinch is followed only while there is something to give way to.
+            guard held != PadHeldMarks(), let zoom = panes.first(where: { $0.id == slot.id })?.zoom.state else { return false }
+            return held.isHidden(by: place.offsetBy(dx: -slot.cell.minX, dy: -slot.cell.minY),
+                                 shown: slot.visible(zoom: zoom.drawZoom, offset: zoom.effectiveOffset).offsetBy(dx: -slot.cell.minX, dy: -slot.cell.minY))
+        }
+        content
+            .opacity(givesWay ? 0.2 : 1)
+            .allowsHitTesting(!givesWay)
+            .animation(.easeOut(duration: 0.15), value: givesWay)
     }
 }
 
