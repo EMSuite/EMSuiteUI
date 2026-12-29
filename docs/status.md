@@ -13,9 +13,11 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   tab forward without opening a shut area (its toggle gets a dot), and a fitted picture hangs from the top of its pane
   (`LayoutPolicy.pictureAlignment`, `pictureFrame`). An app has to use them; neither does yet.
 - The controls (`ShellControls`, `ShellInspector`): zoom and pan (the wheel zooms or pans by Settings, `ScrollWheelMode`; View > Pan Left, Right, Up, Down with ⌃⌘ and an arrow), `NumericField` (typing the shown text over a finer stored
-  value sets it), `PaneFooter`, `ScaleBar`, colorbar, `HistogramChart` (the data's min · mean · max under fixed captions, the window's
-  edges beneath them, a dragged one a hundredth of the window from the other at the least, a typed one as typed; pale and gray outside the
-  window; the Log y-axis switch in its footer), `SegmentedControl` and `SegmentedPicker` (a segment can be
+  value sets it), `PaneFooter`, `ScaleBar`, colorbar, `HistogramChart` (each edge of the contrast window
+  a handle with its number under it, a dragged one a hundredth of the window from the other at the least, a typed one as typed; pale and gray
+  outside the window; the data's min · mean · max under fixed captions; the Log y-axis switch in its footer; with a `HistogramDetail` it draws
+  the part of the range around the window where one hot pixel stretches the range, All values draws the rest too, and an image of whole
+  numbers has no gaps between its bars), `SegmentedControl` and `SegmentedPicker` (a segment can be
   disabled, with its reason), the inspector row kit (on/off rows are `InspectorSwitchRow`; a host sets `inspectorDensity` to `.roomy` for 44-pt rows, buttons and segmented controls on one grouped ground and a larger histogram readout, the default `.regular` is the Mac size; a row's `help` text is its hover help, and in `.roomy` a press on its label opens it).
 - `zoomKeepsScale(_:box:)` (`ShellControls`, opt-in per pane): a zoomed picture keeps its size on screen, and its place
   under the pane's top centre, when its pane changes size, within the limits of zoom and pan.

@@ -55,8 +55,8 @@ nonisolated final class SharedViewSnapshotTests: XCTestCase {
         }
     }
 
-    /// The histogram with a narrowed window: the fixed min · mean · max, the window's edges, the footer's log switch beside Reset
-    /// Range (EMSuiteUI#253).
+    /// The histogram with a narrowed window: the window's edges under their handles, the fixed min · mean · max, the footer's log switch
+    /// beside Reset Range (EMSuiteUI#253).
     @MainActor func testHistogramChart() throws {
         let counts = (0..<64).map { i in Int(1000 * exp(-pow(Double(i) - 22, 2) / 80)) + 3 }
         try check("histogram-chart", size: CGSize(width: 280, height: 220)) {
@@ -64,6 +64,26 @@ nonisolated final class SharedViewSnapshotTests: XCTestCase {
                            rangeLo: .constant(0.1), rangeHi: .constant(0.8))
                 .padding()
         }
+    }
+
+    /// An image of 16-bit counts with one hot pixel at 60,000, the window at the values of the image: the chart shows those, the arrow at max and
+    /// the All values switch say that there are others.
+    @MainActor private var hotPixel: some View {
+        let levels = (0...59_800).map { level -> UInt32 in
+            let distance = (Double(level) - 700) / 190
+            return level == 59_800 ? 1 : UInt32(1000 * exp(-distance * distance / 2))
+        }
+        return HistogramChart(counts: [Int](repeating: 0, count: 96), statistics: HistogramStatistics(minimum: 200, maximum: 60_000, mean: 899),
+                              rangeLo: .constant(0.0036), rangeHi: .constant(0.0199), detail: HistogramDetail(levels: levels))
+    }
+
+    @MainActor func testHistogramChartOfOneHotPixel() throws {
+        try check("histogram-chart-hot-pixel", size: CGSize(width: 280, height: 240)) { hotPixel.padding() }
+    }
+
+    /// For fingers: larger grips that stand under the bars, numbers with a target of 44 pt.
+    @MainActor func testHistogramChartRoomy() throws {
+        try check("histogram-chart-roomy", size: CGSize(width: 360, height: 320)) { hotPixel.padding().environment(\.roomyControls, true) }
     }
 
     /// The shared on/off row (EMSuiteUI#253).

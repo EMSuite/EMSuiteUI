@@ -104,7 +104,29 @@ nonisolated final class HistogramWindowRulesTests: XCTestCase {
     /// "low" / "high" once the window was narrowed, which read as an inconsistency between rooms.
     func testTheStatisticsCaptionsAreFixed() {
         XCTAssertEqual(HistogramWindowRules.statisticsCaptions, ["min", "mean", "max"])
-        XCTAssertEqual(HistogramWindowRules.windowCaption, "window")
+    }
+
+    /// The window's two numbers stand under their handles; at the line's ends and close together they make way for each other.
+    func testEachNumberOfTheWindowStandsUnderItsHandle() {
+        func starts(_ low: CGFloat, _ high: CGFloat) -> [CGFloat] {
+            let place = HistogramWindowRules.numberStarts(low: low, high: high, lowWidth: 30, highWidth: 40, in: 248)
+            return [place.low, place.high]
+        }
+        XCTAssertEqual(starts(62, 186), [47, 166], "centred under each")
+        XCTAssertEqual(starts(0, 248), [0, 208], "inside the line at its ends")
+        XCTAssertEqual(starts(100, 110), [68.5, 106.5], "two handles side by side: the numbers part by the same way, 8 pt between them")
+        XCTAssertEqual(starts(0, 3), [0, 38], "and at the start of the line the second makes way alone")
+        XCTAssertEqual(starts(245, 248), [170, 208], "as the first does at its end")
+    }
+
+    /// VoiceOver moves a handle over the part of the range that is drawn. Over the whole range of an image with one hot pixel its smallest step was
+    /// thirty times the window.
+    func testASliderRunsOverThePartThatIsDrawn() {
+        let part: ClosedRange<Float> = 0.1...0.3
+        XCTAssertEqual(HistogramWindowRules.sliderRange(isLow: true, other: 0.25, gap: 0.01, part: part).lowerBound, 0.1)
+        XCTAssertEqual(HistogramWindowRules.sliderRange(isLow: true, other: 0.25, gap: 0.01, part: part).upperBound, 0.24, accuracy: 1e-6)
+        XCTAssertEqual(HistogramWindowRules.sliderRange(isLow: false, other: 0.15, gap: 0.01, part: part).lowerBound, 0.16, accuracy: 1e-6)
+        XCTAssertEqual(HistogramWindowRules.sliderRange(isLow: false, other: 0.15, gap: 0.01, part: part).upperBound, 0.3)
     }
 }
 
@@ -152,15 +174,15 @@ nonisolated final class HistogramAccessibilityTests: XCTestCase {
     }
 
     /// The log switch sits in the footer line beside Reset Range (control-placement §5, EMSuiteUI#253). Red before: it was a
-    /// row of its own, "Log y-axis" in a label and a switch, and Reset Range a line beneath it.
+    /// row of its own, "Log y-axis" in a label and a switch, and Reset Range a line beneath it. The switch that draws every value stands under it.
     func testTheLogSwitchSitsInTheFooterBesideResetRange() throws {
         let chart = try source("Sources/ShellControls/HistogramChart.swift")
         XCTAssertEqual(HistogramWindowRules.logSwitchTitle, "Log y-axis")
-        let footer = try XCTUnwrap(chart.range(of: "HStack(spacing: 8) {\n                Toggle(isOn: $useLog)"))
-        let reset = try XCTUnwrap(chart.range(of: "Button(\"Reset Range\")"))
-        let between = String(chart[footer.upperBound..<reset.lowerBound])
-        XCTAssertFalse(between.contains("HStack"), "Reset Range is on the footer line, not a line of its own")
-        XCTAssertTrue(between.contains(".controlSize(isRoomy ? .regular : .mini)"))
+        XCTAssertEqual(HistogramWindowRules.allValuesTitle, "All values")
+        XCTAssertTrue(chart.contains("HStack(spacing: 8) {\n                logSwitch\n                Spacer(minLength: 0)\n                resetButton\n"),
+                      "Reset Range is on the switch's line")
+        XCTAssertTrue(chart.contains("if hasPart {\n            footerSwitch(HistogramWindowRules.allValuesTitle, isOn: $showsAll)"))
+        XCTAssertTrue(chart.contains(".controlSize(isRoomy ? .regular : .mini)"))
         XCTAssertFalse(chart.contains("Text(\"Log y-axis\")"), "no separate label row")
     }
 
