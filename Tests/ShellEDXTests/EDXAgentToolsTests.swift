@@ -126,7 +126,7 @@ nonisolated final class EDXAgentToolsTests: XCTestCase {
         func method(_ answer: (refused: Bool, json: [String: Any], text: String)) throws -> [String: Any] {
             try XCTUnwrap(answer.json["method"] as? [String: Any], answer.text)
         }
-        XCTAssertEqual(try method(call(door, "get_eds"))["continuum"] as? String, "polynomial", "the default is stated")
+        XCTAssertEqual(try method(call(door, "get_eds"))["continuum"] as? String, "smooth", "the default is stated")
 
         let before = session.method
         XCTAssertTrue(try call(door, "set_eds", ["continuum": "al_k_edge", "fit_to_kev": 0.1]).refused, "below the lowest range")
@@ -158,6 +158,16 @@ nonisolated final class EDXAgentToolsTests: XCTestCase {
         XCTAssertNil(session.method.fitToKeV)
         XCTAssertNil(session.method.lockEnergyAxis)
         XCTAssertEqual(session.method.background, .empiricalWithAlEdge, "a setting not given stays")
+
+        for (name, background, estimator) in [("polynomial", QuantificationMethod.Background.wholeRangePolynomial6, "least_squares"),
+                                              ("smooth", .flexible, "poisson"), ("al_k_edge", .empiricalWithAlEdge, "least_squares")] {
+            let chosen = try method(call(door, "set_eds", ["continuum": name]))
+            await session.settled()
+            XCTAssertEqual(session.method.background, background)
+            XCTAssertEqual(chosen["continuum"] as? String, name)
+            XCTAssertEqual(chosen["estimator"] as? String, estimator, "\(name) brings its estimator")
+            XCTAssertEqual(chosen["polynomial_order"] as? Int, name == "polynomial" ? 6 : nil)
+        }
 
         await session.bind(EDXSessionTests.source(origin: .gmsDM4)).value
         await session.settled()

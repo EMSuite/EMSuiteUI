@@ -157,6 +157,12 @@ public final class EDXSession {
     public private(set) var selectedLineID: EDXLine.ID?
     /// The Quantification section's choices. Its `elements` are filled from `picks` when a fit runs.
     public private(set) var method = QuantificationMethod()
+    /// The background the person works with, which every start begins on. One that came with the work kept for a file is not in it until the person
+    /// picks it: work from before the smooth curve names the polynomial though nobody chose it (EMSuiteUI#395).
+    @ObservationIgnored private var roomBackground = QuantificationMethod().backgroundChoice
+    /// Where the background in use is from: the room's own, this file's kept work, or picked since the file was opened.
+    private enum BackgroundOrigin { case room, file, picked }
+    private var backgroundOrigin = BackgroundOrigin.room         // observed: `work` reads it
 
     // MARK: What the last compute put on screen
 
@@ -383,7 +389,8 @@ public final class EDXSession {
     }
 
     /// Starts the room over on `source`: no elements, the whole map, the method kept (it is the person's choice, not a
-    /// property of the file) but for the specimen's thickness and density, which another file starts without. Auto ID runs on open and its picks are applied (mac4DSTEM ADR 057 item 4); nothing is
+    /// property of the file) but for the specimen's thickness and density, which another file starts without, and a background that came with
+    /// the work kept for the file before. Auto ID runs on open and its picks are applied (mac4DSTEM ADR 057 item 4); nothing is
     /// quantified until the Quantify verb. With `work` (this file's, from `EDXSession.work`) the room starts on that instead: its elements,
     /// regions and settings, those that do not fit the image left out (`workLeftOut`); Auto ID runs only where it had not answered, and
     /// Quantify and the composition maps run again where they had run and were quick (`quickLimit`). `work` is looked up after
@@ -436,6 +443,7 @@ public final class EDXSession {
         clearQuantMaps(); lastWindows = nil
         method.beamEnergyKeV = nil
         method.elements = []
+        method.backgroundChoice = roomBackground; backgroundOrigin = .room
         boundSettings = settings
         isFitQuick = false; isMapsPassQuick = false
         if let work { apply(work, on: source) }
@@ -458,7 +466,8 @@ public final class EDXSession {
     // MARK: The work done on a file
 
     /// What the person did on this image, for the app to keep with the file and give back to `open(url:restoring:)`; nil with no image,
-    /// and while nothing was done (Auto ID's own picks, the whole map, the settings it was opened with). It holds choices, not results,
+    /// and while nothing was done (Auto ID's own picks, the whole map, the settings it was opened with). A background picked here is something
+    /// done, also when it is the one the file opened with: polynomial and back to smooth is a choice. It holds choices, not results,
     /// and leaves out a pool of a 4D scan. It reads observed state only, so observation tracking follows it. A fit or a composition map that
     /// was slow, failed, was stopped or has not finished once is not asked for again; one that is run again keeps its word until it is done.
     /// Work of a newer version comes back as it was given until something is done here; its fields that this version does not know are not
@@ -467,7 +476,7 @@ public final class EDXSession {
         guard source != nil else { return nil }
         let whole = EDXWork.Shape(kind: EDXRegion.wholeMap.shapeName, numbers: []), selected = EDXWork.Shape(region) ?? whole
         let isTouched = picks.contains(where: \.manual) || !dismissed.isEmpty || selected != whole || !pins.isEmpty || !lines.isEmpty
-            || quantifyActive || settings != boundSettings
+            || quantifyActive || settings != boundSettings || backgroundOrigin == .picked
         guard isTouched else { return unreadWork }
         return EDXWork(
             picks: picks.map { EDXWork.Pick($0) }, dismissed: dismissed.sorted(),
@@ -520,6 +529,7 @@ public final class EDXSession {
         // A method this build cannot read is not replaced by another one's numbers: the room keeps its own and waits for the verb.
         if let read = QuantificationMethod.decode(work.method) {
             method = read
+            backgroundOrigin = .file
             method.elements = []
             quantifyActive = work.isQuantified
             isFitQuick = work.isQuantified
@@ -555,7 +565,7 @@ public final class EDXSession {
 
     /// Adds the work kept with the file to what the person has done on it already: for a record read after the first click, when `restore`
     /// would throw that click away. The person's own choices stay: an element picked or taken out by hand, a region, a line, a setting that is
-    /// no longer as opened (the k-factors with their source count as one, and so do the factors of the maps). What is selected stays too. Quantify and the composition maps are not
+    /// no longer as opened (the k-factors with their source count as one, and so do the factors of the maps, and a background picked with its estimator). What is selected stays too. Quantify and the composition maps are not
     /// started, nor are the maps switched from net counts; where the person has them on already they follow what came back. The kept regions and
     /// lines keep their numbers, and those just drawn count on from them. With nothing done yet it is `restore`. The answer is whether the work
     /// is in the room: false with another image open than `image`, the one it belongs to, and for work of a newer version. The same work given
@@ -592,7 +602,9 @@ public final class EDXSession {
             if unreadMethod != nil {
                 isMethodRead = false
             } else if let read = QuantificationMethod.decode(work.method) {
+                let picked = backgroundOrigin == .picked ? method.backgroundChoice : nil
                 method = Self.changes(from: opened.method, to: method, over: read)
+                if let picked { method.backgroundChoice = picked } else { backgroundOrigin = .file }
                 if case .failed(EDXCompute.autoIDNeedsBeamNote) = autoID, beamEnergy != nil { autoID = .idle }
             } else {
                 isMethodRead = false
@@ -614,14 +626,15 @@ public final class EDXSession {
     }
 
     /// The kept method with what the person has changed since the file opened. The k-factors with their source are one choice;
-    /// the k that a run fills in for a computed set is none, and "Typed" with no factor typed yet never replaces typed factors.
+    /// the k that a run fills in for a computed set is none, and "Typed" with no factor typed yet never replaces typed factors. A background
+    /// picked here is taken by the caller, with its estimator.
     private static func changes(from opened: QuantificationMethod, to now: QuantificationMethod, over kept: QuantificationMethod) -> QuantificationMethod {
         var m = kept
         m.elements = []
         func take<T: Equatable>(_ field: WritableKeyPath<QuantificationMethod, T>) {
             if now[keyPath: field] != opened[keyPath: field] { m[keyPath: field] = now[keyPath: field] }
         }
-        take(\.estimator); take(\.background); take(\.polynomialOrder); take(\.lockEnergyAxis); take(\.fitToKeV)
+        take(\.estimator); take(\.polynomialOrder); take(\.lockEnergyAxis); take(\.fitToKeV)
         take(\.absorptionCorrection); take(\.thickness); take(\.densityGPerCm3); take(\.beamEnergyKeV); take(\.sigmaK)
         let isKKept = switch now.kFactorSource {
         case .computed: opened.kFactorSource == .computed && kept.kFactorSource == .typed && !kept.typedK.isEmpty
@@ -1157,11 +1170,33 @@ public final class EDXSession {
 
     // MARK: Method
 
-    /// Writes a Quantification control into the method; after the verb has run the fit follows.
-    public func changeMethod(_ edit: (inout QuantificationMethod) -> Void) {
+    /// Writes a Quantification control into the method; after the verb has run the fit follows. A new `background` brings the estimator that belongs
+    /// to it, unless `edit` sets another; the one that is there already changes nothing here. Picked, it is the person's own and goes on to the next
+    /// file, also where the file's work named the same: the background, not the estimator and the order that came with that file.
+    public func changeMethod(background: QuantificationMethod.Background? = nil, _ edit: (inout QuantificationMethod) -> Void = { _ in }) {
         let before = method
         var m = method
+        let isFromFile = backgroundOrigin == .file
+        if let background, background != before.background {
+            m.polynomialOrder = roomBackground.polynomialOrder       // not one that came with a file
+            m.choose(background)
+        }
         edit(&m)
+        if background != nil || m.background != before.background { backgroundOrigin = .picked }
+        // The estimator or the order alone, changed on what came with the file, are that file's.
+        if backgroundOrigin != .file {
+            if m.background != before.background {
+                roomBackground = m.backgroundChoice
+            } else {
+                // Only what was changed here goes on: the rest may be the file's.
+                if isFromFile, roomBackground.background != m.background {
+                    roomBackground.background = m.background
+                    roomBackground.estimator = m.background.estimator
+                }
+                if m.estimator != before.estimator { roomBackground.estimator = m.estimator }
+                if m.polynomialOrder != before.polynomialOrder { roomBackground.polynomialOrder = m.polynomialOrder }
+            }
+        }
         guard m != before else { return }
         let beamBefore = beamEnergy
         method = m

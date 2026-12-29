@@ -92,7 +92,7 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   geometry, so a GMS file that states its tilt and detector has it. An app can mark a spectrum
   intensities-only (`setIntensitiesOnly`, an SEM spectrum as exSpy treats it): the fit shows net counts and no at%, for elements with L and M lines too.
   A picked element without a row in the results says why (`EDXNotQuantified`): under the table, in the results CSV and at the agent door.
-  `EDXSession.work` is what a person did on a file (elements, regions, lines, settings; no results) as a Codable value, and
+  `EDXSession.work` is what a person did on a file (elements, regions, lines, settings; no results; a background kept with a file stays with it, the next file starts on the one last picked) as a Codable value, and
   `open(url:restoring:)` or `restore(_:on:)` starts the room on it; `onBind` tells the app of each image the room begins on, whichever
   button opened it, `onWillReplace` is called before it goes, `startOver()` clears it, `workLeftOut` says what a
   restore could not use, and work of a newer version comes back unchanged (#325). `complete(from:on:)` adds work read after the
@@ -133,7 +133,7 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   over HTTP at `/mcp`; Claude desktop connects through the extension in `DesktopExtension/` (`docs/agent-door.md`). Since
   0.7.0: typed inputs and tools that act (`AgentParameter`, `AgentTool(acts:)`), behind a second switch, "Let agents run
   analyses" (`runsAllowed`). The EDS room's tools are written once for both apps (`ShellEDXAgent`): `get_eds`, `set_eds` (elements,
-  regions, lines, and the background and other fit settings), `run_eds`, and `EDXDisplayAgentTools`
+  regions, lines, and the background, one of three, each with the estimator it was checked with, and other fit settings), `run_eds`, and `EDXDisplayAgentTools`
   for how the maps are drawn: `get_eds_display` (each map's colour, window, gamma, histogram and percentiles, the colour mix), `set_eds_display` (named colours, a colour-blind-safe set, colormap, window,
   percentile clip, gamma, Reset Range, the mix, the figure's switches), `read_eds_point` (each map's value at a pixel, the counts and
   the likely lines at an energy) and `get_eds_figure` (the maps as Maps as PNG… draws them,
