@@ -160,8 +160,9 @@ public final class EDXSession {
     /// The background the person works with, which every start begins on. One that came with the work kept for a file is not in it until the person
     /// picks it: work from before the smooth curve names the polynomial though nobody chose it (EMSuiteUI#395).
     @ObservationIgnored private var roomBackground = QuantificationMethod().backgroundChoice
-    /// Whether the person picked a background since this file was opened.
-    @ObservationIgnored private var isBackgroundPicked = false
+    /// Where the background in use is from: the room's own, this file's kept work, or picked since the file was opened.
+    private enum BackgroundOrigin { case room, file, picked }
+    @ObservationIgnored private var backgroundOrigin = BackgroundOrigin.room
 
     // MARK: What the last compute put on screen
 
@@ -442,7 +443,7 @@ public final class EDXSession {
         clearQuantMaps(); lastWindows = nil
         method.beamEnergyKeV = nil
         method.elements = []
-        method.backgroundChoice = roomBackground; isBackgroundPicked = false
+        method.backgroundChoice = roomBackground; backgroundOrigin = .room
         boundSettings = settings
         isFitQuick = false; isMapsPassQuick = false
         if let work { apply(work, on: source) }
@@ -527,6 +528,7 @@ public final class EDXSession {
         // A method this build cannot read is not replaced by another one's numbers: the room keeps its own and waits for the verb.
         if let read = QuantificationMethod.decode(work.method) {
             method = read
+            backgroundOrigin = .file
             method.elements = []
             quantifyActive = work.isQuantified
             isFitQuick = work.isQuantified
@@ -599,9 +601,9 @@ public final class EDXSession {
             if unreadMethod != nil {
                 isMethodRead = false
             } else if let read = QuantificationMethod.decode(work.method) {
-                let picked = isBackgroundPicked ? method.backgroundChoice : nil
+                let picked = backgroundOrigin == .picked ? method.backgroundChoice : nil
                 method = Self.changes(from: opened.method, to: method, over: read)
-                if let picked { method.backgroundChoice = picked }
+                if let picked { method.backgroundChoice = picked } else { backgroundOrigin = .file }
                 if case .failed(EDXCompute.autoIDNeedsBeamNote) = autoID, beamEnergy != nil { autoID = .idle }
             } else {
                 isMethodRead = false
@@ -1172,11 +1174,14 @@ public final class EDXSession {
     public func changeMethod(background: QuantificationMethod.Background? = nil, _ edit: (inout QuantificationMethod) -> Void = { _ in }) {
         let before = method
         var m = method
-        if let background { m.choose(background) }
+        if let background {
+            if backgroundOrigin == .file, background != before.background { m.polynomialOrder = roomBackground.polynomialOrder }
+            m.choose(background)
+        }
         edit(&m)
-        if background != nil || m.background != before.background { isBackgroundPicked = true }
+        if background != nil || m.background != before.background { backgroundOrigin = .picked }
         // The estimator or the order alone, changed on what came with the file, are that file's.
-        if isBackgroundPicked || before.backgroundChoice == roomBackground { roomBackground = m.backgroundChoice }
+        if backgroundOrigin != .file { roomBackground = m.backgroundChoice }
         guard m != before else { return }
         let beamBefore = beamEnergy
         method = m

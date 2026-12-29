@@ -673,11 +673,24 @@ nonisolated final class EDXWorkTests: XCTestCase {
             await session.bind(next(), restoring: work).value
             XCTAssertEqual(session.method.estimator, other, "the file's")
             session.changeMethod { $0.sigmaK = 0.2 }
+            session.changeMethod { $0.estimator = own }
+            session.changeMethod { $0.estimator = other }         // there and back is still the file's
             await session.bind(EDXSessionTests.source()).value
             await session.settled()
             XCTAssertEqual(session.method.background, .flexible)
             XCTAssertEqual(session.method.estimator, own)
         }
+
+        // Nor does the order of the file's polynomial come along under a background picked here.
+        let eighth = await openRoom()
+        eighth.changeMethod(background: .wholeRangePolynomial6) { $0.polynomialOrder = 8 }
+        let ordered = await openRoom(restoring: try stored(XCTUnwrap(eighth.work)))
+        XCTAssertEqual(ordered.method.polynomialOrder, 8)
+        ordered.changeMethod(background: .flexible)
+        await ordered.bind(next()).value
+        ordered.changeMethod(background: .wholeRangePolynomial6)
+        await ordered.settled()
+        XCTAssertNil(ordered.method.polynomialOrder)
 
         // Started over, the file is as one without kept work.
         let over = await openRoom(restoring: kept)
