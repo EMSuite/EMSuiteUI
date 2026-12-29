@@ -283,7 +283,7 @@ public final class EDXRoomState {
         var jobs: [(key: String, picture: @Sendable () -> EDXFigurePicture)] = []
         func add(_ key: String, _ item: EDXGridItem) {
             let spec = EDXMapTileHost.spec(for: item, appearance: appearance, filter: filter, width: width, memo: memo)
-            jobs.append((key, { [raster = spec.raster, bar = spec.colourBar] in EDXFigurePicture(rgba: raster(), colourBar: bar()) }))
+            jobs.append((key, { @Sendable [raster = spec.raster, bar = spec.colourBar] in EDXFigurePicture(rgba: raster(), colourBar: bar()) }))
         }
         if let anchor = items.anchor, case .mix(let members) = anchor.kind, !members.isEmpty {
             add(EDXFigureContent.mixKey, anchor)

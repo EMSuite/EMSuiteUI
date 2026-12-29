@@ -43,7 +43,8 @@ nonisolated final class EDXFigureAsShownTests: XCTestCase {
         appearance.adjustments["Al"] = adjustment
         let spec = EDXMapTileHost.spec(for: EDXGridItem(id: "Al", kind: .map(tile)), appearance: appearance, filter: .off, width: 6)
         let bar = try XCTUnwrap(spec.colourBar()), picture = spec.raster()
-        XCTAssertEqual(bar.low, "100"); XCTAssertEqual(bar.high, "300 " + EDXMapMode.net.unit)
+        XCTAssertEqual(bar.low, "\u{2264} 100", "darker values are drawn like it")
+        XCTAssertEqual(bar.high, "\u{2265} 300 " + EDXMapMode.net.unit)
         for (i, value) in values.enumerated() {
             let step = Int((min(max((value - 100) / 200, 0), 1) * Double(bar.width - 1)).rounded())
             for channel in 0..<3 {
@@ -58,9 +59,8 @@ nonisolated final class EDXFigureAsShownTests: XCTestCase {
     @MainActor func testACompositionIsDrawnFromTheCounts() throws {
         let setup = EDXQuantificationSetup(elements: ["Al", "Cu"], method: .cliffLorimer(kFactors: [1, 1], thicknessNm: nil))
         let drawn = EDXDrawnComposition(netCounts: [[200, 5], [0, 5]], width: 2, height: 1, setup: setup)
-        var tile = EDXMapTile(symbol: "Al", width: 2, height: 1, values: [.nan, 50], version: 1, line: "Al K\u{03B1}", note: nil, mode: .weight,
-                              footer: "1 failed px")
-        tile.drawing = EDXTileDrawing(composition: drawn, element: 0, mode: .weight)
+        let tile = EDXMapTile(symbol: "Al", width: 2, height: 1, values: [.nan, 50], version: 1, line: "Al K\u{03B1}", mode: .weight,
+                              words: ["typed k: unit"], gaps: ["1 of 2 pixels has none"], drawing: EDXTileDrawing(composition: drawn, element: 0, mode: .weight))
         for item in [EDXGridItem(id: "Al", kind: .map(tile)), EDXGridItem(id: EDXGridItem.mixID, kind: .mix([EDXMixMember(id: "Al", tile: tile, scan: nil)]))] {
             let raster = EDXMapTileHost.spec(for: item, appearance: MapAppearance(), filter: .off, width: 2).raster()
             let brightness = [0, 4].map { i in raster[i..<(i + 3)].map(Int.init).reduce(0, +) }
@@ -71,11 +71,18 @@ nonisolated final class EDXFigureAsShownTests: XCTestCase {
         XCTAssertEqual(spec.valueText(1, 0)?.hasSuffix("wt%"), true)
 
         var content = EDXFigureContent(title: "t", subtitle: "", tiles: [tile], region: .wholeMap, nx: 2, ny: 1, bar: nil)
-        XCTAssertEqual(content.method, "1 failed px", "without the room's pictures the figure draws the numbers")
+        XCTAssertEqual(content.method, "1 of 2 pixels has none \u{00B7} typed k: unit", "without the room's pictures the figure draws the numbers")
         XCTAssertNil(content.footer(of: tile), "said once")
+        XCTAssertEqual(content.colourBar(of: tile)?.high, "50 wt%", "and its scale is theirs")
         content.rasters = ["Al": spec.raster()]
         content.pictureNotes = ["Al": try XCTUnwrap(tile.drawing?.note(.off))]
-        XCTAssertEqual(content.method, "picture from each pixel's counts, negative ones as 0 \u{00B7} 1 failed px")
+        XCTAssertEqual(content.method, "picture from each pixel's counts, negative ones as 0, one element alone as 100 % \u{00B7} typed k: unit",
+                       "the gaps of the numbers are not the picture's")
+        // The picture reaches 100 %, the numbers only 50: the scale is the picture's.
+        var whole = MapAppearance()
+        whole.adjustments["Al"] = MapAdjustment()
+        let scale = EDXMapTileHost.spec(for: EDXGridItem(id: "Al", kind: .map(tile)), appearance: whole, filter: .off, width: 2).colourBar()
+        XCTAssertEqual(scale?.low, "0"); XCTAssertEqual(scale?.high, "100 wt%")
     }
 
     /// An app that lays the maps into a figure of its own gets the room's pictures with them, and what they were made from (EMSuiteUI#357).

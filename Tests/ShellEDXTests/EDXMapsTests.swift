@@ -271,17 +271,16 @@ nonisolated final class EDXMapsTests: XCTestCase {
         XCTAssertTrue(maps.weightPercent[0][1].isNaN)
         XCTAssertNotNil(maps.failures[1])
         XCTAssertEqual(maps.weightPercent[0][0] + maps.weightPercent[1][0], 100, accuracy: 1e-9)
-        func words(_ maps: EDXQuantificationMaps) -> [String] {
-            EDXQuantMaps.words(factorText: "typed k: unit", absorptionText: "absorption not applied to maps", result: maps, masked: 0)
-        }
-        XCTAssertEqual(words(maps), ["1 of 3 pixels has too few counts for a composition of its own", "no \u{03C3} for a single pixel", "typed k: unit",
-                                     "absorption not applied to maps"])
+        let why = "fewer than two elements counted, or a net count below 0"
+        XCTAssertEqual(EDXQuantMaps.gaps(maps, masked: 0), ["1 of 3 pixels has no composition of its own: " + why])
+        XCTAssertEqual(EDXQuantMaps.words(factorText: "typed k: unit", absorptionText: "absorption not applied to maps"),
+                       ["no \u{03C3} for a single pixel", "typed k: unit", "absorption not applied to maps"])
         // The kit's sentence for a pixel with one element alone, or none. Red under: other words for it in SpectroKit, which this reads.
         let few = try EDXQuantMaps.run(maps: [[10, 0, 30], [0, 0, 10]], nx: 3, ny: 1, setup: setup, region: .wholeMap)
-        XCTAssertEqual(words(few).first, "2 of 3 pixels have too few counts for a composition of their own", "\(few.failures)")
+        XCTAssertEqual(EDXQuantMaps.gaps(few, masked: 0), ["2 of 3 pixels have no composition of their own: " + why], "\(few.failures)")
         var other = maps
         other.failures[1] = "The iteration did not converge."
-        XCTAssertEqual(words(other).first, "1 of 3 pixels failed: The iteration did not converge")
+        XCTAssertEqual(EDXQuantMaps.gaps(other, masked: 0), ["1 of 3 pixels failed: The iteration did not converge"])
     }
 
     /// A NaN composition pixel is hatched, not black like a zero; a finite pixel is unchanged by the width.

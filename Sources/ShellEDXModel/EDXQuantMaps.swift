@@ -255,26 +255,35 @@ package nonisolated enum EDXQuantMaps {
             .joined(separator: "; ")
     }
 
-    /// How a composition map was made, one statement each: the pixels without a composition of their own and why, the factor source, the dose,
-    /// what became of absorption. The unit is the map's title's. A figure says what is the same for all its maps once (`EDXFigureContent`).
-    public static func words(factorText: String, absorptionText: String, dose: EDXDoseInputs? = nil, result: EDXQuantificationMaps, masked: Int) -> [String] {
-        let failed = result.failures.compactMap { $0 }, few = failed.count(where: isTooFewCounts), all = result.failures.count
+    /// The pixels that have no composition of their own and why. About the numbers: the picture is drawn from pooled counts and says itself which
+    /// of its pixels are empty (`EDXTileDrawing.note`).
+    public static func gaps(_ result: EDXQuantificationMaps, masked: Int) -> [String] {
+        let failed = result.failures.compactMap { $0 }, few = failed.count(where: isUncounted), all = result.failures.count
         var words: [String] = []
-        if few > 0 { words.append("\(few) of \(all) pixels \(few == 1 ? "has" : "have") too few counts for a composition of \(few == 1 ? "its" : "their") own") }
-        if let other = failed.first(where: { !isTooFewCounts($0) }) {
+        if few > 0 {
+            let pixels = few == 1 ? "pixels has no composition of its own" : "pixels have no composition of their own"
+            words.append("\(few) of \(all) \(pixels): fewer than two elements counted, or a net count below 0")
+        }
+        if let other = failed.first(where: { !isUncounted($0) }) {
             words.append("\(failed.count - few) of \(all) pixels failed: \(other.hasSuffix(".") ? String(other.dropLast()) : other)")
         }
         if masked > 0 { words.append("\(masked) of \(all) pixels left out") }
-        words.append("no \u{03C3} for a single pixel")
+        return words
+    }
+
+    /// How the composition maps were made, one statement each: the factor source, the dose, what became of absorption. The unit is the map's
+    /// title's. A figure says what is the same for all its maps once (`EDXFigureContent`).
+    public static func words(factorText: String, absorptionText: String, dose: EDXDoseInputs? = nil) -> [String] {
+        var words = ["no \u{03C3} for a single pixel"]
         words.append(factorText)
         if let dose, let c = dose.beamCurrentNA, let t = dose.liveTimeSeconds { words.append("\(String(format: "%g", c)) nA, \(String(format: "%g", t)) s") }
         words.append(absorptionText)
         return words
     }
 
-    /// Whether the kit refused a pixel because its lines hold too few counts: fewer than two above Cliff-Lorimer's floor, or a net count
+    /// Whether the kit refused a pixel for what was counted in it: fewer than two lines above Cliff-Lorimer's floor, or a net count
     /// below 0. The kit gives only the sentence; `EDXMapsTests` reads both from it, so another wording there fails a test.
-    static func isTooFewCounts(_ failure: String) -> Bool {
+    static func isUncounted(_ failure: String) -> Bool {
         failure.contains("at least two lines above the intensity floor") || failure.contains("finite and not negative")
     }
 }

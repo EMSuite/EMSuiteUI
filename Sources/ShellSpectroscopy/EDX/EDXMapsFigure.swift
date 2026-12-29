@@ -47,12 +47,14 @@ public nonisolated struct EDXFigureColourBar: Equatable, Sendable {
     }
 
     /// The bar of a map drawn from 0 to `upper` through `adjustment`: `colours` paints values on a scale of 0 to 1 with the map's own colours and
-    /// gamma. Its ends are the values at the window's two ends, in the figure's locale (a point, as its other numbers). nil with no scale.
+    /// gamma. Its ends are the values at the window's two ends, in the figure's locale (a point, as its other numbers), with ≤ or ≥
+    /// where the window leaves out values of the map: they are drawn in the end's colour. nil with no scale.
     package static func make(upper: Double, adjustment: MapAdjustment, unit: String, colours: ([Double]) -> [UInt8]) -> EDXFigureColourBar? {
         guard upper > 0, upper.isFinite, adjustment.high > adjustment.low else { return nil }
         let steps = 256
         let fractions = (0..<steps).map { adjustment.low + (adjustment.high - adjustment.low) * Double($0) / Double(steps - 1) }
-        return EDXFigureColourBar(rgba: colours(fractions), width: steps, low: end(adjustment.low * upper), high: end(adjustment.high * upper) + " " + unit)
+        return EDXFigureColourBar(rgba: colours(fractions), width: steps, low: (adjustment.low > 0 ? "\u{2264} " : "") + end(adjustment.low * upper),
+                                  high: (adjustment.high < 1 ? "\u{2265} " : "") + end(adjustment.high * upper) + " " + unit)
     }
 
     private static func end(_ value: Double) -> String {
@@ -104,7 +106,8 @@ public struct EDXFigureContent {
     }
 
     private func words(of tile: EDXMapTile) -> [String] {
-        (rasters[tile.symbol] == nil ? nil : pictureNotes[tile.symbol]).map { [$0] + tile.words } ?? tile.words
+        // Beside a picture made from pooled counts its own note says what is empty; the gaps are those of the single pixels' numbers.
+        (rasters[tile.symbol] == nil ? nil : pictureNotes[tile.symbol]).map { [$0] + tile.words } ?? tile.gaps + tile.words
     }
 
     /// How the maps were made, said once under the grid: every statement that holds for all of them.
