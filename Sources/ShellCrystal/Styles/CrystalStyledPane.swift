@@ -29,6 +29,9 @@ struct CrystalStyledPane: View {
     /// The pointer on the pane, and where a finger tapped, in its points; nil for none.
     let pointer: CGPoint?
     let touched: CGPoint?
+    /// Whether the drawing failed, whenever that changes: this pane is no VoiceOver element of its own.
+    let onFailure: (Bool) -> Void
+    static let failure = "The crystal could not be drawn."
 
     @State private var stage = CrystalStageModel()
     @Environment(\.colorSchemeContrast) private var contrast
@@ -36,9 +39,10 @@ struct CrystalStyledPane: View {
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
     init(coordination: CrystalCoordination, appearance: CrystalAppearance, orientation: simd_double3x3, showsUnitCell: Bool, dragging: Bool,
-         pointer: CGPoint? = nil, touched: CGPoint? = nil) {
+         pointer: CGPoint? = nil, touched: CGPoint? = nil, onFailure: @escaping (Bool) -> Void = { _ in }) {
         self.coordination = coordination; self.appearance = appearance; self.orientation = orientation
         self.showsUnitCell = showsUnitCell; self.dragging = dragging; self.pointer = pointer; self.touched = touched
+        self.onFailure = onFailure
     }
 
     var body: some View {
@@ -63,10 +67,11 @@ struct CrystalStyledPane: View {
                 if let viewpoint, !stage.isSpinning { chip(viewpoint) }
             }
             .overlay {
-                if stage.failed { Text("The crystal could not be drawn.").font(.callout).foregroundStyle(.white.opacity(0.85)) }
+                if stage.failed { Text(Self.failure).font(.callout).foregroundStyle(.white.opacity(0.85)) }
             }
         }
         .task(id: request) { await stage.draw(request) }
+        .onChange(of: stage.failed, initial: true) { onFailure(stage.failed) }
     }
 
     private var request: CrystalDrawingRequest {

@@ -27,13 +27,13 @@ room after Index and the Add Phase preview (plan 5.1, design 5.4). EMSuiteUI iss
 | ⌥ drag (Mac) | Rotates in the plane about the beam |
 | ← → ↑ ↓ | Tilt by 1° |
 | ⌥ ← ⌥ → | Rotate in the plane by 1° |
-| VoiceOver | One element: the app's label (phase, zone axis, tilt), the view's value (atoms per element, bonds, cell); actions Tilt Left, Right, Up, Down, Rotate Clockwise, Counterclockwise, Return to Zone Axis |
+| VoiceOver | One element: the app's label (phase, zone axis, tilt), the view's value (atoms per element, the bonds or polyhedra drawn, cell, then space filling and perspective where chosen), or that the drawing failed; actions Tilt Left, Right, Up, Down, Rotate Clockwise, Counterclockwise, Return to Zone Axis |
 | Context menu (Mac) | Copy Image, Return to Zone Axis |
 | Menu in the top left corner (iPad) | Return to Zone Axis, Copy Image, and every turn by 1°; it stays open over the turns |
 
 Hovering an atom, or tapping it on iPad, shows a chip with its symbol and name (a finger reaches the nearest atom within 22 pt); the legend in the top right names every element drawn. Both are
 picked by the view's own projection (`CrystalProjection`; with an appearance `CrystalViewpoint`), not RealityKit hit testing. On iPad
-the chip keeps clear of the menu button. Under Differentiate Without Color the
+the chip keeps clear of the menu button (`CrystalChipPlace`). Under Differentiate Without Color the
 visible atoms carry their element symbol. An orientation set from outside (a typed zone axis, Return to Zone Axis, Index)
 turns over 0.35 s, or crossfades under Reduce Motion; drags and key steps are set at once.
 
@@ -69,7 +69,8 @@ a key light from the upper left with a shadow and a fill from the lower right, b
 
 `CrystalAppearance` holds the reader's two choices as plain data: the style and `perspective`. The files are in
 `Sources/ShellCrystal/Styles/`. `CrystalPicture.image` draws any of them at any width and height with no window;
-`CrystalStylePicker` and `CrystalPerspectiveToggle` are the controls both apps use. `CrystalView` draws them with its second
+`CrystalStylePicker` and `CrystalPerspectiveToggle` are the controls both apps use; the picker takes the app's reason where
+polyhedra are off, for its help and hint. `CrystalView` draws them with its second
 initialiser, which takes a `CrystalCoordination` and an appearance; with a plain `CrystalScene` it draws ball and stick in parallel
 projection as before.
 

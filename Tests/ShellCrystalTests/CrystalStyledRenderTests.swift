@@ -35,7 +35,8 @@ nonisolated final class CrystalStyledRenderTests: XCTestCase {
         // The octahedra on the cell's faces are completed with oxygens outside it.
         let polyhedra = view(CrystalAppearance(style: .polyhedra, perspective: true))
         XCTAssertEqual(polyhedra.scene, Self.titanate.completed)
-        XCTAssertTrue(polyhedra.spokenValue.hasSuffix(", polyhedra, perspective"), polyhedra.spokenValue)
+        XCTAssertTrue(polyhedra.spokenValue.contains(" polyhedra, "), polyhedra.spokenValue)
+        XCTAssertTrue(polyhedra.spokenValue.hasSuffix(", perspective"), polyhedra.spokenValue)
     }
 
     private static let tilted = CrystalTurn.lookingDown([1, 0.32, 0.24], up: [0, 0, 1])

@@ -522,12 +522,22 @@ nonisolated final class CrystalStylesTests: XCTestCase {
         }
     }
 
+    /// VoiceOver hears of what is drawn. Red before: the sticks of ball and stick were counted in every style.
+    func testTheSpokenValueCountsWhatIsDrawn() {
+        func words(_ c: CrystalCoordination, _ style: CrystalStyle, perspective: Bool = false) -> String {
+            CrystalDescription.value(c, appearance: CrystalAppearance(style: style, perspective: perspective), showsUnitCell: true)
+        }
+        let atoms = "15 atoms: 8 strontium, 6 oxygen, 1 titanium"
+        XCTAssertEqual(words(Self.titanate, .ballAndStick), atoms + ", 30 bonds, unit cell shown")
+        XCTAssertEqual(words(Self.titanate, .ballAndStick), CrystalDescription.value(Self.titanate.scene, showsUnitCell: true), "as without a style")
+        XCTAssertEqual(words(Self.titanate, .spaceFilling, perspective: true), atoms + ", unit cell shown, space filling, perspective")
+        XCTAssertEqual(words(Self.titanate, .polyhedra), atoms + ", 1 polyhedron, unit cell shown")
+        let slab = CrystalCoordination(Self.titanate.scene)
+        XCTAssertEqual(words(slab, .polyhedra), words(slab, .ballAndStick), "without polyhedra, ball and stick is drawn")
+    }
+
     /// The words and the saved form.
     func testAppearanceIsPlainData() throws {
-        XCTAssertEqual(CrystalAppearance().spoken(hasPolyhedra: true), "")
-        XCTAssertEqual(CrystalAppearance(style: .spaceFilling, perspective: true).spoken(hasPolyhedra: true), "space filling, perspective")
-        XCTAssertEqual(CrystalAppearance(style: .polyhedra).spoken(hasPolyhedra: true), "polyhedra")
-        XCTAssertEqual(CrystalAppearance(style: .polyhedra).spoken(hasPolyhedra: false), "")
         let saved = try JSONEncoder().encode(CrystalAppearance(style: .polyhedra, perspective: true))
         XCTAssertEqual(try JSONDecoder().decode(CrystalAppearance.self, from: saved), CrystalAppearance(style: .polyhedra, perspective: true))
         XCTAssertEqual(CrystalStyle.allCases.map(\.title), ["Ball and Stick", "Space Filling", "Polyhedra"])

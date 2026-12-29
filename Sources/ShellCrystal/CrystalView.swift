@@ -8,7 +8,7 @@
 //        Two fingers, or a trackpad's rotation, turn it in the plane (`CrystalHandTurn`). On iPad a tap names an atom, as the
 //        pointer over it does, and a button in the corner (`CrystalMenu`) holds what the Mac has in the context menu and on the keys.
 //        Keys: the arrows tilt by 1°, ⌥ arrows rotate in the plane. VoiceOver: one element, the app's label (phase, zone axis, tilt)
-//        and this view's value (atoms per element), with a named action for every turn and Return to Zone Axis.
+//        and this view's value (atoms per element, what joins them, the cell, the style and the lens), with a named action for every turn and Return to Zone Axis.
 //        With a `CrystalAppearance` the crystal is drawn by `CrystalStyledPane` (styles, lens, studio light: `Styles/`, #202); without
 //        one it is drawn here, as the thumbnails are.
 //        `CrystalInteraction.still` draws the same picture with no gestures and no focus: the thumbnail of the Add Phase sheet.
@@ -91,6 +91,8 @@ public struct CrystalView: View {
     /// The document's orientation as last given, for a menu that stays open over several steps: its buttons keep the view they were
     /// made in, whose `orientation` is the one before the first step, while state is read as it is now.
     @State private var latest: simd_double3x3?
+    /// The styled drawing could not be made; the pane says so, and VoiceOver hears it from this view's one element.
+    @State private var failed = false
     /// The opacity of the crossfade under Reduce Motion.
     @State private var fade = 1.0
     @Environment(\.colorSchemeContrast) private var contrast
@@ -132,7 +134,7 @@ public struct CrystalView: View {
                                              copyImage: copyImage, returnToZoneAxis: onReturnToZoneAxis))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
-        .accessibilityValue(spokenValue)
+        .accessibilityValue(failed ? CrystalStyledPane.failure : spokenValue)
         .accessibilityIdentifier("crystal-view")
         #if !os(macOS)
         .overlay(alignment: .topLeading) {
@@ -148,7 +150,7 @@ public struct CrystalView: View {
         if let appearance {
             CrystalStyledPane(coordination: coordination, appearance: appearance, orientation: shown, showsUnitCell: showsUnitCell,
                               dragging: hand.live != nil, pointer: interaction == .interactive ? hover : nil,
-                              touched: interaction == .interactive ? touched : nil)
+                              touched: interaction == .interactive ? touched : nil, onFailure: { failed = $0 })
                 .opacity(fade)
         } else {
             let projection = CrystalProjection(scene: scene, orientation: shown, size: size)
@@ -162,25 +164,19 @@ public struct CrystalView: View {
                 .overlay(alignment: .topLeading) {
                     if interaction == .interactive {
                         if let hover, let index = projection.atom(at: hover, in: scene) {
-                            CrystalHoverChip(atomicNumber: scene.atoms[index].atomicNumber)
-                                .position(x: min(hover.x + 70, size.width - 70), y: max(hover.y - 22, 16))
+                            CrystalChipLayout(point: hover, underFinger: false) { CrystalHoverChip(atomicNumber: scene.atoms[index].atomicNumber) }
                         } else if let touched, let index = projection.atom(touchedAt: touched, in: scene) {
-                            // Above the finger, or it would cover the name.
-                            CrystalHoverChip(atomicNumber: scene.atoms[index].atomicNumber)
-                                .visualEffect { [room = size.width] chip, own in
-                                    chip.offset(CrystalProjection.chipOffset(above: touched, chip: own.size, width: room))
-                                }
+                            CrystalChipLayout(point: touched, underFinger: true) { CrystalHoverChip(atomicNumber: scene.atoms[index].atomicNumber) }
                         }
                     }
                 }
         }
     }
 
-    /// Atoms per element, bonds and cell, then the style and the lens where they are not the usual ones.
+    /// Atoms per element, the bonds or polyhedra drawn and the cell, then the style and the lens where they are not the usual ones.
     var spokenValue: String {
-        let value = CrystalDescription.value(scene, showsUnitCell: showsUnitCell)
-        let drawn = appearance?.spoken(hasPolyhedra: !coordination.polyhedra.isEmpty) ?? ""
-        return drawn.isEmpty ? value : value + ", " + drawn
+        guard let appearance else { return CrystalDescription.value(scene, showsUnitCell: showsUnitCell) }
+        return CrystalDescription.value(coordination, appearance: appearance, showsUnitCell: showsUnitCell)
     }
 
     private func turn(_ direction: CrystalTurnDirection) {
