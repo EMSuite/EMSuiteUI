@@ -208,7 +208,10 @@ nonisolated final class EDXMapsTests: XCTestCase {
         for e in maps.elements.indices { XCTAssertEqual(maps.weightPercent[e][0], direct.weightPercent[e], "\(maps.elements[e])") }
         XCTAssertNotNil(maps.massThickness, "Cliff-Lorimer with absorption gives a mass thickness")
         session.setMapMode(.massThickness)
-        XCTAssertEqual(session.shownTiles.first?.mode, .massThickness)
+        let thickness = try XCTUnwrap(session.shownTiles.first)
+        XCTAssertEqual(thickness.mode, .massThickness)
+        // The room draws this map from the counts too. Red under: the thickness tile without its drawing.
+        XCTAssertEqual(try XCTUnwrap(thickness.drawing).mode, .massThickness)
 
         let plain = await openRoom()
         type(plain)

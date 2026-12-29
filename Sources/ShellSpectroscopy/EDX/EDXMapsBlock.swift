@@ -3,7 +3,7 @@
 //  Role: the EDS room's maps (the corrected design, 2026-10-22): the colour mix as the ANCHOR tile on the left, where regions are drawn and edited (and shown nowhere else), the scan image and one
 //        net-count (or composition) map per quantified element fitted into the rest; everything scales with the panes. The frame of a map (name, scale bar and its popover, one cursor; no chip, no
 //        hover colour scale) is MacEMUI's `MapTileView`, the popover is its `MapDisplayPopover`; here are the pictures and the wiring to the session. The wt%, at% and Thickness tiles are drawn through
-//        the display filter (`EDXMapFilter`), composition tiles only; the readout and every export use the raw values. The app's own marks
+//        the display filter (`EDXMapFilter`), composition tiles only; the readout uses the raw values, an exported map the drawn picture. The app's own marks
 //        (`EDXRoomActions.mapOverlay`) go in each tile's overlay slot.
 //
 

@@ -23,8 +23,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   pins, maps, exports) that both apps showed as copies; each app passes `EDXRoomHost`, `EDXRoomActions` and its Open panel
   extensions. Results name the kept region, carry the whole value and its sigma, and say no "unvalidated"; the typed-k and
   factors sheets read either decimal separator and keep their accessibility identifiers. The wt%, at% and thickness maps are drawn
-  from the net counts pooled by the display filter, so few counts do not turn a map around, and too few stay dark; the readout and the exported
-  tables keep each pixel's own value (#357). An app can mark a spectrum
+  from the net counts pooled by the display filter, so few counts do not turn a map around, and too few stay dark; the readout keeps
+  each pixel's own value, and the exported tables are unchanged (#357). An app can mark a spectrum
   intensities-only (`setIntensitiesOnly`, an SEM spectrum as exSpy treats it): the fit shows net counts and no at%.
 - The crystal view (`ShellCrystal`, `docs/crystal-view.md`): a phase's unit cell in 3D with RealityKit, seen down the beam in
   parallel projection, turned by drag, ⌥ drag, the arrow keys and VoiceOver actions; plain atoms, a cell and an orientation

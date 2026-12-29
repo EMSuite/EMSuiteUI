@@ -62,7 +62,7 @@ private struct EDXMapsSection: View {
                     }
                     .pickerStyle(.menu).labelsHidden().fixedSize()
                     .disabled(session.mapMode == .net)
-                    .help("For the wt%, at% and Thickness maps, on by default: the picture of a pixel is made from the counts around it, with Off from its own. Too few counts stay dark. The readout, the exports and the results use the raw values; a filtered tile says so. Net maps are never filtered.")
+                    .help("For the wt%, at% and Thickness maps, on by default: the picture of a pixel is made from the counts around it, with Off from its own. Too few counts stay dark. Exported maps show the same picture. The readout, the results and the exported tables do not change with it; a filtered tile says so. Net maps are never filtered.")
                     .accessibilityIdentifier("edx.mapFilter")
                 }
                 status

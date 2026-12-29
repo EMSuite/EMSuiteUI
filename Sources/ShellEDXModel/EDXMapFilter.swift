@@ -1,8 +1,9 @@
 // The display filter of the quantified maps (wt%, at%, thickness), the kernel mac4DSTEM's Filter row offers: a 3 × 3 average (the default) or a
 // Gaussian of σ 1 px, from ImagoKit's `SeparableFilters`. It is applied for the picture a tile DRAWS, never to the numbers: the status-line readout, the
-// exports and the results use the raw values. It pools the net counts, and the composition is made from those (`EDXDrawnComposition`). A missing value
-// (NaN) is skipped by the kernel (the average of its finite neighbours is taken, normalised by the finite weights) and stays NaN itself, drawn as the
-// scale's bottom. The colour scale of a filtered map is a display range, the 1st to the 99th percentile of the drawn map.
+// results and the exported tables do not change with it; an exported map shows the drawn picture and says so in its footer. It pools the net counts,
+// and the composition is made from those (`EDXDrawnComposition`). A missing value (NaN) is skipped by the kernel (the average of its finite
+// neighbours is taken, normalised by the finite weights) and stays NaN itself, drawn as the scale's bottom. The colour scale of a filtered map is a
+// display range, the 1st to the 99th percentile of the drawn map.
 import Foundation
 import ImagoFilters
 import os
