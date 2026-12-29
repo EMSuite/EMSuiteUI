@@ -259,10 +259,8 @@ public enum EDXAgentTools {
         }
         if let csv = s.resultsCSV { out["results_csv"] = csv }
         // The picked elements the table has no row for, each with the reason, as the line under the room's table.
-        if let fit = s.fit {
-            let left = EDXNotQuantified.elements(of: fit)
-            if !left.isEmpty { out["not_quantified"] = left.map { ["symbol": $0.symbol, "reason": $0.reason] } }
-        }
+        let left = s.notQuantified
+        if !left.isEmpty { out["not_quantified"] = left.map { ["symbol": $0.symbol, "reason": $0.reason] } }
         if let why = s.intensitiesOnly { out["intensities_only"] = why }
         if let failure = s.fitFailure { out["fit_failure"] = failure }
         return out

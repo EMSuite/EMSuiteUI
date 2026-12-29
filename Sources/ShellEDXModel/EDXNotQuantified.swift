@@ -13,30 +13,31 @@ public nonisolated struct EDXNotQuantified: Equatable, Sendable {
     public var symbol: String
     public var reason: String
 
-    /// The picked elements without a row in `fit`, in the order they were picked.
-    public static func elements(of fit: PooledQuantification) -> [EDXNotQuantified] {
-        let method = fit.method
+    /// The picked elements without a row in `fit`, in the order they were picked. `fileBeamEnergy` is the file's beam (keV): the method holds only a typed one.
+    package static func elements(of fit: PooledQuantification, fileBeamEnergy: Double?) -> [EDXNotQuantified] {
+        let method = fit.method, axis = fit.usedAxis, channels = fit.fit.channels
         let listed = Set(fit.rows.map(\.element))
+        let from = axis.energy(ofChannel: channels.lowerBound), to = axis.energy(ofChannel: max(channels.upperBound - 1, channels.lowerBound))
         return method.elements.filter { $0.role != .off && !listed.contains($0.symbol) }.map { e in
-            EDXNotQuantified(symbol: e.symbol, reason: reason(e.symbol, method: method, axis: fit.usedAxis,
-                                                              isFitted: fit.fit.groupIDs.contains { $0.hasPrefix(e.symbol + "_") }))
+            // The kit lists a group for every line the axis and the beam allow, also one the fitted range leaves out.
+            let isFitted = fit.fit.groupIDs.contains { id in
+                id.hasPrefix(e.symbol + "_") && XRayLines.line(id).map { $0.energy >= from && $0.energy <= to } == true
+            }
+            guard isFitted else { return EDXNotQuantified(symbol: e.symbol, reason: String(format: "no line in the fitted range, %.1f to %.1f keV", from, to)) }
+            return EDXNotQuantified(symbol: e.symbol, reason: roleReason(e.symbol, method: method, axis: axis, beamEnergy: method.beamEnergyKeV ?? fileBeamEnergy))
         }
     }
 
-    private static func reason(_ symbol: String, method: QuantificationMethod, axis: EnergyAxis, isFitted: Bool) -> String {
-        guard isFitted else { return "no line in the fitted range" }
-        // A computed k covers K lines only: Auto ID picks such an element as Fit only, and choosing Quantify for it by hand gives no at% either.
-        if method.kFactorSource == .computed,
-           EDXCompute.quantifiableKAlpha(of: symbol, axis: axis, beamEnergy: method.beamEnergyKeV, fitToKeV: method.fitToKeV) == nil {
-            return "fit only: no computed k for L/M lines"
-                + EDXCompute.kAlphaShortfall(of: symbol, axis: axis, beamEnergy: method.beamEnergyKeV, fitToKeV: method.fitToKeV)
-        }
-        return "set to fit only"
+    /// Why a fitted element is fit only. A computed k covers K lines only, so Auto ID gives this role to an element without a usable one; else a person did.
+    private static func roleReason(_ symbol: String, method: QuantificationMethod, axis: EnergyAxis, beamEnergy: Double?) -> String {
+        guard method.kFactorSource == .computed,
+              EDXCompute.quantifiableKAlpha(of: symbol, axis: axis, beamEnergy: beamEnergy, fitToKeV: method.fitToKeV) == nil else { return "set to fit only" }
+        return "fit only: no computed k for L/M lines"
+            + EDXCompute.kAlphaShortfall(of: symbol, axis: axis, beamEnergy: beamEnergy, fitToKeV: method.fitToKeV)
     }
 
     /// One line for all of them, or nil: "Not quantified: Pb (fit only: no computed k for L/M lines; ...), Ga (set to fit only)".
-    public static func line(of fit: PooledQuantification) -> String? {
-        let all = elements(of: fit)
-        return all.isEmpty ? nil : "Not quantified: " + all.map { "\($0.symbol) (\($0.reason))" }.joined(separator: ", ")
+    package static func line(_ all: [EDXNotQuantified]) -> String? {
+        all.isEmpty ? nil : "Not quantified: " + all.map { "\($0.symbol) (\($0.reason))" }.joined(separator: ", ")
     }
 }

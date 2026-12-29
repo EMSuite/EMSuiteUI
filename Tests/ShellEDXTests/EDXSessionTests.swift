@@ -494,13 +494,13 @@ nonisolated final class EDXSessionTests: XCTestCase {
         session.selectRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
         await session.quantify()?.value
         await session.settled()
-        let fit = try XCTUnwrap(session.fit, session.fitFailure ?? "")
-        let left = EDXNotQuantified.elements(of: fit)
+        XCTAssertNotNil(session.fit, session.fitFailure ?? "")
+        let left = session.notQuantified
         XCTAssertEqual(Set(left.map(\.symbol)), ["Pb", "Si"])
         XCTAssertEqual(left.first { $0.symbol == "Si" }?.reason, "set to fit only", "Si has a K line that can carry a k")
         let lead = try XCTUnwrap(left.first { $0.symbol == "Pb" }?.reason)
         XCTAssertTrue(lead.hasPrefix("fit only: no computed k for L/M lines; K\u{03B1} 74.97 keV is past the "), lead)
-        let line = try XCTUnwrap(EDXNotQuantified.line(of: fit))
+        let line = try XCTUnwrap(session.notQuantifiedLine)
         let csv = try XCTUnwrap(session.resultsCSV).split(separator: "\n", omittingEmptySubsequences: false)
         XCTAssertEqual(csv[1], "# " + line, "under the title line")
         XCTAssertTrue(csv.contains { $0.hasPrefix("element,line,") })
@@ -508,10 +508,31 @@ nonisolated final class EDXSessionTests: XCTestCase {
         session.setRole(.quantify, of: "Si")
         session.toggle("Pb")
         await session.settled()
-        let all = try XCTUnwrap(session.fit, session.fitFailure ?? "")
-        XCTAssertEqual(EDXNotQuantified.elements(of: all), [], "every picked element has a row")
-        XCTAssertNil(EDXNotQuantified.line(of: all))
+        XCTAssertNotNil(session.fit, session.fitFailure ?? "")
+        XCTAssertEqual(session.notQuantified, [], "every picked element has a row")
+        XCTAssertNil(session.notQuantifiedLine)
         XCTAssertFalse(try XCTUnwrap(session.resultsCSV).contains("Not quantified"))
+    }
+
+    /// The reason uses the beam the file states, not only a typed one, and a line the fitted range leaves out counts as no line.
+    /// Red under: the method's typed beam alone (nil here), so Y at 15 kV reads "set to fit only"; the kit's groups taken for fitted lines.
+    @MainActor func testTheReasonKnowsTheFilesBeamAndTheFittedRange() async throws {
+        let session = await openRoom(beam: 15)
+        for el in ["Y", "K"] {
+            if !session.picks.contains(where: { $0.symbol == el }) { session.toggle(el) }
+            session.setRole(.fitOnly, of: el)
+        }
+        await session.quantify()?.value
+        await session.settled()
+        XCTAssertNotNil(session.fit, session.fitFailure ?? "")
+        XCTAssertNil(session.method.beamEnergyKeV, "the file states the beam")
+        func reason(_ el: String) -> String? { session.notQuantified.first { $0.symbol == el }?.reason }
+        XCTAssertEqual(reason("Y"), "fit only: no computed k for L/M lines; K\u{03B1} 14.96 keV is above half the 15 kV beam, too weakly excited")
+        XCTAssertEqual(reason("K"), "set to fit only")
+
+        session.changeMethod { $0.fitToKeV = 2.5 }
+        await session.settled()
+        XCTAssertEqual(reason("K"), "no line in the fitted range, 0.2 to 2.5 keV", session.fitFailure ?? "")
     }
 
     /// Auto ID's report lists only what it applied: an element the person removed is not claimed. Red under: all suggestions stored.

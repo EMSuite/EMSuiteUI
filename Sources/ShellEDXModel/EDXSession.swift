@@ -1497,13 +1497,18 @@ public final class EDXSession {
 
     // MARK: Export
 
+    /// The picked elements the fit's results have no row for, each with the reason (Electron-Microscopy-Studio#1466).
+    public var notQuantified: [EDXNotQuantified] { fit.map { EDXNotQuantified.elements(of: $0, fileBeamEnergy: fileBeamEnergy) } ?? [] }
+    /// The same as one line, for the results panel and the CSV; nil when every picked element has a row.
+    public var notQuantifiedLine: String? { EDXNotQuantified.line(notQuantified) }
+
     public var resultsCSV: String? {
         guard let fit else { return nil }
         let csv = EDXCompute.resultsCSV(fit, regionName: keptName, host: host)
         // Under the title line: why the file holds no at%, and which picked elements have no row.
         var notes: [String] = []
         if let why = intensitiesOnly { notes.append("line intensities only: " + why.replacingOccurrences(of: "\n", with: " ")) }
-        if let line = EDXNotQuantified.line(of: fit) { notes.append(line) }
+        if let notQuantifiedLine { notes.append(notQuantifiedLine) }
         guard !notes.isEmpty, let end = csv.firstIndex(of: "\n") else { return csv }
         return String(csv[...end]) + notes.map { "# " + $0 + "\n" }.joined() + String(csv[csv.index(after: end)...])
     }

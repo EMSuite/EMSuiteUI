@@ -372,7 +372,7 @@ public nonisolated enum EDXCompute {
             return String(format: "; K\u{03B1} %.2f keV is above half the %.0f kV beam, too weakly excited", line.energy, beamEnergy)
         }
         let upper = fitToKeV ?? FitPolicy.default.defaultUpperLimitKeV
-        if line.energy >= upper { return String(format: "; K\u{03B1} %.2f keV is past the %.0f keV fit", line.energy, upper) }
+        if line.energy >= upper { return String(format: "; K\u{03B1} %.2f keV is past the %.3g keV fit", line.energy, upper) }
         return ""
     }
 

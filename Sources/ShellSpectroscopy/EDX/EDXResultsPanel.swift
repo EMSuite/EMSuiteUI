@@ -78,7 +78,7 @@ struct EDXResultsPanel: View {
             }
             .frame(maxHeight: .infinity)
             // A picked element without a row says why, here and not only among the notes (Electron-Microscopy-Studio#1466).
-            if let left = fit.flatMap({ EDXNotQuantified.line(of: $0) }) {
+            if let left = session.notQuantifiedLine {
                 Text(left)
                     .font(.caption).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                     .help(left)
