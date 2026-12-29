@@ -1,0 +1,166 @@
+//
+//  CanvasMark.swift
+//  Role: one thing drawn on a picture, by its points in image pixels. What it means (a length, a region, a label) is the app's.
+//
+
+import CoreGraphics
+import Foundation
+
+/// What a tool draws.
+public nonisolated enum CanvasShape: String, CaseIterable, Sendable, Codable {
+    case spot, line, rectangle, ellipse
+    /// A closed outline, drawn freehand.
+    case outline
+    /// Two arms from one vertex.
+    case angle
+}
+
+public nonisolated struct CanvasMark: Identifiable, Equatable, Sendable, Codable {
+    public var id: UUID
+    public var shape: CanvasShape
+    /// Image pixels: a spot's one point, a line's two ends, two opposite corners of a rectangle or of an ellipse's frame, an outline's vertices,
+    /// an angle's first end, its vertex and its second end. An angle still being drawn has only the first two.
+    public var points: [CGPoint]
+
+    public init(id: UUID = UUID(), shape: CanvasShape, points: [CGPoint]) {
+        self.id = id
+        self.shape = shape
+        self.points = points
+    }
+
+    /// The frame of all points.
+    public var bounds: CGRect {
+        guard let first = points.first else { return .null }
+        return points.dropFirst().reduce(CGRect(origin: first, size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }
+    }
+
+    // MARK: Handles
+
+    /// Where the mark can be taken hold of, in image pixels. A rectangle and an ellipse have all four corners, clockwise from the first point.
+    public var handles: [CGPoint] {
+        guard shape == .rectangle || shape == .ellipse, points.count == 2 else { return points }
+        let (a, b) = (points[0], points[1])
+        return [a, CGPoint(x: b.x, y: a.y), b, CGPoint(x: a.x, y: b.y)]
+    }
+
+    /// Moves one handle to `pixel`; the opposite corner of a rectangle stays.
+    public mutating func moveHandle(_ index: Int, to pixel: CGPoint) {
+        guard handles.indices.contains(index) else { return }
+        guard shape == .rectangle || shape == .ellipse else { points[index] = pixel; return }
+        switch index {
+        case 0: points[0] = pixel
+        case 1: points[1].x = pixel.x; points[0].y = pixel.y
+        case 2: points[1] = pixel
+        default: points[0].x = pixel.x; points[1].y = pixel.y
+        }
+    }
+
+    /// The mark moved by `delta` pixels, as far as it stays inside the picture whole.
+    public func moved(by delta: CGSize, in image: CGSize) -> CanvasMark {
+        let frame = bounds
+        guard !frame.isNull else { return self }
+        let dx = min(max(delta.width, -frame.minX), max(image.width - frame.maxX, -frame.minX))
+        let dy = min(max(delta.height, -frame.minY), max(image.height - frame.maxY, -frame.minY))
+        var mark = self
+        mark.points = points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
+        return mark
+    }
+
+    // MARK: Finding it
+
+    /// The distance from `pixel` to what is drawn, in image pixels: to the outline, not to the inside.
+    public func distance(to pixel: CGPoint) -> CGFloat {
+        guard let first = points.first else { return .infinity }
+        switch shape {
+        case .spot: return hypot(pixel.x - first.x, pixel.y - first.y)
+        case .line, .angle: return Self.distance(pixel, along: points)
+        case .rectangle, .outline: return Self.distance(pixel, along: handles + [handles[0]])
+        case .ellipse:
+            let frame = bounds
+            let steps = 72
+            return Self.distance(pixel, along: (0...steps).map { step in
+                let angle = CGFloat(step) / CGFloat(steps) * 2 * .pi
+                return CGPoint(x: frame.midX + cos(angle) * frame.width / 2, y: frame.midY + sin(angle) * frame.height / 2)
+            })
+        }
+    }
+
+    private static func distance(_ p: CGPoint, along path: [CGPoint]) -> CGFloat {
+        guard path.count > 1 else { return path.first.map { hypot(p.x - $0.x, p.y - $0.y) } ?? .infinity }
+        return zip(path, path.dropFirst()).map { distance(p, from: $0, to: $1) }.min() ?? .infinity
+    }
+
+    private static func distance(_ p: CGPoint, from a: CGPoint, to b: CGPoint) -> CGFloat {
+        let (dx, dy) = (b.x - a.x, b.y - a.y)
+        let length = dx * dx + dy * dy
+        let t = length > 0 ? min(max(((p.x - a.x) * dx + (p.y - a.y) * dy) / length, 0), 1) : 0
+        return hypot(p.x - a.x - t * dx, p.y - a.y - t * dy)
+    }
+
+    // MARK: Freehand
+
+    /// The fewest vertices that keep a freehand path within `tolerance` pixels (Ramer, Douglas and Peucker), so its handles can be used.
+    static func simplified(_ path: [CGPoint], tolerance: CGFloat) -> [CGPoint] {
+        guard path.count > 2 else { return path }
+        var keep = [Bool](repeating: false, count: path.count)
+        keep[0] = true
+        keep[path.count - 1] = true
+        var open = [(0, path.count - 1)]
+        while let (from, to) = open.popLast() {
+            var farthest = (index: from, distance: tolerance)
+            for i in from + 1 ..< max(to, from + 1) {
+                let d = distance(path[i], from: path[from], to: path[to])
+                if d > farthest.distance { farthest = (i, d) }
+            }
+            if farthest.index != from {
+                keep[farthest.index] = true
+                open.append((from, farthest.index))
+                open.append((farthest.index, to))
+            }
+        }
+        return zip(path, keep).filter(\.1).map(\.0)
+    }
+
+    /// The area a closed path encloses, in square pixels; negative when it runs the other way round.
+    static func signedArea(_ path: [CGPoint]) -> CGFloat {
+        guard path.count > 2 else { return 0 }
+        var twice: CGFloat = 0
+        for i in path.indices {
+            let (a, b) = (path[i], path[(i + 1) % path.count])
+            twice += a.x * b.y - b.x * a.y
+        }
+        return twice / 2
+    }
+
+    /// The vertices of a thinned path lie on the drawn one, so its sides cut every bulge and it encloses too little. This moves all sides
+    /// outward by the same small way, at most `limit`, until the area is the drawn one again.
+    static func widened(_ vertices: [CGPoint], toAreaOf drawn: [CGPoint], limit: CGFloat, in image: CGSize) -> [CGPoint] {
+        let wanted = signedArea(drawn)
+        let round: CGFloat = wanted < 0 ? -1 : 1
+        let count = vertices.count
+        /// Outward from each vertex, as far as its two sides need to move by one; a sharp corner moves by two at most.
+        let outward: [CGPoint] = vertices.indices.map { i in
+            func normal(_ a: CGPoint, _ b: CGPoint) -> CGPoint {
+                let length = hypot(b.x - a.x, b.y - a.y)
+                return length > 0 ? CGPoint(x: round * (b.y - a.y) / length, y: round * (a.x - b.x) / length) : .zero
+            }
+            let before = normal(vertices[(i + count - 1) % count], vertices[i])
+            let after = normal(vertices[i], vertices[(i + 1) % count])
+            let (x, y) = (before.x + after.x, before.y + after.y)
+            let square = x * x + y * y
+            return square >= 1 ? CGPoint(x: 2 * x / square, y: 2 * y / square) : CGPoint(x: x, y: y)
+        }
+        func moved(by way: CGFloat) -> [CGPoint] {
+            zip(vertices, outward).map { CGPoint(x: min(max($0.x + $1.x * way, 0), image.width), y: min(max($0.y + $1.y * way, 0), image.height)) }
+        }
+        var around: CGFloat = 0
+        for i in 0..<count { around += hypot(vertices[(i + 1) % count].x - vertices[i].x, vertices[(i + 1) % count].y - vertices[i].y) }
+        guard around > 0 else { return vertices }
+        var way: CGFloat = 0
+        for _ in 0..<6 {
+            let missing = (wanted - signedArea(moved(by: way))) * round
+            way = min(max(way + missing / around, -limit), limit)
+        }
+        return moved(by: way)
+    }
+}
