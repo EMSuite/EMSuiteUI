@@ -60,7 +60,7 @@ nonisolated final class OrientationSnapshotTests: XCTestCase {
         let probes = [(SIMD2(0.85, 0.2), 20.0), (SIMD2(-0.3, 0.3), 4), (SIMD2(0.2, 0.03), 8)], top = OrientationFigure.sharedPeak(figures)
         let view = HStack(alignment: .top, spacing: 28) {
             ForEach(0..<3, id: \.self) { n in
-                panel(figures[n], top: top, probe: probes[n].0, radius: probes[n].1, marks: figures[n].poles(ofMapPoint: 0).compactMap(figures[n].place(of:)))
+                self.panel(figures[n], top: top, probe: probes[n].0, radius: probes[n].1, marks: figures[n].poles(ofMapPoint: 0).compactMap(figures[n].place(of:)))
             }
         }
         check(view, "linked-figures", CGSize(width: 1000, height: 420))
