@@ -140,6 +140,42 @@ final class CanvasLabTests: XCTestCase {
         XCTAssertEqual(state.count, 0)
     }
 
+    /// Red under: Copy and Delete under the zoom buttons, where a finger cannot take them; a box that is not square or not held by its inside.
+    func testTheOptionsOfARoom() {
+        for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
+            let name = orientation == .portrait ? "portrait" : "landscape"
+            // Without the cover they do meet, or this would show nothing.
+            launch(["-lab.options", "YES", "-lab.covers", "NO"], turned: orientation)
+            XCTAssertTrue(buttonsMeetTheZoomButtons(), name)
+            launch(["-lab.options", "YES"], turned: orientation)
+            XCTAssertFalse(buttonsMeetTheZoomButtons(), name)
+            shot("7-wide-line-\(name)")
+            app.buttons["Box tool"].firstMatch.tap()
+            let size = pane.frame.size
+            let (a, b) = (CGPoint(x: size.width * 0.3, y: size.height * 0.35), CGPoint(x: size.width * 0.45, y: size.height * 0.42))
+            at(a).press(forDuration: 0.05, thenDragTo: at(b), withVelocity: .slow, thenHoldForDuration: 0.3)
+            let drawn = state
+            XCTAssertEqual(drawn.count, 2)
+            guard drawn.points.count == 2 else { XCTFail("no box"); continue }
+            XCTAssertEqual(abs(drawn.points[1].x - drawn.points[0].x), abs(drawn.points[1].y - drawn.points[0].y), accuracy: 1e-6)
+            shot("8-square-\(name)")
+            // By its inside, off the middle, with the tool still in hand: it moves, and no second box is drawn.
+            let grip = CGPoint(x: a.x + (b.x - a.x) * 0.6, y: a.y + (b.x - a.x) * 0.6)
+            at(grip).press(forDuration: 0.05, thenDragTo: at(CGPoint(x: grip.x + 60, y: grip.y)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            let moved = state
+            XCTAssertEqual(moved.count, 2)
+            guard moved.points.count == 2 else { XCTFail("no box"); continue }
+            XCTAssertEqual((moved.points[0].x - drawn.points[0].x) * drawn.scale, 60, accuracy: 1)
+            XCTAssertEqual(moved.points[1].x - moved.points[0].x, drawn.points[1].x - drawn.points[0].x, accuracy: 1e-6)
+        }
+    }
+
+    private func buttonsMeetTheZoomButtons() -> Bool {
+        let mine = ["Copy Value", "Delete Mark"].map { app.buttons[$0].firstMatch }, others = ["Zoom Out", "Zoom In"].map { app.buttons[$0].firstMatch }
+        XCTAssertTrue((mine + others).allSatisfy(\.exists))
+        return mine.contains { one in others.contains { $0.frame.intersects(one.frame) } }
+    }
+
     func testTheSimulatedPencil() {
         for (name, until, marks) in [("angle", "1", 1), ("angle", "0.9", 0), ("zoomWhileDrawing", "0.7", 0), ("doubleTap", "1", 1), ("squeeze", "0.02", 0), ("zoomUnderPencil", "0.6", 0), ("handBefore", "0.8", 0), ("hover", "0.7", 0), ("finger", "0.9", 0), ("stroke", "1", 1), ("cancelledFinger", "1", 1), ("liftOutside", "1", 1)] {
             launch(["-canvas.play", name, "-canvas.playUntil", until])

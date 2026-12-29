@@ -17,7 +17,7 @@ public final class MemoryRelief {
     /// it drops: that brings pages back that the system had put away. The owner is held weakly.
     ///
     /// What it drops makes room for the next try only if it stops counting at once: `ScanMemory` does. A large Swift array goes on counting,
-    /// and a Metal buffer for up to a second.
+    /// and a Metal buffer for about a second.
     public func add<Owner: AnyObject>(_ owner: Owner, giveBack: @escaping @MainActor (Owner) -> Int) {
         owners.append { [weak owner] in owner.map(giveBack) }
     }
