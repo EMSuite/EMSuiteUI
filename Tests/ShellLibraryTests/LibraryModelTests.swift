@@ -576,6 +576,35 @@ import Testing
         await settle(world)
     }
 
+    /// notes.txt can be picked, because a picture's text file must be; without its picture it is nothing the app opens.
+    @Test(arguments: [true, false]) func aTextWithoutItsPictureIsLeftOut(isFirst: Bool) async {
+        let world = World(), app = App(world)
+        for name in ["notes.txt", "steel.bmp", "iron.bmp", "iron.txt"] { world.add(scans + "/" + name) }
+        let model = model(world, app, sets: LibraryFileSet.electronMicroscopyStudio)
+        let pictures = world.pick(scans + "/steel.bmp", scans + "/iron.bmp", scans + "/iron.txt"), notes = world.pick(scans + "/notes.txt")
+        await model.open(isFirst ? notes + pictures : pictures + notes)?.value
+        #expect(app.opened.map(\.url.lastPathComponent) == ["steel.bmp"])
+        #expect(Set(model.rows.map(\.name)) == ["steel.bmp", "iron.bmp"])
+        #expect(model.rows.first { $0.name == "iron.bmp" }?.partners.count == 1)
+        #expect(model.problems.isEmpty)
+        app.closeAll()
+        await settle(world)
+    }
+
+    /// Picked without any picture, the app says what is the matter, once.
+    @Test func textsAloneAreSaidToBeNoPictures() async {
+        let world = World(), app = App(world)
+        for name in ["a.txt", "b.txt"] { world.add(scans + "/" + name) }
+        app.refusal = LibraryProblem.refused("This is a text file.")
+        let model = model(world, app, sets: LibraryFileSet.electronMicroscopyStudio)
+        await model.open(world.pick(scans + "/a.txt", scans + "/b.txt"))?.value
+        #expect(model.rows.map(\.name) == ["a.txt"])
+        #expect(model.problems.values.map(\.sentence) == ["This is a text file."])
+        #expect(model.recents.files.isEmpty)
+        app.closeAll()
+        await settle(world)
+    }
+
     @Test func aRememberedFolderBringsThePicturesScale() async {
         let world = World(), app = App(world)
         for name in ["steel.bmp", "steel.txt"] { world.add(scans + "/" + name) }

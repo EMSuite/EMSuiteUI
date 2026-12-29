@@ -222,7 +222,17 @@ public final class LibraryModel {
         if let folder = urls.first(where: \.hasDirectoryPath) { return browse(folder) }
         // These come from elsewhere: what becomes of them is said among the files, not in the folder on screen.
         leaveFolders()
-        return open(LibraryGrouping.picks(from: urls, sets: door.sets))
+        return open(withoutStrays(LibraryGrouping.picks(from: urls, sets: door.sets)))
+    }
+
+    /// `picks` without the files that are only read with another and whose other one was not picked: a `notes.txt` beside pictures would stay as a
+    /// row that never opens, or stand in the way of the pictures. Where nothing else was picked, the app says of the first what is the matter.
+    private func withoutStrays(_ picks: [LibraryPick]) -> [LibraryPick] {
+        let rest = picks.filter { pick in
+            let ext = pick.url.pathExtension.lowercased()
+            return extensions.contains(ext) || !pick.partners.isEmpty || !pick.missing.isEmpty || !door.sets.contains { $0.onlyReads(ext) }
+        }
+        return rest.isEmpty ? Array(picks.prefix(1)) : rest
     }
 
     /// Opens a row of a folder.

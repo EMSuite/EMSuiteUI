@@ -53,6 +53,9 @@ public nonisolated struct LibraryFileSet: Sendable, Hashable {
         leads.contains(lead) && others.contains(other) && other != numbered && !namesOthersItself && needs[lead]?.contains(other) != true
     }
 
+    /// Whether a file of extension `ext` is only ever read with a lead, and asks for none by itself: the `.txt` of an SEM picture.
+    func onlyReads(_ ext: String) -> Bool { others.contains(ext) && !alone.contains(ext) && needs[ext] == nil }
+
     /// 4DSTEM Studio's: Merlin, and an EMPAD scan with its header.
     public static let fourDSTEMStudio: [LibraryFileSet] = [
         LibraryFileSet(leads: ["mib"], others: ["hdr"], needs: ["mib": ["hdr"], "hdr": ["mib"]], numbered: "mib"),

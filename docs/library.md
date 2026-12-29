@@ -25,7 +25,7 @@ let library = LibraryModel(
   two halves. They arrive in pieces: on the Mac `onOpenURL` gets only the first, and the app delegate's `application(_:open:)` the others. The app collects
   both first, as Electron Microscopy Studio's `OpenURLRelay` does.
 - A file that is only read with another belongs in the view's `contentTypes`, so that both can be picked together, and not in `extensions`: with `txt` there
-  every note in a folder is a row.
+  every note in a folder is a row. One picked beside other files without its own lead (a `notes.txt` beside pictures) is left out.
 - `LibraryAccess` is the permission to read. Keep it while the file is open and call `release()` at the close; `library.openFile = nil` goes with it.
 - Throw what a person can read. `LibraryNeedsFolder("…")` makes the row offer Choose Folder; `CancellationError` leaves no message.
 - `setPicture(_:for:)` when a result shows the file better than its first frame. Merlin and EMPAD have no first frame here: give a picture.
