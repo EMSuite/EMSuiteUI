@@ -1009,9 +1009,16 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
         self.onCommit = onCommit
     }
 
+    /// The prompt is readable in roomy rows, where nothing but it says that the field is empty. A real colour: the hierarchical `.secondary` is
+    /// a share of the prompt's own faint one (contrast 1.3 to 1 on iPad, 3.4 and 6.4 with `Color.secondary`).
+    private var promptStyle: AnyShapeStyle? {
+        guard density == .roomy else { return nil }
+        return legibility == .high ? legibility.second : AnyShapeStyle(Color.secondary)
+    }
+
     public var body: some View {
         HStack(spacing: 6) {
-            NumberEntryField(title: title, value: value, format: format, prompt: prompt, promptStyle: density == .roomy ? legibility.second : nil,
+            NumberEntryField(title: title, value: value, format: format, prompt: prompt, promptStyle: promptStyle,
                              emptyClears: onClear != nil) {
                 if let entered = $0 { onCommit(entered) } else { onClear?() }
             }
