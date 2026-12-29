@@ -162,12 +162,49 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
         }
     }
 
-    func testTheRestingLineIsTwoRowsOfWordsAndTheVerbsRow() {
-        XCTAssertEqual(PadTrayHeights.restingLine(words: 43, isLarge: false, hasVerbRow: false), 60)
-        XCTAssertEqual(PadTrayHeights.restingLine(words: 43, isLarge: false, hasVerbRow: true), 119)
-        XCTAssertEqual(PadTrayHeights.restingLine(words: 120, isLarge: true, hasVerbRow: true), 200)
+    func testTheRestingLineIsFixedForAWindowsWidthAndGrowsWithLargerText() {
+        func line(_ width: CGFloat, _ text: PadTextClass = .standard, words: CGFloat = 43, verb: CGFloat? = nil) -> CGFloat {
+            PadTrayHeights.restingLine(width: width, text: text, words: words, verb: verb)
+        }
+        XCTAssertEqual([1376, 700, 699, 440, 439, 375].map { line($0) }, [60, 60, 76, 76, 92, 92])
+        XCTAssertEqual(line(375, verb: 44), 140)
+        // Two rows of words at a larger size, never less than at the standard one.
+        XCTAssertEqual([1376, 507, 375].map { line($0, .large, words: 66) }, [82, 82, 92])
+        XCTAssertEqual(line(375, .large, words: 50, verb: 48), 140)
+        XCTAssertEqual(line(375, .large, words: 66, verb: 54), 152)
+        // The headline alone at the accessibility sizes, in every window.
+        XCTAssertEqual([1376, 375].map { line($0, .accessibility, words: 48) }, [76, 76])
+        XCTAssertEqual(line(1376, .accessibility, words: 34, verb: 54), 130)
         let layout = PadFrameLayout(input(CGSize(width: 375, height: 1032)) { $0.restingLineHeight = 119 })
         XCTAssertEqual(layout.free.maxY, PadFrameLayout(input(CGSize(width: 375, height: 1032))).free.maxY - 59, accuracy: 1e-9)
+    }
+
+    /// The verb of a very narrow window goes when its result is there: only the line gets lower, and nothing over it moves.
+    func testALineWithoutItsVerbLeavesTheToolsAndAnOpenTrayWhereTheyAre() {
+        // Closed, open with all it may have, and open with a short table.
+        for (tray, body) in [(false, nil), (true, nil), (true, 200)] as [(Bool, CGFloat?)] {
+            func layout(line: CGFloat) -> PadFrameLayout {
+                PadFrameLayout(input(CGSize(width: 375, height: 1032)) {
+                    $0.restingLineHeight = 140; $0.lineHeight = line; $0.isTrayOpen = tray; $0.trayBodyHeight = body
+                })
+            }
+            let before = layout(line: 140), after = layout(line: 92)
+            XCTAssertEqual(after.free, before.free)
+            XCTAssertEqual(after.strip, before.strip)
+            XCTAssertEqual(after.glassBottom, before.glassBottom)
+            XCTAssertEqual(after.tray.height, tray ? before.tray.height : 92)
+            XCTAssertEqual(after.lineHeight, tray ? 140 : 92)
+            XCTAssertEqual(after.closedTrayHeight, 92)
+            // Under a finger it grows on the way, so nothing jumps when that lifts.
+            XCTAssertEqual([92, 100, 140, 300].map { after.lineHeight(inTray: $0) }, [92, 100, 140, 140])
+        }
+    }
+
+    func testTheTrayMayTakeMoreOfTheWindowAtTheAccessibilitySizes() {
+        for window in [CGSize(width: 834, height: 1210), CGSize(width: 1376, height: 1032)] {
+            let layout = PadFrameLayout(input(window) { $0.isTrayOpen = true; $0.text = .accessibility })
+            XCTAssertEqual(layout.tray.height, window.height * 0.55, accuracy: 1e-9)
+        }
     }
 
     private func moment(_ step: String = "Measure", _ document: String = "a", width: CGFloat = 800, textSize: Int = 3,
@@ -193,6 +230,8 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
             heights.measure(200 + CGFloat(index), of: .results, at: other)
             XCTAssertEqual(body(), 216 + CGFloat(index))
         }
+        // The tray's two tabs stand over it.
+        XCTAssertEqual(heights.body(tab: .results, results: .fitting, hasTabs: true), 219 + 56)
         // An empty table opens with room for two rows, and a plot takes all there is.
         heights.trayClosed()
         heights.measure(0, of: .results, at: moment())
@@ -200,19 +239,25 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
         XCTAssertNil(heights.body(tab: .results, results: .filling, hasTabs: false))
     }
 
-    func testTheLineGrowsWithItsWordsAndShrinksOnlyInAnotherStep() {
+    func testTheLineGrowsWithItsWordsAndShrinksOnlyInAnotherStepOrWithoutItsVerb() {
         var heights = PadTrayHeights()
         for (measured, line) in [(60, 60), (82, 82), (60, 82), (70, 82)] as [(CGFloat, CGFloat)] {
-            heights.measure(line: measured, at: moment())
+            heights.measure(line: measured, hasVerb: true, at: moment())
             XCTAssertEqual(heights.line, line)
         }
+        // Without its verb it is as high as its words, and again with it.
+        XCTAssertEqual(heights.lineHasVerb, true)
+        heights.measure(line: 64, hasVerb: false, at: moment())
+        XCTAssertEqual(heights.line, 64)
+        XCTAssertEqual(heights.lineHasVerb, false)
+        heights.measure(line: 82, hasVerb: true, at: moment())
         // Opening the tray is the same moment; another step begins again, also at the same height as before.
-        heights.measure(line: 82, at: moment(isOpen: false))
-        heights.measure(line: 70, at: moment("FFT"))
+        heights.measure(line: 82, hasVerb: true, at: moment(isOpen: false))
+        heights.measure(line: 70, hasVerb: true, at: moment("FFT"))
         XCTAssertEqual(heights.line, 70)
-        heights.measure(line: 60, at: moment("FFT", isOpen: false))
+        heights.measure(line: 60, hasVerb: true, at: moment("FFT", isOpen: false))
         XCTAssertEqual(heights.line, 70)
-        heights.measure(line: 60, at: moment("FFT", width: 700))
+        heights.measure(line: 60, hasVerb: true, at: moment("FFT", width: 700))
         XCTAssertEqual(heights.line, 60)
     }
 
@@ -253,7 +298,67 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(column.strip).size, CGSize(width: 74, height: 5 * 58 + 4 * 2 + 10))
         let row = PadFrameLayout(input(CGSize(width: 699, height: 900)))
         XCTAssertEqual(row.toolAxis, .row)
-        XCTAssertEqual(try XCTUnwrap(row.strip), CGRect(x: 12, y: row.tray.minY - 12 - 62, width: 699 - 24, height: 62))
+        XCTAssertEqual(try XCTUnwrap(row.strip), CGRect(x: 12, y: row.tray.minY - 12 - 62, width: 5 * 64 + 4 * 2 + 10, height: 62))
+        // More tools than the row is wide: it scrolls.
+        XCTAssertEqual(try XCTUnwrap(PadFrameLayout(input(CGSize(width: 375, height: 900)) { $0.toolCount = 7 }).strip).width, 351)
+    }
+
+    func testTheZoomButtonsShareANarrowWindowsToolRowWhereBothFit() throws {
+        let buttons = CGSize(width: 148, height: 44)
+        for (width, tools, isShared) in [(699, 5, true), (507, 4, true), (507, 5, false), (375, 2, true), (375, 3, false), (507, 0, false), (700, 2, false)]
+            as [(CGFloat, Int, Bool)] {
+            let layout = PadFrameLayout(input(CGSize(width: width, height: 1032)) { $0.toolCount = tools; $0.zoomButtons = buttons })
+            XCTAssertEqual(layout.zoomButtons != nil, isShared, "\(width), \(tools) tools")
+            guard let place = layout.zoomButtons else { continue }
+            let strip = try XCTUnwrap(layout.strip)
+            XCTAssertEqual(place.size, buttons)
+            XCTAssertEqual(place.maxX, width - 12)
+            XCTAssertEqual(place.midY, strip.midY)
+            XCTAssertGreaterThanOrEqual(place.minX, strip.maxX + 8)
+            // A longer sentence takes both up, and no picture has them then.
+            let grown = PadFrameLayout(input(CGSize(width: width, height: 1032)) { $0.toolCount = tools; $0.zoomButtons = buttons; $0.lineHeight = 160 })
+            XCTAssertEqual(grown.zoomButtons?.midY, grown.strip?.midY)
+            let picture = PadPicture(id: "a", name: "A", size: CGSize(width: 100, height: 100))
+            XCTAssertEqual(PadPictureLayout.arrange([picture], buttons: buttons, in: grown).zoomButtons, grown.zoomButtons)
+        }
+        // To the point: four tools are 272 pt, the gap 8, the buttons 148.
+        for (width, isShared) in [(452, true), (451, false)] as [(CGFloat, Bool)] {
+            let layout = PadFrameLayout(input(CGSize(width: width, height: 1032)) { $0.toolCount = 4; $0.zoomButtons = buttons })
+            XCTAssertEqual(layout.zoomButtons != nil, isShared, "\(width)")
+        }
+        // Without a picture there are none.
+        XCTAssertNil(PadFrameLayout(input(CGSize(width: 507, height: 1032)) { $0.toolCount = 2 }).zoomButtons)
+    }
+
+    /// An open tray in the lowest windows leaves the pictures less than a button's height: the buttons go, and none lies on the tray.
+    func testZoomButtonsWithoutRoomAreNotShown() {
+        let buttons = CGSize(width: 148, height: 44), picture = PadPicture(id: "a", name: "A", size: CGSize(width: 100, height: 100))
+        var hidden = 0
+        for height in stride(from: 320 as CGFloat, through: 1000, by: 20) {
+            // As the step opened, and grown by a doubt of one row or more.
+            for (width, line, grown) in [(320, 60, 0), (320, 140, 0), (375, 76, 40), (605, 76, 40), (605, 76, 80), (688, 130, 86), (417, 130, 126)]
+                as [(CGFloat, CGFloat, CGFloat)] {
+                let layout = PadFrameLayout(input(CGSize(width: width, height: height)) {
+                    $0.toolCount = 4; $0.zoomButtons = buttons; $0.isTrayOpen = true; $0.text = .accessibility
+                    $0.restingLineHeight = line; $0.lineHeight = line + grown
+                })
+                let place = PadPictureLayout.arrange([picture], buttons: buttons, in: layout).zoomButtons
+                guard layout.hasRoomForZoomButtons else { hidden += 1; continue }
+                XCTAssertTrue(place.isApart(from: layout.tray), "\(width) x \(height), \(line) + \(grown)")
+                if let strip = layout.strip { XCTAssertTrue(place.isApart(from: strip), "\(width) x \(height), \(line) + \(grown)") }
+            }
+        }
+        XCTAssertGreaterThan(hidden, 0)
+        XCTAssertTrue(PadFrameLayout(input(CGSize(width: 375, height: 667)) { $0.isTrayOpen = true }).hasRoomForZoomButtons)
+    }
+
+    func testAPlotUnderLargeWordsKeepsItsLeastHeight() {
+        let layout = PadFrameLayout(input(CGSize(width: 375, height: 500)) { $0.isTrayOpen = true; $0.text = .accessibility; $0.lineHeight = 76 })
+        XCTAssertEqual(layout.plotHeight(hasTabs: true), layout.openTrayHeight - 76 - 56 - 16, accuracy: 1e-9)
+        XCTAssertEqual(layout.plotHeight(hasTabs: false) - layout.plotHeight(hasTabs: true), 56, accuracy: 1e-9)
+        XCTAssertEqual(PadTrayHeights.plot(in: 400, under: 100), 300)
+        XCTAssertEqual(PadTrayHeights.plot(in: 114, under: 110), 140)
+        XCTAssertEqual(PadTrayHeights.plot(in: 114, under: 0), 114)
     }
 
     func testWithoutToolsThePictureTakesTheirPlace() {
@@ -280,6 +385,22 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
             XCTAssertEqual(typing.strip, resting.strip)
             // Results have no fields: a keyboard does not move them.
             XCTAssertEqual(PadFrameLayout(input(window) { $0.isTrayOpen = true; $0.keyboard = 400 }).tray, resting.tray)
+        }
+    }
+
+    /// Typing counts more than the picture: the tray keeps its height above the keyboard, over the picture.
+    func testATrayAboveTheKeyboardIsAsHighAsWithoutIt() {
+        let layout = PadFrameLayout(input(CGSize(width: 834, height: 1000)) { $0.isTrayOpen = true; $0.trayShowsSettings = true; $0.keyboard = 400 })
+        XCTAssertEqual(layout.tray, CGRect(x: 16, y: 184, width: 802, height: 400))
+    }
+
+    func testTheToolColumnGivesWayToAGrownLineAndNoFurther() throws {
+        let window = CGSize(width: 1000, height: 700)
+        let resting = try XCTUnwrap(PadFrameLayout(input(window)).strip)
+        for line in [200, 300, 420] as [CGFloat] {
+            let layout = PadFrameLayout(input(window) { $0.lineHeight = line }), strip = try XCTUnwrap(layout.strip)
+            XCTAssertEqual(strip.maxY, layout.tray.minY - 12, accuracy: 1e-9)
+            XCTAssertEqual(strip.height, min(resting.height, layout.tray.minY - 12 - 86), accuracy: 1e-9)
         }
     }
 

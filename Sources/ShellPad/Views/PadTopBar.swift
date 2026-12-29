@@ -19,6 +19,9 @@ struct PadTopBar<StepID: Hashable, ToolID: Hashable, Export: View>: ViewModifier
     #if os(iOS)
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    /// A picture of a test: the row keeps its height and is empty. The system colours what stands in it by the glass, which only a window on a
+    /// screen has; without one a title comes out black on black.
+    @Environment(\.padIsOpaque) private var isDrawnOpaque
     #endif
 
     func body(content view: Content) -> some View {
@@ -27,9 +30,15 @@ struct PadTopBar<StepID: Hashable, ToolID: Hashable, Export: View>: ViewModifier
             .navigationTitle(content.document?.name ?? "")
             .navigationBarTitleDisplayMode(.inline)
             // The name stands beside the library button; the steps are the row's middle.
-            .toolbar(removing: showsSteps ? nil : .title)
+            .toolbar(removing: showsSteps && !isDrawnOpaque ? nil : .title)
             .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-            .toolbar { items }
+            .toolbar {
+                if isDrawnOpaque {
+                    ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: PadMetrics.target) }
+                } else {
+                    items
+                }
+            }
         #else
         view
         #endif
@@ -67,7 +76,7 @@ struct PadTopBar<StepID: Hashable, ToolID: Hashable, Export: View>: ViewModifier
                 if let document = content.document {
                     PadDocumentName(name: document.name, detail: document.detail)
                         // Its own width: the toolbar gives a flexible one the least.
-                        .frame(width: min(nameWidth, PadTopRow.nameWidth), alignment: .leading)
+                        .frame(width: min(nameWidth, PadTopRow.nameWidth(window: situation.window.width, windowControls: windowControls)), alignment: .leading)
                         .padding(.trailing, 10)
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier(identifiers.name)

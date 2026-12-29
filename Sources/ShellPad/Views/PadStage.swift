@@ -63,7 +63,8 @@ extension PadStage where ToolID == Never {
 public struct PadUndo {
     public let canUndo: Bool
     public let canRedo: Bool
-    /// What would be undone ("Move Detector"), for VoiceOver; nil says only "Undo".
+    /// What would be undone, for VoiceOver: "Move Detector", or "Undo Move Detector" as `UndoManager` and `UndoAvailability` have it; nil says
+    /// only "Undo".
     public let undoName: String?
     public let redoName: String?
     public let undo: @MainActor () -> Void
@@ -79,8 +80,8 @@ public struct PadUndo {
         self.redo = redo
     }
 
-    var undoTitle: String { undoName.map { "Undo \($0)" } ?? "Undo" }
-    var redoTitle: String { redoName.map { "Redo \($0)" } ?? "Redo" }
+    var undoTitle: String { PadWording.title("Undo", undoName) }
+    var redoTitle: String { PadWording.title("Redo", redoName) }
 }
 
 /// Where a picture stands, for the app's view of it. All rectangles are in the picture view's own coordinates: the frame lays the view out
