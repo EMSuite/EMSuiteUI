@@ -42,7 +42,8 @@ struct PadSettingsPanel<Settings: View>: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: PadLook.settingsRadius, style: .continuous)
         PadSettingsContent(settings: settings)
-            .contentMargins(.top, 16, for: .scrollContent)
+            // The first heading's row brings most of the room over its words.
+            .contentMargins(.top, 4, for: .scrollContent)
             .clipShape(shape)
             .padSurface(shape, isDense: true)
             .accessibilityElement(children: .contain)

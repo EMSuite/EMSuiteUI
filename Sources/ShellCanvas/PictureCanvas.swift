@@ -108,7 +108,8 @@ public struct PictureCanvas<Picture: View, Actions: View>: View {
     private func markActions(_ geometry: CanvasGeometry) -> some View {
         if !model.touch.isActive, let mark = model.marks.first(where: { $0.id == model.selection }), CanvasPlace.frame(of: mark, in: geometry) != nil {
             BesideMark(mark: mark, geometry: geometry) {
-                HStack(spacing: 0) { actions(mark) }
+                // Larger symbols would touch in their 44 pt places and hide the mark.
+                HStack(spacing: 0) { actions(mark) }.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 if let word = value(mark) { Text(word).font(PictureLook.labelFont).hidden() }
             }
         }

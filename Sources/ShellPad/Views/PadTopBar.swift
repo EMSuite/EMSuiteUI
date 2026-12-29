@@ -105,6 +105,7 @@ struct PadTopBar<StepID: Hashable, ToolID: Hashable, Export: View>: ViewModifier
             Button("Settings", systemImage: "slider.horizontal.3") {
                 withAnimation(reducesMotion ? nil : .pad) { state.pressSettings(in: situation) }
             }
+                .disabled(!situation.hasSettings)
                 .tint(state.showsSettings(in: situation) ? PadLook.accentLine : nil)
                 .accessibilityAddTraits(state.showsSettings(in: situation) ? .isSelected : [])
                 .accessibilityIdentifier(identifiers.settings)

@@ -196,9 +196,23 @@ nonisolated final class PadFrameStateTests: XCTestCase {
         for (status, isShown) in [(.empty, false), (.result, false), (.working(0.4), false), (.check, true)] as [(PadSentence.Status, Bool)] {
             XCTAssertEqual(PadSentence(status, "Strain").showsDetail(atAccessibilitySize: true), isShown)
             XCTAssertTrue(PadSentence(status, "Strain").showsDetail(atAccessibilitySize: false))
+            XCTAssertTrue(PadSentence(status, "Strain").showsDetail(atAccessibilitySize: true, hasTray: false), "no tray has them")
             // A running image whose brightness is not final says so.
             XCTAssertTrue(PadSentence(status, "Summing", detail: "Brightness is not final", detailIsDoubt: true).showsDetail(atAccessibilitySize: true))
         }
+    }
+
+    @MainActor func testANumberKeepsItsUnitOnItsLine() {
+        XCTAssertEqual(PadWording.bound("Strain −0.86 %"), "Strain −0.86\u{A0}%")
+        XCTAssertEqual(PadWording.bound("Mean 14.0 nm over 4 distances, 0.12 Å⁻¹"), "Mean 14.0\u{A0}nm over 4 distances, 0.12\u{A0}Å⁻¹")
+        XCTAssertEqual(PadWording.bound("Fe 62 %, O 38 %"), "Fe 62\u{A0}%, O 38\u{A0}%")
+        XCTAssertEqual(PadWording.bound("200 × 50 points, 5 "), "200 × 50 points, 5 ")
+        XCTAssertEqual(PadWording.bound(""), "")
+        // An index set in the title keeps its look, and VoiceOver its words.
+        var title = AttributedString("Strain 0.86 %")
+        title[title.startIndex ..< title.characters.index(title.startIndex, offsetBy: 6)].link = URL(string: "a:b")
+        XCTAssertEqual(PadWording.bound(title).runs.count, 2)
+        XCTAssertEqual(PadSentence(.result, title).spoken, "Result: Strain 0.86 %")
     }
 
     @MainActor func testUndoIsNamedOnceFromEitherKindOfName() {
@@ -239,6 +253,26 @@ nonisolated final class PadFrameStateTests: XCTestCase {
         XCTAssertFalse(PadTopRow.showsSteps(window: 840, steps: 290, name: 190, windowControls: 80))
         XCTAssertFalse(PadTopRow.showsSteps(window: 699, steps: 100, name: 100))
         XCTAssertFalse(PadTopRow.showsSteps(window: 1376, steps: 0, name: 100), "not measured yet")
+    }
+
+    /// A start page has nothing to set and no results: no window's line can be opened there, and Settings does nothing.
+    @MainActor func testAStepWithoutSettingsPromisesNone() {
+        for window in [CGSize(width: 375, height: 667), CGSize(width: 834, height: 1210), CGSize(width: 1376, height: 1032)] {
+            let state = PadFrameState(), start = PadSituation(window: window, hasResults: false, hasSettings: false)
+            XCTAssertFalse(start.canOpenTray)
+            XCTAssertFalse(state.showsSettings(in: start))
+            state.pressSettings(in: start)
+            state.toggleTray(in: start)
+            XCTAssertFalse(state.showsTray(in: start))
+            XCTAssertFalse(state.showsTray(in: PadSituation(window: window, hasResults: true)), "nothing opens by itself with the file")
+            // With results the tray opens, and has no tabs to choose from.
+            let results = PadSituation(window: window, hasResults: true, hasSettings: false)
+            state.toggleTray(in: results)
+            XCTAssertTrue(state.showsTray(in: results))
+            XCTAssertFalse(results.hasTabs)
+            state.show(.settings)
+            XCTAssertEqual(state.tab(in: results), .results)
+        }
     }
 
     @MainActor func testRedoLeavesTheNarrowTopRow() {
