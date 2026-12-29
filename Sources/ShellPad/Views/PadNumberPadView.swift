@@ -17,25 +17,31 @@ struct PadNumberPadLayer: View {
     @Binding var trayBody: CGFloat
     let scrolling: PadScrolling
     @State var pad = PadNumberPad()
+    /// The field the pad is shown for: set together with `trayBody`, so the pad appears where the tray will be.
+    @State private var field: PadNumberPad.Field?
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             PadNumberFieldWatch(pad: pad)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-            if let field = pad.field {
+            if let field, field.ground == .none || glass.rect(field.ground) != nil {
                 PadNumberKeyboard(keys: field.keys, identifiers: identifiers, press: pad.press)
                     .placed(in: place(of: field))
                     .transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.15), value: pad.field == nil)
+        .animation(.easeOut(duration: 0.15), value: field == nil)
         .onAppear {
             scrolling.ended = { [weak pad] in pad?.measure() }
             pad.glass = glass
         }
-        .onChange(of: glass) { pad.glass = $1 }
-        .onChange(of: pad.trayBody) { trayBody = $1 }
+        .onChange(of: glass) { pad.glassChanged(to: $1) }
+        .onChange(of: pad.field) { old, new in
+            field = new
+            if trayBody != pad.trayBody { trayBody = pad.trayBody }
+            if old == nil, new != nil { AccessibilityNotification.Announcement("Number pad shown").post() }
+        }
         // The window was turned or the tray moved: the field stands elsewhere once that has come to rest.
         .task(id: glass) {
             guard pad.field != nil, (try? await Task.sleep(for: .milliseconds(400))) != nil else { return }
@@ -48,9 +54,11 @@ struct PadNumberPadLayer: View {
     private func place(of field: PadNumberPad.Field) -> CGRect {
         let ground = glass.rect(field.ground)
         // A tray that grows takes its field along; the glass may still be on its way there.
-        var rect = field.rect.offsetBy(dx: 0, dy: (ground?.minY ?? 0) - (field.groundTop ?? ground?.minY ?? 0))
-        // A field that was scrolled out of sight is no place to keep free.
-        if let ground { rect = rect.part(in: ground) }
+        var rect = field.rect
+        if let ground {
+            // A field that was scrolled out of sight is no place to keep free.
+            rect = rect.offsetBy(dx: 0, dy: ground.minY - (field.groundTop ?? ground.minY)).part(in: ground)
+        }
         return PadNumberPadPlace.rect(field: rect, glass: ground, line: CGRect(x: layout.tray.minX, y: layout.tray.minY, width: layout.tray.width, height: layout.lineHeight),
                                       area: CGRect(x: 0, y: safeTop, width: layout.window.width, height: max(0, layout.window.height - safeTop)))
     }
@@ -91,9 +99,10 @@ final class PadNumberPad {
     }
 
     private(set) var field: Field?
-    /// What the pad needs of the tray under its line; zero without a field there. Fixed for as long as the field is edited, so the tray moves once.
+    /// What the pad needs of the tray under its line; zero without a field there. It never shrinks while the field is edited, so
+    /// the tray does not go up and down.
     private(set) var trayBody: CGFloat = 0
-    @ObservationIgnored var glass = Glass()
+    @ObservationIgnored fileprivate(set) var glass = Glass()
     @ObservationIgnored private weak var input: UITextField?
     @ObservationIgnored private weak var frame: UIView?
 
@@ -112,10 +121,25 @@ final class PadNumberPad {
         self.input = input
         self.frame = frame
         prepare(input)
-        let rect = input.convert(input.bounds, to: frame), ground = glass.ground(of: rect), isNew = field == nil
+        let rect = input.convert(input.bounds, to: frame), ground = glass.ground(of: rect)
         field = Field(rect: rect, ground: ground, groundTop: glass.rect(ground)?.minY, keys: keys)
-        trayBody = ground == .tray ? glass.trayBody.map { PadNumberPadPlace.leastBody(field: rect, in: $0) } ?? 0 : 0
-        if isNew { AccessibilityNotification.Announcement("Number pad shown").post() }
+        trayBody = 0
+        makeRoom()
+    }
+
+    /// A tray that grew can move its list, and a person can scroll it: the pad needs a place off the field again then.
+    private func makeRoom() {
+        guard let field, field.ground == .tray, let body = glass.trayBody else { return }
+        trayBody = max(trayBody, PadNumberPadPlace.leastBody(field: field.rect, in: body))
+    }
+
+    /// The tray was closed or the panel has made room for it: the field in it is out of reach, and its editing ends as with Done.
+    func glassChanged(to new: Glass) {
+        glass = new
+        if let field, field.ground != .none, new.rect(field.ground) == nil {
+            input?.resignFirstResponder()
+            close()
+        }
     }
 
     func end(_ input: UITextField) {
@@ -127,6 +151,7 @@ final class PadNumberPad {
         guard let old = field else { return }
         guard let input, let frame, input.isFirstResponder, input.window != nil else { return close() }
         field = Field(rect: input.convert(input.bounds, to: frame), ground: old.ground, groundTop: glass.rect(old.ground)?.minY, keys: old.keys)
+        makeRoom()
     }
 
     private func close() {

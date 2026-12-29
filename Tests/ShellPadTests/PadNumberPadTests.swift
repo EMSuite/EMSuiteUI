@@ -72,10 +72,25 @@ nonisolated final class PadNumberPadTests: XCTestCase {
                             XCTAssertEqual(layout.strip, before.strip, words)
                             XCTAssertGreaterThanOrEqual(layout.tray.height, before.tray.height)
                             if input.numberPadBody <= shown.height { XCTAssertEqual(layout, before, words) }
+                            checkAfterAScroll(moved, input, area)
                         }
                     }
                 }
             }
+        }
+    }
+
+    /// The field stands anywhere else in the tray after a scroll, by hand or because the tray has grown: still a place off the line and the field.
+    private func checkAfterAScroll(_ field: CGRect, _ first: PadFrameLayout.Input, _ area: CGRect) {
+        guard let shown = PadFrameLayout(first).trayBody else { return XCTFail("no body") }
+        for y in stride(from: shown.minY, through: shown.maxY - 44, by: 60) {
+            var input = first
+            let scrolled = CGRect(origin: CGPoint(x: field.minX, y: y), size: field.size)
+            input.numberPadBody = max(first.numberPadBody, PadNumberPadPlace.leastBody(field: scrolled, in: shown))
+            let layout = PadFrameLayout(input), moved = scrolled.offsetBy(dx: 0, dy: (layout.trayBody?.minY ?? 0) - shown.minY)
+            let pad = PadNumberPadPlace.rect(field: moved, glass: layout.trayBody, line: Self.line(layout), area: area)
+            XCTAssertTrue(layout.trayBody?.holds(pad) == true, "\(first.window) \(moved) \(pad)")
+            XCTAssertFalse(pad.insetBy(dx: 0.01, dy: 0.01).intersects(moved), "\(first.window) \(moved) \(pad)")
         }
     }
 

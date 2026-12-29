@@ -51,8 +51,14 @@ nonisolated final class PadNumberPadFieldTests: XCTestCase {
         })
         defer { window.isHidden = true }
         let field = try XCTUnwrap(Self.field(in: window))
-        NotificationCenter.default.post(name: UITextField.textDidBeginEditingNotification, object: field)
+        // A finger goes down, before any editing: no keyboard may begin to rise. Mutation: without the watcher's recognizer there is none.
+        XCTAssertNil(field.inputView)
+        let touch = try XCTUnwrap(sequence(first: field as UIView, next: \.superview).flatMap { $0.gestureRecognizers ?? [] }
+            .compactMap { $0 as? PadTouchDown.Recognizer }.first)
+        touch.touched?()
         XCTAssertNotNil(field.inputView)
+        XCTAssertNil(pad.field)
+        NotificationCenter.default.post(name: UITextField.textDidBeginEditingNotification, object: field)
         XCTAssertFalse(field.allowsNumberPadPopover)
         XCTAssertEqual(pad.field?.keys, PadNumberKeys(hasMinus: true))
         NotificationCenter.default.post(name: UITextField.textDidEndEditingNotification, object: field)

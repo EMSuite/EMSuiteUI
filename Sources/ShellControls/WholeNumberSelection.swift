@@ -16,7 +16,8 @@ private struct NumberPadIsThereKey: EnvironmentKey {
 
 extension EnvironmentValues {
     /// Whether the window shows a number pad of its own beside a number field, as the iPad frame does (`ShellPad`). The number fields ask for it
-    /// with their keyboard type then; elsewhere they keep the keyboard they had.
+    /// with their keyboard type then; elsewhere they keep the keyboard they had. A sheet from such a window
+    /// inherits it: its number fields have the system's keyboard, opened at the digits.
     public var numberPadIsThere: Bool {
         get { self[NumberPadIsThereKey.self] }
         set { self[NumberPadIsThereKey.self] = newValue }
