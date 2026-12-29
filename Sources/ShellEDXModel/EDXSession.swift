@@ -1175,8 +1175,8 @@ public final class EDXSession {
         if let background { m.choose(background) }
         edit(&m)
         if background != nil || m.background != before.background { isBackgroundPicked = true }
-        // The estimator or the order alone, changed on a background that came with the file, are that file's.
-        if isBackgroundPicked || m.background == roomBackground.background { roomBackground = m.backgroundChoice }
+        // The estimator or the order alone, changed on what came with the file, are that file's.
+        if isBackgroundPicked || before.backgroundChoice == roomBackground { roomBackground = m.backgroundChoice }
         guard m != before else { return }
         let beamBefore = beamEnergy
         method = m

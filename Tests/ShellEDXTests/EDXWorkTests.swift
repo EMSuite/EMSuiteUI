@@ -602,7 +602,7 @@ nonisolated final class EDXWorkTests: XCTestCase {
 
         // The estimator alone, changed early, does not cost the kept background.
         let edge = await openRoom()
-        edge.changeMethod(background: .empiricalWithAlEdge)
+        edge.changeMethod(background: .empiricalWithAlEdge) { $0.estimator = .poissonMaximumLikelihood }
         let next = await openRoom()
         next.changeMethod { $0.estimator = .leastSquares }
         XCTAssertTrue(next.complete(from: try stored(XCTUnwrap(edge.work)), on: try XCTUnwrap(next.source)))
@@ -628,7 +628,7 @@ nonisolated final class EDXWorkTests: XCTestCase {
         before.changeMethod(background: .wholeRangePolynomial6)
         let kept = try stored(XCTUnwrap(before.work))
         await before.settled()
-        func other() -> LoadedSpectrumImage {
+        func next() -> LoadedSpectrumImage {
             let source = EDXSessionTests.source()
             var meta = source.metadata
             meta.filePath = "/data/next.emd"
@@ -642,7 +642,7 @@ nonisolated final class EDXWorkTests: XCTestCase {
                 XCTAssertTrue(session.complete(from: kept, on: try XCTUnwrap(session.source)))
             }
             XCTAssertEqual(session.method.background, .wholeRangePolynomial6, "its own file is as it was")
-            await session.bind(other()).value
+            await session.bind(next()).value
             await session.settled()
             XCTAssertEqual(session.method.background, .flexible)
             XCTAssertEqual(session.method.estimator, .poissonMaximumLikelihood)
@@ -654,11 +654,29 @@ nonisolated final class EDXWorkTests: XCTestCase {
         for edit in edits {
             let session = await openRoom(restoring: kept)
             session.changeMethod(edit)
-            await session.bind(other()).value
+            await session.bind(next()).value
             await session.settled()
             XCTAssertEqual(session.method.background, .flexible)
             XCTAssertEqual(session.method.estimator, .poissonMaximumLikelihood)
             XCTAssertNil(session.method.polynomialOrder)
+        }
+
+        // The same background kept with another estimator, and a setting that has nothing to do with it changed: each keeps its own.
+        for (own, other) in [(QuantificationMethod.Estimator.poissonMaximumLikelihood, QuantificationMethod.Estimator.leastSquares),
+                             (.leastSquares, .poissonMaximumLikelihood)] {
+            let first = await openRoom()
+            first.toggle("Mg")
+            first.changeMethod { $0.estimator = other }
+            let work = try stored(XCTUnwrap(first.work))
+            let session = await openRoom()
+            session.changeMethod { $0.estimator = own }
+            await session.bind(next(), restoring: work).value
+            XCTAssertEqual(session.method.estimator, other, "the file's")
+            session.changeMethod { $0.sigmaK = 0.2 }
+            await session.bind(EDXSessionTests.source()).value
+            await session.settled()
+            XCTAssertEqual(session.method.background, .flexible)
+            XCTAssertEqual(session.method.estimator, own)
         }
 
         // Started over, the file is as one without kept work.
@@ -672,7 +690,7 @@ nonisolated final class EDXWorkTests: XCTestCase {
         for background in [QuantificationMethod.Background.empiricalWithAlEdge, .wholeRangePolynomial6] {
             let session = await openRoom(restoring: kept)
             session.changeMethod(background: background)
-            await session.bind(other()).value
+            await session.bind(next()).value
             await session.settled()
             XCTAssertEqual(session.method.background, background)
             XCTAssertEqual(session.method.estimator, .leastSquares)
