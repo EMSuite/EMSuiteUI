@@ -14,7 +14,8 @@ public nonisolated struct EDXNotQuantified: Equatable, Sendable {
     public var reason: String
 
     /// The picked elements without a row in `fit`, in the order they were picked. `fileBeamEnergy` is the file's beam (keV): the method holds only a typed one.
-    package static func elements(of fit: PooledQuantification, fileBeamEnergy: Double?) -> [EDXNotQuantified] {
+    /// `needsK` is false where the room gives line intensities only (an SEM spectrum): the lack of a k is no reason there.
+    package static func elements(of fit: PooledQuantification, fileBeamEnergy: Double?, needsK: Bool = true) -> [EDXNotQuantified] {
         let method = fit.method, axis = fit.usedAxis, channels = fit.fit.channels
         let listed = Set(fit.rows.map(\.element))
         let from = axis.energy(ofChannel: channels.lowerBound), to = axis.energy(ofChannel: max(channels.upperBound - 1, channels.lowerBound))
@@ -24,6 +25,7 @@ public nonisolated struct EDXNotQuantified: Equatable, Sendable {
                 fit.fit.groupIDs[i].hasPrefix(e.symbol + "_") && (fit.fit.values[i] != 0 || fit.fit.atBound[i])
             }
             guard isFitted else { return EDXNotQuantified(symbol: e.symbol, reason: String(format: "no line in the fitted range, %.1f to %.1f keV", from, to)) }
+            guard needsK else { return EDXNotQuantified(symbol: e.symbol, reason: "set to fit only") }
             return EDXNotQuantified(symbol: e.symbol, reason: roleReason(e.symbol, method: method, axis: axis, beamEnergy: method.beamEnergyKeV ?? fileBeamEnergy))
         }
     }

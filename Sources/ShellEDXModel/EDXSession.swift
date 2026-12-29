@@ -600,7 +600,7 @@ public final class EDXSession {
             if mapMethod == opened.mapMethod, let read = EDXMapMethod(rawValue: work.mapMethod) { mapMethod = read }
             if dose == opened.dose { dose = work.dose }
         }
-        if intensitiesOnly == nil { intensitiesOnly = work.intensitiesOnly }
+        if intensitiesOnly == nil { intensitiesOnly = work.intensitiesOnly; dropTheLackOfK() }
         if let left = Self.leftOut(elements: work.picks.count(where: { $0.pick == nil }), regions: kept.regionsLeftOut,
                                    lines: work.lines.count - kept.lines.count, isMethodRead: isMethodRead,
                                    areMapsRead: EDXMapMethod(rawValue: work.mapMethod) != nil) {
@@ -1426,15 +1426,19 @@ public final class EDXSession {
     public func setIntensitiesOnly(_ reason: String?) {
         guard reason != intensitiesOnly else { return }
         intensitiesOnly = reason
-        // The mark can come after Auto ID (a file that is found to be an SEM spectrum): what it added as fit only for the lack of a k gets its row.
         let picksBefore = picks
-        if reason != nil, case .done(let outcome) = autoID {
-            autoID = .done(outcome.withoutK)
-            for s in outcome.suggestions where s.reasonWithoutK != nil {
-                if let i = picks.firstIndex(where: { $0.symbol == s.symbol && !$0.manual && $0.role == .fitOnly }) { picks[i].role = .quantify }
-            }
-        }
+        dropTheLackOfK()
         if quantifyActive || picks != picksBefore { refresh() } else if mapMode != .net { startMaps() }
+    }
+
+    /// The mark of an SEM spectrum can come after Auto ID: what Auto ID added as fit only for the lack of a k gets its row, and what it offers is offered so.
+    /// A role given by hand stays.
+    private func dropTheLackOfK() {
+        guard intensitiesOnly != nil, case .done(let outcome) = autoID else { return }
+        autoID = .done(outcome.withoutK)
+        for s in outcome.suggestions where s.reasonWithoutK != nil {
+            if let i = picks.firstIndex(where: { $0.symbol == s.symbol && !$0.manual && $0.role == .fitOnly }) { picks[i].role = .quantify }
+        }
     }
 
     /// The composition maps' refusal for an intensities-only spectrum image: no wt%, at% or mass thickness map, as no at% in the table.
@@ -1618,7 +1622,7 @@ public final class EDXSession {
     // MARK: Export
 
     /// The picked elements the fit's results have no row for, each with the reason (Electron-Microscopy-Studio#1466).
-    public var notQuantified: [EDXNotQuantified] { fit.map { EDXNotQuantified.elements(of: $0, fileBeamEnergy: fileBeamEnergy) } ?? [] }
+    public var notQuantified: [EDXNotQuantified] { fit.map { EDXNotQuantified.elements(of: $0, fileBeamEnergy: fileBeamEnergy, needsK: intensitiesOnly == nil) } ?? [] }
     /// The same as one line, for the results panel and the CSV; nil when every picked element has a row.
     public var notQuantifiedLine: String? { EDXNotQuantified.line(notQuantified) }
     /// Their names alone, where only one line has room (the Mac's results beside listed regions, or with three and more of them).

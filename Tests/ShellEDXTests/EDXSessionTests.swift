@@ -332,11 +332,15 @@ nonisolated final class EDXSessionTests: XCTestCase {
         XCTAssertNil(session.intensitiesOnly)
     }
 
-    /// The planted spectrum with the L lines of Sn (Lα 3.444 keV, 60 000 counts) at 130 eV resolution; Sn Kα (25.3 keV) lies past the spectrum.
-    static func withTin() -> LoadedSpectrumImage {
+    /// L lines of Sn (Lα 3.444 keV; its Kα, 25.3 keV, lies past the spectrum) and lines of Gd (Mα 1.185, Lα 6.057 keV), energies in keV and counts.
+    static let tin = [(3.444, 60_000.0), (3.663, 26_000), (3.750, 4_500), (3.905, 10_000), (4.131, 3_200)]
+    static let gadolinium = [(1.185, 60_000.0), (6.057, 60_000.0), (6.713, 32_000), (6.831, 4_000), (7.103, 11_000), (7.786, 6_000)]
+
+    /// The planted spectrum with more lines, at 130 eV resolution.
+    static func source(adding lines: [(Double, Double)]) -> LoadedSpectrumImage {
         let plain = source(), p = planted
         var (left, right) = spectra()
-        for (energy, counts) in [(3.444, 60_000.0), (3.663, 26_000), (3.750, 4_500), (3.905, 10_000), (4.131, 3_200)] {
+        for (energy, counts) in lines {
             let sigma = (0.130 * 0.130 + 0.0025 * (energy - 5.895)).squareRoot() / 2.3548
             for i in left.indices {
                 let away = (p.axis.offset_keV + Double(i) * p.axis.scale_keV - energy) / sigma
@@ -353,7 +357,7 @@ nonisolated final class EDXSessionTests: XCTestCase {
     @MainActor func testAnLLineElementHasItsRowWhereOnlyIntensitiesAreGiven() async throws {
         for marksFirst in [false, true] {
             let session = EDXSession(host: .test)
-            await session.bind(Self.withTin()).value
+            await session.bind(Self.source(adding: Self.tin)).value
             await session.settled()
             let offered = try XCTUnwrap(session.alsoPossible.first { $0.symbol == "Sn" }, "\(session.autoID)")
             XCTAssertEqual(offered.role, .fitOnly, "with at%, no computed k for Sn L")
@@ -373,7 +377,40 @@ nonisolated final class EDXSessionTests: XCTestCase {
             XCTAssertGreaterThan(row.net, 10 * row.sigma)
             XCTAssertTrue(fit.rows.allSatisfy { $0.atomicPercent == nil })
             XCTAssertEqual(session.notQuantified, [])
+            session.setRole(.fitOnly, of: "Sn")
+            await session.settled()
+            XCTAssertEqual(session.notQuantified, [EDXNotQuantified(symbol: "Sn", reason: "set to fit only")], "the lack of a k is no reason here")
         }
+    }
+
+    /// The same for an element Auto ID adds by itself (Gd by Lα), with the mark after its run and during it; a role set by hand stays (EMSuiteUI#407).
+    /// Red under: the added pick left fit only by `setIntensitiesOnly`, or by the landing of a run that had begun before the mark.
+    @MainActor func testAnElementAddedFitOnlyGetsItsRowWithTheMark() async throws {
+        func role(_ session: EDXSession) -> EDXRole? { session.picks.first { $0.symbol == "Gd" }?.role }
+        let after = EDXSession(host: .test)
+        await after.bind(Self.source(adding: Self.gadolinium)).value
+        await after.settled()
+        XCTAssertEqual(role(after), .fitOnly, "\(after.autoID)")
+        after.setIntensitiesOnly("SEM spectrum")
+        XCTAssertEqual(role(after), .quantify)
+        XCTAssertNil(after.work, "nothing was done by hand")
+
+        let during = EDXSession(host: .test)
+        let opening = during.bind(Self.source(adding: Self.gadolinium))
+        for _ in 0 ..< 10_000 { if case .running = during.autoID { break } else { try await Task.sleep(for: .milliseconds(1)) } }
+        guard case .running = during.autoID else { return XCTFail("Auto ID runs with the open: \(during.autoID)") }
+        during.setIntensitiesOnly("SEM spectrum")
+        await opening.value
+        await during.settled()
+        XCTAssertEqual(role(during), .quantify)
+
+        let byHand = EDXSession(host: .test)
+        await byHand.bind(Self.source(adding: Self.gadolinium)).value
+        await byHand.settled()
+        byHand.setRole(.quantify, of: "Gd")
+        byHand.setRole(.fitOnly, of: "Gd")
+        byHand.setIntensitiesOnly("SEM spectrum")
+        XCTAssertEqual(role(byHand), .fitOnly)
     }
 
     /// Quantify refuses with no quantified element; a fit-only room has no verb. Red under: the verb running on an empty set.
