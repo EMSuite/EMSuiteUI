@@ -466,26 +466,6 @@ nonisolated final class UndoRecorderTests: XCTestCase {
         XCTAssertFalse(undo.canUndo)
     }
 
-    /// The same when the event's group was closed by hand: the manager opens it once per event, so the app's own is then the only one.
-    @MainActor func testAStepDoesNotCloseTheAppsGroupForTheEvents() {
-        let picture = Picture(), other = Picture(), undo = UndoManager(), recorder = boxRecorder(picture)
-        undo.registerUndo(withTarget: other) { $0.box?.x = 5 }
-        undo.endUndoGrouping()
-        undo.beginUndoGrouping()
-        let level = undo.groupingLevel
-        recorder.perform(.move(.fftBox), in: undo) { $0.box?.x = 20 }
-        recorder.perform(.change(.fftBox), in: undo) { $0.box?.side = 32 }
-        XCTAssertEqual(undo.groupingLevel, level)
-        undo.endUndoGrouping()
-        undo.undo()
-        XCTAssertEqual(picture.box?.x, 10)
-        XCTAssertEqual(picture.box?.side, 64)
-        XCTAssertEqual(other.box?.x, 10, "an undo of its own")
-        undo.undo()
-        XCTAssertEqual(other.box?.x, 5)
-        XCTAssertFalse(undo.canUndo)
-    }
-
     /// While the app has registration off, a step leaves no empty undo behind.
     @MainActor func testNoEmptyUndoWhileRegistrationIsOff() {
         let picture = Picture(), undo = UndoManager(), recorder = boxRecorder(picture)

@@ -268,8 +268,8 @@ public final class UndoRecorder<Target: AnyObject, Change: UndoChange> {
     /// Runs `body` in an undo group of its own, closed when it returns. A manager that groups by event keeps the event's group open until
     /// the run loop turns, so two steps in one event, or two key presses the main thread got late, would be one undo. Inside a group that
     /// is open already the step goes into that one: the app's around several steps, the manager's while it undoes, or the event's when
-    /// something else registered in this event. None of those is closed here: the manager doesn't say whose group is open, and a group
-    /// closed for its owner stops the app when the owner ends it.
+    /// something else registered in this event. None of those is closed here: whoever opened a group ends it, and an app
+    /// whose manager finds its event's group gone when the run loop turns is stopped.
     private func inOwnGroup(on manager: UndoManager, _ body: () -> Void) {
         guard manager.isUndoRegistrationEnabled, !manager.isUndoing, !manager.isRedoing, manager.groupingLevel == 0 else { return body() }
         let groupsByEvent = manager.groupsByEvent
