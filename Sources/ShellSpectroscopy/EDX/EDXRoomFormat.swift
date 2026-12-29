@@ -231,31 +231,23 @@ public nonisolated enum EDXRoomFormat {
         caveat.split(separator: ":").count > 1 ? String(caveat.prefix { $0 != ":" }) : "Absorption not corrected"
     }
 
-    /// The density an applied absorption correction took. The kit says it only in words, at the end of `absorption`
-    /// ("…, density 3.58 g/cm³ (typed)"); nil where those words are not there.
-    static func density(of fit: PooledQuantification) -> (text: String, isTyped: Bool)? {
-        guard case .applied(let words) = fit.absorption, let found = words.firstMatch(of: /, density ([0-9.e+-]+) g\/cm³ \((typed)?/) else { return nil }
-        return (String(found.1), found.2 != nil)
-    }
-
     /// The density beside the fit's quality: "3,58 g/cm³ typed", or that it is only the elements' mean.
     static func densityUsed(_ fit: PooledQuantification, locale: Locale = .autoupdatingCurrent) -> String? {
-        guard fit.hasAbundance else { return nil }
-        return density(of: fit).flatMap { used in
-            Double(used.text).map { "\(Num.sig($0, 4, locale: locale)) g/cm³ \(used.isTyped ? "typed" : "from the elements")" }
-        }
+        guard fit.hasAbundance, let used = fit.absorptionDensity else { return nil }
+        return "\(Num.sig(used.gPerCm3, used.source == .typed ? 4 : 3, locale: locale)) g/cm³ \(used.source == .typed ? "typed" : "from the elements")"
     }
 
     /// The kit's warning that the elements' mean density is wrong for this composition (O as a gas), or nil. It asks for the density, so the
     /// line under the results shows it like the missing correction.
     static func densityCaveat(_ fit: PooledQuantification) -> String? {
-        guard fit.hasAbundance, let used = density(of: fit), !used.isTyped else { return nil }
-        return fit.warnings.first { $0.contains("Type the specimen's density") }
+        guard fit.hasAbundance, fit.absorptionDensity?.isDoubtful == true else { return nil }
+        // In the kit's words, so that the notes do not say it twice; were they changed, the doubt is still said.
+        return fit.warnings.first { $0.contains("Type the specimen's density") } ?? "The absorption correction took the elements' mean density. Type the specimen's density"
     }
 
     /// The same in the words of one line: "Density not typed, using 3,36 g/cm³".
     static func shortDensityCaveat(_ fit: PooledQuantification, locale: Locale = .autoupdatingCurrent) -> String? {
-        guard densityCaveat(fit) != nil, let used = density(of: fit).flatMap({ Double($0.text) }) else { return nil }
+        guard densityCaveat(fit) != nil, let used = fit.absorptionDensity?.gPerCm3 else { return nil }
         return "Density not typed, using \(Num.sig(used, 3, locale: locale)) g/cm³"
     }
 

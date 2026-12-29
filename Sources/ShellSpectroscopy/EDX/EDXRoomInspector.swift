@@ -212,8 +212,9 @@ private struct EDXQuantificationSection: View {
         let method = session.method
         let fit = session.fit
         InspectorSection("Quantification") {
-            InspectorRow("Continuum", help: "Polynomial: exSpy's sixth-order polynomial, the default. Al K edge: a fitted continuum with a step at the Al K edge, for specimens that contain Al.") {
-                Picker("Continuum", selection: binding(\.background)) {
+            InspectorRow("Continuum", help: "Smooth: a smooth curve on Kramers' law, the default. Polynomial: exSpy's sixth-order polynomial; it reads a little Mg beside much Al far too high. Al K edge: a fitted continuum with a step at the Al K edge, for specimens that contain Al. Each sets the estimator it was checked with, which you can change under Fitting.") {
+                Picker("Continuum", selection: Binding(get: { method.background }, set: { new in session.changeMethod { $0.choose(new) } })) {
+                    Text("Smooth").tag(QuantificationMethod.Background.flexible)
                     Text("Polynomial").tag(QuantificationMethod.Background.wholeRangePolynomial6)
                     Text("Al K edge").tag(QuantificationMethod.Background.empiricalWithAlEdge)
                 }
@@ -321,7 +322,7 @@ private struct EDXQuantificationSection: View {
         }
         // Fitting: the fit's own knobs as plain rows of their own section (mac4DSTEM's Fitting), not a disclosure inside Quantification.
         InspectorSection("Fitting") {
-            InspectorRow("Estimator") {
+            InspectorRow("Estimator", help: "Poisson ML: maximum likelihood for counts, every channel weighs by its own noise; it belongs to the smooth continuum. Least squares: exSpy's default, for the two others.") {
                 Picker("Estimator", selection: binding(\.estimator)) {
                     Text("Least squares").tag(QuantificationMethod.Estimator.leastSquares)
                     Text("Poisson ML").tag(QuantificationMethod.Estimator.poissonMaximumLikelihood)

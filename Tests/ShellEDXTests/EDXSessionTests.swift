@@ -212,7 +212,7 @@ nonisolated final class EDXSessionTests: XCTestCase {
     /// The planted continuum has an Al K edge, so the test chooses the continuum that has one; the default is checked below.
     @MainActor func testQuantifyEqualsTheKitAndRecoversThePlantedAreas() async throws {
         let session = await openRoom()
-        session.changeMethod { $0.background = .empiricalWithAlEdge }
+        session.changeMethod { $0.choose(.empiricalWithAlEdge) }
         session.selectRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
         await session.settled()
         await session.quantify()?.value
@@ -226,7 +226,7 @@ nonisolated final class EDXSessionTests: XCTestCase {
         // The kit, called directly with the inputs the room describes.
         let source = try XCTUnwrap(session.source)
         var method = QuantificationMethod()
-        method.background = .empiricalWithAlEdge
+        method.choose(.empiricalWithAlEdge)
         method.elements = session.picks.map { QuantificationMethod.ElementState(symbol: $0.symbol, role: $0.role == .quantify ? .quantify : .fitOnly, isManual: $0.manual) }
             + session.dismissed.sorted().map { QuantificationMethod.ElementState(symbol: $0, role: .off, isManual: true) }
         let input = PooledQuantificationInput(counts: Self.spectra().left.map { UInt64($0) }, axis: source.energyAxis, method: method,
@@ -264,22 +264,30 @@ nonisolated final class EDXSessionTests: XCTestCase {
         XCTAssertEqual(fit.rows.compactMap(\.atomicPercent).reduce(0, +), 100, accuracy: 1e-6, "at% sums to 100")
     }
 
-    /// Without a choice the room fits exSpy's polynomial background, whatever the specimen (SpectroKit#156): no step at the Al K edge
-    /// unless the person picks it. Red before: the default was the continuum split at the Al K edge.
-    @MainActor func testTheDefaultBackgroundIsThePolynomial() async throws {
+    /// Without a choice the room fits the kit's smooth background by maximum likelihood, whatever the specimen (SpectroKit#176), and each background
+    /// that is chosen brings the estimator it was checked with (EMSuiteUI#395). Red under: a choice that leaves the estimator as it was.
+    @MainActor func testABackgroundBringsItsEstimator() async throws {
         let session = await openRoom()
-        XCTAssertEqual(session.method.background, .wholeRangePolynomial6)
+        XCTAssertEqual(session.method.background, .flexible)
+        XCTAssertEqual(session.method.estimator, .poissonMaximumLikelihood)
+        XCTAssertEqual(QuantificationMethod().estimator, QuantificationMethod().background.estimator, "the kit's default is such a pair")
         session.selectRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
         await session.settled()
         await session.quantify()?.value
         await session.settled()
-        let polynomial = try XCTUnwrap(session.fit, session.fitFailure ?? "no fit")
-        XCTAssertEqual(polynomial.method.background, .wholeRangePolynomial6)
-        session.changeMethod { $0.background = .empiricalWithAlEdge }
+        var areas = [try XCTUnwrap(session.fit, session.fitFailure ?? "no fit").rows.map(\.net)]
+        for background in [QuantificationMethod.Background.wholeRangePolynomial6, .empiricalWithAlEdge] {
+            session.changeMethod { $0.choose(background) }
+            await session.settled()
+            let fit = try XCTUnwrap(session.fit, session.fitFailure ?? "no fit")
+            XCTAssertEqual(fit.method.background, background)
+            XCTAssertEqual(fit.method.estimator, .leastSquares, "as exSpy fits it")
+            XCTAssertFalse(areas.contains(fit.rows.map(\.net)), "the choice reaches the fit")
+            areas.append(fit.rows.map(\.net))
+        }
+        session.changeMethod { $0.choose(.flexible) }
         await session.settled()
-        let edge = try XCTUnwrap(session.fit, session.fitFailure ?? "no fit")
-        XCTAssertEqual(edge.method.background, .empiricalWithAlEdge)
-        XCTAssertNotEqual(polynomial.rows.map(\.net), edge.rows.map(\.net), "the choice reaches the fit")
+        XCTAssertEqual(session.fit?.rows.map(\.net), areas[0], "and back")
     }
 
     /// Before the verb a setting only changes the method; after it the fit follows the setting. Red under: a setting refitting
@@ -287,16 +295,16 @@ nonisolated final class EDXSessionTests: XCTestCase {
     @MainActor func testSettingsRefitOnlyAfterTheVerb() async throws {
         let session = await openRoom()
         session.selectRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
-        session.changeMethod { $0.estimator = .poissonMaximumLikelihood }
-        await session.settled()
-        XCTAssertNil(session.fit)
-        XCTAssertEqual(session.method.estimator, .poissonMaximumLikelihood)
-        await session.quantify()?.value
-        await session.settled()
-        XCTAssertEqual(session.fit?.method.estimator, .poissonMaximumLikelihood)
         session.changeMethod { $0.estimator = .leastSquares }
         await session.settled()
-        XCTAssertEqual(session.fit?.method.estimator, .leastSquares, "live from the verb on")
+        XCTAssertNil(session.fit)
+        XCTAssertEqual(session.method.estimator, .leastSquares)
+        await session.quantify()?.value
+        await session.settled()
+        XCTAssertEqual(session.fit?.method.estimator, .leastSquares)
+        session.changeMethod { $0.estimator = .poissonMaximumLikelihood }
+        await session.settled()
+        XCTAssertEqual(session.fit?.method.estimator, .poissonMaximumLikelihood, "live from the verb on")
     }
 
     /// A spectrum the app marks intensities-only (an SEM spectrum of a bulk sample: exSpy's `EDSSEMSpectrum` has no quantification) shows the

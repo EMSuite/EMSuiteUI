@@ -150,7 +150,7 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
         await check("density-missing", EDXRoom(session: session, state: EDXRoomState(), actions: actions, openExtensions: ["emd"]), size: size)
         session.changeMethod { $0.densityGPerCm3 = 3.6 }
         await session.settled()
-        XCTAssertEqual(session.fit.flatMap { EDXRoomFormat.density(of: $0) }?.isTyped, true)
+        XCTAssertEqual(session.fit?.absorptionDensity?.source, .typed)
         await check("density-typed", EDXRoom(session: session, state: EDXRoomState(), actions: actions, openExtensions: ["emd"]), size: size)
         await checkSettings("density-settings", session)
     }

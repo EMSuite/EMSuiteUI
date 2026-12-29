@@ -60,10 +60,11 @@ nonisolated final class EDXDensityTests: XCTestCase {
         let warning = try XCTUnwrap(EDXRoomFormat.densityCaveat(fit), "\(fit.absorption) \(fit.warnings)")
         XCTAssertTrue(fit.warnings.contains(warning))
         XCTAssertNil(EDXRoomFormat.absorptionCaveat(fit), "the correction itself was applied")
-        let mean = try XCTUnwrap(EDXRoomFormat.density(of: fit))
-        XCTAssertFalse(mean.isTyped)
-        XCTAssertLessThan(try XCTUnwrap(Double(mean.text)), 1.74, "O as a gas pulls the mean below Mg's own density")
-        let taken = Num.sig(try XCTUnwrap(Double(mean.text)), 3, locale: Locale(identifier: "de_DE"))
+        let mean = try XCTUnwrap(fit.absorptionDensity)
+        XCTAssertEqual(mean.source, .meanOfElements)
+        XCTAssertLessThan(mean.gPerCm3, 1.74, "O as a gas pulls the mean below Mg's own density")
+        let taken = Num.sig(mean.gPerCm3, 3, locale: Locale(identifier: "de_DE"))
+        XCTAssertEqual(EDXRoomFormat.densityUsed(fit, locale: Locale(identifier: "de_DE")), "\(taken) g/cm³ from the elements")
         XCTAssertEqual(EDXRoomFormat.shortDensityCaveat(fit, locale: Locale(identifier: "de_DE")), "Density not typed, using \(taken) g/cm³")
         let before = try oxygen(session)
 
@@ -151,20 +152,23 @@ nonisolated final class EDXDensityTests: XCTestCase {
         XCTAssertEqual(EDXRoomFormat.cleanCheck(fit), "Unlisted lines: none at or above L_D")
     }
 
-    /// The room reads the density out of the kit's sentences until the fit carries it as a number (EMSuite/SpectroKit#172). When SpectroKit words
-    /// them another way the room would go silent, neither the density nor the warning shown: this test says so first.
-    @MainActor func testTheRoomStillReadsTheKitsSentences() async throws {
+    /// The density is the fit's own number (SpectroKit#172); its warning is still the kit's sentence, which the notes would say twice if the room
+    /// no longer found it.
+    @MainActor func testTheDensityComesFromTheFitAndItsWarningOnce() async throws {
         let session = try await openRoom()
         for typed in [nil, 3.58] as [Double?] {
             session.changeMethod { $0.densityGPerCm3 = typed }
             await session.settled()
             let fit = try XCTUnwrap(session.fit, session.fitFailure ?? "no fit")
-            guard case .applied(let words) = fit.absorption else { return XCTFail("not applied: \(fit.absorption)") }
-            let read = try XCTUnwrap(EDXRoomFormat.density(of: fit), "SpectroKit's sentence changed, mend EDXRoomFormat.density(of:): \(words)")
-            XCTAssertEqual(read.isTyped, typed != nil, words)
-            XCTAssertNotNil(Double(read.text), words)
-            XCTAssertEqual(EDXRoomFormat.densityCaveat(fit) == nil, typed != nil,
-                           "SpectroKit's warning changed, mend EDXRoomFormat.densityCaveat(_:): \(fit.warnings)")
+            XCTAssertEqual(fit.absorptionDensity?.source, typed == nil ? .meanOfElements : .typed)
+            if let typed { XCTAssertEqual(fit.absorptionDensity?.gPerCm3, typed) }
+            let caveat = EDXRoomFormat.densityCaveat(fit)
+            XCTAssertEqual(caveat == nil, typed != nil)
+            XCTAssertTrue(caveat.map(fit.warnings.contains) ?? true, "SpectroKit's warning changed, mend EDXRoomFormat.densityCaveat(_:): \(fit.warnings)")
+            XCTAssertEqual(EDXRoomFormat.notes(of: fit).count { $0.contains("specimen's density") }, typed == nil ? 1 : 0)
+            var reworded = fit
+            reworded.warnings = []
+            XCTAssertEqual(EDXRoomFormat.densityCaveat(reworded) == nil, typed != nil, "other words in the kit never hide the doubt")
         }
     }
 
