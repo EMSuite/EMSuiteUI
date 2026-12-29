@@ -1,7 +1,7 @@
 //
 //  ProblemScreen.swift
 //  Role: an error as part of the window, never an alert that must be answered first. `ProblemScreen` fills a pane that has nothing else to
-//        show; `problemPanel` lays the same words over data that is still good, at the foot of the picture.
+//        show; `problemPanel` lays the same words over data that is still good, at the foot or the head of the pane.
 //
 
 import ShellControls
@@ -86,33 +86,42 @@ extension View {
     ///
     /// - Parameter bottomInset: what stands at the foot already (the iPad frame's bottom line and its 12 pt).
     public func problemPanel(_ problem: Binding<Problem?>, bottomInset: CGFloat = 0, actions: [WayOut: () -> Void]) -> some View {
-        modifier(ProblemPanelModifier(problem: problem, bottomInset: bottomInset, actions: actions))
+        modifier(ProblemPanelModifier(problem: problem, edge: .bottom, inset: bottomInset, actions: actions))
+    }
+
+    /// The same at the head of this view, for a window whose pictures have their scale bar, zoom buttons and colour key at the foot.
+    ///
+    /// - Parameter topInset: what stands at the head already (a pane's header).
+    public func problemPanel(_ problem: Binding<Problem?>, topInset: CGFloat, actions: [WayOut: () -> Void]) -> some View {
+        modifier(ProblemPanelModifier(problem: problem, edge: .top, inset: topInset, actions: actions))
     }
 }
 
 private struct ProblemPanelModifier: ViewModifier {
     @Binding var problem: Problem?
-    let bottomInset: CGFloat
+    let edge: VerticalEdge
+    let inset: CGFloat
     let actions: [WayOut: () -> Void]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
-            .overlay(alignment: .bottom) {
+            .overlay(alignment: edge == .top ? .top : .bottom) {
                 // The animation is the panel's alone: what changes in the picture at the same moment does not slide.
-                ZStack(alignment: .bottom) {
+                ZStack(alignment: edge == .top ? .top : .bottom) {
                     if let shown = problem {
                         ProblemPanel(problem: shown, actions: answers)
-                            .padding(.horizontal, 12)
-                            .padding(.top, 12)
-                            .padding(.bottom, bottomInset + 12)
+                            .padding(12)
+                            .padding(edge == .top ? Edge.Set.top : .bottom, inset)
                             .id(shown.id)
-                            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                            .transition(reduceMotion ? .opacity : .move(edge: slideEdge).combined(with: .opacity))
                     }
                 }
                 .animation(.easeOut(duration: 0.25), value: problem?.id)
             }
     }
+
+    private var slideEdge: Edge { edge == .top ? .top : .bottom }
 
     private var answers: [WayOut: () -> Void] {
         var all = actions
