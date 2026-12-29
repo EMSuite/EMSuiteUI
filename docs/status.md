@@ -67,7 +67,9 @@ at `github.com/EMSuite/...` (the old org address only redirected).
 - The EDS room in parts (`EDXRoomParts`), for a window with its own frame: `EDXMixPicture`, `EDXMixElements`, `EDXSpectrumPicture`, `EDXResults`,
   `EDXRoomSettings` and `EDXRoomState.sentence(for:)`, with `edxRoomLife` once on the view that stays. The results list the regions only where
   they add something: the only region's pixels and counts stand under its own results, several are compared by at%,
-  each from its own fit once Quantify has run (the pins CSV keeps the line windows' numbers and says so).
+  each from its own fit once Quantify has run. The regions CSV has these numbers as `fit_net_`, `fit_wt_` and `fit_at_` beside the line windows'
+  (which have no composition with computed k-factors), and `get_eds` as `region_rows`. The table never scrolls sideways: in a narrow place the
+  net counts move under the composition, then each region's numbers under its name.
 - The shared EDS room (`ShellEDXModel` and `EDXRoom` in `ShellSpectroscopy`, 0.4.0): the model and session (`EDXSession`, regions,
   pins, maps, exports) that both apps showed as copies; each app passes `EDXRoomHost`, `EDXRoomActions` and its Open panel
   extensions. Results name the kept region, carry the whole value and its sigma, and say no "unvalidated"; the typed-k and

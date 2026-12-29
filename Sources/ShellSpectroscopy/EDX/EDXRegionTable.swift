@@ -51,6 +51,13 @@ nonisolated struct EDXRegionRows: Equatable {
     static func percent(_ v: Double?, isFitting: Bool, locale: Locale = .autoupdatingCurrent) -> String {
         isFitting ? "…" : EDXRoomFormat.regionPercent(v, locale: locale)
     }
+
+    /// The same for VoiceOver, which reads neither the dots nor the dash.
+    static func spokenPercent(_ v: Double?, isFitting: Bool) -> String {
+        if isFitting { return "still fitting" }
+        guard let v else { return "none" }
+        return v > 0 ? String(format: "%.1f", v) : EDXRoomFormat.notDetected
+    }
 }
 
 /// The regions in the accessibility text sizes: each with its numbers under its name.
@@ -75,8 +82,6 @@ struct EDXRegionStack: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, 8)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("edx.regionTable")
     }
 
     nonisolated struct Number: Equatable {
@@ -98,8 +103,8 @@ struct EDXRegionStack: View {
 
 struct EDXRegionTable: View {
     let regions: EDXRegionRows
-    /// Sideways only where the panel around it scrolls up and down.
-    var axes: Axis.Set = [.horizontal, .vertical]
+    /// False where the panel around it scrolls.
+    var scrolls = true
     @Environment(\.roomyControls) private var isRoomy
 
     var body: some View {
@@ -108,9 +113,10 @@ struct EDXRegionTable: View {
                                    description: Text("Draw a rectangle, ellipse or polygon on a map to list its spectrum here."))
                 .accessibilityIdentifier("edx.regionTable.empty")
         } else {
-            // A pane too narrow for the columns brings them nearer to each other before it scrolls sideways.
+            // A pane too narrow for the columns brings them nearer to each other, then puts the net counts under the composition, then each
+            // region's numbers under its name. Never sideways: a number cut at the edge ("267" of 26704) reads as another number.
             Group {
-                if axes.contains(.vertical) { ScrollView(.vertical) { fitted } } else { fitted }
+                if scrolls { ScrollView(.vertical) { fitted } } else { fitted }
             }
             .scrollBounceBehavior(.basedOnSize)
             .accessibilityElement(children: .contain)
@@ -124,19 +130,26 @@ struct EDXRegionTable: View {
             grid(spacing: 8)
             // An iPad held upright: smaller numbers show the last element, which a finger would otherwise have to find.
             if isRoomy { grid(spacing: 8, font: .footnote, headerFont: .caption2) }
-            ScrollView(.horizontal) { grid(spacing: 8) }.scrollIndicatorsFlash(onAppear: true)
+            if regions.hasComposition, regions.showsNet {
+                VStack(alignment: .leading, spacing: 0) {
+                    grid(spacing: 8, showsNet: false)
+                    grid(spacing: 8, showsSize: false, hasComposition: false)
+                }
+            }
+            EDXRegionStack(regions: regions)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func grid(spacing: CGFloat, font: Font = .callout, headerFont: Font = .caption) -> some View {
+    /// The columns of `regions`, or fewer: `showsSize` pixels and counts, `hasComposition` at%, `showsNet` the net counts.
+    private func grid(spacing: CGFloat, font: Font = .callout, headerFont: Font = .caption, showsSize: Bool = true, hasComposition: Bool? = nil,
+                      showsNet: Bool? = nil) -> some View {
         let elements = regions.listed.first?.elements ?? []
-        let hasComposition = regions.hasComposition, showsNet = regions.showsNet
+        let hasComposition = hasComposition ?? regions.hasComposition, showsNet = showsNet ?? regions.showsNet
         return Grid(alignment: .trailing, horizontalSpacing: spacing, verticalSpacing: isRoomy ? 6 : 4) {
             GridRow {
                 Text("Region").gridColumnAlignment(.leading)
-                Text("Pixels"); Text("Counts")
-                // The composition first: in a narrow pane the net counts are the ones to scroll to.
+                if showsSize { Text("Pixels"); Text("Counts") }
                 if hasComposition { ForEach(elements, id: \.self) { Text("\($0) at%") } }
                 if showsNet { ForEach(elements, id: \.self) { Text("\($0) net") } }
             }
@@ -155,18 +168,20 @@ struct EDXRegionTable: View {
                     }
                     .gridColumnAlignment(.leading)
                     .opacity(row.pin.isVisible ? 1 : 0.5)
-                    Text("\(row.pixels)").monospacedDigit()
-                        .accessibilityLabel("\(row.pin.name) pixels").accessibilityValue("\(row.pixels)")
-                        .accessibilityIdentifier("edx.regionTable.\(row.pin.name).pixels")
-                    Text(EDXRoomFormat.counts(Double(row.counts))).monospacedDigit()
-                        .accessibilityLabel("\(row.pin.name) counts").accessibilityValue("\(row.counts)")
-                        .accessibilityIdentifier("edx.regionTable.\(row.pin.name).counts")
+                    if showsSize {
+                        Text("\(row.pixels)").monospacedDigit()
+                            .accessibilityLabel("\(row.pin.name) pixels").accessibilityValue("\(row.pixels)")
+                            .accessibilityIdentifier("edx.regionTable.\(row.pin.name).pixels")
+                        Text(EDXRoomFormat.counts(Double(row.counts))).monospacedDigit()
+                            .accessibilityLabel("\(row.pin.name) counts").accessibilityValue("\(row.counts)")
+                            .accessibilityIdentifier("edx.regionTable.\(row.pin.name).counts")
+                    }
                     if hasComposition {
                         ForEach(Array(elements.enumerated()), id: \.offset) { i, symbol in
                             let at = row.atomicPercent?[i]
                             Text(EDXRegionRows.percent(at, isFitting: row.isFitting)).monospacedDigit()
                                 .accessibilityLabel("\(row.pin.name) \(symbol) at%")
-                                .accessibilityValue(at.map { $0 > 0 ? String(format: "%.1f", $0) : EDXRoomFormat.notDetected } ?? "")
+                                .accessibilityValue(EDXRegionRows.spokenPercent(at, isFitting: row.isFitting))
                                 .accessibilityIdentifier("edx.regionTable.\(row.pin.name).\(symbol).at")
                         }
                     }

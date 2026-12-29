@@ -284,6 +284,8 @@ public final class EDXSession {
     /// Something Stop can end: an open, a refresh, a fit and its check, Auto ID, a composition pass.
     public var isBusy: Bool { isOpening || isRefreshing || isFitting || isChecking || autoID == .running || mapsState == .running }
     public var hasImage: Bool { source != nil }
+    /// Kept regions are still being fitted behind the results; the room can be used meanwhile, so it is not busy.
+    package var isFittingRegions: Bool { fit != nil && pinRows.contains { $0.fitted == nil } }
     /// The file's real-space pixel size and its unit ("nm"), when it states one: a line profile is then in that unit; else in scan pixels.
     public var scanPixel: (size: Double, unit: String)? {
         guard let m = source?.metadata, let size = m.scanPixelSize, size > 0, let unit = m.scanPixelUnit, !unit.isEmpty else { return nil }
@@ -703,6 +705,8 @@ public final class EDXSession {
         if mapsState == .running { mapsState = .idle }
         if mapMode != .net, mapsState != .done { isMapsPassQuick = false }   // also a pass that waited for the fit
         if fitWasRunning { fit = nil; fitFailure = "Stopped."; isFitQuick = false }
+        // The kept regions' sums and fits ended with the rest: what is still shown gets them, or a region would say "…" for good.
+        if hasImage, !pins.isEmpty { refreshPinData() }
         onEvent?(wasOpening ? "Stopped opening." : "Stopped.")
     }
 
@@ -1029,6 +1033,8 @@ public final class EDXSession {
         let setup = try? EDXQuantMaps.setup(method: method, mapMethod: mapMethod, dose: dose, symbols: symbols)
         let request = quantifyActive && canQuantify && fitFailure == nil ? fitRequest : nil, reason = intensitiesOnly
         if pinFits?.method != request || pinFits?.intensitiesOnly != reason { pinFits = request.map { ($0, reason, [:]) } }
+        // The results' own region is fitted already.
+        if !isRefreshing, !isFitting, let fit, let summedRegion { pinFits?.byRegion[summedRegion.cacheKey] = EDXPins.Fitted(fit, elements: symbols) }
         let known = pinFits?.byRegion ?? [:]
         pinDataTask = Task.detached(priority: .userInitiated) { [weak self] in
             var spectra: [EDXPin.ID: [Double]] = [:]
@@ -1074,14 +1080,23 @@ public final class EDXSession {
         return m
     }
 
-    /// The pins CSV: each pin's pixels, counts, net counts and (with complete factors) composition, summed off the main actor.
+    /// The pins CSV: each pin's pixels, counts, net counts and (with complete factors) composition, summed off the main actor. After Quantify
+    /// also the numbers of each region's own fit, as the room shows them; fits still running are waited for.
     public func pinsCSV() async -> String? {
+        await refreshTask?.value
+        while isFittingRegions, let task = pinDataTask {
+            await task.value
+            if task == pinDataTask { break }
+        }
         guard let source, !pins.isEmpty else { return nil }
+        let fits = fit == nil ? [:] : pinFits?.byRegion ?? [:]
         let pins = pins, cache = cache, name = fileName, title = host.regionsTitle, beam = beamEnergy
         let symbols = quantifiedSymbols
         let setup = try? EDXQuantMaps.setup(method: method, mapMethod: mapMethod, dose: dose, symbols: symbols)
         return await Task.detached(priority: .userInitiated) {
-            EDXPins.csv(rows: EDXPins.rows(pins: pins, source: source, symbols: symbols, setup: setup, cache: cache, beamEnergyKeV: beam), fileName: name, title: title)
+            var rows = EDXPins.rows(pins: pins, source: source, symbols: symbols, setup: setup, cache: cache, beamEnergyKeV: beam)
+            for i in rows.indices { rows[i].fitted = fits[rows[i].pin.region.cacheKey] }
+            return EDXPins.csv(rows: rows, fileName: name, title: title)
         }.value
     }
 

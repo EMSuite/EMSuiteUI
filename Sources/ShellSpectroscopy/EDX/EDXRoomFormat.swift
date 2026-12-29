@@ -254,6 +254,12 @@ public nonisolated enum EDXRoomFormat {
         return "Density not typed, using \(Num.sig(used, 3, locale: locale)) g/cm³"
     }
 
+    /// The kit's warning that the fit misses the spectrum by more than its noise, or nil.
+    static func misfitCaveat(_ fit: PooledQuantification) -> String? {
+        guard fit.hasAbundance else { return nil }
+        return fit.warnings.first { $0.hasPrefix("the fit misses the spectrum") }
+    }
+
     /// The densest element is osmium with 22.6 g/cm³: a larger number is kg/m³, or a slip.
     package static let densityMaximum = 25.0
 

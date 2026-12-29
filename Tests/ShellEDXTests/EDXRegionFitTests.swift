@@ -42,4 +42,50 @@ nonisolated final class EDXRegionFitTests: XCTestCase {
         await session.settled()
         for (old, new) in zip(before, session.pinRows.map(\.fitted)) { XCTAssertNotNil(new); XCTAssertNotEqual(old, new) }
     }
+
+    /// Two regions, quantified, and only the results landed: the other region's fit is still to come.
+    @MainActor private func openWithARegionStillFitting() async throws -> EDXSession {
+        let session = try await openRoom()
+        let nx = try XCTUnwrap(session.source?.nx), ny = try XCTUnwrap(session.source?.ny)
+        session.drawRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: ny))
+        session.drawRectangle(PixelRect(x0: 1, y0: 0, x1: nx, y1: ny))
+        await session.settled()
+        await session.quantify()?.value
+        for _ in 0 ..< 5000 where session.isChecking { try await Task.sleep(for: .milliseconds(2)) }
+        XCTAssertNotNil(session.fit, session.fitFailure ?? "no fit")
+        return session
+    }
+
+    /// Red under: Stop ending the regions' fits for good while the results stay, so that a region says "…" until something else changes.
+    @MainActor func testStopLeavesNoRegionWithoutItsNumbers() async throws {
+        let session = try await openWithARegionStillFitting()
+        session.runAutoID()
+        XCTAssertTrue(session.isBusy)
+        session.stop()
+        XCTAssertNotNil(session.fit, "Auto ID was stopped, not the results")
+        await session.settled()
+        XCTAssertEqual(session.pinRows.count, 2)
+        XCTAssertFalse(session.isFittingRegions)
+        XCTAssertTrue(session.pinRows.allSatisfy { $0.fitted?.atomicPercent.first != nil })
+    }
+
+    /// The export has the numbers on screen beside those of the line windows, and waits for the fits that are still running.
+    @MainActor func testTheRegionsExportHasTheNumbersOnScreen() async throws {
+        let session = try await openWithARegionStillFitting()
+        let made = await session.pinsCSV()
+        let csv = try XCTUnwrap(made)
+        await session.settled()
+        let lines = csv.split(separator: "\n").filter { !$0.hasPrefix("#") }.map { $0.split(separator: ",", omittingEmptySubsequences: false).map(String.init) }
+        for row in session.pinRows {
+            let cells = try XCTUnwrap(lines.first { $0.first == row.pin.name }), fitted = try XCTUnwrap(row.fitted)
+            XCTAssertEqual(cells.count, lines[0].count)
+            for (i, symbol) in row.elements.enumerated() {
+                for (kind, value) in [("net", fitted.net[i]), ("wt", fitted.weightPercent[i]), ("at", fitted.atomicPercent[i])] {
+                    let column = try XCTUnwrap(lines[0].firstIndex(of: "fit_\(kind)_\(symbol)"))
+                    XCTAssertEqual(cells[column], value.map { String(format: "%.6g", $0) } ?? "", "\(row.pin.name) \(kind) \(symbol)")
+                }
+            }
+        }
+        XCTAssertEqual(EDXPins.parse(csv)?.map(\.region), session.pins.map(\.region), "it reads back")
+    }
 }

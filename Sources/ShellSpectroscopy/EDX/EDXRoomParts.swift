@@ -9,6 +9,7 @@
 import ShellControls
 import ShellEDXModel
 import SpectroCore
+import SpectroEDX
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -25,7 +26,8 @@ public struct EDXMixPicture: View {
     public var body: some View { EDXMapsBlock(session: session, state: state, overlay: actions.mapOverlay, showsElements: false) }
 }
 
-/// The elements in the mix as chips: a tap puts one in or takes it out, and each says the value at the pixel that was tapped.
+/// The elements in the mix as chips: a tap puts one in or takes it out, and each says the value at the pixel that was tapped. Nothing for
+/// a single spectrum, which has no maps.
 public struct EDXMixElements: View {
     let session: EDXSession
     let state: EDXRoomState
@@ -33,7 +35,9 @@ public struct EDXMixElements: View {
     public init(session: EDXSession, state: EDXRoomState) { self.session = session; self.state = state }
 
     public var body: some View {
-        EDXElementChips(scan: session.source?.scanImage, width: session.source?.nx ?? 0, tiles: session.shownTiles, state: state)
+        if !session.isSingleSpectrum {
+            EDXElementChips(scan: session.source?.scanImage, width: session.source?.nx ?? 0, tiles: session.shownTiles, state: state)
+        }
     }
 }
 
@@ -44,7 +48,8 @@ public struct EDXSpectrumPicture: View {
     let showsHeader: Bool
     @Environment(\.roomyControls) private var isRoomy
 
-    /// `showsHeader`: the line with the reading and the zoom buttons where the room is worked by touch; false where the window has both.
+    /// `showsHeader`: the line with the reading and the zoom buttons where the room is worked by touch; false where the window has both,
+    /// from `EDXRoomState.reading(in:)` and `zoomSpectrum(_:in:)`.
     public init(session: EDXSession, state: EDXRoomState, showsHeader: Bool = true) {
         self.session = session; self.state = state; self.showsHeader = showsHeader
     }
@@ -97,12 +102,18 @@ public nonisolated struct EDXRoomSentence: Equatable, Sendable {
 
     /// What the sentence is made of, as plain values.
     struct Facts {
+        var isOpening = false
+        var hasImage = true
         var tool = RegionTool.pointer
         var hint = ""
         var region = ""
         /// "208 pixels · 45213 counts"; nil while the region is being summed.
         var size: String?
+        /// The sum is on its way; false after Stop ended it.
+        var isSumming = false
         var hasElements = true
+        var isAutoIDRunning = false
+        var autoIDFailure: String?
         var isFitting = false
         var failure: String?
         /// The fit's elements with their at%; nil without a fit.
@@ -118,7 +129,9 @@ public nonisolated struct EDXRoomSentence: Equatable, Sendable {
 
     /// While a shape is drawn its tool speaks; a fit that failed is the headline itself.
     init(_ facts: Facts, locale: Locale = .autoupdatingCurrent) {
-        if facts.tool != .pointer { self.init(.empty, facts.hint)
+        if facts.isOpening { self.init(.working, "Opening the file")
+        } else if !facts.hasImage { self.init(.empty, "Open a spectrum image")
+        } else if facts.tool != .pointer { self.init(.empty, facts.hint)
         } else if facts.isFitting { self.init(.working, "\(facts.region): fitting")
         } else if let failure = facts.failure { self.init(.check, Self.sentence(failure))
         } else if let composition = facts.composition {
@@ -129,16 +142,21 @@ public nonisolated struct EDXRoomSentence: Equatable, Sendable {
                 self.init(facts.caveat == nil ? .result : .check, "\(facts.region): \(Self.composition(composition, locale: locale))",
                           detail: facts.caveat.map(Self.sentence))
             }
-        } else if !facts.hasElements { self.init(.empty, EDXRoomFormat.noElementsDetail)
+        } else if facts.isAutoIDRunning { self.init(.working, "Auto ID is looking for elements")
+        } else if !facts.hasElements {
+            if let failure = facts.autoIDFailure { self.init(.check, Self.sentence(failure), detail: "Pick elements in the periodic table.")
+            } else { self.init(.empty, EDXRoomFormat.noElementsDetail) }
         } else if let size = facts.size { self.init(.result, "\(facts.region): \(size)")
-        } else { self.init(.working, facts.region) }
+        } else if facts.isSumming { self.init(.working, facts.region)
+        } else { self.init(.check, "\(facts.region): stopped before its spectrum was summed") }
     }
 
-    /// "Al 62.3, Mg 22.7, Si 14.9 at%": the three strongest, the rest is in the table.
+    /// "Al 62.3, Mg 22.7, Si 14.9 at% and 2 more": the three strongest, and that there are others.
     static func composition(_ rows: [(symbol: String, atomicPercent: Double?)], locale: Locale) -> String {
         let found = rows.compactMap { r in r.atomicPercent.flatMap { $0 > 0 ? (symbol: r.symbol, percent: $0) : nil } }.sorted { $0.percent > $1.percent }
         guard !found.isEmpty else { return "no element found" }
-        return found.prefix(3).map { "\($0.symbol) \(EDXRoomFormat.regionPercent($0.percent, locale: locale))" }.joined(separator: ", ") + " at%"
+        let named = found.prefix(3).map { "\($0.symbol) \(EDXRoomFormat.regionPercent($0.percent, locale: locale))" }.joined(separator: ", ") + " at%"
+        return found.count > 3 ? "\(named) and \(found.count - 3) more" : named
     }
 
     private static func sentence(_ words: String) -> String { words.prefix(1).uppercased() + words.dropFirst() }
@@ -149,16 +167,34 @@ extension EDXRoomState {
     public func sentence(for session: EDXSession) -> EDXRoomSentence {
         let fit = session.fit
         var facts = EDXRoomSentence.Facts()
+        facts.isOpening = session.isOpening; facts.hasImage = session.hasImage; facts.isSumming = session.isRefreshing
+        facts.isAutoIDRunning = session.autoID == .running
+        if case .failed(let why) = session.autoID { facts.autoIDFailure = why }
         facts.tool = tool; facts.hint = tool.hint; facts.region = session.regionName
         facts.size = session.isPlotOfRegion ? EDXRoomFormat.regionSize(pixels: session.regionPixels, counts: session.totalCounts) : nil
         facts.hasElements = session.canQuantify; facts.isFitting = session.isFitting; facts.failure = session.fitFailure
         facts.composition = fit?.rows.map { ($0.element, $0.failure == nil ? $0.atomicPercent : nil) }
         facts.refusal = fit?.abundanceRefusal; facts.isIntensitiesOnly = session.intensitiesOnly != nil
         facts.caveat = fit.flatMap { fit in
-            EDXRoomFormat.absorptionCaveat(fit) ?? EDXRoomFormat.densityCaveat(fit) ?? (session.isChecking ? nil : fit.abundanceCaveat)
+            EDXRoomFormat.absorptionCaveat(fit) ?? EDXRoomFormat.densityCaveat(fit) ?? EDXRoomFormat.misfitCaveat(fit) ?? (session.isChecking ? nil : fit.abundanceCaveat)
         }
         return EDXRoomSentence(facts)
     }
+
+    /// What a tap on the spectrum or on a map reads, for a window that shows it itself: "1.74 keV · 3582 counts · Si Kα", "Pixel 12, 30", or
+    /// both; nil without a reading. `clearReading()` takes the marks away.
+    public func reading(in session: EDXSession) -> String? {
+        var parts: [String] = []
+        let name = probePixel == nil ? nil : session.plotName
+        if let energy = energyCursor, let read = SpectrumCursor.reading(at: energy, in: session.plot, of: name) {
+            parts += [read.energy, read.counts]
+            if let line = EDXSpectrumHeader.words(EDXPeakNames.names(at: energy, picked: session.picks.map(\.symbol), beam: session.beamEnergy)) { parts.append(line) }
+        }
+        if let pixel = probePixel { parts.append("Pixel \(pixel.x), \(pixel.y)") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    public func clearReading() { energyCursor = nil; probePixel = nil }
 
     /// One step of the spectrum's energy axis, for zoom buttons outside it.
     public func zoomSpectrum(_ step: EDXSpectrumWindow.Step, in session: EDXSession) {

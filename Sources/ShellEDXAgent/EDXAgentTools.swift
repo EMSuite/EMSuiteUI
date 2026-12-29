@@ -31,7 +31,7 @@ public enum EDXAgentTools {
         return [
             AgentTool(name: "get_eds", title: "EDS room",
                       summary: "What the EDS room holds: the file, the picked elements and their roles, the selected region, the kept "
-                          + "regions, the fit's settings (method), each line window's net counts with σ, Auto ID's suggestions, and once Quantify has run the "
+                          + "regions with their pixels, counts and (once Quantify has run) the net counts, at% and wt% of each region's own fit, the fit's settings (method), each line window's net counts with σ, Auto ID's suggestions, and once Quantify has run the "
                           + "results table (the room's CSV: k-factors, wt% and at% with their uncertainties) or why the fit failed.",
                       input: .window) { call in
                 switch room(call) {
@@ -235,6 +235,7 @@ public enum EDXAgentTools {
             "region_pixels": s.regionPixels,
             "total_counts": Int(clamping: s.totalCounts),
             "kept_regions": s.pins.map(\.name),
+            "region_rows": s.pinRows.map { regionRow($0, hasFit: s.fit != nil) },
             "lines": s.lines.map(\.name),
             "windows": s.windowRows.map { row -> [String: Any] in
                 var line: [String: Any] = ["symbol": row.symbol, "line": row.line, "net": finite(row.net), "sigma": finite(row.sigma)]
@@ -259,6 +260,22 @@ public enum EDXAgentTools {
         if let csv = s.resultsCSV { out["results_csv"] = csv }
         if let why = s.intensitiesOnly { out["intensities_only"] = why }
         if let failure = s.fitFailure { out["fit_failure"] = failure }
+        return out
+    }
+
+    /// A kept region as the room's table shows it; "fitting" while its fit is still to come.
+    private static func regionRow(_ row: EDXPins.Row, hasFit: Bool) -> [String: Any] {
+        var out: [String: Any] = ["name": row.pin.name, "pixels": row.pixels, "counts": Int(clamping: row.counts)]
+        guard let fitted = row.fitted, hasFit else {
+            out["fitting"] = hasFit
+            return out
+        }
+        func byElement(_ values: [Double?]) -> [String: Any] {
+            var out: [String: Any] = [:]
+            for (symbol, value) in zip(row.elements, values) { out[symbol] = finite(value ?? .nan) }
+            return out
+        }
+        out["net"] = byElement(fitted.net); out["at_percent"] = byElement(fitted.atomicPercent); out["wt_percent"] = byElement(fitted.weightPercent)
         return out
     }
 

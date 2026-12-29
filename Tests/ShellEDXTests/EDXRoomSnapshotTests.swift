@@ -147,6 +147,19 @@ nonisolated final class EDXRoomSnapshotTests: XCTestCase {
         await checkSettings("density-settings", session)
     }
 
+    /// Four elements and two regions before Quantify, the most columns the table has: none is cut off, whatever the width.
+    @MainActor func testManyColumns() async throws {
+        try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set")
+        var rows = (await openRoom(oxide: true)).pinRows
+        XCTAssertEqual(rows.first?.elements.count, 4)
+        rows = [("Region 1", 208), ("Region 2", 154)].map { name, pixels in
+            EDXPins.Row(pin: EDXPin(name: name, region: .wholeMap, number: name == "Region 1" ? 1 : 2), pixels: pixels, counts: 145_213, elements: rows[0].elements,
+                        net: [18_928, 9_617, 126_704, 7_345], weightPercent: [21.4, 13.2, 58.1, 7.3], atomicPercent: [31.2, 12.7, 50.0, 6.1])
+        }
+        let table = EDXRegionTable(regions: EDXRegionRows(rows, resultsOf: nil, hasFit: false))
+        for width in [700, 400, 300] { await check("regions-\(width)", table, size: CGSize(width: width, height: 420)) }
+    }
+
     /// Two regions kept: they are compared by at%, and the only net counts on screen are the fit's.
     @MainActor func testTwoRegions() async throws {
         try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set")

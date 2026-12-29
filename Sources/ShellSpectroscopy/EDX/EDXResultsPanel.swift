@@ -193,7 +193,7 @@ struct EDXResultsPanel: View {
             if !regions.listed.isEmpty {
                 // Its own first column names it.
                 Divider()
-                EDXRegionTable(regions: regions, axes: .horizontal)
+                EDXRegionTable(regions: regions, scrolls: false)
             }
         }
     }
@@ -209,6 +209,8 @@ struct EDXResultsPanel: View {
             if !regions.listed.isEmpty {
                 regionsTitle
                 EDXRegionStack(regions: regions)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("edx.regionTable")
             }
         }
     }

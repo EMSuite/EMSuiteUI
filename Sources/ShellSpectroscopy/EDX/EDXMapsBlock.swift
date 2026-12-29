@@ -103,7 +103,7 @@ struct EDXMapsBlock: View {
             if nx * ny == 1 {
                 // One pixel: a map would be one flat square. The spectrum and the composition below are the result.
                 ContentUnavailableView("A single spectrum has no maps", systemImage: "waveform.path",
-                                       description: Text("The spectrum and its composition are below; the elements are in the inspector."))
+                                       description: Text("Its spectrum and its composition are the result."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityIdentifier("edx.noMaps")
             } else {

@@ -72,6 +72,15 @@ nonisolated final class EDXAgentToolsTests: XCTestCase {
         XCTAssertTrue(csv.contains("Al") && csv.contains("Mg") && csv.contains("Si"))
         XCTAssertEqual((read.json["picks"] as? [[String: Any]])?.count, 3)
 
+        // The regions' table: each kept region with its own fit's numbers.
+        session.drawRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
+        await session.settled()
+        let regions = try XCTUnwrap(try call(door, "get_eds").json["region_rows"] as? [[String: Any]])
+        XCTAssertEqual(regions.count, session.pinRows.count)
+        let last = try XCTUnwrap(regions.last), row = try XCTUnwrap(session.pinRows.last)
+        XCTAssertEqual(last["name"] as? String, row.pin.name)
+        XCTAssertEqual((last["net"] as? [String: Any])?["Al"] as? Double, row.fitted?.net[try XCTUnwrap(row.elements.firstIndex(of: "Al"))])
+
         XCTAssertTrue(try call(door, "set_eds", ["region": "pin", "pin": "nothing"]).refused)
         XCTAssertFalse(try call(door, "set_eds", ["region": "whole"]).refused)
         await session.settled()
