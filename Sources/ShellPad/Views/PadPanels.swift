@@ -9,13 +9,18 @@ import SwiftUI
 /// The step's settings in touch-sized rows, scrolling, for the panel and the tray's second tab.
 struct PadSettingsContent<Settings: View>: View {
     let settings: Settings
+    /// The sentence's second words, where the bottom line has no room for them and the tray no results.
+    var detail: String?
     /// For the tray, which is as high as they are; nil in the panel.
     var moment: PadTrayHeights.Moment?
     var measured: ((PadMeasured) -> Void)?
 
     var body: some View {
         ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: 0) { settings }
+            VStack(alignment: .leading, spacing: 0) {
+                if let detail { PadSentenceDetail(detail: detail).padding(.bottom, 8) }
+                settings
+            }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
                 .onGeometryChange(for: PadMeasured?.self) { [moment] proxy in
@@ -25,6 +30,7 @@ struct PadSettingsContent<Settings: View>: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .environment(\.inspectorDensity, .roomy)
+        .environment(\.inspectorLegibility, .high)
     }
 }
 

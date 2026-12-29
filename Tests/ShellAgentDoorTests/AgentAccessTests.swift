@@ -6,8 +6,6 @@
 
 #if os(macOS)
 import AppKit
-#else
-import UIKit
 #endif
 import Foundation
 import XCTest
@@ -443,23 +441,15 @@ nonisolated final class AgentAccessTests: XCTestCase {
         XCTAssertEqual(try files.contentsOfDirectory(atPath: path).sorted(), ["first.json", "link.json", "other.json"], "nothing left behind")
     }
 
+    // Settings > Agents is the Mac's alone.
     #if os(macOS)
     @MainActor func testACopiedCommandIsMarkedConcealed() {
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("AgentAccessTests.\(UUID().uuidString)"))
         defer { pasteboard.releaseGlobally() }
         AgentClipboard.copy("claude mcp add", to: pasteboard)
         XCTAssertEqual(pasteboard.string(forType: .string), "claude mcp add")
-        XCTAssertTrue(pasteboard.types?.contains(NSPasteboard.PasteboardType(AgentClipboard.concealedType)) ?? false)
+        XCTAssertTrue(pasteboard.types?.contains(AgentClipboard.concealed) ?? false)
     }
-    #else
-    @MainActor func testACopiedCommandIsMarkedConcealed() {
-        let pasteboard = UIPasteboard.withUniqueName()
-        defer { UIPasteboard.remove(withName: pasteboard.name) }
-        AgentClipboard.copy("claude mcp add", to: pasteboard)
-        XCTAssertEqual(pasteboard.string, "claude mcp add")
-        XCTAssertTrue(pasteboard.contains(pasteboardTypes: [AgentClipboard.concealedType]))
-    }
-    #endif
 
     @MainActor func testTheWordsInSettings() throws {
         let (_, defaults) = try suite()
@@ -482,4 +472,5 @@ nonisolated final class AgentAccessTests: XCTestCase {
         XCTAssertFalse(listed.contains("New Token"))
         XCTAssertTrue(listed.contains("shared Mac"), "who else reaches the port is said (EMSuite#202)")
     }
+    #endif
 }

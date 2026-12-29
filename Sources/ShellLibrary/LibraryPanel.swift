@@ -96,7 +96,9 @@ private struct LibraryPanel: ViewModifier {
     }
 }
 
-/// Glass, dense enough to read on over any picture, as the iPad frame's settings; no glass with Reduce Transparency.
+/// Glass, dense enough to read on over any picture, as the iPad frame's settings; no glass with Reduce Transparency. The glass lies behind the
+/// library and not around it: glass changes the colours of what it holds, for a ground that shows through, and only the window server draws that, so
+/// that a picture test would show other words than the screen.
 private struct LibraryPanelGround: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -108,7 +110,7 @@ private struct LibraryPanelGround: ViewModifier {
         content
             .clipShape(shape)
             .background(ground.opacity(reduceTransparency ? 1 : 0.86), in: shape)
-            .glassEffect(reduceTransparency ? .identity : .regular, in: shape)
+            .background { Color.clear.glassEffect(reduceTransparency ? .identity : .regular, in: shape) }
             .overlay { shape.strokeBorder(Color.primary.opacity(contrast == .increased ? 0.5 : 0), lineWidth: 1).allowsHitTesting(false) }
     }
 }

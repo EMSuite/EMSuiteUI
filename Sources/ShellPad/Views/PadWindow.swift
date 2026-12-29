@@ -24,8 +24,10 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
     @State private var bottomInset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// A headline over a subheadline, with a point between.
-    @ScaledMetric(relativeTo: .headline) private var sentenceHeight: CGFloat = 43
+    /// One row of the headline, one of the second words, and the verb's words, in the text size of the moment.
+    @ScaledMetric(relativeTo: .headline) private var titleRow: CGFloat = 22
+    @ScaledMetric(relativeTo: .subheadline) private var detailRow: CGFloat = 20
+    @ScaledMetric(relativeTo: .body) private var verbRow: CGFloat = 22
     @State private var start: PadStepStart<StepID>?
 
     var body: some View {
@@ -67,13 +69,25 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
         input.text = situation.text
         input.trayShowsSettings = tab == .settings
         input.isSettingsPanelOpen = situation.placement == .panel && state.showsSettings(in: situation)
-        input.lineHeight = heights.line
-        let isLarge = situation.text == .accessibility, isStacked = isLarge || window.width < PadMetrics.verbBesideSentenceLeastWidth
-        input.restingLineHeight = PadTrayHeights.restingLine(words: sentenceHeight, isLarge: isLarge, hasVerbRow: isStacked && startsWithVerb)
+        // Kept free for the step as it opened, and drawn as high as it is now needed.
+        input.restingLineHeight = restingLine(width: window.width, text: situation.text, hasVerb: startsWithVerb)
+        input.lineHeight = max(heights.line, restingLine(width: window.width, text: situation.text, hasVerb: heights.lineHasVerb ?? startsWithVerb))
         input.trayBodyHeight = heights.body(tab: tab, results: content.stage.results, hasTabs: situation.hasTabs)
         input.hasKey = content.stage.hasColourKey && !content.stage.panes.isEmpty
+        if content.stage.panes.contains(where: { !$0.picture.isStill }) { input.zoomButtons = zoomButtons }
         return PadFrameLayout(input)
     }
+
+    private func restingLine(width: CGFloat, text: PadTextClass, hasVerb: Bool) -> CGFloat {
+        let isLarge = text == .accessibility, isStacked = isLarge || width < PadMetrics.verbBesideSentenceLeastWidth
+        // The headline is held at 40 pt, whose row is 48 pt, the verb at 33 pt with 40 pt.
+        return PadTrayHeights.restingLine(width: width, text: text, words: isLarge ? min(48, titleRow) : titleRow + 1 + detailRow,
+                                          verb: isStacked && hasVerb ? max(PadMetrics.target, min(40, verbRow) + 2 * PadTrayHeights.verbPadding) : nil)
+    }
+
+    private var isSwappable: Bool { PadFrameState.swappable(content.stage.panes.map(\.picture)) != nil }
+
+    private var zoomButtons: CGSize { CGSize(width: PadMetrics.zoomWidth + (isSwappable ? PadMetrics.swapWidth : 0), height: PadMetrics.target) }
 
     /// Whether the step had a verb when it opened: the picture has made room for it since. One that comes later stands over the picture.
     private var startsWithVerb: Bool {
@@ -83,9 +97,7 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
 
     private func parts(layout: PadFrameLayout, situation: PadSituation, safeTop: CGFloat, moment: PadTrayHeights.Moment) -> some View {
         let stage = content.stage, pictures = stage.panes.map(\.picture)
-        let isSwappable = PadFrameState.swappable(pictures) != nil
-        let buttons = CGSize(width: PadMetrics.zoomWidth + (isSwappable ? PadMetrics.swapWidth : 0), height: PadMetrics.target)
-        let arrangement = PadPictureLayout.arrange(state.ordered(pictures), keyed: pictures.first?.id, buttons: buttons, in: layout)
+        let arrangement = PadPictureLayout.arrange(state.ordered(pictures), keyed: pictures.first?.id, buttons: zoomButtons, in: layout)
         let slots = arrangement.slots
         let active = state.activePicture(of: pictures).flatMap { picture in stage.panes.first { $0.id == picture.id } }
         return ZStack(alignment: .topLeading) {
@@ -100,15 +112,19 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
                 PadColourKeyPlace(slot: slot, slots: slots, zoom: main.zoom, layout: layout, key: colourKey)
                     .animation(nil, value: slots)
             }
-            // Before a picture is there, no buttons are either, and it has the whole area.
-            notice.placed(in: active == nil ? layout.free.cut(at: layout.glassBottom) : arrangement.notice(in: layout), alignment: .bottom)
+            // Where no buttons are (before a picture is there, or in the lowest windows), it has the whole area.
+            notice.placed(in: active == nil || !layout.hasRoomForZoomButtons ? layout.free.cut(at: layout.glassBottom) : arrangement.notice(in: layout), alignment: .bottom)
             if let strip = layout.strip, let tool = stage.tool {
                 PadToolStrip(tools: stage.tools, tool: tool, answersShortcuts: stage.answersShortcuts, axis: layout.toolAxis, size: strip.size,
                              identifierPrefix: content.identifiers.toolPrefix)
                     .offset(x: strip.minX, y: strip.minY)
+            } else if let tool = stage.tool, stage.answersShortcuts {
+                PadToolKeys(tools: stage.tools, tool: tool)
             }
-            PadZoomRow(active: active, slots: slots, place: arrangement.zoomButtons, isSwappable: isSwappable,
-                       identifiers: content.identifiers) { state.swap(pictures) }
+            if layout.hasRoomForZoomButtons {
+                PadZoomRow(active: active, pictures: pictures, slots: slots, place: arrangement.zoomButtons, isSwappable: isSwappable,
+                           identifiers: content.identifiers, activate: state.touch) { state.swap(pictures) }
+            }
             if let panel = layout.settings {
                 PadSettingsPanel(settings: settings, identifier: content.identifiers.settingsPanel)
                     .placed(in: panel)
@@ -152,7 +168,7 @@ private struct PadPictures<Picture: View>: View {
     var body: some View {
         let isLinked = slots.count > 1
         ZStack(alignment: .topLeading) {
-            PadLook.ground(scheme).accessibilityHidden(true)
+            PictureStage.color(in: scheme).accessibilityHidden(true)
             // By identity, not by place: pictures that change places keep their views.
             ForEach(slots) { slot in
                 if let pane = panes.first(where: { $0.id == slot.id }) {
@@ -195,17 +211,20 @@ private final class PadFittedSizes {
 /// Swap and the zoom buttons at the picture they act on.
 private struct PadZoomRow: View {
     let active: PadPane?
+    let pictures: [PadPicture]
     let slots: [PadPictureSlot]
     let place: CGRect
     let isSwappable: Bool
     let identifiers: PadIdentifiers
+    let activate: (PadPicture.ID) -> Void
     let swap: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
             if isSwappable { PadSwapButton(identifier: identifiers.swap, action: swap) }
             if let active, let slot = slots.first(where: { $0.id == active.id }) {
-                PadZoomControl(zoom: active.zoom, box: slot.fit.size, pictureName: slots.count > 1 ? active.picture.name : nil, identifiers: identifiers)
+                PadZoomControl(zoom: active.zoom, box: slot.fit.size, pictureName: slots.count > 1 ? active.picture.name : nil,
+                               others: pictures.filter { $0.id != active.id && !$0.isStill }, activate: activate, identifiers: identifiers)
             }
         }
         .fixedSize()

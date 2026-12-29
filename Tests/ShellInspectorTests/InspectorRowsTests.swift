@@ -184,6 +184,94 @@ nonisolated final class InspectorDensityTests: XCTestCase {
         XCTAssertFalse(environment.roomyControls)
     }
 
+    /// Rows on glass: at larger text a label or value that does not fit beside the other goes under it, whole. Red under: a row that keeps one
+    /// line whatever the size, or one that changes at the standard size, where the Mac's windows are.
+    @MainActor func testAtLargerTextALegibleRowPutsTheControlUnderItsLabel() {
+        func size(_ row: some View, _ legibility: InspectorLegibility, _ type: DynamicTypeSize) -> CGSize {
+            ownSize(row.frame(width: 240).environment(\.inspectorDensity, .roomy).environment(\.inspectorLegibility, legibility).dynamicTypeSize(type))
+        }
+        for (name, row) in rows() where name != "actions" {
+            XCTAssertEqual(size(row, .high, .large), size(row, .standard, .large), name)
+        }
+        XCTAssertFalse(InspectorLegibility.standard.stacks(at: .accessibility5))
+        XCTAssertFalse(InspectorLegibility.high.stacks(at: .large))
+        XCTAssertTrue(InspectorLegibility.high.stacks(at: .xLarge))
+        let row = InspectorRow("Colour range of the map") { Text("Automatic, 2 to 98 %").fixedSize() }
+        XCTAssertGreaterThan(size(row, .high, .xLarge).height, size(row, .standard, .xLarge).height + 4)
+        XCTAssertTrue(InspectorLabelPair.fits(label: 100, control: 88, width: 200))
+        XCTAssertFalse(InspectorLabelPair.fits(label: 100, control: 89, width: 200))
+        XCTAssertTrue(InspectorLabelPair.fits(label: 100, control: 89, width: nil))
+        // A path is whole on glass, where no pointer can read the rest of it.
+        let path = InspectorValueRow("File", String(repeating: "folder/", count: 12), mono: true)
+        XCTAssertGreaterThan(size(path, .high, .large).height, size(path, .standard, .large).height + 8)
+        XCTAssertEqual(InspectorLegibility.standard.fieldWidth(64, scale: 3), 64)
+        XCTAssertEqual(InspectorLegibility.high.fieldWidth(64, scale: 0.8), 64)
+        XCTAssertEqual(InspectorLegibility.high.fieldWidth(64, scale: 1.5), 96)
+        XCTAssertEqual(InspectorLegibility.high.fieldWidth(64, scale: 3), 192)
+        XCTAssertEqual(InspectorSliderLayout.slider(label: 60, value: 76, width: 240), 80)
+        XCTAssertNil(InspectorSliderLayout.slider(label: 61, value: 76, width: 240))
+    }
+
+    /// A slider's label at the largest text in a narrow window has a line of its own and breaks between words, never between letters.
+    /// Red on iPad under a label that shares its line with a field of a fixed width; the Mac's text does not grow, so there it cannot fail.
+    @MainActor func testALongSliderLabelHasItsOwnLineAtTheLargestText() {
+        func height(_ label: String, _ type: DynamicTypeSize) -> CGFloat {
+            ownSize(AdjustmentSlider(label, value: .constant(12), in: 0...50, unit: "mrad").frame(width: 295)
+                .environment(\.inspectorDensity, .roomy).environment(\.inspectorLegibility, .high).dynamicTypeSize(type)).height
+        }
+        // Both labels are one word that fits the row: the longer one takes no more lines than the short one's own.
+        let line = ownSize(Text("Threshold").font(.body).dynamicTypeSize(.accessibility5).fixedSize()).height
+        XCTAssertLessThan(height("Threshold", .accessibility5), height("On", .accessibility5) + 1.5 * line)
+    }
+
+    /// The same on both, with views of a fixed size: a wide label and value stand over each other and over the slider, a narrow pair shares a line.
+    @MainActor func testTheSliderRowPutsUnderEachOtherWhatDoesNotFit() {
+        func height(label: CGFloat, isOneLine: Bool) -> CGFloat {
+            ownSize(InspectorSliderLayout(isOneLine: isOneLine, padding: 8) {
+                Color.clear.frame(width: label, height: 20)
+                Color.clear.frame(height: 30)
+                Color.clear.frame(width: 100, height: 20)
+            }.frame(width: 300)).height
+        }
+        XCTAssertEqual(height(label: 60, isOneLine: true), 30)
+        XCTAssertEqual(height(label: 60, isOneLine: false), 8 + 20 + 4 + 30 + 8)
+        XCTAssertEqual(height(label: 100, isOneLine: true), 8 + 20 + 4 + 30 + 8, "the slider would have less than 80 pt")
+        XCTAssertEqual(height(label: 200, isOneLine: false), 8 + 20 + 4 + 20 + 4 + 30 + 8)
+    }
+
+    /// A number that is being typed outlives a change of the text size. Red under an `if` between a row's arrangements, and on iPad, where the
+    /// text grows, under a `ViewThatFits`.
+    @MainActor func testALegibleRowKeepsItsControlWhenTheTextGrows() {
+        final class Seen: ObservableObject {
+            @Published var size = DynamicTypeSize.large
+            var ids: Set<UUID> = []
+            var sizes: Set<DynamicTypeSize> = []
+        }
+        struct Control: View {
+            let seen: Seen
+            @State private var id = UUID()
+            @Environment(\.dynamicTypeSize) private var size
+            var body: some View {
+                let _ = (seen.ids.insert(id), seen.sizes.insert(size))
+                Color.clear.frame(width: 150, height: 20)
+            }
+        }
+        struct Host: View {
+            @ObservedObject var seen: Seen
+            var body: some View {
+                InspectorRow("Mode") { Control(seen: seen) }
+                    .frame(width: 240).environment(\.inspectorLegibility, .high).dynamicTypeSize(seen.size)
+            }
+        }
+        let seen = Seen(), host = LiveHost(Host(seen: seen))
+        host.layOut()
+        seen.size = .accessibility5
+        RunLoop.main.run(until: .now + 0.05)
+        host.layOut()
+        XCTAssertEqual(seen.sizes, [.large, .accessibility5])
+        XCTAssertEqual(seen.ids.count, 1)
+    }
+
     /// A row's help text (EMSuiteUI#322): in `.roomy` the label opens it and shows so; without a text, and in `.regular` with one, the
     /// row is what it was. Measured on the hosted rows' ideal widths: the mark is what makes a row wider.
     /// Red under: a mark in `.regular`, a mark without a text, or a row that does not hand its text to its label.

@@ -4,6 +4,7 @@
 //
 
 import ShellControls
+import ShellInspector
 import SwiftUI
 
 struct PadTray<Results: View, Settings: View>: View {
@@ -29,14 +30,14 @@ struct PadTray<Results: View, Settings: View>: View {
             ?? layout.tray.height
         VStack(spacing: 0) {
             PadBottomLine(content: sentence, verb: verb, identifiers: identifiers, isOpen: isOpen, canOpen: situation.canOpenTray,
-                          isNarrow: situation.window.width < PadMetrics.verbBesideSentenceLeastWidth, height: heights.line,
-                          moment: moment, measured: { heights.measure(line: $0.height, at: $0.moment) }) {
+                          isNarrow: situation.window.width < PadMetrics.verbBesideSentenceLeastWidth, height: drag == nil ? layout.lineHeight : layout.lineHeight(inTray: height),
+                          moment: moment, measured: { heights.measure(line: $0.height, hasVerb: $0.hasVerb, at: $0.moment) }) {
                 withAnimation(motion) { state.toggleTray(in: situation) }
             }
             .highPriorityGesture(pull(isOpen: isOpen), isEnabled: situation.canOpenTray)
             if isBodyShown {
                 content
-                    .frame(height: max(0, layout.openTrayHeight - layout.closedTrayHeight), alignment: .top)
+                    .frame(height: max(0, layout.openTrayHeight - layout.openLineHeight), alignment: .top)
                     .transition(.opacity)
             }
         }
@@ -80,15 +81,30 @@ struct PadTray<Results: View, Settings: View>: View {
             }
             switch state.tab(in: situation) {
             case .settings:
-                PadSettingsContent(settings: settings, moment: moment) { measured in settle(measured, of: .settings) }
+                PadSettingsContent(settings: settings, detail: situation.hasTabs ? nil : hiddenDetail, moment: moment) { measured in
+                    settle(measured, of: .settings)
+                }
             case .results where resultsKind == .filling:
-                results
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // The words over a plot can take all the room at the largest text: the plot keeps its least height, and the two scroll. One
+                // tree for every text size, so the plot keeps what a person did in it.
+                ScrollView(.vertical) {
+                    PadFillingLayout(height: layout.plotHeight(hasTabs: situation.hasTabs)) {
+                        VStack(spacing: 0) { if let hiddenDetail { PadSentenceDetail(detail: hiddenDetail).padding(.bottom, 8) } }
+                        // One view, however many the app gives.
+                        VStack(alignment: .leading, spacing: 8) { results }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                     .padding(.horizontal, 20)
                     .padding(.bottom, PadTrayHeights.bottomPadding)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                // Without the words it fits, and a drag belongs to the plot.
+                .scrollDisabled(hiddenDetail == nil)
             case .results:
                 ScrollView(.vertical) {
-                    results
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let hiddenDetail { PadSentenceDetail(detail: hiddenDetail) }
+                        results
+                    }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 20)
                         .onGeometryChange(for: PadMeasured.self) { [moment] proxy in PadMeasured(height: proxy.size.height, moment: moment) }
@@ -98,6 +114,15 @@ struct PadTray<Results: View, Settings: View>: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
         }
+        // Results are data on glass too.
+        .environment(\.inspectorLegibility, .high)
+    }
+
+    /// The sentence's second words where the line has no room for them.
+    private var hiddenDetail: String? {
+        guard situation.text == .accessibility else { return nil }
+        let sentence = sentence()
+        return sentence.showsDetail(atAccessibilitySize: true) ? nil : sentence.detail
     }
 
     private var tab: Binding<PadTrayTab> { Binding(get: { state.tab(in: situation) }, set: { tab in withAnimation(motion) { state.show(tab) } }) }
@@ -110,8 +135,30 @@ struct PadTray<Results: View, Settings: View>: View {
     }
 }
 
+/// Words, which may be none, over a plot, as two views: the plot takes what they leave of `height`, under words never less than it can be read at.
+struct PadFillingLayout: Layout {
+    let height: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width.map { $0.isFinite ? max(0, $0) : 0 } ?? 0
+        guard subviews.count == 2 else { return CGSize(width: width, height: height) }
+        let words = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        return CGSize(width: width, height: words + PadTrayHeights.plot(in: height, under: words))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let inner = ProposedViewSize(width: bounds.width, height: nil), words = subviews[0].sizeThatFits(inner).height
+        subviews[0].place(at: bounds.origin, proposal: inner)
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + words),
+                          proposal: ProposedViewSize(width: bounds.width, height: PadTrayHeights.plot(in: height, under: words)))
+    }
+}
+
 /// A height with its moment, so it is reported again when only the moment has changed.
 nonisolated struct PadMeasured: Equatable, Sendable {
     let height: CGFloat
     let moment: PadTrayHeights.Moment
+    /// Whether the bottom line had a verb then.
+    var hasVerb = false
 }

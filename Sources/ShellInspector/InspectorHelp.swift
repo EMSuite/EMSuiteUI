@@ -31,6 +31,7 @@ struct InspectorRowLabel<Words: View>: View {
     private let isOpen: Binding<Bool>
     private let label: Words
     @Environment(\.inspectorDensity) private var density
+    @Environment(\.inspectorLegibility) private var legibility
 
     init(name: String, help: String?, isOpen: Binding<Bool>, @ViewBuilder label: () -> Words) {
         self.name = name
@@ -44,7 +45,7 @@ struct InspectorRowLabel<Words: View>: View {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 label
                 Image(systemName: "info.circle")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(legibility.second)
                     .accessibilityHidden(true)
             }
             // The label itself is 44 pt high, so its target stays in the row, above a control taller than that too.

@@ -5,6 +5,7 @@
 //        sheet before the app shows its file dialog. Resizable. Everything it says comes from `AddPhaseModel`.
 //        The preview opens with a still picture of the entry's unit cell (EMSuiteUI#195, `AddPhaseCellPicture`). Its second
 //        page is My Phases (EMSuiteUI#191): the library's phases, their names, notes, Reset to Source and Delete.
+//        On iPad the sheet has the page size, and in a narrow window it shows the list or the chosen entry (`ListAndDetail`).
 //
 
 import DiffractoCore
@@ -19,6 +20,7 @@ public struct AddPhaseSheet: View {
     @FocusState private var searchFocused: Bool
     @State private var addError: String?
     @State private var page: Page
+    @Environment(\.dynamicTypeSize) private var textSize
 
     /// The sheet's two pages.
     public enum Page: String, CaseIterable, Sendable {
@@ -36,17 +38,47 @@ public struct AddPhaseSheet: View {
     }
 
     public var body: some View {
+        sized
+            .onAppear { searchFocused = page == .search && typesAtOnce }
+            .onChange(of: page) { searchFocused = page == .search && typesAtOnce }
+            .task(id: model.searchKey) { await model.search() }
+            .task(id: model.selection) { await model.loadPreview() }
+    }
+
+    /// Whether the search field takes the keyboard by itself. Not at iPad's accessibility text sizes, where the keyboard on the screen would
+    /// leave no room for the matches and the buttons.
+    private var typesAtOnce: Bool {
+        #if os(macOS)
+        true
+        #else
+        !textSize.isAccessibilitySize
+        #endif
+    }
+
+    @ViewBuilder private var sized: some View {
+        #if os(macOS)
+        content(isNarrow: false, searchInARow: true)
+            .frame(minWidth: ListWidth.twoColumns, idealWidth: 720, maxWidth: .infinity, minHeight: 400, idealHeight: 500, maxHeight: .infinity)
+        #else
+        GeometryReader { proxy in
+            content(isNarrow: ListWidth.isNarrow(proxy.size.width, textSize: textSize),
+                    searchInARow: ListWidth.searchFitsInARow(proxy.size.width, textSize: textSize))
+        }
+            .presentationSizing(.page)   // the form size an iPad picks by itself is narrower than the two columns
+        #endif
+    }
+
+    private func content(isNarrow: Bool, searchInARow: Bool) -> some View {
         VStack(spacing: 0) {
-            searchBar
+            searchBar(isNarrow: isNarrow, inARow: searchInARow)
             Divider()
             switch page {
             case .search:
-                HStack(spacing: 0) {
+                ListAndDetail(listColumn: .init(least: 260, ideal: 300), detailColumn: .init(least: 260, ideal: 320),
+                              hasChoice: model.selection != nil, listName: "Matches", clearChoice: { model.selection = nil }) {
                     results
-                        .frame(minWidth: 260, idealWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
-                    Divider()
+                } detail: {
                     AddPhasePreview(state: model.preview, inLibrary: model.isInLibrary)
-                        .frame(minWidth: 260, idealWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
                 }
             case .mine:
                 MyPhasesView(library: model.library)
@@ -54,44 +86,71 @@ public struct AddPhaseSheet: View {
             Divider()
             footer
         }
-        #if os(macOS)
-        .frame(minWidth: 600, idealWidth: 720, maxWidth: .infinity, minHeight: 400, idealHeight: 500, maxHeight: .infinity)
-        #else
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .presentationSizing(.page)   // the form size an iPad picks by itself is narrower than the two columns
-        #endif
-        .onAppear { searchFocused = page == .search }
-        .onChange(of: page) { searchFocused = page == .search }
-        .task(id: model.searchKey) { await model.search() }
-        .task(id: model.selection) { await model.loadPreview() }
+        // A narrow window shows the chosen entry in the matches' place: a new search shows the matches again.
+        .onChange(of: model.searchKey) { if isNarrow { model.selection = nil } }
     }
 
-    private var searchBar: some View {
-        HStack(spacing: 12) {
+    private func searchBar(isNarrow: Bool, inARow: Bool) -> some View {
+        // One layout that changes its axis, so the search field keeps its focus and its text when the window is resized.
+        let layout = inARow ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+        return layout {
             Picker("Page", selection: $page) {
                 ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .fixedSize()
+            .fixedSize(horizontal: !isNarrow, vertical: true)
             .accessibilityLabel("Show")
             .accessibilityIdentifier("addPhase.page")
-            if page == .search { searchFields } else { Spacer() }
+            if page == .search {
+                searchField
+                onlyTheseElements(isNarrow: isNarrow)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        #if !os(macOS)
+        .controlSize(.large)
+        .dynamicTypeSize(...Self.largestBarText)
+        #endif
         .padding(12)
     }
 
-    @ViewBuilder private var searchFields: some View {
-        TextField("Elements or formula, such as Al Cu or Al2Cu", text: $model.text)
-            .textFieldStyle(.roundedBorder)
+    @ViewBuilder private var searchField: some View {
+        let field = TextField(Self.searchPrompt, text: $model.text)
             .focused($searchFocused)
             .accessibilityLabel("Search the Materials Project")
             .accessibilityIdentifier("addPhase.search")
+        #if os(macOS)
+        field.textFieldStyle(.roundedBorder)
+        #else
+        // The rounded border stays 34 points high at every control size, so the field has a ground of its own, 44 high.
+        field.textFieldStyle(.plain)
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.words)   // Al Cu
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background {
+                RoundedRectangle(cornerRadius: 10).fill(.fill.tertiary)
+                    .onTapGesture { searchFocused = true }
+                    .accessibilityHidden(true)
+            }
+        #endif
+    }
+
+    #if os(macOS)
+    private static let searchPrompt = "Elements or formula, such as Al Cu or Al2Cu"
+    #else
+    private static let searchPrompt = "Elements or formula"   // the examples do not fit; the empty list's words have them
+    #endif
+
+    private func onlyTheseElements(isNarrow: Bool) -> some View {
         Toggle("Only These Elements", isOn: $model.onlyTheseElements)
             #if os(macOS)
             .toggleStyle(.checkbox)
             #else
-            .toggleStyle(.button)
+            .toggleStyle(.switch)
+            .fixedSize(horizontal: !isNarrow, vertical: true)
+            .frame(minHeight: 44)
             #endif
             .help("Find entries with these elements and no other")
             .accessibilityIdentifier("addPhase.onlyTheseElements")
@@ -110,6 +169,7 @@ public struct AddPhaseSheet: View {
                     Text("More matches than shown. Add an element or type a formula to narrow the search.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .dynamicTypeSize(...Self.largestBarText)
                         .padding(8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -128,9 +188,14 @@ public struct AddPhaseSheet: View {
                 } actions: {
                     if canRetry {
                         Button("Try Again") { model.retry() }
+                            #if !os(macOS)
+                            .buttonStyle(.bordered)
+                            .controlSize(.large)
+                            #endif
                             .accessibilityIdentifier("addPhase.retry")
                     }
                 }
+                .scrollsAtLargestText()
                 .accessibilityIdentifier("addPhase.status")
             }
         }
@@ -154,32 +219,76 @@ public struct AddPhaseSheet: View {
     }
 
     private var footer: some View {
+        #if os(macOS)
         HStack {
-            Button("Open CIF…") { Self.openCIF(dismiss: { dismiss() }, open: onOpenCIF) }
-                .help("Close this sheet and choose a CIF file on your \(PhaseWords.device)")
-                .accessibilityIdentifier("addPhase.openCIF")
+            openCIFButton
             if let addError {
                 SheetWarning(addError).lineLimit(2)
             }
             Spacer()
-            if page == .search {
-                Button("Cancel", role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier("addPhase.cancel")
-                Button(model.isInLibrary ? "In Library" : "Add Phase") { add() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!model.canAdd)
-                    .accessibilityLabel(model.isInLibrary ? "Already in your library" : "Add to your library")
-                    .accessibilityIdentifier("addPhase.add")
-            } else {
-                // Edits here save as they are made, so the way out confirms nothing: Close, on the cancel key, so Escape closes
-                // this page too and Return stays with the field being edited.
-                Button("Close") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier("addPhase.close")
-            }
+            closingButtons
         }
         .padding(12)
+        #else
+        VStack(alignment: .leading, spacing: 12) {
+            if let addError { SheetWarning(addError) }
+            // In a row; where that does not fit, over the whole width with Open CIF… above the others; at the largest text sizes one
+            // below the other.
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    openCIFButton
+                    Spacer()
+                    closingButtons
+                }
+                VStack {
+                    openCIFButton
+                    HStack { closingButtons }
+                }
+                .buttonSizing(.flexible)
+                VStack {
+                    openCIFButton
+                    closingButtons
+                }
+                .buttonSizing(.flexible)
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)   // 44 points or more to press
+        .dynamicTypeSize(...Self.largestBarText)
+        .padding(12)
+        #endif
+    }
+
+    /// The bars above and below, and the line under the matches, stop growing here, as the system's own bars do: at iPad's largest sizes
+    /// they would leave a small window no room for the matches, which grow on. A Mac has no such sizes.
+    private static let largestBarText = DynamicTypeSize.accessibility1
+
+    private var openCIFButton: some View {
+        Button("Open CIF…") { Self.openCIF(dismiss: { dismiss() }, open: onOpenCIF) }
+            .help("Close this sheet and choose a CIF file on your \(PhaseWords.device)")
+            .accessibilityIdentifier("addPhase.openCIF")
+    }
+
+    @ViewBuilder private var closingButtons: some View {
+        if page == .search {
+            Button("Cancel", role: .cancel) { dismiss() }
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("addPhase.cancel")
+            Button(model.isInLibrary ? "In Library" : "Add Phase") { add() }
+                .keyboardShortcut(.defaultAction)
+                .disabled(!model.canAdd)
+                #if !os(macOS)
+                .buttonStyle(.borderedProminent)   // the Mac shows the default button by itself
+                #endif
+                .accessibilityLabel(model.isInLibrary ? "Already in your library" : "Add to your library")
+                .accessibilityIdentifier("addPhase.add")
+        } else {
+            // Edits here save as they are made, so the way out confirms nothing: Close, on the cancel key, so Escape closes
+            // this page too and Return stays with the field being edited.
+            Button("Close") { dismiss() }
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("addPhase.close")
+        }
     }
 
     private func add() {
@@ -203,22 +312,36 @@ public struct AddPhaseSheet: View {
 /// One match: formula, id and space group, energy above the hull and site count.
 struct AddPhaseRow: View {
     let row: MaterialsProjectOptimade.Row
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(Self.title(row)).font(.body.weight(.medium))
-                Text(Self.caption(row)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(Self.stability(row.lowestEnergyAboveHull)).font(.caption).monospacedDigit()
-                if let n = row.siteCount { Text(Self.sites(n)).font(.caption).foregroundStyle(.secondary) }
+        Group {
+            if textSize.isAccessibilitySize {   // no room for two columns
+                VStack(alignment: .leading, spacing: 2) {
+                    names
+                    numbers
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) { names }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 2) { numbers }
+                }
             }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("addPhase.row.\(row.materialID)")
+    }
+
+    @ViewBuilder private var names: some View {
+        Text(Self.title(row)).font(.body.weight(.medium))
+        Text(Self.caption(row)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+    }
+
+    @ViewBuilder private var numbers: some View {
+        Text(Self.stability(row.lowestEnergyAboveHull)).font(.caption).monospacedDigit()
+        if let n = row.siteCount { Text(Self.sites(n)).font(.caption).foregroundStyle(.secondary) }
     }
 
     static func sites(_ n: Int) -> String { n == 1 ? "1 site" : "\(n) sites" }
@@ -262,6 +385,7 @@ struct AddPhasePreview: View {
             case .none:
                 ContentUnavailableView("No Entry Chosen", systemImage: "cube.transparent",
                                        description: Text("Choose a match to see its cell before you add it."))
+                    .scrollsAtLargestText()
             case .loading(let id):
                 ProgressView("Downloading \(id)…").controlSize(.small)
             case .failed(let id, let message):
@@ -270,6 +394,7 @@ struct AddPhasePreview: View {
                 } description: {
                     Text(message)
                 }
+                .scrollsAtLargestText()
             case .ready(let preview):
                 details(preview)
             }

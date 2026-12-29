@@ -1,0 +1,72 @@
+// Snapshots of the orientation figures: pole figures with a probe, an inverse pole figure of single orientations, three colour keys and the
+// misorientation chart, at the usual text size and at the largest. They compare only on CI's macos-26 leg (SNAPSHOTS=1), as the shared
+// views' do. The data are the synthetic textures of `Reference`.
+
+import DiffractoOrientation
+import ShellMetal
+@testable import ShellOrientation
+import ShellSnapshotTesting
+import SwiftUI
+import XCTest
+
+nonisolated final class OrientationSnapshotTests: XCTestCase {
+    @MainActor private func check(_ view: some View, _ name: String, _ size: CGSize, file: StaticString = #filePath, line: UInt = #line) {
+        for appearance in SnapshotAppearance.allCases {
+            let result = Snapshot.verify(view.padding(20), named: name, size: size, appearance: appearance, testFile: file)
+            if let failure = result.failure { XCTFail(failure, file: file, line: line) }
+        }
+    }
+
+    @MainActor private func panel(_ figure: OrientationFigure, top: Double, probe: SIMD2<Double>? = nil) -> OrientationFigurePanel {
+        let made = figure.drawn(lut: Colormaps.lutRGBA(.inferno, count: 256), top: top, contours: true)
+        return OrientationFigurePanel(figure: figure, top: top, colormap: .inferno, showsContours: true, probe: .constant(probe),
+                                      drawing: SphereDrawing(raster: made.raster, lines: made.lines, points: figure.points))
+    }
+
+    @MainActor private func skipUnlessCompared() throws {
+        try XCTSkipUnless(Snapshot.isEnabled, "snapshots are compared only where SNAPSHOTS=1 is set (CI's macos-26 leg)")
+    }
+
+    @MainActor func testPoleFigures() throws {
+        try skipUnlessCompared()
+        let texture = try Reference.load().textures[0]
+        let figures = try [[1, 0, 0], [1, 1, 1]].map { try OrientationFigure.pole(texture.orientations, family: $0, lattice: texture.cell) }
+            + [try OrientationFigure.inversePole(texture.orientations, direction: SIMD3(0, 0, 1), name: "Z", content: .points)]
+        let top = OrientationFigure.sharedPeak(figures)
+        let view = VStack(alignment: .leading, spacing: 20) {
+            HStack(alignment: .top, spacing: 28) {
+                panel(figures[0], top: top, probe: SIMD2(0.35, 0.2))
+                panel(figures[1], top: top)
+                panel(figures[2], top: top)
+            }
+            DensityBar(top: top, colormap: .inferno)
+        }
+        check(view, "pole-figures", CGSize(width: 1000, height: 460))
+        check(view.dynamicTypeSize(.accessibility3), "pole-figures-large-text", CGSize(width: 1000, height: 560))
+    }
+
+    @MainActor func testKeys() throws {
+        try skipUnlessCompared()
+        let view = HStack(alignment: .top, spacing: 28) {
+            ForEach(["m-3m", "6/mmm", "2/m", "-1"], id: \.self) { name in
+                let key = OrientationKey(PointGroup.named(name)!)
+                OrientationKeyView(key, title: "Along Z", selected: SIMD3(1, 0.4, 2), drawing: SphereDrawing(raster: key.raster(side: 640)))
+            }
+        }
+        check(view, "keys", CGSize(width: 1000, height: 320))
+        // On a small plate with large text the names stand in a list under the key.
+        let small = OrientationKey(PointGroup.named("m-3")!)
+        check(OrientationKeyView(small, title: nil, selected: nil, drawing: SphereDrawing(raster: small.raster(side: 640))).dynamicTypeSize(.accessibility3),
+              "key-small", CGSize(width: 140, height: 440))
+    }
+
+    @MainActor func testMisorientations() throws {
+        try skipUnlessCompared()
+        // Bell-shaped by adding even numbers: a peak at 45 and a shoulder of small angles.
+        var directions = Directions()
+        let random = (0..<4000).map { _ in 42 + 10 * (directions.next()!.z + directions.next()!.z) }
+        let measured = random.prefix(2500).map { $0 } + (0..<900).map { _ in 2 + 6 * abs(directions.next()!.z) }
+        check(MisorientationChart(MisorientationHistogram(angles: measured, lowest: 2, random: random)), "misorientations", CGSize(width: 620, height: 400))
+        check(MisorientationChart(MisorientationHistogram(angles: [])), "misorientations-empty", CGSize(width: 620, height: 300))
+    }
+}
