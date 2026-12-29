@@ -77,6 +77,9 @@ public nonisolated struct PadPictureSlot: Identifiable, Equatable, Sendable {
         PadPictureSlot(id: id, kind: kind, cell: cell.part(in: area), clear: clear.part(in: area), fit: fit)
     }
 
+    /// The same place with the whole picture where it is in `other`.
+    func fitted(as other: PadPictureSlot) -> PadPictureSlot { PadPictureSlot(id: id, kind: kind, cell: cell, clear: clear, fit: other.fit) }
+
     /// The same place under glass that has risen to `bottom`: the picture stays, and what is drawn on its corners moves up with the glass.
     func under(glassAt bottom: CGFloat) -> PadPictureSlot {
         PadPictureSlot(id: id, kind: kind, cell: cell, clear: clear.cut(at: bottom), fit: fit)
@@ -291,7 +294,8 @@ public nonisolated enum PadPictureLayout {
 
     /// The pictures with room for the zoom buttons, which are `buttons` large. Where the layout has them in the tool row they are there, and on
     /// a main spectrum at its top. Else they stand off the pictures, because the end of a line that is drawn into a corner has to be taken by a
-    /// finger: in the free area's bottom right corner where that is ground, or in a row under pictures that hardly get smaller for it. In low
+    /// finger: in the free area's bottom right corner where that is ground, or in a row under pictures that hardly get smaller for it. Over a
+    /// spectrum there is no row, only the ground beside the map. In low
     /// windows, where that row would cost too much, they are in the main picture's corner, or where they cover no scale bar and no small picture.
     public static func arrange(_ pictures: [PadPicture], keyed: PadPicture.ID? = nil, buttons: CGSize, in layout: PadFrameLayout) -> Arrangement {
         arrange(pictures, keyed: keyed, buttons: buttons, held: nil, in: layout)
@@ -317,29 +321,41 @@ public nonisolated enum PadPictureLayout {
         }
 
         let numbers = numbers(on: slots, keyed: keyed, isZoomed: true, in: layout)
-        /// Off the numbers, and `distance` off the pictures.
+        /// Off the numbers, and `distance` off the pictures, but for what rounding makes of it.
         func isClear(_ place: CGRect, of pictures: [PadPictureSlot], by distance: CGFloat = 0) -> Bool {
-            !numbers.contains { $0.intersects(place) } && !pictures.contains { $0.fit.intersects(place.insetBy(dx: -distance, dy: -distance)) }
+            let distance = max(0, distance - 0.01)
+            return !numbers.contains { $0.intersects(place) } && !pictures.contains { $0.fit.intersects(place.insetBy(dx: -distance, dy: -distance)) }
         }
         func inRow() -> Arrangement {
             let row = CGRect(x: corner.minX, y: free.maxY - buttons.height, width: buttons.width, height: buttons.height)
-            return arranged(Self.slots(pictures, keyed: keyed, in: layout.withFree(to: row.minY - gap)), row, isRow: true)
+            let above = Self.slots(pictures, keyed: keyed, in: layout.withFree(to: row.minY - gap))
+            // A single picture that is zoomed goes on under the row, down to the glass.
+            return arranged(slots.count == 1 ? zip(slots, above).map { $0.fitted(as: $1) } : above, row, isRow: true)
         }
-        if let held, held.isRow { return inRow() }
+        func isCheap(_ row: Arrangement) -> Bool {
+            zip(row.slots, slots).allSatisfy { new, old in
+                let share = old.id == main.id ? PadMetrics.zoomRowLeastShare : PadMetrics.zoomRowLeastSecondShare
+                return new.fit.width >= share * old.fit.width && new.fit.height >= share * old.fit.height
+            }
+        }
         if let held {
-            // Off a scale bar where that stands now; where a zoomed picture may bring it is no reason to move.
-            return arranged(slots, nearest(to: held.rect, clearOf: Self.numbers(on: slots, keyed: keyed, isZoomed: false, in: layout), in: free))
+            // A row that would cost these pictures more than it may is none for them, unless they have no other place.
+            let row = held.isRow ? inRow() : nil
+            if let row, isCheap(row) || arrange(pictures, keyed: keyed, buttons: buttons, held: nil, in: layout).place?.isRow == true { return row }
+            // Off a scale bar and off a small second picture, and no further.
+            let small = slots.dropFirst().filter { $0.kind != .spectrum && !isRoomy($0, for: buttons) }.map { Hindrance(rect: $0.fit, reach: 10_000) }
+            return arranged(slots, nearest(to: held.rect, clearOf: numbers, others: small, in: free))
         }
-        if !slots.contains(where: { $0.kind == .spectrum }) {
+        if let spectrum = slots.first(where: { $0.kind == .spectrum }) {
+            // No row between a map and its spectrum: the ground beside the map, where that is wide enough.
+            let beside = place(in: main.clear.cut(at: spectrum.fit.minY >= main.clear.maxY ? spectrum.fit.minY : main.clear.maxY))
+            if isClear(beside, of: slots, by: gap) { return arranged(slots, beside) }
+        } else {
             // At the area's very edge where that keeps them off a picture that ends just beside them.
             let ends = [corner, corner.offsetBy(dx: min(edge, max(0, free.maxX - corner.maxX)), dy: 0)]
             if let place = ends.first(where: { isClear($0, of: slots, by: gap) }) { return arranged(slots, place) }
             let other = inRow()
-            let isCheap = zip(other.slots, slots).allSatisfy { new, old in
-                let share = old.id == main.id ? PadMetrics.zoomRowLeastShare : PadMetrics.zoomRowLeastSecondShare
-                return new.fit.width >= share * old.fit.width && new.fit.height >= share * old.fit.height
-            }
-            if isCheap { return other }
+            if isCheap(other) { return other }
             if let place = ends.last, isClear(place, of: slots) { return arranged(slots, place) }
         }
         guard slots.count > 1 else {

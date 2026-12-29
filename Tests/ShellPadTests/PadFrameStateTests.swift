@@ -196,6 +196,7 @@ nonisolated final class PadFrameStateTests: XCTestCase {
         for (status, isShown) in [(.empty, false), (.result, false), (.working(0.4), false), (.check, true)] as [(PadSentence.Status, Bool)] {
             XCTAssertEqual(PadSentence(status, "Strain").showsDetail(atAccessibilitySize: true), isShown)
             XCTAssertTrue(PadSentence(status, "Strain").showsDetail(atAccessibilitySize: false))
+            XCTAssertTrue(PadSentence(status, "Strain").showsDetail(atAccessibilitySize: true, hasTray: false), "no tray has them")
             // A running image whose brightness is not final says so.
             XCTAssertTrue(PadSentence(status, "Summing", detail: "Brightness is not final", detailIsDoubt: true).showsDetail(atAccessibilitySize: true))
         }

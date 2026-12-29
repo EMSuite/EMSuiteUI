@@ -138,8 +138,8 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
             }
             if layout.hasRoomForZoomButtons {
                 PadZoomRow(active: active, pictures: pictures, slots: slots, place: arrangement.zoomButtons, isSwappable: isSwappable,
-                           identifiers: content.identifiers, activate: state.touch) { state.swap(pictures) }
-                    .modifier(PadGivesWay(place: arrangement.zoomButtons, slots: layout.zoomButtons == nil ? slots : [], panes: stage.panes, marks: marks))
+                           identifiers: content.identifiers, panes: layout.zoomButtons == nil ? stage.panes : [], marks: marks,
+                           activate: state.touch) { state.swap(pictures) }
             }
             if let panel = layout.settings {
                 PadSettingsPanel(settings: settings, identifier: content.identifiers.settingsPanel)
@@ -235,18 +235,33 @@ private struct PadZoomRow: View {
     let place: CGRect
     let isSwappable: Bool
     let identifiers: PadIdentifiers
+    /// The pictures the buttons can stand on: none where they have a place in the tool row.
+    let panes: [PadPane]
+    let marks: PadMarkBoard
     let activate: (PadPicture.ID) -> Void
     let swap: () -> Void
+    /// Counts the presses on the zoom buttons. For a moment after one they stay: a zoom that brings a handle under the finger must not hand
+    /// the next quick press to the picture.
+    @State private var presses = 0
+    @State private var isInUse = false
 
     var body: some View {
         HStack(spacing: 8) {
             if isSwappable { PadSwapButton(identifier: identifiers.swap, action: swap) }
             if let active, let slot = slots.first(where: { $0.id == active.id }) {
                 PadZoomControl(zoom: active.zoom, box: slot.fit.size, pictureName: slots.count > 1 ? active.picture.name : nil,
-                               others: pictures.filter { $0.id != active.id && !$0.isStill }, activate: activate, identifiers: identifiers)
+                               others: pictures.filter { $0.id != active.id && !$0.isStill }, activate: activate, identifiers: identifiers) {
+                    isInUse = true
+                    presses += 1
+                }
             }
         }
         .fixedSize()
+        .modifier(PadGivesWay(place: place, slots: isInUse ? [] : slots, panes: panes, marks: marks))
+        .task(id: presses) {
+            guard isInUse, (try? await Task.sleep(for: .seconds(1))) != nil else { return }
+            isInUse = false
+        }
         .placed(in: CGRect(x: 0, y: place.minY, width: place.maxX, height: place.height), alignment: .trailing)
     }
 }
@@ -255,7 +270,6 @@ private struct PadZoomRow: View {
 /// nothing else. VoiceOver and the keyboard still reach the buttons.
 private struct PadGivesWay: ViewModifier {
     let place: CGRect
-    /// The pictures the buttons can stand on: none where they have a place in the tool row.
     let slots: [PadPictureSlot]
     let panes: [PadPane]
     let marks: PadMarkBoard

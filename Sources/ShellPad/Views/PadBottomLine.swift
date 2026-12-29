@@ -50,7 +50,7 @@ struct PadBottomLine: View {
     @ViewBuilder private func say(_ sentence: PadSentence, hasVerb: Bool) -> some View {
         let words = HStack(spacing: 12) {
             PadStatusMark(status: sentence.status)
-            PadSentenceText(sentence: sentence, showsDetail: sentence.showsDetail(atAccessibilitySize: typeSize.isAccessibilitySize))
+            PadSentenceText(sentence: sentence, showsDetail: sentence.showsDetail(atAccessibilitySize: typeSize.isAccessibilitySize, hasTray: canOpen))
             if canOpen {
                 Image(systemName: "chevron.up")
                     .rotationEffect(.degrees(isOpen ? 180 : 0))

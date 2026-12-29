@@ -369,6 +369,8 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
         XCTAssertEqual(PadTrayHeights.largeTabs(row: 36), 60)
         XCTAssertEqual(PadTrayHeights.largeTabs(row: 70), 72)
         XCTAssertGreaterThanOrEqual(layout(tabs: 72, height: 500).plotHeight, 160 - 56 - 16)
+        let least = [56, 72].map { tabs in layout(tabs: tabs, height: 440).plotHeight }
+        XCTAssertEqual(least[0], least[1], "the larger tabs take nothing from the least height")
         XCTAssertEqual(PadTrayHeights.plot(in: 400, under: 100), 300)
         XCTAssertEqual(PadTrayHeights.plot(in: 114, under: 110), 140)
         XCTAssertEqual(PadTrayHeights.plot(in: 114, under: 0), 114)

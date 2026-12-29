@@ -55,8 +55,8 @@ public nonisolated struct PadSentence: Equatable, Sendable {
     }
 
     /// Whether the line has room for the second words. At the accessibility sizes the headline is alone, and the tray has them on top; a doubt
-    /// is always named.
-    func showsDetail(atAccessibilitySize isLarge: Bool) -> Bool { !isLarge || detailIsDoubt }
+    /// is always named, and without a tray there is no other place for them.
+    func showsDetail(atAccessibilitySize isLarge: Bool, hasTray: Bool = true) -> Bool { !isLarge || detailIsDoubt || !hasTray }
 
     /// Whole percent, 100 only when the work is done.
     static func percent(_ part: Double) -> Int {

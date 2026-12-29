@@ -104,7 +104,7 @@ public struct PadPictureContext: Identifiable {
     /// It may reach past the view's edges, and the frame clips it.
     public let pane: CGRect
     /// What stands over `clear` all the same: the zoom buttons, where they have their place on this view. Words and buttons beside a mark belong
-    /// off it (`PictureCanvas(covered:)`). It does not follow the zoom, and stays while the buttons give way to a handle.
+    /// off it. It does not follow the zoom, and stays while the buttons give way to a handle.
     public let covered: [CGRect]
     private let slot: PadPictureSlot
     private let clearSlot: PadPictureSlot
