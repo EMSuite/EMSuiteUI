@@ -10,18 +10,39 @@ import SwiftUI
 import UIKit
 #endif
 
-extension View {
-    /// The keyboard type of a number field on iPad. The iPad frame shows its small number pad for these types (`ShellPad`); elsewhere the system
-    /// shows its keyboard with the digits. A field that takes a minus asks for the type that has one.
-    @ViewBuilder
-    func numberKeys(allowsNegative: Bool, isWhole: Bool) -> some View {
+private struct NumberPadIsThereKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Whether the window shows a number pad of its own beside a number field, as the iPad frame does (`ShellPad`). The number fields ask for it
+    /// with their keyboard type then; elsewhere they keep the keyboard they had.
+    public var numberPadIsThere: Bool {
+        get { self[NumberPadIsThereKey.self] }
+        set { self[NumberPadIsThereKey.self] = newValue }
+    }
+}
+
+/// Asks for the number pad with the keyboard type that has the field's keys: with a minus, whole numbers only, or with the decimal separator.
+struct NumberKeys: ViewModifier {
+    let allowsNegative: Bool
+    let isWhole: Bool
+    @Environment(\.numberPadIsThere) private var numberPadIsThere
+
+    func body(content: Content) -> some View {
         #if os(iOS)
-        keyboardType(allowsNegative ? .numbersAndPunctuation : isWhole ? .numberPad : .decimalPad)
+        if numberPadIsThere {
+            content.keyboardType(allowsNegative ? .numbersAndPunctuation : isWhole ? .numberPad : .decimalPad)
+        } else {
+            content
+        }
         #else
-        self
+        content
         #endif
     }
+}
 
+extension View {
     /// Selects the text of the number field when editing begins in it: by a tap, the Tab key or a focus set by the app. A second tap sets the
     /// cursor. Does nothing on the Mac.
     ///

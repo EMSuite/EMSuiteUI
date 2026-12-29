@@ -36,10 +36,55 @@ nonisolated final class PadNumberPadTests: XCTestCase {
         input.safeArea = PadInsets(top: 78, bottom: 20)
         input.isTrayOpen = true; input.trayShowsSettings = true; input.hasVerb = true; input.toolCount = 5
         let layout = PadFrameLayout(input), row = CGRect(x: 30, y: layout.tray.minY + 157, width: 970, height: 40)
-        let pad = PadNumberPadPlace.rect(field: CGRect(x: 160, y: row.minY, width: 110, height: 40), glass: layout.tray, area: CGRect(x: 0, y: 78, width: 1032, height: 1298))
+        let field = CGRect(x: 160, y: row.minY, width: 110, height: 40)
+        let pad = PadNumberPadPlace.rect(field: field, glass: layout.trayBody, line: Self.line(layout), area: CGRect(x: 0, y: 78, width: 1032, height: 1298))
         XCTAssertTrue(layout.tray.holds(pad))
         XCTAssertFalse(pad.intersects(row))
         XCTAssertFalse(pad.intersects(layout.free))
+        XCTAssertLessThanOrEqual(PadNumberPadPlace.leastBody(field: field, in: layout.trayBody ?? .zero), layout.trayBody?.height ?? 0, "the tray stays as it is")
+    }
+
+    /// The bottom line has the verb that uses what is typed. A low tray grows for the pad, once, and the picture under it keeps its size.
+    func testThePadLeavesTheLineAndItsVerbFreeInEveryTray() {
+        for window in Self.trayWindows {
+            for body in stride(from: 104, through: 700, by: 37) as StrideThrough<CGFloat> {
+                for tabs in [0, 56] as [CGFloat] {
+                    var input = PadFrameLayout.Input(window: window)
+                    input.safeArea = PadInsets(top: 78, bottom: 20)
+                    input.isTrayOpen = true; input.trayShowsSettings = true; input.hasVerb = true; input.toolCount = 5
+                    input.lineHeight = window.width < 440 ? 140 : window.width < 700 ? 76 : 60
+                    input.restingLineHeight = input.lineHeight
+                    input.tabsHeight = tabs; input.trayBodyHeight = tabs + body
+                    let before = PadFrameLayout(input), area = CGRect(x: 0, y: 78, width: window.width, height: window.height - 78)
+                    guard let shown = before.trayBody else { return XCTFail("no body") }
+                    for x in [shown.minX + 16, shown.midX - 55, shown.maxX - 126] {
+                        for y in stride(from: shown.minY + tabs, through: shown.maxY - 44, by: 21) {
+                            let field = CGRect(x: x, y: y, width: 110, height: 44)
+                            input.numberPadBody = PadNumberPadPlace.leastBody(field: field, in: shown)
+                            let layout = PadFrameLayout(input), moved = field.offsetBy(dx: 0, dy: (layout.trayBody?.minY ?? 0) - shown.minY)
+                            let pad = PadNumberPadPlace.rect(field: moved, glass: layout.trayBody, line: Self.line(layout), area: area)
+                            let words = "\(window) \(body) \(tabs) \(moved) \(pad)"
+                            XCTAssertTrue(layout.tray.holds(pad), words)
+                            XCTAssertFalse(pad.intersects(Self.line(layout)), words)
+                            XCTAssertFalse(pad.insetBy(dx: 0.01, dy: 0.01).intersects(moved), words)
+                            XCTAssertGreaterThanOrEqual(layout.tray.minY, 78 + 8, words)
+                            XCTAssertEqual(layout.free, before.free, words)
+                            XCTAssertEqual(layout.strip, before.strip, words)
+                            XCTAssertGreaterThanOrEqual(layout.tray.height, before.tray.height)
+                            if input.numberPadBody <= shown.height { XCTAssertEqual(layout, before, words) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// iPad mini and 11 and 13 inch upright, halves and thirds, a narrow and a square window.
+    private static let trayWindows = [CGSize(width: 744, height: 1133), CGSize(width: 834, height: 1194), CGSize(width: 1032, height: 1376), CGSize(width: 507, height: 1032),
+                                      CGSize(width: 375, height: 1032), CGSize(width: 390, height: 834), CGSize(width: 600, height: 834), CGSize(width: 700, height: 700)]
+
+    private static func line(_ layout: PadFrameLayout) -> CGRect {
+        CGRect(x: layout.tray.minX, y: layout.tray.minY, width: layout.tray.width, height: layout.lineHeight)
     }
 
     func testInThePanelThePadStandsAtItsFootOrClearOfALowField() {
@@ -50,11 +95,11 @@ nonisolated final class PadNumberPadTests: XCTestCase {
             let area = CGRect(x: 0, y: 78, width: window.width, height: window.height - 78)
             for y in stride(from: panel.minY + 4, through: panel.maxY - 40, by: 7) {
                 let field = CGRect(x: panel.maxX - 140, y: y, width: 110, height: 36)
-                let pad = PadNumberPadPlace.rect(field: field, glass: panel, area: area)
+                let pad = PadNumberPadPlace.rect(field: field, glass: panel, line: .zero, area: area)
                 XCTAssertTrue(panel.holds(pad), "\(window) \(y)")
                 XCTAssertFalse(pad.intersects(field), "\(window) \(y)")
             }
-            let high = PadNumberPadPlace.rect(field: CGRect(x: panel.maxX - 140, y: panel.minY + 60, width: 110, height: 36), glass: panel, area: area)
+            let high = PadNumberPadPlace.rect(field: CGRect(x: panel.maxX - 140, y: panel.minY + 60, width: 110, height: 36), glass: panel, line: .zero, area: area)
             XCTAssertEqual(high.maxY, panel.maxY - 8)
             XCTAssertEqual(high.midX, panel.midX)
         }
@@ -73,7 +118,7 @@ nonisolated final class PadNumberPadTests: XCTestCase {
                     for x in stride(from: ground.minX, through: ground.maxX - 110, by: 40) {
                         for y in stride(from: ground.minY, through: ground.maxY - 44, by: 30) {
                             let field = CGRect(x: x, y: y, width: 110, height: 44)
-                            let pad = PadNumberPadPlace.rect(field: field, glass: glass, area: area)
+                            let pad = PadNumberPadPlace.rect(field: field, glass: glass, line: Self.line(layout), area: area)
                             XCTAssertTrue(area.holds(pad), "\(window) \(field) \(pad)")
                             let covered = pad.part(in: field)
                             XCTAssertLessThan(min(covered.width, covered.height), window.height <= 500 ? 22 : 0.01, "\(window) \(field) \(pad)")
@@ -85,7 +130,7 @@ nonisolated final class PadNumberPadTests: XCTestCase {
     }
 
     func testAWindowWithoutRoomKeepsThePadFinite() {
-        let pad = PadNumberPadPlace.rect(field: .zero, glass: .zero, area: .zero)
+        let pad = PadNumberPadPlace.rect(field: .zero, glass: .zero, line: .zero, area: .zero)
         XCTAssertEqual(pad, CGRect(origin: .zero, size: PadNumberKeys.size))
     }
 

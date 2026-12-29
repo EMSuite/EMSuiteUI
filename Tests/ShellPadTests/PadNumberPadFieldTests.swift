@@ -19,6 +19,7 @@ nonisolated final class PadNumberPadFieldTests: XCTestCase {
         let window = show(ZStack {
             NumberEntryField(title: "Length", value: 254.7, format: .number.precision(.fractionLength(0 ... 2)), allowsNegative: false) { committed = $0 }
                 .frame(width: 120, height: 44)
+                .environment(\.numberPadIsThere, true)
             layer(pad)
         })
         defer { window.isHidden = true }
@@ -41,6 +42,30 @@ nonisolated final class PadNumberPadFieldTests: XCTestCase {
         XCTAssertEqual(committed, 10.5)
     }
 
+    /// Without a first responder: the pad comes for a number field of the frame, with its keys, and goes with it.
+    @MainActor func testANumberFieldOfTheFrameGetsThePadBesideIt() throws {
+        let pad = PadNumberPad()
+        let window = show(ZStack {
+            TextField("Length", text: .constant("5")).keyboardType(.numbersAndPunctuation).frame(width: 120, height: 44)
+            layer(pad)
+        })
+        defer { window.isHidden = true }
+        let field = try XCTUnwrap(Self.field(in: window))
+        NotificationCenter.default.post(name: UITextField.textDidBeginEditingNotification, object: field)
+        XCTAssertNotNil(field.inputView)
+        XCTAssertFalse(field.allowsNumberPadPopover)
+        XCTAssertEqual(pad.field?.keys, PadNumberKeys(hasMinus: true))
+        NotificationCenter.default.post(name: UITextField.textDidEndEditingNotification, object: field)
+        XCTAssertNil(pad.field)
+    }
+
+    /// Outside the frame a number field keeps the keyboard it had.
+    @MainActor func testANumberFieldElsewhereAsksForNoPad() throws {
+        let window = show(NumberEntryField(title: "Length", value: 254.7, format: .number) { _ in })
+        defer { window.isHidden = true }
+        XCTAssertEqual(try XCTUnwrap(Self.field(in: window)).keyboardType, .default)
+    }
+
     /// The field of another screen, and one for words, keep the keyboard.
     @MainActor func testOnlyANumberFieldOfTheFrameGetsThePad() throws {
         let pad = PadNumberPad()
@@ -58,7 +83,8 @@ nonisolated final class PadNumberPadFieldTests: XCTestCase {
     }
 
     @MainActor private func layer(_ pad: PadNumberPad) -> some View {
-        PadNumberPadLayer(layout: PadFrameLayout(PadFrameLayout.Input(window: CGSize(width: 1000, height: 700))), safeTop: 0, identifiers: PadIdentifiers(), pad: pad)
+        PadNumberPadLayer(layout: PadFrameLayout(PadFrameLayout.Input(window: CGSize(width: 1000, height: 700))), safeTop: 0, identifiers: PadIdentifiers(),
+                          trayBody: .constant(0), scrolling: PadScrolling(), pad: pad)
     }
 
     @MainActor private func show(_ view: some View) -> UIWindow {

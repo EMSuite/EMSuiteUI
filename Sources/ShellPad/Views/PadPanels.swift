@@ -14,6 +14,7 @@ struct PadSettingsContent<Settings: View>: View {
     /// For the tray, which is as high as they are; nil in the panel.
     var moment: PadTrayHeights.Moment?
     var measured: ((PadMeasured) -> Void)?
+    @Environment(\.padScrolling) private var scrolling
 
     var body: some View {
         ScrollView(.vertical) {
@@ -29,6 +30,7 @@ struct PadSettingsContent<Settings: View>: View {
                 .padding(.bottom, PadTrayHeights.bottomPadding)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .onScrollPhaseChange { _, phase in if phase == .idle { scrolling?.ended?() } }
         .environment(\.inspectorDensity, .roomy)
         .environment(\.inspectorLegibility, .high)
     }

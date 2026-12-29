@@ -22,6 +22,9 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
     @State private var heights = PadTrayHeights()
     @State private var zoomPlaces = PadZoomPlaces()
     @State private var marks = PadMarkBoard()
+    /// What the number pad needs of the tray while a field there is edited; zero without it.
+    @State private var numberPadBody: CGFloat = 0
+    @State private var scrolling = PadScrolling()
     /// The bottom safe area with the keyboard in it.
     @State private var bottomInset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
@@ -79,6 +82,7 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
         // The words of a tab are as large as the verb's.
         input.tabsHeight = !situation.hasTabs ? 0 : situation.text == .accessibility ? PadTrayHeights.largeTabs(row: verbRow) : PadTrayHeights.tabs
         input.trayBodyHeight = heights.body(tab: tab, results: content.stage.results, tabs: input.tabsHeight)
+        input.numberPadBody = numberPadBody
         input.hasKey = content.stage.hasColourKey && !content.stage.panes.isEmpty
         input.zoomButtons = zoomButtons
         return PadFrameLayout(input)
@@ -152,9 +156,13 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
                 // A verb that comes or goes while a keyboard is up; with the keyboard itself it moves anyway.
                 .animation(motion, value: layout.isRaised)
             #if os(iOS)
-            PadNumberPadLayer(layout: layout, safeTop: safeTop, identifiers: content.identifiers)
+            PadNumberPadLayer(layout: layout, safeTop: safeTop, identifiers: content.identifiers, trayBody: $numberPadBody.animation(motion), scrolling: scrolling)
             #endif
         }
+        #if os(iOS)
+        .environment(\.numberPadIsThere, true)
+        #endif
+        .environment(\.padScrolling, scrolling)
     }
 
     private var motion: Animation? { reducesMotion ? nil : .pad }

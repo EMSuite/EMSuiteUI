@@ -26,7 +26,7 @@ struct PadTouchNotice: ViewModifier {
 }
 
 #if os(iOS)
-private struct PadTouchDown: UIGestureRecognizerRepresentable {
+struct PadTouchDown: UIGestureRecognizerRepresentable {
     let touched: () -> Void
 
     func makeUIGestureRecognizer(context: Context) -> Recognizer { Recognizer() }

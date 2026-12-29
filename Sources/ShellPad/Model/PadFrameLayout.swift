@@ -141,6 +141,8 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         public var restingLineHeight = PadMetrics.lineHeight
         /// The natural height of what the open tray shows under its line; nil takes all it may have (a plot).
         public var trayBodyHeight: CGFloat?
+        /// What the number pad needs under the line of the tray while a field there is edited; zero without it. A lower tray grows over the picture.
+        var numberPadBody: CGFloat = 0
         /// The tray's two tabs with the gap under them; zero without them.
         public var tabsHeight: CGFloat = 0
         /// Whether a colour key stands above the picture.
@@ -223,7 +225,8 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
             Self.openTrayHeight(line: line, body: input.trayBodyHeight, leastBody: leastBody, window: window, placement: placement, text: input.text,
                                 available: bottom - top - PadMetrics.gap - picture, most: bottom - top)
         }
-        let open = openHeight(line: keptLine, above: trayBottom, leaving: isTyping ? 0 : leastPicture)
+        let open = max(openHeight(line: keptLine, above: trayBottom, leaving: isTyping ? 0 : leastPicture),
+                       input.numberPadBody > 0 ? min(keptLine + input.numberPadBody, trayBottom - top) : 0)
         let height = input.isTrayOpen ? open : line
         let tray = CGRect(x: trayLeft, y: trayBottom - height, width: max(0, trayRight - trayLeft), height: height)
 
@@ -280,6 +283,12 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
 
     /// What the open tray has under its line, its tabs and over its lower margin.
     var plotHeight: CGFloat { max(0, openTrayHeight - openLineHeight - tabsHeight - PadTrayHeights.bottomPadding) }
+
+    /// The open tray under its line, tabs included; nil while it is closed.
+    var trayBody: CGRect? {
+        guard tray.height > lineHeight + 1 else { return nil }
+        return CGRect(x: tray.minX, y: tray.minY + lineHeight, width: tray.width, height: tray.height - lineHeight)
+    }
 
     /// Whether the zoom buttons have a place off the other controls. In the very lowest windows an open tray, or a line that has grown, leaves
     /// the pictures less than their height; two fingers still zoom there.

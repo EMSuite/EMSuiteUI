@@ -146,7 +146,7 @@ where Format.FormatInput == Value, Format.FormatOutput == String {
 
     public var body: some View {
         TextField(title, text: $text, prompt: prompt.map { Text($0) })
-            .numberKeys(allowsNegative: allowsNegative, isWhole: Value.self is any BinaryInteger.Type)
+            .modifier(NumberKeys(allowsNegative: allowsNegative, isWhole: Value.self is any BinaryInteger.Type))
             .focused($isFocused)
             .selectsNumberWhenEditingBegins($isFocused)
             .onSubmit { commit() }

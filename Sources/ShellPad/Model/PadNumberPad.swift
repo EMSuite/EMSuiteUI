@@ -52,20 +52,22 @@ nonisolated enum PadNumberPadPlace {
     private static let inset: CGFloat = 8
     private static let gap: CGFloat = 8
 
-    /// Where the pad stands: at the foot of the panel or tray that holds the field, so it covers settings and never the picture, and stands
-    /// still from field to field. Where the field itself is there, beside it, else under or over it.
+    /// Where the pad stands: at the foot of the glass that holds the field, so it covers settings and not the picture, and stands still from field
+    /// to field. Where the field itself is there, beside it, else under or over it.
     ///
     /// - Parameters:
-    ///   - glass: The settings panel or the open tray with the field in it; nil for a field elsewhere.
+    ///   - glass: The settings panel, or the open tray under its line; nil for a field elsewhere.
+    ///   - line: The bottom line with its verb, which uses what was typed. The pad leaves it free wherever there is another place.
     ///   - area: What the pad may stand on at all.
-    static func rect(field: CGRect, glass: CGRect?, area: CGRect) -> CGRect {
+    static func rect(field: CGRect, glass: CGRect?, line: CGRect, area: CGRect) -> CGRect {
         let size = PadNumberKeys.size, clear = field.insetBy(dx: -gap, dy: -gap)
         func pad(_ x: CGFloat, _ y: CGFloat) -> CGRect { CGRect(origin: CGPoint(x: x, y: y), size: size) }
-        func held(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat { max(low, min(value, high)) }
-        // Edges may touch, whatever the last digits of the sums are.
+        // Edges may touch, whatever the last digits of the sums are (`CGRect.contains` compares sums).
+        func holds(_ ground: CGRect, _ place: CGRect) -> Bool {
+            place.minX > ground.minX - 0.01 && place.minY > ground.minY - 0.01 && place.maxX < ground.maxX + 0.01 && place.maxY < ground.maxY + 0.01
+        }
         func isFree(_ place: CGRect, on ground: CGRect) -> Bool {
-            let inner = place.insetBy(dx: 0.01, dy: 0.01)
-            return ground.contains(inner) && area.contains(inner) && !inner.intersects(clear)
+            holds(ground, place) && holds(area, place) && !place.insetBy(dx: 0.01, dy: 0.01).intersects(clear)
         }
 
         if let glass {
@@ -74,13 +76,27 @@ nonisolated enum PadNumberPadPlace {
                           pad(middle, clear.maxY), pad(middle, clear.minY - size.height)]
             if let place = places.first(where: { isFree($0, on: glass) }) { return place }
         }
-        // Then anywhere under it, over it or beside it.
+        // Then anywhere under it, over it or beside it, or over the line.
         let x = held(field.midX - size.width / 2, area.minX, area.maxX - size.width), y = held(clear.minY, area.minY, area.maxY - size.height)
-        let places = [pad(x, clear.maxY), pad(x, clear.minY - size.height), pad(clear.maxX, y), pad(clear.minX - size.width, y)]
+        let places = [pad(x, clear.maxY), pad(x, clear.minY - size.height), pad(clear.maxX, y), pad(clear.minX - size.width, y),
+                      pad(x, line.minY - gap - size.height)].filter { isFree($0, on: area) }
         // In the lowest windows it covers a strip of the field, on the side with more room.
         let last = area.maxY - field.maxY >= field.minY - area.minY ? max(area.minY, area.maxY - size.height) : area.minY
-        return places.first { isFree($0, on: area) } ?? pad(x, last)
+        return places.first { !$0.insetBy(dx: 0.01, dy: 0.01).intersects(line) } ?? places.first ?? pad(x, last)
     }
+
+    /// The least height of the tray under its line in which the pad has a place off the field: beside it, over it or under it. The field keeps
+    /// its distance from the top of `body` when the tray grows.
+    static func leastBody(field: CGRect, in body: CGRect) -> CGFloat {
+        let size = PadNumberKeys.size
+        let top = held(field.minY - body.minY, 0, body.height), bottom = held(field.maxY - body.minY, 0, body.height)
+        let isBeside = field.minX - gap - size.width - inset >= body.minX || field.maxX + gap + size.width + inset <= body.maxX
+        return isBeside ? max(size.height + 2 * inset, bottom + inset)
+            : top >= inset + size.height + gap ? bottom + inset
+            : bottom + gap + size.height + inset
+    }
+
+    private static func held(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat { max(low, min(value, high)) }
 }
 
 /// One step of what a key does, in the words of a text field. Offsets count UTF-16 units, as UIKit's do.
