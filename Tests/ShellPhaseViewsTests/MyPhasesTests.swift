@@ -17,14 +17,14 @@ import XCTest
 
 nonisolated final class MyPhasesTests: XCTestCase {
 
-    @MainActor private func library(edited: Bool) throws -> PhaseLibrary {
+    @MainActor private func library(edited: Bool, notes: String = "6xxx alloy matrix") throws -> PhaseLibrary {
         let url = try XCTUnwrap(Bundle.module.url(forResource: "entry-mp-134", withExtension: "json", subdirectory: "Fixtures"))
         let entry = try Data(contentsOf: url)
         let structure = try MaterialsProjectOptimade.structure(from: MaterialsProjectOptimade.decodeEntry(entry)).structure
         let folder = FileManager.default.temporaryDirectory.appending(path: "MyPhasesTests-\(UUID().uuidString)")
         let library = PhaseLibrary(store: PhaseLibraryStore(folder: folder))
         let added = Date(timeIntervalSince1970: 1_795_000_000)
-        try library.add(Phase(id: "mp-134", name: "Al", notes: "6xxx alloy matrix", source: .materialsProject(id: "mp-134", fetched: added),
+        try library.add(Phase(id: "mp-134", name: "Al", notes: notes, source: .materialsProject(id: "mp-134", fetched: added),
                               added: added, structure: structure), source: entry, sourceExtension: "json")
         if edited { try library.setLattice([.a: 4.0495], of: "mp-134") }
         return library
@@ -89,4 +89,16 @@ nonisolated final class MyPhasesTests: XCTestCase {
         let library = try library(edited: true)
         try check("my-phases", MyPhasesView(library: library, selection: "mp-134"), size: CGSize(width: 720, height: 640))
     }
+
+    #if !os(macOS)
+    @MainActor func testSnapshotMyPhasesNarrow() throws {
+        let library = try library(edited: true)
+        try check("my-phases-narrow-list", MyPhasesView(library: library), size: CGSize(width: 375, height: 640))
+        try check("my-phases-narrow-phase", MyPhasesView(library: library, selection: "mp-134"), size: CGSize(width: 375, height: 640))
+        let long = try self.library(edited: true, notes: "6xxx alloy matrix, solution treated at 550 °C, quenched in water and aged for ten hours at 180 °C")
+        try check("my-phases-narrow-largest-text", MyPhasesView(library: long, selection: "mp-134").dynamicTypeSize(.accessibility5),
+                  size: CGSize(width: 375, height: 900))
+        try check("my-phases-narrow-long-notes", MyPhasesView(library: long, selection: "mp-134"), size: CGSize(width: 375, height: 640))
+    }
+    #endif
 }

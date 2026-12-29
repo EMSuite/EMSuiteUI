@@ -4,8 +4,8 @@ What is live. Both apps take EMSuiteUI by version range and build on it. Since 0
 at `github.com/EMSuite/...` (the old org address only redirected).
 
 - The window shell (`ShellLayout`): rooms, toolbar, sidebar and inspector frames, the centre column, the centre's one or two
-  panels (`WorkspaceCentre`: a remembered divider that a double click resets; `CentrePanel`: title, controls, readout), `LayoutPolicy`,
-  `MenuActionRelay`, `ActivityLog` (each recorded event is also said to VoiceOver), `UITestingPlacement`; `InspectorSection` can start closed and draws a status glyph.
+  panels (`WorkspaceCentre`: a remembered divider that a double click resets; `CentrePanel`: title, controls, readout; in a tight
+  header a long title shortens to 160 pt, then the tool line and then the readout go as wholes; a short title stays whole), `LayoutPolicy`, `MenuActionRelay`, `ActivityLog` (each recorded event is also said to VoiceOver), `UITestingPlacement`; `InspectorSection` can start closed and draws a status glyph.
   The centre column's bottom area (`WorkspaceColumn`) shows its panes side by side with a toggle each (`ProcessAreaStyle.panes`, the
   default, 4DSTEM Studio) or as tabs, one at full width under a segmented header with one toggle for the area (`.tabs`, Electron
   Microscopy Studio; the selection is `PanelNavigation.selectedProcessPane`, `selectProcessPane` opens a shut area).
@@ -74,7 +74,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   restore could not use, and work of a newer version comes back unchanged (#325). `complete(from:on:)` adds work read after the
   person's first click to what they did; `settled()` returns once Auto ID has answered on the image.
 - The crystal view (`ShellCrystal`, `docs/crystal-view.md`): a phase's unit cell in 3D with RealityKit, seen down the beam in
-  parallel projection, turned by drag, ⌥ drag, the arrow keys and VoiceOver actions; plain atoms, a cell and an orientation
+  parallel projection, turned by drag, ⌥ drag, two fingers, the arrow keys and VoiceOver actions (on iPad also a tap for an
+  atom's name and a menu in the corner); plain atoms, a cell and an orientation
   in, orientation changes out; its own element colours in one file; a still mode and an offscreen snapshot.
 - Figures (`ShellExport`, since 0.14.0): a figure as one value, `FigureScene` (a picture at its own pixels, paths,
   markers in six shapes, one-line labels, a ruled table, a legend; 90, 140 or 190 mm wide, 7 pt Helvetica), drawn by
@@ -87,6 +88,20 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   their calibrations as FormatoCore's `FormatoMetadataEntry` and `FormatoProvenance`, phases with source and licence, steps
   with every setting, results, what was drawn, what to cite; canonical JSON (sorted keys, shortest round-trip numbers) that
   refuses a path, and `MethodsParagraph`, the paragraph for a paper. Pins M1 and M2: golden records and paragraphs.
+- Orientation figures (`ShellOrientation`), for both apps on Mac and iPad: the colour key of an orientation map in the eleven Laue
+  groups (`OrientationKeyView`), pole figures and inverse pole figures as densities with contours or as single orientations
+  (`OrientationFigures`), the misorientation chart (`MisorientationChart`), and all of them as `FigureScene`s to export
+  (`OrientationScene`). The mathematics is DiffractoKit's (orix 0.15.0); this target draws it. A tap reads a place, a drag moves the
+  probe. Checked against orix 0.15.0 and pyxem 0.21.0 (`tools/shell_orientation_reference.py`): colours to 1e-7, corner names and
+  places, points. Maps with orix's point groups and maps in DiffractoKit's standard setting (`CrystalFrame`) are both
+  drawn; a cell that lacks the map's symmetry in its frame, such as a monoclinic one with b unique under a point group with c unique, is refused. One
+  intended difference: densities are smoothed on the sphere (von Mises-Fisher kernel, 5°), as MTEX does, not in orix's bins of
+  azimuth and of the cosine of the tilt. orix's bins read a pole near the middle of a figure too low and in the wrong place: a cube
+  texture of 5° spread 4.7 in the centre of {100} and 26 at the rim, which is the same pole (22 at both here), and a texture at [103]
+  has its maximum at [001]. Along the curved border of m-3m and m-3 they read a sample without texture as 0.5 to 1.25. Checked
+  against a sum over orix's poles, one by one, in Python (1 %), and against orix itself where its bins are square, 53° from the
+  middle. DiffractoKit still gives orix's numbers; when it has the sum on the sphere (DiffractoKit#309), `DensityField` reads that.
+  Pictures of the views from macOS and the iPad Simulator have been looked at; no hand has tried the probe on a screen yet.
 - The agent door (`ShellAgentDoor`, since 0.6.0): a local API, off until the person turns it on in Settings, through which
   an agent on this Mac looks at the app's open windows; each app registers its own tools. The app is the MCP server itself,
   over HTTP at `/mcp`; Claude desktop connects through the extension in `DesktopExtension/` (`docs/agent-door.md`). Since
@@ -99,6 +114,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   An app that sets `AgentDoor.jobHost` also has `run_steps`, `get_job` and `cancel_job`: a list of its tools run as one job.
   Named accesses (unreleased): a key per agent that looks only or looks and runs, expires and is revoked by itself, with the MCP
   configuration written to a file; an app shows them with `AgentDoorSettingsSection(accessList: true)`. The one token stays good.
+  On iPad the door is for tests: only a debug build has the listener, no pane turns it on, and a test that launches the app opens
+  it (`openForTest`, `docs/agent-door.md`). No iPad app opens it yet.
 - Snapshot tests (`ShellSnapshotTesting`, test support for this package and the apps): a view drawn in light and dark and
   compared with its committed PNG on CI's macos-26 leg; new and changed pictures are attached to the pull request. In the
   iPad Simulator a view has a picture of its own, `<name>.ipad.<light|dark>.png` (run by hand, no CI leg yet).
@@ -131,7 +148,8 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   My Phases (the sheet's second page, `MyPhasesView`): each phase's name and notes, its source and credit, Reset to Source and
   Delete. `PhaseLatticeFields`, for a room's inspector: a field for each lattice parameter the phase's symmetry leaves free
   (DiffractoKit's `editingLattice`; the tied ones follow, a change of Laue class is refused), an edit marking the phase
-  edited, and Reset to Source reading its source again.
+  edited, and Reset to Source reading its source again. On iPad both pages of the sheet show the list and the chosen entry one at a
+  time where the window is narrower than 600 points or the text is at an accessibility size.
 - Memory (`ShellMemory`, unreleased, used by no app yet): how much a scan, a spectrum image or a calculation may take on this device.
   `MemoryBudget` answers in bytes, which the app claims in the ledger and hands to a kit as a plain limit: on a Mac the shares of its memory both apps used
   before, on an iPad the same shares of what the system gives the app, and never more than is free less an eighth in reserve. `plan(_:)` says for a 4D scan: kept, read
