@@ -166,7 +166,8 @@ struct EDXHoverSpectrum: View {
         let layers = EDXRegionBridge.layers(session, pixel: pixel, plot: session.plot)
         VStack(spacing: 0) {
             if isRoomy, showsHeader { EDXSpectrumHeader(session: session, plot: session.plot, state: state) }
-            EDXSpectrumView(plot: session.plot, markers: session.markers, hasFit: session.fit != nil, layers: layers, bands: isRoomy ? bands : [], state: state,
+            EDXSpectrumView(plot: session.plot, markers: session.markers, hasFit: session.fit != nil, layers: layers,
+                            plotLayer: session.plotPin?.id.uuidString, bands: isRoomy ? bands : [], state: state,
                             spectrumName: state.probePixel == nil ? nil : session.plotName)
                 .overlay(alignment: .topLeading) {
                     SpectrumLayerLegend(layers: layers.filter { !$0.isTemporary }).padding(.leading, 56).padding(.top, 2)

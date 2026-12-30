@@ -153,6 +153,40 @@ public nonisolated enum EDXSpectrumSeries: CaseIterable, Sendable {
     public static func lineWidth(increasedContrast: Bool) -> CGFloat { PlotLook.lineWidth(increasedContrast: increasedContrast) }
 }
 
+/// What the curves are drawn with. Alone they have the inks of every plot. Regions have colours of their own, and the first two are those
+/// inks' orange and blue: beside them an orange fit was read as Region 1. So a shown region's own spectrum has the region's colour, and
+/// the fit the colour of words, which no region has.
+nonisolated struct EDXSpectrumInks {
+    /// The region whose spectrum the plot is, where it is shown.
+    let own: SpectrumLayer?
+    /// Regions' spectra stand on the plot.
+    let hasRegions: Bool
+    /// The fit is drawn.
+    let hasFit: Bool
+    let increasedContrast: Bool
+
+    init(layers: [SpectrumLayer], plotLayer: SpectrumLayer.ID?, hasFit: Bool, increasedContrast: Bool) {
+        own = layers.first { $0.id == plotLayer }
+        hasRegions = layers.contains { !$0.isTemporary }
+        self.hasFit = hasFit
+        self.increasedContrast = increasedContrast
+    }
+
+    private func ink(of series: EDXSpectrumSeries) -> PlotInk { series == .fit && hasRegions ? .selected : series.ink }
+
+    func color(of series: EDXSpectrumSeries, in scheme: ColorScheme) -> Color {
+        if series == .spectrum, let own { return SpectrumLayerPlot.ink(of: own.color, in: scheme).line.color }
+        return ink(of: series).color(in: scheme)
+    }
+
+    /// A region's own spectrum is wide enough under a fit to show on both sides of it.
+    func stroke(of series: EDXSpectrumSeries) -> StrokeStyle {
+        var stroke = ink(of: series).stroke(increasedContrast: increasedContrast)
+        if series == .spectrum, own != nil, hasFit { stroke.lineWidth += 1 }
+        return stroke
+    }
+}
+
 /// The energies one element's map is summed over, in the map's colour.
 nonisolated struct EDXSpectrumBand: Equatable {
     let range: ClosedRange<Double>
@@ -165,6 +199,8 @@ struct EDXSpectrumView: View {
     let hasFit: Bool
     /// The regions' spectra drawn over the selected one (and the pointer's pixel).
     var layers: [SpectrumLayer] = []
+    /// The layer that is the plot's own spectrum: the region the counts and the fit are of.
+    var plotLayer: SpectrumLayer.ID? = nil
     /// The energies the shown maps are summed over, in the elements' colours (iPad).
     var bands: [EDXSpectrumBand] = []
     @Bindable var state: EDXRoomState
@@ -348,13 +384,21 @@ struct EDXSpectrumView: View {
         if let peak = SpectrumLayerPlot.peak(of: layers, in: w, scale: .linear) { scale.top = max(scale.top, peak) }
         scale.top *= 1.08 / yZoom
 
-        drawAxes(&context, size: size, scale: scale, increasedContrast: increasedContrast)
+        let inks = EDXSpectrumInks(layers: layers, plotLayer: plotLayer, hasFit: hasFit && !plot.model.isEmpty, increasedContrast: increasedContrast)
+        drawAxes(&context, size: size, scale: scale, inks: inks)
         drawMarkedLines(&context, size: size, scale: scale, row: rows.names, increasedContrast: increasedContrast)
         // Zoomed in to a few channels, the first and the last point lie outside the window; the lines stop at its edges.
         var inside = context
         inside.clip(to: Path(scale.area.insetBy(dx: 0, dy: -1)))
-        drawCurves(&inside, scale: scale, increasedContrast: increasedContrast)
-        SpectrumLayerPlot.draw(layers, in: &inside, rect: scale.area, xRange: w, top: scale.top, scale: .linear)
+        func drawLayers(_ some: [SpectrumLayer], lineWidth: CGFloat = 1.2) {
+            SpectrumLayerPlot.draw(some, in: &inside, rect: scale.area, xRange: w, top: scale.top, scale: .linear, lineWidth: lineWidth)
+        }
+        // The other regions, the plot's own over them, and over that its fit, which its region's line would hide.
+        drawMeasured(&inside, scale: scale, inks: inks)
+        drawLayers(layers.filter { !$0.isTemporary && $0.id != inks.own?.id })
+        if let own = inks.own { drawLayers([own], lineWidth: inks.stroke(of: .spectrum).lineWidth) }
+        drawFit(&inside, scale: scale, inks: inks)
+        drawLayers(layers.filter(\.isTemporary))
         if let cursor { drawCursor(&context, at: cursor, scale: scale) }
     }
 
@@ -374,8 +418,8 @@ struct EDXSpectrumView: View {
 
     /// The counts on the left with a quiet line at each, the energies under their ticks, and the axes' names: "Counts" over its numbers,
     /// "Energy (keV)" centred under its own.
-    private func drawAxes(_ context: inout GraphicsContext, size: CGSize, scale: EDXSpectrumScale, increasedContrast: Bool) {
-        let area = scale.area
+    private func drawAxes(_ context: inout GraphicsContext, size: CGSize, scale: EDXSpectrumScale, inks: EDXSpectrumInks) {
+        let area = scale.area, increasedContrast = inks.increasedContrast
         func number(_ words: String) -> Text { Text(words).font(PlotLook.numberFont).foregroundStyle(.secondary) }
         func name(_ words: String) -> Text { Text(words).font(PlotLook.nameFont).foregroundStyle(.secondary) }
 
@@ -408,10 +452,10 @@ struct EDXSpectrumView: View {
         // its unit. A key that would meet even that is left out (VoiceOver's label names the curves either way).
         let namesY = numbersY + PlotLook.rowHeight
         var (axisName, middle) = (context.resolve(name("Energy (keV)")), area.midX)
-        if hasFit, !plot.model.isEmpty {
+        if inks.hasFit {
             for words in ["Energy (keV)", "keV"] {
                 let text = context.resolve(name(words)), half = text.measure(in: Self.wordSpace).width / 2
-                let end = Self.drawKey(&context, at: CGPoint(x: area.minX, y: namesY), limit: area.maxX - 2 * half - 24, increasedContrast: increasedContrast)
+                let end = Self.drawKey(&context, at: CGPoint(x: area.minX, y: namesY), limit: area.maxX - 2 * half - 24, inks: inks)
                 guard let end else { continue }
                 (axisName, middle) = (text, max(middle, end + 24 + half))
                 break
@@ -420,31 +464,30 @@ struct EDXSpectrumView: View {
         context.draw(axisName, at: CGPoint(x: middle, y: namesY))
     }
 
-    /// The measured spectrum on its soft fill, under a map's energies in the map's colour; over it, with a fit, the continuum and the model,
-    /// which cover the fitted channels only.
-    private func drawCurves(_ context: inout GraphicsContext, scale: EDXSpectrumScale, increasedContrast: Bool) {
-        let scheme = context.environment.colorScheme, area = scale.area
-        func stroke(_ line: Path, as series: EDXSpectrumSeries) {
-            context.stroke(line, with: .color(series.ink.color(in: scheme)), style: series.ink.stroke(increasedContrast: increasedContrast))
-        }
+    /// The measured spectrum on its soft fill, under a map's energies in the map's colour. A shown region's own line is its layer's.
+    private func drawMeasured(_ context: inout GraphicsContext, scale: EDXSpectrumScale, inks: EDXSpectrumInks) {
+        let ink = inks.color(of: .spectrum, in: context.environment.colorScheme), area = scale.area
         let line = scale.line(plot.data, start: plot.energyStart, step: plot.energyStep)
-        if !line.isEmpty {
-            var fill = line
-            fill.addLine(to: CGPoint(x: area.maxX, y: area.maxY)); fill.addLine(to: CGPoint(x: area.minX, y: area.maxY)); fill.closeSubpath()
-            context.fill(fill, with: .linearGradient(PlotLook.fillGradient(EDXSpectrumSeries.spectrum.ink.color(in: scheme)),
-                                                     startPoint: CGPoint(x: area.minX, y: area.minY), endPoint: CGPoint(x: area.minX, y: area.maxY)))
-            for band in bands {
-                var part = context
-                let from = scale.x(band.range.lowerBound), to = scale.x(band.range.upperBound)
-                part.clip(to: Path(CGRect(x: from, y: area.minY, width: to - from, height: area.height).intersection(area)))
-                part.fill(fill, with: .color(band.color.color.opacity(0.75)))
-            }
+        guard !line.isEmpty else { return }
+        var fill = line
+        fill.addLine(to: CGPoint(x: area.maxX, y: area.maxY)); fill.addLine(to: CGPoint(x: area.minX, y: area.maxY)); fill.closeSubpath()
+        context.fill(fill, with: .linearGradient(PlotLook.fillGradient(ink),
+                                                 startPoint: CGPoint(x: area.minX, y: area.minY), endPoint: CGPoint(x: area.minX, y: area.maxY)))
+        for band in bands {
+            var part = context
+            let from = scale.x(band.range.lowerBound), to = scale.x(band.range.upperBound)
+            part.clip(to: Path(CGRect(x: from, y: area.minY, width: to - from, height: area.height).intersection(area)))
+            part.fill(fill, with: .color(band.color.color.opacity(0.75)))
         }
-        stroke(line, as: .spectrum)
-        guard hasFit, !plot.model.isEmpty else { return }
+        if inks.own == nil { context.stroke(line, with: .color(ink), style: inks.stroke(of: .spectrum)) }
+    }
+
+    /// With a fit, the continuum and the model, which cover the fitted channels only.
+    private func drawFit(_ context: inout GraphicsContext, scale: EDXSpectrumScale, inks: EDXSpectrumInks) {
+        guard inks.hasFit else { return }
         for (values, series) in [(plot.background, EDXSpectrumSeries.continuum), (plot.model, .fit)] where !values.isEmpty {
-            let part = plot.fitted(values)
-            stroke(scale.line(part.values, start: part.start, step: plot.energyStep), as: series)
+            let part = plot.fitted(values), line = scale.line(part.values, start: part.start, step: plot.energyStep)
+            context.stroke(line, with: .color(inks.color(of: series, in: context.environment.colorScheme)), style: inks.stroke(of: series))
         }
     }
 
@@ -490,7 +533,7 @@ struct EDXSpectrumView: View {
 extension EDXSpectrumView {
     /// The fit's key: a short sample of each curve, drawn as the curve is, and its name, left to right from `origin` (the row's vertical
     /// middle). Returns where it ends; nil, and nothing drawn, when it would pass `limit`.
-    fileprivate static func drawKey(_ context: inout GraphicsContext, at origin: CGPoint, limit: CGFloat, increasedContrast: Bool) -> CGFloat? {
+    fileprivate static func drawKey(_ context: inout GraphicsContext, at origin: CGPoint, limit: CGFloat, inks: EDXSpectrumInks) -> CGFloat? {
         let sample: CGFloat = 16, gap: CGFloat = 4, spacing: CGFloat = 12
         let scheme = context.environment.colorScheme
         let entries = EDXSpectrumSeries.allCases.map { series in
@@ -501,12 +544,12 @@ extension EDXSpectrumView {
         guard end <= limit else { return nil }
         var x = origin.x
         for (series, text, width) in entries {
-            let color = series.ink.color(in: scheme)
+            let color = inks.color(of: series, in: scheme)
             var p = Path(); p.move(to: CGPoint(x: x, y: origin.y)); p.addLine(to: CGPoint(x: x + sample, y: origin.y))
             if series.isFilled {
                 context.fill(Path(CGRect(x: x, y: origin.y, width: sample, height: 4)), with: .color(color.opacity(PlotLook.fillTop)))
             }
-            context.stroke(p, with: .color(color), style: series.ink.stroke(increasedContrast: increasedContrast))
+            context.stroke(p, with: .color(color), style: inks.stroke(of: series))
             context.draw(text, at: CGPoint(x: x + sample + gap, y: origin.y), anchor: .leading)
             x += sample + gap + width + spacing
         }

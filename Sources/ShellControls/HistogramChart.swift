@@ -305,11 +305,12 @@ public struct HistogramChart: View {
     }
 
     /// A line in the colour of words with a round grip on the base line, set off from the bars by a hair of the ground: in the bars' own
-    /// colour it disappeared into them.
+    /// colour it disappeared into them. Two points wide: one and a half were drawn as two under one handle and as one under the other,
+    /// because a frame's edges move to whole pixels one by one.
     private func handleBar(x: CGFloat, height: CGFloat) -> some View {
         Rectangle()
             .fill(PlotInk.selected)
-            .frame(width: 1.5, height: height)
+            .frame(width: 2, height: height)
             .background { Rectangle().fill(.background).frame(width: 4, height: height) }
             .overlay(alignment: .bottom) {
                 Circle()

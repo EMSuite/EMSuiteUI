@@ -94,7 +94,7 @@ public nonisolated enum SpectrumLayerPlot {
     /// Draws the layers into `rect` and nothing beyond it: x from `xRange`, y from 0 to `top` (transformed values). Regions are solid lines, a temporary layer is dashed, and an under-stroke
     /// of the opposite tone (`ink`) keeps each readable over the room's grid in either appearance.
     public static func draw(_ layers: [SpectrumLayer], in context: inout GraphicsContext, rect: CGRect, xRange: ClosedRange<Double>, top: Double,
-                            scale: SpectrumScale, normalized: Bool = false) {
+                            scale: SpectrumScale, normalized: Bool = false, lineWidth: CGFloat = 1.2) {
         guard top > 0, xRange.upperBound > xRange.lowerBound else { return }
         let columnCount = max(Int(rect.width), 1)
         var inside = context
@@ -112,10 +112,10 @@ public nonisolated enum SpectrumLayerPlot {
                 if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
                 if c.low < c.high { path.addLine(to: point(c.x, c.low)); path.addLine(to: p) }
             }
-            let style = StrokeStyle(lineWidth: 1.2, lineJoin: .round, dash: layer.isTemporary ? [4, 3] : [])
+            func style(_ width: CGFloat) -> StrokeStyle { StrokeStyle(lineWidth: width, lineJoin: .round, dash: layer.isTemporary ? [4, 3] : []) }
             let ink = ink(of: layer.color, in: context.environment.colorScheme)
-            inside.stroke(path, with: .color(ink.halo.color.opacity(0.35)), style: StrokeStyle(lineWidth: 2.4, lineJoin: .round, dash: layer.isTemporary ? [4, 3] : []))
-            inside.stroke(path, with: .color(ink.line.color), style: style)
+            inside.stroke(path, with: .color(ink.halo.color.opacity(0.35)), style: style(lineWidth + 1.2))
+            inside.stroke(path, with: .color(ink.line.color), style: style(lineWidth))
         }
     }
 
