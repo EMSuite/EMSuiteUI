@@ -21,6 +21,25 @@ nonisolated final class OrientationKeyTests: XCTestCase {
         }
     }
 
+    /// A map is painted by its point group, not by the Laue group: the key of every group orix has shows the map's colours under the group's
+    /// Laue symbol. Red before: "m", whose Laue group orix leaves without a name, was called "-1".
+    func testEveryPointGroupsKeyIsItsMaps() throws {
+        for group in PointGroup.groups + ["2", "m", "32"].compactMap(PointGroup.named) {
+            let key = OrientationKey(group), kit = DirectionColorKeyTSL(group), name = group.name ?? ""
+            XCTAssertEqual(key.laueSymbol, PointGroup.laueClassName(name), name)
+            for n in 0..<100 {
+                let z = 1 - (Double(n) + 0.5) / 50, turn = 2.4 * Double(n), r = (1 - z * z).squareRoot()
+                let direction = SIMD3(r * cos(turn), r * sin(turn), z)
+                let shown = key.colour(of: direction), painted = kit.color(of: [direction])[0]
+                for channel in 0..<3 { XCTAssertEqual(shown[channel], painted[channel], accuracy: 1e-12, "\(name) \(direction)") }
+                // A dot on the key stands on its colours; only three groups whose sector is another one's leave some directions without a dot.
+                guard let place = key.place(of: direction) else { XCTAssertTrue(["312", "211", "m11"].contains(name), "\(name) \(direction)"); continue }
+                let near = SphereRegion.place(of: key.region.nearestDirection(to: place)) - place
+                XCTAssertLessThan((near * near).sum(), 1e-4, "\(name) \(direction)")
+            }
+        }
+    }
+
     func testCornersAreNamedAndPlacedAsPyxemDoes() throws {
         for (name, expected) in try Reference.load().keys {
             let corners = SphereRegion.sector(try XCTUnwrap(PointGroup.named(name))).corners
@@ -92,6 +111,13 @@ nonisolated final class OrientationKeyTests: XCTestCase {
         XCTAssertNil(OrientationKey(.named("4/mmm")!).indices(near: SIMD3(1, 0, 1)))
         let titanium = CrystalLattice(a: 2.95, b: 2.95, c: 4.684, alpha: 90, beta: 90, gamma: 120)
         XCTAssertEqual(OrientationKey(.d6h, lattice: titanium).indices(near: SIMD3(1, 0, 0)), [2, -1, -1, 0])
+    }
+
+    func testThePickedPointIsSpokenBeforeTheKey() {
+        let key = OrientationKey(PointGroup.oh)
+        XCTAssertEqual(key.spoken(selected: SIMD3(0, -1, 0)), "picked point 0 minus 1 0 red; " + key.spokenColours)
+        XCTAssertEqual(key.spoken(selected: nil), key.spokenColours)
+        XCTAssertEqual(OrientationKey(PointGroup.d6h).spoken(selected: SIMD3(0, 0, 1)), "picked point red; " + OrientationKey(PointGroup.d6h).spokenColours)
     }
 
     func testMillerText() {

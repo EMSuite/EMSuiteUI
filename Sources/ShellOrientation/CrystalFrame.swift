@@ -21,7 +21,9 @@ public nonisolated struct CrystalFrame: Sendable {
     /// The frame of maps that carry orix's point groups, as Electron Microscopy Studio's EBSD maps do. A monoclinic group has its axis along
     /// c here, as in orix; a monoclinic phase described with b unique takes the other initialiser.
     public init(_ group: PointGroup) {
-        laue = group.laue
+        // orix leaves the Laue group of "m" without a name.
+        let made = group.laue
+        laue = made.name == nil ? made.renamed(PointGroup.laueClassName(group.name)) : made
         turn = .identity
         isUniqueB = false
     }
@@ -45,11 +47,14 @@ public nonisolated struct CrystalFrame: Sendable {
     func inOrixFrame(_ orientations: Orientations) -> Orientations {
         let back = turn.inverse
         let quaternions = orientations.quaternions.compactMap { q -> SIMD4<Double>? in
-            let length = (q * q).sum()
-            guard length.isFinite, length > 1e-12 else { return nil }
-            return (back * Rotation(q)).q
+            Self.isOrientation(q) ? (back * Rotation(q)).q : nil
         }
         return Orientations(quaternions: quaternions, symmetry: laue)
+    }
+
+    static func isOrientation(_ quaternion: SIMD4<Double>) -> Bool {
+        let length = (quaternion * quaternion).sum()
+        return length.isFinite && length > 1e-12
     }
 
     /// The normals of a family of planes in orix's frame, made whole by the Laue group.

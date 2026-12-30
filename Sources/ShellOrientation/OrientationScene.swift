@@ -102,6 +102,13 @@ public nonisolated enum OrientationScene {
         return FigureScene(style: style, heightMM: (place.below + 0.4 * t) / FigureScene.pointsPerMillimetre, layers: layers + place.frame())
     }
 
+    /// The same colours and names as part of another figure, a map's: their top left at `corner`, `side` points wide and high at most. `below`
+    /// is where they end.
+    public static func parts(of key: OrientationKey, at corner: FigurePoint, side: Double, style: FigureStyle) -> (layers: [FigureLayer], below: Double) {
+        let place = Placed(key.region, x: corner.x, y: corner.y, side: side, typeSize: style.typeSize)
+        return ([place.picture(key.raster(side: pixels))] + place.frame(), place.below)
+    }
+
     // MARK: Misorientations
 
     /// The misorientation chart: percent of the boundaries in each bin against the angle, the random curve as a line.

@@ -52,16 +52,16 @@ public nonisolated struct SphereRegion: Sendable, Equatable {
 
     // MARK: The two kinds
 
-    /// The upper hemisphere, for a pole figure; `right` and `up` name the sample axes along x and y ("X" and "Y", or "RD" and "TD").
-    public static func hemisphere(right: String = "X", up: String = "Y") -> SphereRegion {
+    /// The upper hemisphere, for a pole figure, with the sample's axes named where they meet the rim.
+    public static func hemisphere(_ axes: SampleAxes = SampleAxes()) -> SphereRegion {
         let steps = 360
         let rim = (0..<steps).map { step -> SIMD2<Double> in
             let angle = 2 * Double.pi * Double(step) / Double(steps)
             return SIMD2(cos(angle), sin(angle))
         }
         return SphereRegion(outline: rim, normals: [Vector3.z], cornerDirections: [], corners: [
-            Corner(text: right, spoken: right, place: SIMD2(1, 0)),
-            Corner(text: up, spoken: up, place: SIMD2(0, 1)),
+            Corner(text: axes.xName, spoken: axes.xName, place: axes.x.place),
+            Corner(text: axes.yName, spoken: axes.yName, place: axes.y.place),
         ])
     }
 
@@ -132,7 +132,19 @@ public nonisolated struct SphereRegion: Sendable, Equatable {
     /// The unit direction at a place of the plane; nil outside the region.
     public func direction(at place: SIMD2<Double>) -> SIMD3<Double>? {
         let v = Self.projection.xyToVector(place)
-        return normals.allSatisfy { Vector3.dot($0, v) > -1e-9 } ? v : nil
+        return contains(v) ? v : nil
+    }
+
+    /// Whether a unit direction lies in the region or on its edge.
+    func contains(_ direction: SIMD3<Double>) -> Bool { normals.allSatisfy { Vector3.dot($0, direction) > -1e-9 } }
+
+    /// A direction that the crystal's symmetry has brought into the region, on the edge where it stopped just short of it: the kit's search ends up
+    /// to 0.1 degrees outside for one direction in a thousand of m-3. Nil where it is not in the region at all: orix gives 312, 211 and m11
+    /// the sector of a group with other axes, and a mark there would stand at a wrong place.
+    func settled(_ folded: SIMD3<Double>) -> SIMD3<Double>? {
+        if contains(folded) { return folded }
+        let near = nearestDirection(to: Self.place(of: folded))
+        return Vector3.angle(near, folded) < 0.01 ? near : nil
     }
 
     /// The unit direction at any place of the plane; beyond the circle it is on the lower hemisphere.
@@ -150,7 +162,7 @@ public nonisolated struct SphereRegion: Sendable, Equatable {
             }
             if inside { return v }
         }
-        if normals.allSatisfy({ Vector3.dot($0, v) > -1e-9 }) { return v }
+        if contains(v) { return v }
         return cornerDirections.max { Vector3.dot($0, v) < Vector3.dot($1, v) } ?? v
     }
 
@@ -162,6 +174,11 @@ public nonisolated struct SphereRegion: Sendable, Equatable {
     /// Where a direction of the upper hemisphere lies in the plane.
     public static func place(of direction: SIMD3<Double>) -> SIMD2<Double> {
         StereographicProjection.project(direction, pole: -1)
+    }
+
+    /// Degrees on the sphere between two places of the plane, also beyond the edge.
+    func angle(from: SIMD2<Double>, to: SIMD2<Double>) -> Double {
+        Vector3.angle(Self.anyDirection(at: from), Self.anyDirection(at: to)) * 180 / .pi
     }
 
     /// The parts of a line inside the region, each cut where it crosses the edge.

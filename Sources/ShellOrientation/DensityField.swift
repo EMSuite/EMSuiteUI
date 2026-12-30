@@ -21,8 +21,8 @@ import Foundation
 public nonisolated struct DensityField: Sendable {
     /// The largest density in the region, the top of the colour scale.
     public private(set) var peak = 0.0
-    /// Where it is; nil without a density.
-    public private(set) var peakDirection: SIMD3<Double>?
+    /// Where it is in the figure's own frame; nil without a density.
+    private(set) var peakDirection: SIMD3<Double>?
 
     /// The density on a square grid of the stereographic plane, row by row from the lower left, two steps beyond the region each way.
     private let samples: [Double]
@@ -73,7 +73,7 @@ public nonisolated struct DensityField: Sendable {
         for direction in symmetry?.projectToFundamentalSector(finite) ?? finite {
             let v = Vector3.unit(direction.z < 0 ? -direction : direction)
             let ring = min(Int(acos(min(v.z, 1)) / ringHeight), rings - 1), size = sizes[ring]
-            let half: Double = atan2(v.y, v.x) / (2 * Double.pi), turn = half < 0 ? half + 1 : half
+            let signed: Double = atan2(v.y, v.x) / (2 * Double.pi), turn = signed < 0 ? signed + 1 : signed
             let place = min(Int(turn * Double(size)), size - 1)
             sums[starts[ring] + place] += SIMD4(v, 1)
         }
