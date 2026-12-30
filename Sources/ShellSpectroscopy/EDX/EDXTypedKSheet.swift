@@ -52,6 +52,7 @@ struct EDXTypedKSheet: View {
             }
             TextField("Source", text: $draft.source, prompt: prompt("Where the k-factors come from (required)"), axis: .vertical)
                 .lineLimit(1...3)
+                .framedLines()
                 .accessibilityIdentifier("edx.typedK.source")
             if let why = draft.incompleteReason {
                 Label(why, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)

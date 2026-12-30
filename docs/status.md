@@ -76,7 +76,7 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   place where the window is too narrow for both. The tool strip and the zoom buttons stop growing at `xxxLarge` and show large under a
   long press; the sentence over the maps takes the lines it needs. Seen in test pictures from the Simulator, not yet in an app.
 - The EDS room in parts (`EDXRoomParts`), for a window with its own frame: `EDXMixPicture`, `EDXMixElements`, `EDXSpectrumPicture`, `EDXResults`,
-  `EDXRoomSettings`, `EDXRoomState.sentence(for:)`, and `reading(in:)`, `clearReading()` and `zoomSpectrum(_:in:)` in place of the spectrum's header, with `edxRoomLife` once on the view that stays. The results list the regions only where
+  `EDXRoomSettings` (`parts:` for the sections of one step), `EDXRoomState.sentence(for:)`, and `reading(in:)`, `clearReading()` and `zoomSpectrum(_:in:)` in place of the spectrum's header, with `edxRoomLife` once on the view that stays. The results list the regions only where
   they add something: the only region's pixels and counts stand under its own results, several are compared by at%,
   each from its own fit once Quantify has run. The regions CSV has these numbers as `fit_net_`, `fit_wt_` and `fit_at_` beside the line windows'
   (which have no composition with computed k-factors), and `get_eds` as `region_rows`. The table never scrolls sideways: in a narrow place it
