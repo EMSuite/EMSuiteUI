@@ -26,17 +26,21 @@ public struct EDXRoomSettings: View {
     let session: EDXSession
     let state: EDXRoomState
     let actions: EDXRoomActions
+    let parts: Set<Part>
 
-    public init(session: EDXSession, state: EDXRoomState, actions: EDXRoomActions) {
-        self.session = session; self.state = state; self.actions = actions
+    /// The sections, for a window that shows those of its step only.
+    public enum Part: CaseIterable, Sendable { case maps, tools, elements, quantification }
+
+    public init(session: EDXSession, state: EDXRoomState, actions: EDXRoomActions, parts: Set<Part> = Set(Part.allCases)) {
+        self.session = session; self.state = state; self.actions = actions; self.parts = parts
     }
 
     public var body: some View {
         if session.hasImage {
-            EDXMapsSection(session: session, state: state)
-            EDXToolsSection(session: session, state: state)
-            EDXElementsSection(session: session)
-            EDXQuantificationSection(session: session)
+            if parts.contains(.maps) { EDXMapsSection(session: session, state: state) }
+            if parts.contains(.tools) { EDXToolsSection(session: session, state: state) }
+            if parts.contains(.elements) { EDXElementsSection(session: session) }
+            if parts.contains(.quantification) { EDXQuantificationSection(session: session) }
             if state.showsExportSection { EDXExportSection(session: session, state: state, actions: actions) }
         } else {
             ContentUnavailableView(EDXRoomFormat.emptyTitle, systemImage: "waveform.path.ecg",

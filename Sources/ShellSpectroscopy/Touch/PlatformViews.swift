@@ -91,6 +91,21 @@ struct FactorSheetFrame: ViewModifier {
     }
 }
 
+extension View {
+    /// A text field of several lines in a sheet, framed like the number fields beside it: iPadOS draws no border around one that grows. On the
+    /// Mac the field has its own.
+    @ViewBuilder func framedLines() -> some View {
+        #if os(macOS)
+        self
+        #else
+        textFieldStyle(.plain)
+            .padding(.horizontal, 7).padding(.vertical, 7)
+            .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 5))
+            .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(Color(uiColor: .separator)) }
+        #endif
+    }
+}
+
 extension Color {
     /// The ring around what has the keyboard focus, where the view draws it itself.
     static var keyboardFocus: Color {

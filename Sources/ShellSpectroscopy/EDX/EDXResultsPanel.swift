@@ -103,7 +103,7 @@ struct EDXResultsPanel: View {
                     .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if fit != nil || autoID.outcome != nil { FitFooter(fit: fit, notQuantified: isRoomy ? nil : session.notQuantifiedLine, autoID: autoID.outcome, isChecking: isChecking) }
+            if fit != nil || autoID.outcome != nil { FitFooter(fit: fit, notQuantified: isRoomy ? nil : session.notQuantifiedLine(for: .autoupdatingCurrent), autoID: autoID.outcome, isChecking: isChecking) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("edx.results")
@@ -180,7 +180,7 @@ struct EDXResultsPanel: View {
     /// The Mac's table keeps the room: with regions below it, or three elements and more, one line names them all and the notes hold the reasons.
     @ViewBuilder private func notQuantifiedLine(besideRegions hasRegions: Bool = false) -> some View {
         let isShort = !isRoomy && (hasRegions || session.notQuantified.count > 2)
-        if let left = isShort ? session.notQuantifiedShortLine : session.notQuantifiedLine {
+        if let left = isShort ? session.notQuantifiedShortLine : session.notQuantifiedLine(for: .autoupdatingCurrent) {
             Text(left)
                 .font(.caption).foregroundStyle(.secondary).lineLimit(isRoomy ? nil : isShort ? 1 : 3).fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, 4)
