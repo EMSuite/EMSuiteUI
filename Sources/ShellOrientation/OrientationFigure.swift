@@ -4,9 +4,9 @@
 //        points. The poles and the symmetry are DiffractoKit's (as orix 0.15.0 computes them), the smoothing is `DensityField`'s; a view only
 //        paints this.
 //
-//  CONVENTIONS, as orix and MTEX draw them: stereographic projection, upper hemisphere, sample X to the right and Y up. An orientation
-//  turns sample directions into the crystal frame. Families are made whole by the Laue group, so both ends of every plane normal
-//  count and the upper hemisphere shows them all.
+//  CONVENTIONS, as orix and MTEX draw them: stereographic projection, upper hemisphere, sample X to the right and Y up, or a quarter turn
+//  of that (`SampleAxes`) so the figure lies as the map. An orientation turns sample directions into the crystal frame. Families are made
+//  whole by the Laue group, so both ends of every plane normal count and the upper hemisphere shows them all.
 //
 
 import DiffractoCore
@@ -33,6 +33,7 @@ public nonisolated struct OrientationFigure: Sendable, Identifiable {
     /// The title for VoiceOver: "pole figure 1 0 minus 1 0".
     public let spokenTitle: String
     public let region: SphereRegion
+    /// Its directions are the figure's own: right, up and towards the reader.
     public let density: DensityField?
     /// Single orientations in the stereographic plane, at most `pointLimit` places of them.
     public let points: [SIMD2<Double>]
@@ -42,7 +43,15 @@ public nonisolated struct OrientationFigure: Sendable, Identifiable {
     private let lattice: CrystalLattice?
     /// Degrees; nil for points.
     private let smoothing: Double?
-    private let crystal: CrystalFrame
+    let crystal: CrystalFrame
+    /// From the sample's frame (pole figure) or that of the map's crystal (inverse) into the figure's own.
+    let frame: Rotation
+    /// The map's orientations as they came, one for each map point.
+    let quaternions: [SIMD4<Double>]
+    /// The family of a pole figure in the frame of the map's crystal, both ends of each; empty on an inverse one.
+    let poles: [SIMD3<Double>]
+    /// The unit direction of the sample an inverse pole figure is of; nil on a pole figure.
+    let sampleDirection: SIMD3<Double>?
 
     /// More points than this cover each other and slow the drawing; a larger map shows an even sample and says so.
     public static let pointLimit = 6000
@@ -56,55 +65,63 @@ public nonisolated struct OrientationFigure: Sendable, Identifiable {
     // MARK: Making one
 
     /// The pole figure of the planes `family`, (hkl) or (hkil), of `orientations`. `crystal` is the frame the orientations turn into, that
-    /// of their own point group where it is nil.
+    /// of their own point group where it is nil. `axes` says how the figure lies. For a figure linked to a map hand in the whole map, a zero quaternion for every point
+    /// without an orientation or of another phase: `mapPoints(within:of:)` counts them all.
     public static func pole(_ orientations: Orientations, family: [Int], lattice: CrystalLattice, crystal: CrystalFrame? = nil,
-                            content: Content = .density(), right: String = "X", up: String = "Y") throws -> OrientationFigure {
+                            content: Content = .density(), axes: SampleAxes = SampleAxes()) throws -> OrientationFigure {
         let crystal = crystal ?? CrystalFrame(orientations.symmetry)
-        let poles = try crystal.poles(family: family, lattice: lattice), orientations = crystal.inOrixFrame(orientations)
-        let region = SphereRegion.hemisphere(right: right, up: up)
+        let poles = try crystal.poles(family: family, lattice: lattice), map = orientations.quaternions
+        let orientations = crystal.inOrixFrame(orientations), region = SphereRegion.hemisphere(axes), turn = axes.turn
+        func inFigure(_ orientations: Orientations, _ poles: [SIMD3<Double>]) -> [SIMD3<Double>] {
+            let directions = PoleFigures.sampleDirections(orientations, poles: poles)
+            return axes.x == .right ? directions : directions.map { turn * $0 }
+        }
         var field: DensityField?, points: [SIMD2<Double>] = [], shown = 0, smoothing: Double?
         switch content {
         case .density(let sigma):
             // The other end of a normal adds nothing: the density counts both.
-            let axes = poles.reduce(into: [SIMD3<Double>]()) { kept, pole in if !kept.contains(where: { Vector3.dot($0, pole) < 1e-12 - 1 }) { kept.append(pole) } }
-            field = DensityField(PoleFigures.sampleDirections(orientations, poles: axes), in: region, sigma: sigma)
+            field = DensityField(inFigure(orientations, Self.axes(poles)), in: region, sigma: sigma)
             smoothing = min(max(sigma, DensityField.sigmaRange.lowerBound), DensityField.sigmaRange.upperBound)
         case .points:
             let sample = sampled(orientations, limit: max(1, pointLimit * 2 / max(poles.count, 1)))
             shown = sample.count
             // A normal on the rim shows at both ends, as in orix.
-            points = PoleFigures.sampleDirections(sample, poles: poles).filter { $0.z >= -1e-9 }.map(SphereRegion.place)
+            points = inFigure(sample, poles).filter { $0.z >= -1e-9 }.map(SphereRegion.place)
         }
         return OrientationFigure(kind: .pole, title: MillerText.text(family, .family), spokenTitle: "Pole figure " + MillerText.spoken(family),
                                  region: region, density: field, points: points, shown: shown, total: orientations.count,
-                                 smoothing: smoothing, lattice: nil, crystal: crystal)
+                                 smoothing: smoothing, lattice: nil, crystal: crystal, frame: turn, quaternions: map,
+                                 poles: poles.map { crystal.turn * $0 }, sampleDirection: nil)
     }
 
-    /// The inverse pole figure of the sample direction `direction`, called `name` ("Z", "ND").
+    /// The inverse pole figure of the sample direction `direction`, called `name` ("Z", "ND"). The orientations as in `pole`.
     public static func inversePole(_ orientations: Orientations, direction: SIMD3<Double>, name: String, lattice: CrystalLattice? = nil,
                                    crystal: CrystalFrame? = nil, content: Content = .density()) throws -> OrientationFigure {
-        let crystal = crystal ?? CrystalFrame(orientations.symmetry), orientations = crystal.inOrixFrame(orientations), laue = crystal.laue
+        let crystal = crystal ?? CrystalFrame(orientations.symmetry), map = orientations.quaternions, laue = crystal.laue
+        let orientations = crystal.inOrixFrame(orientations), direction = Vector3.unit(direction)
         if let lattice { try crystal.check(lattice) }
         let region = SphereRegion.sector(crystal)
         var field: DensityField?, points: [SIMD2<Double>] = [], shown = 0, smoothing: Double?
         switch content {
         case .density(let sigma):
-            field = DensityField(PoleFigures.crystalDirections(orientations, sampleDirection: Vector3.unit(direction)), symmetry: laue, in: region, sigma: sigma)
+            field = DensityField(PoleFigures.crystalDirections(orientations, sampleDirection: direction), symmetry: laue, in: region, sigma: sigma)
             smoothing = min(max(sigma, DensityField.sigmaRange.lowerBound), DensityField.sigmaRange.upperBound)
         case .points:
             let sample = sampled(orientations, limit: pointLimit)
             shown = sample.count
-            points = laue.projectToFundamentalSector(PoleFigures.crystalDirections(sample, sampleDirection: Vector3.unit(direction)))
-                .map(SphereRegion.place).filter { $0.x.isFinite && $0.y.isFinite }
+            points = laue.projectToFundamentalSector(PoleFigures.crystalDirections(sample, sampleDirection: direction))
+                .map { SphereRegion.place(of: region.settled($0) ?? $0) }.filter { $0.x.isFinite && $0.y.isFinite }
         }
         let cubic = laue.system == "cubic" ? CrystalLattice.defaultLattice(system: "cubic") : nil
         return OrientationFigure(kind: .inversePole, title: name, spokenTitle: "Inverse pole figure along \(name)", region: region,
                                  density: field, points: points, shown: shown, total: orientations.count, smoothing: smoothing,
-                                 lattice: lattice ?? cubic, crystal: crystal)
+                                 lattice: lattice ?? cubic, crystal: crystal, frame: crystal.turn.inverse, quaternions: map, poles: [],
+                                 sampleDirection: direction)
     }
 
     private init(kind: Kind, title: String, spokenTitle: String, region: SphereRegion, density: DensityField?, points: [SIMD2<Double>], shown: Int,
-                 total: Int, smoothing: Double?, lattice: CrystalLattice?, crystal: CrystalFrame) {
+                 total: Int, smoothing: Double?, lattice: CrystalLattice?, crystal: CrystalFrame, frame: Rotation, quaternions: [SIMD4<Double>],
+                 poles: [SIMD3<Double>], sampleDirection: SIMD3<Double>?) {
         id = "\(kind) \(title)"
         self.kind = kind
         self.title = title
@@ -117,6 +134,10 @@ public nonisolated struct OrientationFigure: Sendable, Identifiable {
         self.lattice = lattice
         self.smoothing = smoothing
         self.crystal = crystal
+        self.frame = frame
+        self.quaternions = quaternions
+        self.poles = poles
+        self.sampleDirection = sampleDirection
     }
 
     /// Every orientation up to `limit`, else `limit` of them picked by a fixed sequence, the same ones each time. Every nth would pick one
@@ -180,14 +201,16 @@ public nonisolated struct OrientationFigure: Sendable, Identifiable {
 
     // MARK: Words
 
-    /// What lies at a place of the figure: "tilt 32° from Z, azimuth 118°" or "[213]", with the density; nil outside.
+    /// What lies at a place of the figure: "tilt 32°, azimuth 118°" (from Z, and from X towards Y, however the figure lies) or "[213]", with the
+    /// density; nil outside.
     public func reading(at place: SIMD2<Double>, locale: Locale = .autoupdatingCurrent) -> Reading? {
         guard let direction = region.direction(at: place) else { return nil }
         let value = density?.value(at: direction)
         func degrees(_ radians: Double) -> String { (radians * 180 / .pi).formatted(.number.precision(.fractionLength(0)).locale(locale)) + "°" }
+        let own = kind == .pole ? frame.inverse * direction : direction
         // -0.4° is read as 0°, 359.6° too.
-        let turn = (Vector3.azimuth(direction) * 180 / .pi).rounded().truncatingRemainder(dividingBy: 360) * .pi / 180
-        let angles = "tilt \(degrees(Vector3.polar(direction))), azimuth \(degrees(turn))"
+        let turn = (Vector3.azimuth(own) * 180 / .pi).rounded().truncatingRemainder(dividingBy: 360) * .pi / 180
+        let angles = "tilt \(degrees(Vector3.polar(own))), azimuth \(degrees(turn))"
         let density = value.map { $0.formatted(.number.precision(.fractionLength($0 < 10 ? 2 : 1)).locale(locale)) + " × random" }
         guard kind == .inversePole, let lattice else { return Reading(place: angles, spokenPlace: angles, density: density) }
         let indices = MillerText.indices(of: crystal.turn * direction, lattice: lattice, fourIndices: crystal.takesFourIndices)
