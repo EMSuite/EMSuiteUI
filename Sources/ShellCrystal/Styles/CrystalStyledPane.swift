@@ -29,6 +29,8 @@ struct CrystalStyledPane: View {
     /// The pointer on the pane, and where a finger tapped, in its points; nil for none.
     let pointer: CGPoint?
     let touched: CGPoint?
+    /// What the pane shows, whenever that changes: it is no VoiceOver element of its own.
+    let onReport: (CrystalPaneReport) -> Void
 
     @State private var stage = CrystalStageModel()
     @Environment(\.colorSchemeContrast) private var contrast
@@ -36,9 +38,10 @@ struct CrystalStyledPane: View {
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
     init(coordination: CrystalCoordination, appearance: CrystalAppearance, orientation: simd_double3x3, showsUnitCell: Bool, dragging: Bool,
-         pointer: CGPoint? = nil, touched: CGPoint? = nil) {
+         pointer: CGPoint? = nil, touched: CGPoint? = nil, onReport: @escaping (CrystalPaneReport) -> Void = { _ in }) {
         self.coordination = coordination; self.appearance = appearance; self.orientation = orientation
         self.showsUnitCell = showsUnitCell; self.dragging = dragging; self.pointer = pointer; self.touched = touched
+        self.onReport = onReport
     }
 
     var body: some View {
@@ -63,10 +66,11 @@ struct CrystalStyledPane: View {
                 if let viewpoint, !stage.isSpinning { chip(viewpoint) }
             }
             .overlay {
-                if stage.failed { Text("The crystal could not be drawn.").font(.callout).foregroundStyle(.white.opacity(0.85)) }
+                if stage.report == .failed { Text(CrystalPaneReport.failure).font(.callout).foregroundStyle(.white.opacity(0.85)) }
             }
         }
         .task(id: request) { await stage.draw(request) }
+        .onChange(of: stage.report, initial: true) { onReport(stage.report) }
     }
 
     private var request: CrystalDrawingRequest {
@@ -104,7 +108,7 @@ struct CrystalChipLayout: Layout {
 final class CrystalStageModel {
     /// The layout on screen, for the pointer and the symbols; nil until the first drawing is there.
     private(set) var layout: CrystalLayout?
-    private(set) var failed = false
+    private(set) var report = CrystalPaneReport.drawing
     /// The balls are on their way: what names them waits until they are where `orientation` puts them.
     private(set) var isSpinning = false
 
@@ -134,7 +138,7 @@ final class CrystalStageModel {
             entities?.root.removeFromParent()
             entities = next
             anchor.addChild(next.root)
-            failed = false
+            report = .drawn(drawing.words)
             self.layout = layout
             placeCamera()   // in the same frame, or the new crystal would be seen once at the old one's scale
         } catch {
@@ -142,7 +146,7 @@ final class CrystalStageModel {
             entities?.root.removeFromParent()      // the crystal before this one is not what was asked for
             entities = nil
             layout = nil
-            failed = true
+            report = .failed
         }
     }
 
@@ -206,13 +210,14 @@ struct CrystalBallChip: View {
         .padding(.vertical, 4)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
         .environment(\.colorScheme, .dark)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)   // as `CrystalHoverChip`: the longest name still fits a narrow pane
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 }
 
-/// Element symbols on the visible balls, under Differentiate Without Color. On a shared ball the letters lie across wedges of several
-/// colours, so they get a dark ground of their own. The nearest come first, and a label that would lie over one of them is left out.
+/// Element symbols on the visible balls, under Differentiate Without Color. Letters that lie across the wedges of a shared ball or
+/// reach past the edge of a small one get a dark ground of their own. The nearest come first, and a label that would lie over one of them is left out.
 struct CrystalBallSymbols: View {
     let viewpoint: CrystalViewpoint
 
@@ -222,16 +227,16 @@ struct CrystalBallSymbols: View {
             for label in viewpoint.labelledBalls() {
                 let shares = viewpoint.layout.balls[label.index].shares
                 let symbols = shares.compactMap(\.atomicNumber).map(CrystalElements.symbol(z:)).joined(separator: "/")
-                let isShared = shares.count > 1
-                let text = context.resolve(Text(symbols).font(.caption.weight(.semibold))
-                    .foregroundStyle(!isShared && viewpoint.takesBlackLetters(label.index) ? Color.black : Color.white))
-                let size = text.measure(in: CGSize(width: 200, height: 50))
+                let letters = Text(symbols).font(.caption.weight(.semibold))
+                let size = context.resolve(letters).measure(in: CGSize(width: 200, height: 50))
+                let needsGround = shares.count > 1 || size.width / 2 > viewpoint.seenRadius(label.index)
+                let isBlack = !needsGround && viewpoint.takesBlackLetters(label.index)
                 let ground = CGRect(x: label.point.x - size.width / 2, y: label.point.y - size.height / 2, width: size.width, height: size.height)
-                    .insetBy(dx: isShared ? -4 : 0, dy: isShared ? -1 : 0)
+                    .insetBy(dx: needsGround ? -4 : 0, dy: needsGround ? -1 : 0)
                 guard !kept.contains(where: ground.intersects) else { continue }
                 kept.append(ground)
-                if isShared { context.fill(Path(roundedRect: ground, cornerRadius: 4), with: .color(.black.opacity(0.75))) }
-                context.draw(text, at: label.point)
+                if needsGround { context.fill(Path(roundedRect: ground, cornerRadius: 4), with: .color(.black.opacity(0.75))) }
+                context.draw(letters.foregroundStyle(isBlack ? Color.black : Color.white), at: label.point)
             }
         }
         .allowsHitTesting(false)

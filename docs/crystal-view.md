@@ -27,21 +27,25 @@ room after Index and the Add Phase preview (plan 5.1, design 5.4). EMSuiteUI iss
 | ⌥ drag (Mac) | Rotates in the plane about the beam |
 | ← → ↑ ↓ | Tilt by 1° |
 | ⌥ ← ⌥ → | Rotate in the plane by 1° |
-| VoiceOver | One element: the app's label (phase, zone axis, tilt), the view's value (atoms per element, bonds, cell); actions Tilt Left, Right, Up, Down, Rotate Clockwise, Counterclockwise, Return to Zone Axis |
+| VoiceOver | One element: the app's label (phase, zone axis, tilt), the view's value (atoms per element, bonds, cell; with an appearance what the style draws, a shared site as one with its occupancies, or that the drawing failed); actions Tilt Left, Right, Up, Down, Rotate Clockwise, Counterclockwise, Return to Zone Axis |
 | Context menu (Mac) | Copy Image, Return to Zone Axis |
 | Menu in the top left corner (iPad) | Return to Zone Axis, Copy Image, and every turn by 1°; it stays open over the turns |
 
 Hovering an atom, or tapping it on iPad, shows a chip with its symbol and name (a finger reaches the nearest atom within 22 pt); the legend in the top right names every element drawn. Both are
-picked by the view's own projection (`CrystalProjection`), not RealityKit hit testing. Under Differentiate Without Color the
+picked by the view's own projection (`CrystalProjection`; with an appearance `CrystalViewpoint`), not RealityKit hit testing. On iPad
+the chip keeps clear of the menu button (`CrystalChipPlace`). Under Differentiate Without Color the
 visible atoms carry their element symbol. An orientation set from outside (a typed zone axis, Return to Zone Axis, Index)
 turns over 0.35 s, or crossfades under Reduce Motion; drags and key steps are set at once.
 
 `CrystalInteraction.still` draws the same picture with no gestures and no focus (the Add Phase thumbnail).
-`CrystalSnapshot.image` renders a picture with no window (Copy Image, tests, the agent door) and `CrystalSummary` holds the
+`CrystalSnapshot.image` renders a picture with no window (Copy Image, tests, the agent door; with an appearance
+`CrystalPicture.image` does) and `CrystalSummary` holds the
 view's state as Codable data (atoms and bonds per element, cell lengths, orientation, view direction) for the door's
 `get_crystal_view` (app #846).
 
 ## Look
+
+This is the view without an appearance; "Styles and the lens" below says what an appearance changes. The colours are the same.
 
 Our own element colours (`CrystalPalette.swift`, one file, Paul 23 Nov 2026): familiar hues, each at 3:1 or better
 against the stage, which stays dark in light and dark appearance. Ball radius 0.35 Å + 0.25 × the covalent radius (Cordero
@@ -65,8 +69,10 @@ a key light from the upper left with a shadow and a fill from the lower right, b
 
 `CrystalAppearance` holds the reader's two choices as plain data: the style and `perspective`. The files are in
 `Sources/ShellCrystal/Styles/`. `CrystalPicture.image` draws any of them at any width and height with no window;
-`CrystalStylePicker` and `CrystalPerspectiveToggle` are the controls both apps use. The pane (`CrystalStyledPane`) is not yet
-connected to `CrystalView`, which draws ball and stick in parallel projection as before.
+`CrystalStylePicker` and `CrystalPerspectiveToggle` are the controls both apps use; the picker takes the app's reason where
+polyhedra are off, for its help and hint. `CrystalView` draws them with its second
+initialiser, which takes a `CrystalCoordination` and an appearance; with a plain `CrystalScene` it draws ball and stick in parallel
+projection as before.
 
 - **Ball and stick**: the radii of the view as it was, every bond.
 - **Space filling**: covalent radii (Cordero 2008) times one factor per structure, so that the closest pair of neighbours just
@@ -85,6 +91,7 @@ connected to `CrystalView`, which draws ball and stick in parallel projection as
   are glass, more are opaque, and the chip then names the atom inside the face.
 - **Shared sites**: atoms on one position are one ball, one corner and one centre. The ball is cut into wedges by occupancy, the vacant
   part in grey; the wedges go round twice, so every element is in sight from every side.
+  The legend then has a row for the grey.
 - **Perspective** starts off: only in parallel projection do atom columns line up the way the pattern is indexed. The lens spans 30°
   on the pane's shorter side and stands where the crystal just fits. `CrystalViewpoint` gives the camera, the pointer and the symbols
   the same numbers.

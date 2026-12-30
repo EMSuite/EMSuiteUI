@@ -38,6 +38,29 @@ public nonisolated enum EDXPins {
         public var net: [Double?]
         public var weightPercent: [Double]?
         public var atomicPercent: [Double]?
+        /// What the room's own fit gives for this region, as the results show it for the selected one; nil until it has run, and before Quantify.
+        package var fitted: Fitted?
+        public init(pin: EDXPin, pixels: Int, counts: UInt64, elements: [String], net: [Double?], weightPercent: [Double]?, atomicPercent: [Double]?) {
+            self.pin = pin; self.pixels = pixels; self.counts = counts; self.elements = elements; self.net = net
+            self.weightPercent = weightPercent; self.atomicPercent = atomicPercent
+        }
+    }
+
+    /// A region's fitted numbers, one per element of its row; nil where the fit gave none.
+    package struct Fitted: Equatable, Sendable {
+        package var net: [Double?]
+        package var atomicPercent: [Double?]
+        package var weightPercent: [Double?]
+        package init(net: [Double?], atomicPercent: [Double?], weightPercent: [Double?]? = nil) {
+            self.net = net; self.atomicPercent = atomicPercent; self.weightPercent = weightPercent ?? net.map { _ in nil }
+        }
+
+        package init(_ fit: PooledQuantification, elements: [String]) {
+            let rows = elements.map { symbol in fit.rows.first { $0.element == symbol && $0.failure == nil } }
+            net = rows.map { $0?.net }
+            atomicPercent = rows.map { $0?.atomicPercent }
+            weightPercent = rows.map { $0?.weightPercent }
+        }
     }
 
     /// The rows for `pins`: spectra summed (cached by region), windows of the quantified `symbols` read in each, and the composition
@@ -78,15 +101,25 @@ public nonisolated enum EDXPins {
 
     public static func csv(rows: [Row], fileName: String, title: String) -> String {
         let elements = rows.first?.elements ?? []
+        let isFitted = rows.contains { $0.fitted != nil }
         var out = ["# \(title), file: \(fileName)",
-                   "# net_<El>: net counts of the element's line window in the pin's summed spectrum; wt_ and at_: Cliff-Lorimer / zeta / cross-section composition of those nets with the maps' factors; empty when the factors are not complete",
-                   (["name", "shape", "geometry", "pixels", "counts"] + elements.map { "net_\($0)" } + elements.map { "wt_\($0)" } + elements.map { "at_\($0)" })
-                    .joined(separator: ",")]
+                   "# net_<El>: net counts of the element's line window in the pin's summed spectrum; wt_ and at_: Cliff-Lorimer / zeta / cross-section composition of those nets with the maps' factors; empty when the factors are not complete"]
+        if isFitted {
+            out.append("# fit_net_, fit_wt_ and fit_at_<El>: the numbers of the region's own fit, which the room shows (its k-factors and absorption correction are in the results' export); empty where that fit gave none")
+        }
+        var header = ["name", "shape", "geometry", "pixels", "counts"]
+        for kind in ["net", "wt", "at"] + (isFitted ? ["fit_net", "fit_wt", "fit_at"] : []) { header += elements.map { "\(kind)_\($0)" } }
+        out.append(header.joined(separator: ","))
         for r in rows {
             var cells = [quote(r.pin.name), r.pin.region.shapeName, quote(geometry(r.pin.region)), "\(r.pixels)", "\(r.counts)"]
             cells += r.net.map { $0.map { String(format: "%.6g", $0) } ?? "" }
             cells += elements.indices.map { i in r.weightPercent.map { String(format: "%.6g", $0[i]) } ?? "" }
             cells += elements.indices.map { i in r.atomicPercent.map { String(format: "%.6g", $0[i]) } ?? "" }
+            if isFitted {
+                for column in [r.fitted?.net, r.fitted?.weightPercent, r.fitted?.atomicPercent] {
+                    cells += elements.indices.map { i in (column?[i]).map { String(format: "%.6g", $0) } ?? "" }
+                }
+            }
             out.append(cells.joined(separator: ","))
         }
         return out.joined(separator: "\n") + "\n"

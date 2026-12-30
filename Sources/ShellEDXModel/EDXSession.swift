@@ -30,8 +30,12 @@ public nonisolated struct EDXMapTile: Identifiable, Equatable {
     public let note: String?
     /// What the values are: net counts, or a composition from the quantification maps.
     public var mode: EDXMapMode = .net
-    /// Under the picture, for a composition tile: the k source, what was not applied and the failed pixels. nil for net counts.
-    public var footer: String?
+    /// How a composition tile was made, one statement each (`EDXQuantMaps.words`): the k source, what was not applied. Empty for net counts.
+    package private(set) var words: [String] = []
+    /// The pixels whose own numbers hold no composition (`EDXQuantMaps.gaps`).
+    package private(set) var gaps: [String] = []
+    /// Both as one line, about the numbers. nil for net counts.
+    public var footer: String? { gaps.isEmpty && words.isEmpty ? nil : (gaps + words).joined(separator: " \u{00B7} ") }
     /// The largest finite value, found once when the tile is made (the colorbar's upper end), not per render.
     package let maxValue: Double
     /// What a composition tile draws in place of `values`, which stay the numbers; nil for net counts.
@@ -41,12 +45,18 @@ public nonisolated struct EDXMapTile: Identifiable, Equatable {
     public init(symbol: String, width: Int, height: Int, values: [Double], version: Int, line: String, note: String?,
                  mode: EDXMapMode = .net, footer: String? = nil) {
         self.symbol = symbol; self.width = width; self.height = height; self.values = values; self.version = version
-        self.line = line; self.note = note; self.mode = mode; self.footer = footer
+        self.line = line; self.note = note; self.mode = mode; self.words = footer.map { [$0] } ?? []
         self.maxValue = values.reduce(0.0) { max($0, $1.isFinite ? $1 : 0) }
     }
 
+    package init(symbol: String, width: Int, height: Int, values: [Double], version: Int, line: String, mode: EDXMapMode, words: [String],
+                 gaps: [String], drawing: EDXTileDrawing?) {
+        self.init(symbol: symbol, width: width, height: height, values: values, version: version, line: line, note: nil, mode: mode)
+        self.words = words; self.gaps = gaps; self.drawing = drawing
+    }
+
     public static func == (a: EDXMapTile, b: EDXMapTile) -> Bool {
-        a.symbol == b.symbol && a.version == b.version && a.note == b.note && a.mode == b.mode && a.footer == b.footer
+        a.symbol == b.symbol && a.version == b.version && a.note == b.note && a.mode == b.mode && a.words == b.words && a.gaps == b.gaps
     }
 }
 
@@ -129,6 +139,8 @@ public final class EDXSession {
     public private(set) var source: (any SpectrumImageSource)?
     /// The scan image's finite range (the HAADF colorbar's ends), found when the source is bound.
     package private(set) var scanRange: ClosedRange<Double>?
+    /// The path of the last image, also after `close()`: whether the next one is another file.
+    @ObservationIgnored private var lastPath: String?
     public private(set) var isOpening = false
     public private(set) var openProgress = 0.0
 
@@ -145,6 +157,12 @@ public final class EDXSession {
     public private(set) var selectedLineID: EDXLine.ID?
     /// The Quantification section's choices. Its `elements` are filled from `picks` when a fit runs.
     public private(set) var method = QuantificationMethod()
+    /// The background the person works with, which every start begins on. One that came with the work kept for a file is not in it until the person
+    /// picks it: work from before the smooth curve names the polynomial though nobody chose it (EMSuiteUI#395).
+    @ObservationIgnored private var roomBackground = QuantificationMethod().backgroundChoice
+    /// Where the background in use is from: the room's own, this file's kept work, or picked since the file was opened.
+    private enum BackgroundOrigin { case room, file, picked }
+    private var backgroundOrigin = BackgroundOrigin.room         // observed: `work` reads it
 
     // MARK: What the last compute put on screen
 
@@ -155,8 +173,19 @@ public final class EDXSession {
     private var summedRegion: EDXRegion?
     /// Whether the plot is the selected region's: not while another shape is dragged, nor after a Stop before the region was summed.
     package var isPlotOfRegion: Bool { !isPreviewing && summedRegion == region }
+    /// Whether the last sum is the selected region's; true while its shape is dragged, unlike `isPlotOfRegion`.
+    package var isRegionSummed: Bool { summedRegion == region }
+    /// Whether there is a spectrum to export: only the selected region's, because the file carries that region's name.
+    package var hasSpectrumOfRegion: Bool { !spectrumCounts.isEmpty && isPlotOfRegion }
     /// The plot's region by name, for words beside its counts: the selected region's name changes before its spectrum is summed.
     package var plotName: String { isPlotOfRegion ? regionName : "another region" }
+    /// The kept region that the results and the counts are of. Not always the selected one: a new selection's sum takes a moment, and a Stop ends it.
+    package var resultsPin: EDXPin? { pins.first { $0.region == summedRegion } }
+    /// The name of the region that the results and the counts are of, as `regionName` for the selected one.
+    package var resultsName: String {
+        guard !isSingleSpectrum, let summedRegion else { return regionName }
+        return summedRegion == region ? regionName : resultsPin?.name ?? summedRegion.name
+    }
     /// A Stop left the selected region without its sum: selecting it again starts it.
     private var needsSum: Bool { hasImage && !isRefreshing && summedRegion != region }
     public private(set) var totalCounts: UInt64 = 0
@@ -266,6 +295,8 @@ public final class EDXSession {
     public private(set) var workLeftOut: String?
     private var settings: Settings { Settings(method: method, mapMode: mapMode, mapMethod: mapMethod, dose: dose) }
     @ObservationIgnored private var pinDataTask: Task<Void, Never>?
+    /// The kept regions' fits by region, for one method and one set of elements: choosing another region runs none of them again.
+    @ObservationIgnored private var pinFits: (method: QuantificationMethod, symbols: [String], intensitiesOnly: String?, byRegion: [String: EDXPins.Fitted])?
     @ObservationIgnored private var pinDataRun = 0
 
     /// The app the room sits in: its names in the export files and its file opener.
@@ -280,6 +311,8 @@ public final class EDXSession {
     /// Something Stop can end: an open, a refresh, a fit and its check, Auto ID, a composition pass.
     public var isBusy: Bool { isOpening || isRefreshing || isFitting || isChecking || autoID == .running || mapsState == .running }
     public var hasImage: Bool { source != nil }
+    /// Kept regions are still being fitted behind the results; the room can be used meanwhile, so it is not busy.
+    package var isFittingRegions: Bool { fit != nil && pinRows.contains { $0.fitted == nil } }
     /// The file's real-space pixel size and its unit ("nm"), when it states one: a line profile is then in that unit; else in scan pixels.
     public var scanPixel: (size: Double, unit: String)? {
         guard let m = source?.metadata, let size = m.scanPixelSize, size > 0, let unit = m.scanPixelUnit, !unit.isEmpty else { return nil }
@@ -287,14 +320,14 @@ public final class EDXSession {
     }
     public var fileName: String { source?.metadata.fileName ?? "" }
     package var fileBeamEnergy: Double? { source?.metadata.beamEnergyKeV }
-    /// Why the absorption correction cannot be applied to this file whatever is typed, or nil. A GMS file does not give the
-    /// stage tilt and the detector segments the four-detector geometry needs (the kit refuses it; mac4DSTEM/mac4DSTEM#168),
-    /// so the switch is shown off and disabled with this reason instead of on beside "not applied".
-    package var absorptionUnavailableReason: String? { Self.absorptionUnavailableReason(origin: source?.metadata.origin) }
-    package nonisolated static func absorptionUnavailableReason(origin: SpectrumImageOrigin?) -> String? {
-        origin == .gmsDM4
-            ? "Not available for this file: a GMS file does not state the stage tilt and the detector geometry the correction needs."
-            : nil
+    /// Why the absorption correction cannot be applied to this file whatever is typed, or nil: no stage tilt, no detector geometry. The kit
+    /// decides, by what the file states and not by who wrote it, so the switch is off and disabled exactly where the fit would refuse, and a
+    /// GMS file with its tilt and detector has it.
+    package var absorptionUnavailableReason: String? { Self.absorptionUnavailableReason(metadata: source?.metadata) }
+    package nonisolated static func absorptionUnavailableReason(metadata: SpectrumImageMetadata?) -> String? {
+        guard let metadata else { return nil }
+        do { _ = try EDXQuantification.takeOffDegrees(metadata: metadata); return nil }
+        catch { return "Not available for this file. \((error as? LocalizedError)?.errorDescription ?? "\(error)")" }
     }
     /// The beam energy a run uses: the typed one, else the file's.
     public var beamEnergy: Double? { method.beamEnergyKeV ?? fileBeamEnergy }
@@ -356,7 +389,8 @@ public final class EDXSession {
     }
 
     /// Starts the room over on `source`: no elements, the whole map, the method kept (it is the person's choice, not a
-    /// property of the file). Auto ID runs on open and its picks are applied (mac4DSTEM ADR 057 item 4); nothing is
+    /// property of the file) but for the specimen's thickness and density, which another file starts without, and a background that came with
+    /// the work kept for the file before. Auto ID runs on open and its picks are applied (mac4DSTEM ADR 057 item 4); nothing is
     /// quantified until the Quantify verb. With `work` (this file's, from `EDXSession.work`) the room starts on that instead: its elements,
     /// regions and settings, those that do not fit the image left out (`workLeftOut`); Auto ID runs only where it had not answered, and
     /// Quantify and the composition maps run again where they had run and were quick (`quickLimit`). `work` is looked up after
@@ -391,6 +425,9 @@ public final class EDXSession {
 
     private func start(on source: any SpectrumImageSource, restoring work: EDXWork?, intensitiesOnly reason: String? = nil) -> Task<Void, Never> {
         cancelWork()
+        // Thickness and density are the specimen's: on another file they would correct the new at% for the old specimen, without a word.
+        if let lastPath, lastPath != source.metadata.filePath { method.thickness = nil; method.densityGPerCm3 = nil }
+        lastPath = source.metadata.filePath
         self.source = source
         scanRange = source.scanImage.flatMap { values in
             let finite = values.filter(\.isFinite)
@@ -399,16 +436,18 @@ public final class EDXSession {
         }
         cache = EDXComputeCache()
         summedRegion = nil
-        picks = []; dismissed = []; region = .wholeMap; pins = []; lines = []; selectedLineID = nil; pinSpectra = [:]; pinRows = []; colorsIssued = 0; linesIssued = 0; pinDataTask?.cancel()
+        picks = []; dismissed = []; region = .wholeMap; pins = []; lines = []; selectedLineID = nil; pinSpectra = [:]; pinRows = []; pinFits = nil; colorsIssued = 0; linesIssued = 0; pinDataTask?.cancel()
         quantifyActive = false; fit = nil; fitFailure = nil; isFitting = false; isChecking = false; intensitiesOnly = reason
         tiles = []; windowRows = []; markers = []; lineBands = []; autoID = .idle; isAutoIDDue = true
         unreadWork = nil; unreadMethod = nil; workLeftOut = nil
         clearQuantMaps(); lastWindows = nil
         method.beamEnergyKeV = nil
         method.elements = []
+        method.backgroundChoice = roomBackground; backgroundOrigin = .room
         boundSettings = settings
         isFitQuick = false; isMapsPassQuick = false
         if let work { apply(work, on: source) }
+        giveEveryFoundElementItsRow()
         let meta = source.metadata
         let opened = Self.openedLine(fileName: meta.fileName, width: meta.scanWidth, height: meta.scanHeight, channels: meta.channelCount)
         onEvent?(workLeftOut.map { "\(opened). \($0)" } ?? opened)
@@ -427,7 +466,8 @@ public final class EDXSession {
     // MARK: The work done on a file
 
     /// What the person did on this image, for the app to keep with the file and give back to `open(url:restoring:)`; nil with no image,
-    /// and while nothing was done (Auto ID's own picks, the whole map, the settings it was opened with). It holds choices, not results,
+    /// and while nothing was done (Auto ID's own picks, the whole map, the settings it was opened with). A background picked here is something
+    /// done, also when it is the one the file opened with: polynomial and back to smooth is a choice. It holds choices, not results,
     /// and leaves out a pool of a 4D scan. It reads observed state only, so observation tracking follows it. A fit or a composition map that
     /// was slow, failed, was stopped or has not finished once is not asked for again; one that is run again keeps its word until it is done.
     /// Work of a newer version comes back as it was given until something is done here; its fields that this version does not know are not
@@ -436,7 +476,7 @@ public final class EDXSession {
         guard source != nil else { return nil }
         let whole = EDXWork.Shape(kind: EDXRegion.wholeMap.shapeName, numbers: []), selected = EDXWork.Shape(region) ?? whole
         let isTouched = picks.contains(where: \.manual) || !dismissed.isEmpty || selected != whole || !pins.isEmpty || !lines.isEmpty
-            || quantifyActive || settings != boundSettings
+            || quantifyActive || settings != boundSettings || backgroundOrigin == .picked
         guard isTouched else { return unreadWork }
         return EDXWork(
             picks: picks.map { EDXWork.Pick($0) }, dismissed: dismissed.sorted(),
@@ -489,6 +529,7 @@ public final class EDXSession {
         // A method this build cannot read is not replaced by another one's numbers: the room keeps its own and waits for the verb.
         if let read = QuantificationMethod.decode(work.method) {
             method = read
+            backgroundOrigin = .file
             method.elements = []
             quantifyActive = work.isQuantified
             isFitQuick = work.isQuantified
@@ -524,7 +565,7 @@ public final class EDXSession {
 
     /// Adds the work kept with the file to what the person has done on it already: for a record read after the first click, when `restore`
     /// would throw that click away. The person's own choices stay: an element picked or taken out by hand, a region, a line, a setting that is
-    /// no longer as opened (the k-factors with their source count as one, and so do the factors of the maps). What is selected stays too. Quantify and the composition maps are not
+    /// no longer as opened (the k-factors with their source count as one, and so do the factors of the maps, and a background picked with its estimator). What is selected stays too. Quantify and the composition maps are not
     /// started, nor are the maps switched from net counts; where the person has them on already they follow what came back. The kept regions and
     /// lines keep their numbers, and those just drawn count on from them. With nothing done yet it is `restore`. The answer is whether the work
     /// is in the room: false with another image open than `image`, the one it belongs to, and for work of a newer version. The same work given
@@ -561,7 +602,9 @@ public final class EDXSession {
             if unreadMethod != nil {
                 isMethodRead = false
             } else if let read = QuantificationMethod.decode(work.method) {
+                let picked = backgroundOrigin == .picked ? method.backgroundChoice : nil
                 method = Self.changes(from: opened.method, to: method, over: read)
+                if let picked { method.backgroundChoice = picked } else { backgroundOrigin = .file }
                 if case .failed(EDXCompute.autoIDNeedsBeamNote) = autoID, beamEnergy != nil { autoID = .idle }
             } else {
                 isMethodRead = false
@@ -571,6 +614,7 @@ public final class EDXSession {
             if dose == opened.dose { dose = work.dose }
         }
         if intensitiesOnly == nil { intensitiesOnly = work.intensitiesOnly }
+        giveEveryFoundElementItsRow()
         if let left = Self.leftOut(elements: work.picks.count(where: { $0.pick == nil }), regions: kept.regionsLeftOut,
                                    lines: work.lines.count - kept.lines.count, isMethodRead: isMethodRead,
                                    areMapsRead: EDXMapMethod(rawValue: work.mapMethod) != nil) {
@@ -582,15 +626,16 @@ public final class EDXSession {
     }
 
     /// The kept method with what the person has changed since the file opened. The k-factors with their source are one choice;
-    /// the k that a run fills in for a computed set is none, and "Typed" with no factor typed yet never replaces typed factors.
+    /// the k that a run fills in for a computed set is none, and "Typed" with no factor typed yet never replaces typed factors. A background
+    /// picked here is taken by the caller, with its estimator.
     private static func changes(from opened: QuantificationMethod, to now: QuantificationMethod, over kept: QuantificationMethod) -> QuantificationMethod {
         var m = kept
         m.elements = []
         func take<T: Equatable>(_ field: WritableKeyPath<QuantificationMethod, T>) {
             if now[keyPath: field] != opened[keyPath: field] { m[keyPath: field] = now[keyPath: field] }
         }
-        take(\.estimator); take(\.background); take(\.polynomialOrder); take(\.lockEnergyAxis); take(\.fitToKeV)
-        take(\.absorptionCorrection); take(\.thickness); take(\.beamEnergyKeV); take(\.sigmaK)
+        take(\.estimator); take(\.polynomialOrder); take(\.lockEnergyAxis); take(\.fitToKeV)
+        take(\.absorptionCorrection); take(\.thickness); take(\.densityGPerCm3); take(\.beamEnergyKeV); take(\.sigmaK)
         let isKKept = switch now.kFactorSource {
         case .computed: opened.kFactorSource == .computed && kept.kFactorSource == .typed && !kept.typedK.isEmpty
         case .typed where now.typedK.isEmpty: kept.kFactorSource == .typed || (opened.kFactorSource == .typed && opened.typedK.isEmpty)
@@ -658,7 +703,7 @@ public final class EDXSession {
         cancelWork()
         source = nil
         scanRange = nil
-        picks = []; dismissed = []; region = .wholeMap; pins = []; lines = []; selectedLineID = nil; pinSpectra = [:]; pinRows = []; colorsIssued = 0; linesIssued = 0; pinDataTask?.cancel()
+        picks = []; dismissed = []; region = .wholeMap; pins = []; lines = []; selectedLineID = nil; pinSpectra = [:]; pinRows = []; pinFits = nil; colorsIssued = 0; linesIssued = 0; pinDataTask?.cancel()
         quantifyActive = false; fit = nil; fitFailure = nil; isFitting = false; isChecking = false; intensitiesOnly = nil
         tiles = []; windowRows = []; markers = []; lineBands = []; autoID = .idle; isAutoIDDue = false
         unreadWork = nil; unreadMethod = nil; workLeftOut = nil
@@ -696,6 +741,8 @@ public final class EDXSession {
         if mapsState == .running { mapsState = .idle }
         if mapMode != .net, mapsState != .done { isMapsPassQuick = false }   // also a pass that waited for the fit
         if fitWasRunning { fit = nil; fitFailure = "Stopped."; isFitQuick = false }
+        // The kept regions' sums and fits ended with the rest: what is still shown gets them, or a region would say "…" for good.
+        if hasImage, !pins.isEmpty { refreshPinData() }
         onEvent?(wasOpening ? "Stopped opening." : "Stopped.")
     }
 
@@ -899,6 +946,7 @@ public final class EDXSession {
         colorsIssued += 1
         let pin = EDXPin(name: (clean?.isEmpty == false ? clean : nil) ?? (region == .wholeMap ? "Whole map" : "Region \(n)"), region: region, number: colorsIssued)
         pins.append(pin)
+        refreshPinData()
         return pin
     }
 
@@ -911,6 +959,7 @@ public final class EDXSession {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, let i = pins.firstIndex(where: { $0.id == id }) else { return }
         pins[i].name = clean
+        if let row = pinRows.firstIndex(where: { $0.pin.id == id }) { pinRows[row].pin.name = clean }
     }
 
     public func removePin(_ id: EDXPin.ID) { pins.removeAll { $0.id == id }; refreshPinData() }
@@ -952,6 +1001,7 @@ public final class EDXSession {
     public func setPinColor(_ id: EDXPin.ID, _ color: EDXPinColor) {
         guard let i = pins.firstIndex(where: { $0.id == id }) else { return }
         pins[i].color = color
+        if let row = pinRows.firstIndex(where: { $0.pin.id == id }) { pinRows[row].pin.color = color }
     }
 
     // MARK: Lines
@@ -1011,38 +1061,101 @@ public final class EDXSession {
         return EDXCompute.spectrum(source: source, region: .rectangle(PixelRect(x0: x, y0: y, x1: x + 1, y1: y + 1)), cache: EDXComputeCache()).map { Double($0) }
     }
 
-    /// The visible pins' spectra and every pin's table row, summed off the main actor and landed once; a newer request drops an older one.
+    /// The visible pins' spectra and every pin's table row, summed off the main actor and landed once; a newer request drops an older one. Once
+    /// Quantify has run each region is then fitted as the selected one is, one after the other, so a region has the same numbers in the table
+    /// and in the results.
     package func refreshPinData() {
         pinDataTask?.cancel()
         pinDataRun += 1
         guard let source, !pins.isEmpty else { pinSpectra = [:]; pinRows = []; return }
         let run = pinDataRun, pins = pins, cache = cache, symbols = quantifiedSymbols, beam = beamEnergy
         let setup = try? EDXQuantMaps.setup(method: method, mapMethod: mapMethod, dose: dose, symbols: symbols)
+        let request = quantifyActive && canQuantify && fitFailure == nil ? fitRequest : nil, reason = intensitiesOnly
+        if pinFits?.method != request.map(Self.fitted) || pinFits?.intensitiesOnly != reason { pinFits = request.map { (Self.fitted($0), symbols, reason, [:]) } }
+        // The results' own region is fitted already.
+        if !isRefreshing, !isFitting, let fit, let summedRegion { pinFits?.byRegion[summedRegion.cacheKey] = EDXPins.Fitted(fit, elements: symbols) }
+        let known = pinFits?.byRegion ?? [:]
         pinDataTask = Task.detached(priority: .userInitiated) { [weak self] in
             var spectra: [EDXPin.ID: [Double]] = [:]
             for pin in pins where pin.isVisible {
                 spectra[pin.id] = EDXCompute.spectrum(source: source, region: pin.region, cache: cache).map { Double($0) }
             }
-            let rows = EDXPins.rows(pins: pins, source: source, symbols: symbols, setup: setup, cache: cache, beamEnergyKeV: beam)
+            var rows = EDXPins.rows(pins: pins, source: source, symbols: symbols, setup: setup, cache: cache, beamEnergyKeV: beam)
+            for i in rows.indices { rows[i].fitted = known[rows[i].pin.region.cacheKey] }
             if Task.isCancelled { return }
             await self?.landPinData(spectra: spectra, rows: rows, run: run)
+            guard let request else { return }
+            for row in rows where row.fitted == nil {
+                let region = row.pin.region, spectrum = EDXCompute.spectrum(source: source, region: region, cache: cache)
+                let none = EDXPins.Fitted(net: symbols.map { _ in nil }, atomicPercent: symbols.map { _ in nil })
+                let fitted: EDXPins.Fitted
+                do {
+                    let q = try EDXCompute.quantify(spectrum: spectrum, region: region, source: source, method: request, cache: cache)
+                    fitted = EDXPins.Fitted(Self.shown(q.fit, intensitiesOnly: reason), elements: symbols)
+                } catch is SpectroCancelled { return } catch { fitted = none }   // the results say why once the region is chosen
+                if Task.isCancelled { return }
+                await self?.landPinFit(fitted, of: row.pin.id, region: region, run: run)
+            }
         }
     }
 
     private func landPinData(spectra: [EDXPin.ID: [Double]], rows: [EDXPins.Row], run: Int) {
         guard run == pinDataRun else { return }
         pinSpectra = spectra
-        pinRows = rows
+        // A name or a colour changed while the sums ran.
+        pinRows = rows.map { row in
+            var row = row
+            if let pin = pins.first(where: { $0.id == row.pin.id }) { row.pin = pin }
+            return row
+        }
     }
 
-    /// The pins CSV: each pin's pixels, counts, net counts and (with complete factors) composition, summed off the main actor.
+    private func landPinFit(_ fitted: EDXPins.Fitted, of id: EDXPin.ID, region: EDXRegion, run: Int) {
+        guard run == pinDataRun else { return }
+        pinFits?.byRegion[region.cacheKey] = fitted
+        if let i = pinRows.firstIndex(where: { $0.pin.id == id }) { pinRows[i].fitted = fitted }
+    }
+
+    /// The kept regions' fits when all are there and are of the elements and the method on screen, else nil.
+    private var pinFitsNow: [String: EDXPins.Fitted]? {
+        guard fit != nil, let pinFits, pinFits.symbols == quantifiedSymbols, pinFits.method == Self.fitted(fitRequest),
+              pins.allSatisfy({ pinFits.byRegion[$0.region.cacheKey] != nil }) else { return nil }
+        return pinFits.byRegion
+    }
+
+    /// What of a request decides its numbers: an element taken out by hand is no part of the fit, only of what Auto ID may propose.
+    private nonisolated static func fitted(_ request: QuantificationMethod) -> QuantificationMethod {
+        var m = request
+        m.elements.removeAll { $0.role == .off }
+        return m
+    }
+
+    /// The method with the elements as a fit takes them.
+    private var fitRequest: QuantificationMethod {
+        var m = method
+        m.elements = picks.map { QuantificationMethod.ElementState(symbol: $0.symbol, role: $0.role == .quantify ? .quantify : .fitOnly, isManual: $0.manual) }
+            + dismissed.sorted().map { QuantificationMethod.ElementState(symbol: $0, role: .off, isManual: true) }
+        return m
+    }
+
+    /// The pins CSV: each pin's pixels, counts, net counts and (with complete factors) composition, summed off the main actor. After Quantify
+    /// also the numbers of each region's own fit, as the room shows them; fits still running are waited for.
     public func pinsCSV() async -> String? {
+        // A change made meanwhile starts them again: the export is of the room once it has come to rest. The bound is for a hand that never does.
+        for _ in 0 ..< 100 {
+            await refreshTask?.value
+            await pinDataTask?.value
+            if !isRefreshing, !isFitting, pinFitsNow != nil || fit == nil { break }
+        }
         guard let source, !pins.isEmpty else { return nil }
+        let fits = pinFitsNow ?? [:]
         let pins = pins, cache = cache, name = fileName, title = host.regionsTitle, beam = beamEnergy
         let symbols = quantifiedSymbols
         let setup = try? EDXQuantMaps.setup(method: method, mapMethod: mapMethod, dose: dose, symbols: symbols)
         return await Task.detached(priority: .userInitiated) {
-            EDXPins.csv(rows: EDXPins.rows(pins: pins, source: source, symbols: symbols, setup: setup, cache: cache, beamEnergyKeV: beam), fileName: name, title: title)
+            var rows = EDXPins.rows(pins: pins, source: source, symbols: symbols, setup: setup, cache: cache, beamEnergyKeV: beam)
+            for i in rows.indices { rows[i].fitted = fits[rows[i].pin.region.cacheKey] }
+            return EDXPins.csv(rows: rows, fileName: name, title: title)
         }.value
     }
 
@@ -1057,11 +1170,33 @@ public final class EDXSession {
 
     // MARK: Method
 
-    /// Writes a Quantification control into the method; after the verb has run the fit follows.
-    public func changeMethod(_ edit: (inout QuantificationMethod) -> Void) {
+    /// Writes a Quantification control into the method; after the verb has run the fit follows. A new `background` brings the estimator that belongs
+    /// to it, unless `edit` sets another; the one that is there already changes nothing here. Picked, it is the person's own and goes on to the next
+    /// file, also where the file's work named the same: the background, not the estimator and the order that came with that file.
+    public func changeMethod(background: QuantificationMethod.Background? = nil, _ edit: (inout QuantificationMethod) -> Void = { _ in }) {
         let before = method
         var m = method
+        let isFromFile = backgroundOrigin == .file
+        if let background, background != before.background {
+            m.polynomialOrder = roomBackground.polynomialOrder       // not one that came with a file
+            m.choose(background)
+        }
         edit(&m)
+        if background != nil || m.background != before.background { backgroundOrigin = .picked }
+        // The estimator or the order alone, changed on what came with the file, are that file's.
+        if backgroundOrigin != .file {
+            if m.background != before.background {
+                roomBackground = m.backgroundChoice
+            } else {
+                // Only what was changed here goes on: the rest may be the file's.
+                if isFromFile, roomBackground.background != m.background {
+                    roomBackground.background = m.background
+                    roomBackground.estimator = m.background.estimator
+                }
+                if m.estimator != before.estimator { roomBackground.estimator = m.estimator }
+                if m.polynomialOrder != before.polynomialOrder { roomBackground.polynomialOrder = m.polynomialOrder }
+            }
+        }
         guard m != before else { return }
         let beamBefore = beamEnergy
         method = m
@@ -1104,7 +1239,8 @@ public final class EDXSession {
         }
         autoID = .running
         isAutoIDDue = true
-        let cache = cache, listed = picks.map(\.symbol), computedK = method.kFactorSource == .computed, fitToKeV = method.fitToKeV
+        // Where the room gives line intensities only (an SEM spectrum), no element needs a k: one found by its L or M line has its row too (#407).
+        let cache = cache, listed = picks.map(\.symbol), computedK = method.kFactorSource == .computed && intensitiesOnly == nil, fitToKeV = method.fitToKeV
         let phasePools = EDXCompute.autoIDPools(pools, region: region)
         autoIDRun += 1
         let run = autoIDRun
@@ -1161,7 +1297,8 @@ public final class EDXSession {
         guard run == autoIDRun, case .running = autoID else { return }
         isAutoIDDue = false
         let announce = run == announcedAutoIDRun
-        guard let outcome else {
+        // The mark of an SEM spectrum can come while Auto ID runs (`setIntensitiesOnly`).
+        guard let outcome = intensitiesOnly == nil ? outcome : outcome?.withoutK else {
             autoID = .failed(failure ?? "Auto ID failed.")
             if announce { onEvent?(Self.autoIDStatusLine(added: [], region: keptName, failure: failure ?? "Auto ID failed.")) }
             return
@@ -1207,10 +1344,7 @@ public final class EDXSession {
         let region = region, picks = picks, cache = cache, beam = beamEnergy
         var request: QuantificationMethod?
         if quantifyActive && canQuantify {
-            var m = method
-            m.elements = picks.map { QuantificationMethod.ElementState(symbol: $0.symbol, role: $0.role == .quantify ? .quantify : .fitOnly, isManual: $0.manual) }
-                + dismissed.sorted().map { QuantificationMethod.ElementState(symbol: $0, role: .off, isManual: true) }
-            request = m
+            request = fitRequest
             isFitting = true
             isChecking = false
         } else if quantifyActive {
@@ -1329,7 +1463,17 @@ public final class EDXSession {
     public func setIntensitiesOnly(_ reason: String?) {
         guard reason != intensitiesOnly else { return }
         intensitiesOnly = reason
-        if quantifyActive { refresh() } else if mapMode != .net { startMaps() }
+        let picksBefore = picks
+        giveEveryFoundElementItsRow()
+        if quantifyActive || picks != picksBefore { refresh() } else if mapMode != .net { startMaps() }
+    }
+
+    /// Where the room gives line intensities only, there is no at% to keep an element out of: what Auto ID added as fit only gets its row, and what it offers is
+    /// offered so (`Suggestion.withoutK`). The mark can come after Auto ID, or with work kept from an earlier opening. A role given by hand stays.
+    private func giveEveryFoundElementItsRow() {
+        guard intensitiesOnly != nil else { return }
+        if case .done(let outcome) = autoID { autoID = .done(outcome.withoutK) }
+        for i in picks.indices where picks[i].role == .fitOnly && !picks[i].manual { picks[i].role = .quantify }
     }
 
     /// The composition maps' refusal for an intensities-only spectrum image: no wt%, at% or mass thickness map, as no at% in the table.
@@ -1441,28 +1585,30 @@ public final class EDXSession {
             return
         }
         var byMode: [EDXMapMode: [EDXMapTile]] = [:]
+        func words(absorption: String) -> [String] {
+            EDXQuantMaps.words(factorText: prepared.factorText, absorptionText: absorption,
+                               dose: prepared.setup.beamCurrentNA == nil ? nil : usedDose)
+        }
+        let shared = words(absorption: prepared.absorptionText), gaps = EDXQuantMaps.gaps(result, masked: 0)
         for mode in [EDXMapMode.weight, .atomic] {
-            let footer = EDXQuantMaps.footer(mode: mode, factorText: prepared.factorText, absorptionText: prepared.absorptionText,
-                                             dose: prepared.setup.beamCurrentNA == nil ? nil : usedDose, result: result, masked: 0)
             byMode[mode] = result.elements.indices.compactMap { i in
                 guard let values = EDXQuantMaps.values(result, element: i, mode: mode) else { return nil }
                 tileVersion += 1
                 let symbol = result.elements[i]
                 let net = tiles.first { $0.symbol == symbol }
-                var tile = EDXMapTile(symbol: symbol, width: source.nx, height: source.ny, values: values, version: tileVersion,
-                                      line: (net?.line ?? symbol) + " \u{00B7} " + mode.title, note: nil, mode: mode, footer: footer)
-                tile.drawing = EDXTileDrawing(composition: drawn, element: i, mode: mode)
-                return tile
+                return EDXMapTile(symbol: symbol, width: source.nx, height: source.ny, values: values, version: tileVersion,
+                                  line: (net?.line ?? symbol) + " \u{00B7} " + mode.title, mode: mode, words: shared, gaps: gaps,
+                                  drawing: EDXTileDrawing(composition: drawn, element: i, mode: mode))
             }
         }
         if let mass = result.massThickness {
             tileVersion += 1
-            var tile = EDXMapTile(symbol: EDXMapMode.massThickness.title, width: source.nx, height: source.ny, values: mass, version: tileVersion,
-                                  line: "mass thickness", note: nil, mode: .massThickness,
-                                  footer: EDXQuantMaps.footer(mode: .massThickness, factorText: prepared.factorText, absorptionText: prepared.absorptionText,
-                                                              dose: prepared.setup.beamCurrentNA == nil ? nil : usedDose, result: result, masked: 0))
-            tile.drawing = EDXTileDrawing(composition: drawn, element: 0, mode: .massThickness)
-            byMode[.massThickness] = [tile]
+            // One thickness and one density for all: the map is a number the person typed, not a measurement.
+            let isTyped = prepared.setup.densityGPerCm3 != nil
+            byMode[.massThickness] = [EDXMapTile(symbol: EDXMapMode.massThickness.title, width: source.nx, height: source.ny, values: mass,
+                                                 version: tileVersion, line: "mass thickness", mode: .massThickness,
+                                                 words: words(absorption: prepared.absorptionText + (isTyped ? ", so the same in every pixel" : "")), gaps: gaps,
+                                                 drawing: EDXTileDrawing(composition: drawn, element: 0, mode: .massThickness))]
         }
         quantTiles = byMode
         quantMaps = result
@@ -1510,21 +1656,31 @@ public final class EDXSession {
 
     // MARK: Export
 
+    /// The picked elements the fit's results have no row for, each with the reason (Electron-Microscopy-Studio#1466).
+    public var notQuantified: [EDXNotQuantified] { fit.map { EDXNotQuantified.elements(of: $0, fileBeamEnergy: fileBeamEnergy, needsK: intensitiesOnly == nil) } ?? [] }
+    /// The same as one line, for the results panel and the CSV; nil when every picked element has a row.
+    public var notQuantifiedLine: String? { EDXNotQuantified.line(notQuantified) }
+    /// Their names alone, where only one line has room (the Mac's results beside listed regions, or with three and more of them).
+    package var notQuantifiedShortLine: String? { EDXNotQuantified.shortLine(notQuantified) }
+
     public var resultsCSV: String? {
         guard let fit else { return nil }
-        let csv = EDXCompute.resultsCSV(fit, regionName: keptName, host: host)
-        guard let why = intensitiesOnly, let end = csv.firstIndex(of: "\n") else { return csv }
-        // The reason, under the title line: the file says why it holds no at%.
-        return String(csv[...end]) + "# line intensities only: " + why.replacingOccurrences(of: "\n", with: " ") + "\n" + String(csv[csv.index(after: end)...])
+        let csv = EDXCompute.resultsCSV(fit, regionName: isRegionSummed ? keptName : resultsName, host: host)
+        // Under the title line: why the file holds no at%, and which picked elements have no row.
+        var notes: [String] = []
+        if let why = intensitiesOnly { notes.append("line intensities only: " + why.replacingOccurrences(of: "\n", with: " ")) }
+        if let notQuantifiedLine { notes.append(notQuantifiedLine) }
+        guard !notes.isEmpty, let end = csv.firstIndex(of: "\n") else { return csv }
+        return String(csv[...end]) + notes.map { "# " + $0 + "\n" }.joined() + String(csv[csv.index(after: end)...])
     }
     public var methodJSON: String? { fit.map { SpectroscopyExport.methodJSON($0.method) } }
     /// The region's spectrum as an `.msa` file (FormatoKit's writer); nil before there is a spectrum.
     public func spectrumMSA() throws -> Data? {
-        guard let source, !spectrumCounts.isEmpty else { return nil }
+        guard let source, hasSpectrumOfRegion else { return nil }
         return try EDXExports.msa(counts: spectrumCounts, axis: source.energyAxis, title: "\(fileName) \(keptName)", beamEnergyKeV: beamEnergy, host: host)
     }
     public var spectrumCSV: String? {
-        guard let source, !spectrumCounts.isEmpty else { return nil }
+        guard let source, hasSpectrumOfRegion else { return nil }
         return EDXCompute.spectrumCSV(counts: spectrumCounts, axis: source.energyAxis, fileName: fileName, regionName: keptName, host: host)
     }
 }

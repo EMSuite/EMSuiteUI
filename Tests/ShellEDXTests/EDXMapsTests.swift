@@ -74,7 +74,7 @@ nonisolated final class EDXMapsTests: XCTestCase {
             let footer = try XCTUnwrap(tile.footer)
             XCTAssertFalse(footer.localizedCaseInsensitiveContains("validat"), "no validation label on a tile: \(footer)")
             XCTAssertTrue(footer.contains("typed k: \(Self.source)"), footer)
-            XCTAssertTrue(footer.contains("absorption not applied: type the thickness"), footer)
+            XCTAssertTrue(footer.contains("absorption not applied: no thickness was typed"), footer)
         }
         session.setMapMode(.atomic)
         XCTAssertEqual(session.mapsState, .done, "at% is the same pass: no second run")
@@ -168,7 +168,10 @@ nonisolated final class EDXMapsTests: XCTestCase {
             }
         }
         let footer = try XCTUnwrap(session.shownTiles.first?.footer)
-        XCTAssertTrue(footer.contains("computed k: "), footer)
+        // As a paper names them. Red under: other words in SpectroKit, which `sourceForFigure` reads; its sentence would come back with file names.
+        XCTAssertTrue(footer.contains("computed k: cross sections of Bote and Salvat (2008), fluorescence yields of Krause (1979), generic silicon "
+                                      + "drift detector (10 nm Al, 450 µm Si) with FFAST absorption coefficients, relative to "), footer)
+        for word in [".csv", "getDefault", "omega", "epsilon"] { XCTAssertFalse(footer.contains(word), "\(word) in \(footer)") }
         XCTAssertFalse(footer.localizedCaseInsensitiveContains("validat"), footer)
 
         type(session)
@@ -180,7 +183,7 @@ nonisolated final class EDXMapsTests: XCTestCase {
         session.selectRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
         await session.settled()
         XCTAssertEqual(session.mapsState, .done)
-        XCTAssertFalse(try XCTUnwrap(session.shownTiles.first?.footer).contains("masked px"), "a region never masks the maps")
+        XCTAssertFalse(try XCTUnwrap(session.shownTiles.first?.footer).contains("left out"), "a region never masks the maps")
     }
 
     /// With the file's geometry and a typed thickness the maps apply the kit's absorption (one take-off angle) and the footer says so;
@@ -193,7 +196,7 @@ nonisolated final class EDXMapsTests: XCTestCase {
         type(session)
         session.setMapMode(.weight)
         await session.settled()
-        XCTAssertTrue(try XCTUnwrap(session.shownTiles.first?.footer).contains("absorption not applied: type the thickness"))
+        XCTAssertTrue(try XCTUnwrap(session.shownTiles.first?.footer).contains("absorption not applied: no thickness was typed"))
         session.changeMethod { $0.thickness = .init(nanometres: 80, sigmaNanometres: 8) }
         await session.settled()
         let footer = try XCTUnwrap(session.shownTiles.first?.footer)
@@ -217,7 +220,7 @@ nonisolated final class EDXMapsTests: XCTestCase {
         await plain.settled()
         let why = try XCTUnwrap(plain.shownTiles.first?.footer)
         XCTAssertTrue(why.contains("absorption not applied: "), why)
-        XCTAssertFalse(why.contains("type the thickness"), "the thickness is typed; the geometry is what is missing: \(why)")
+        XCTAssertFalse(why.contains("no thickness"), "the thickness is typed; the geometry is what is missing: \(why)")
     }
 
     /// A missing k names its element; a missing source is its own sentence; one quantified element is not a composition.
@@ -256,12 +259,12 @@ nonisolated final class EDXMapsTests: XCTestCase {
         for e in maps.elements.indices {
             XCTAssertGreaterThan(maps.weightPercent[e][1], 0, "outside the region, still composed")
         }
-        XCTAssertFalse(try XCTUnwrap(session.shownTiles.first?.footer).contains("masked px"))
+        XCTAssertFalse(try XCTUnwrap(session.shownTiles.first?.footer).contains("left out"))
     }
 
-    /// A pixel the kit cannot quantify comes back NaN with its reason, counted in the footer, and the others are unaffected.
+    /// A pixel the kit cannot quantify comes back NaN with its reason, counted in the words, and the others are unaffected.
     /// Red under: the failure drawn as zero; the count or reason dropped.
-    func testAFailedPixelIsNaNWithItsReasonInTheFooter() throws {
+    func testAFailedPixelIsNaNWithItsReasonInTheWords() throws {
         var m = QuantificationMethod()
         m.kFactorSource = .typed
         m.typedK = [.init(element: "Al", k: 1.0), .init(element: "Si", k: 1.0)]
@@ -271,12 +274,16 @@ nonisolated final class EDXMapsTests: XCTestCase {
         XCTAssertTrue(maps.weightPercent[0][1].isNaN)
         XCTAssertNotNil(maps.failures[1])
         XCTAssertEqual(maps.weightPercent[0][0] + maps.weightPercent[1][0], 100, accuracy: 1e-9)
-        let footer = EDXQuantMaps.footer(mode: .atomic, factorText: "typed k: unit", absorptionText: "absorption not applied to maps", result: maps, masked: 0)
-        XCTAssertTrue(footer.contains("1 failed px: Intensities must be finite and not negative."), footer)
-        XCTAssertTrue(footer.hasSuffix("absorption not applied to maps"), "the absorption text closes the footer, no validation label: \(footer)")
-        XCTAssertFalse(footer.localizedCaseInsensitiveContains("validat"), footer)
-        XCTAssertTrue(footer.hasPrefix("1 failed px: "), "the failed count leads, as mac4DSTEM's footer does: \(footer)")
-        XCTAssertTrue(footer.contains("per-pixel, no \u{03C3}; pool a region for a \u{03C3} \u{00B7} at% \u{00B7} typed k: unit"), footer)
+        let why = "fewer than two elements counted, or a net count below 0"
+        XCTAssertEqual(EDXQuantMaps.gaps(maps, masked: 0), ["1 of 3 pixels has no composition of its own: " + why])
+        XCTAssertEqual(EDXQuantMaps.words(factorText: "typed k: unit", absorptionText: "absorption not applied to maps"),
+                       ["no \u{03C3} for a single pixel", "typed k: unit", "absorption not applied to maps"])
+        // The kit's sentence for a pixel with one element alone, or none. Red under: other words for it in SpectroKit, which this reads.
+        let few = try EDXQuantMaps.run(maps: [[10, 0, 30], [0, 0, 10]], nx: 3, ny: 1, setup: setup, region: .wholeMap)
+        XCTAssertEqual(EDXQuantMaps.gaps(few, masked: 0), ["2 of 3 pixels have no composition of their own: " + why], "\(few.failures)")
+        var other = maps
+        other.failures[1] = "The iteration did not converge."
+        XCTAssertEqual(EDXQuantMaps.gaps(other, masked: 0), ["1 of 3 pixels failed: The iteration did not converge"])
     }
 
     /// A NaN composition pixel is hatched, not black like a zero; a finite pixel is unchanged by the width.

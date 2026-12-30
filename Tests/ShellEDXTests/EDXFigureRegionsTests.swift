@@ -62,8 +62,9 @@ nonisolated final class EDXFigureRegionsTests: XCTestCase {
         session.selectWholeMap()
         await session.settled()
 
-        let colors = [EDXPinColor(red: 1, green: 0, blue: 0.6), EDXPinColor(red: 0, green: 1, blue: 0.4), EDXPinColor(red: 0.6, green: 0.2, blue: 1)]
-        let lineColor = EDXPinColor(red: 1, green: 0.85, blue: 0), hiddenLineColor = EDXPinColor(red: 0.3, green: 0.6, blue: 1)
+        let colors = [EDXPinColor(red: 1, green: 0, blue: 0.6), EDXPinColor(red: 0, green: 1, blue: 0.4), EDXPinColor(red: 0, green: 0.9, blue: 1)]
+        // None of them near a colour of the maps' own, which their colour bars show whole.
+        let lineColor = EDXPinColor(red: 1, green: 0.85, blue: 0), hiddenLineColor = EDXPinColor(red: 0, green: 0, blue: 1)
         for (pin, color) in zip(session.pins, colors) { session.setPinColor(pin.id, color) }
         session.setLineColor(shownLine.id, lineColor)
         session.setLineColor(hiddenLine.id, hiddenLineColor)

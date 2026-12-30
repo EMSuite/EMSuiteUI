@@ -51,6 +51,86 @@ nonisolated final class EDXRegionsTests: XCTestCase {
         XCTAssertEqual(session.regionName, "Precipitate")
     }
 
+    /// A Stop before the selected region's sum lands leaves the last region's spectrum on the plot: it must not be exported under the new
+    /// region's name (EMSuiteUI#373). Selected again, the region is summed and exports its own counts. Red under: exports that ask only for a spectrum.
+    @MainActor func testAStoppedSumExportsNoSpectrumUnderTheNewRegionsName() async throws {
+        let session = await openRoom()
+        let left = PixelRect(x0: 0, y0: 0, x1: 1, y1: 1)
+        XCTAssertTrue(session.hasSpectrumOfRegion)
+        session.selectRectangle(left)
+        XCTAssertNil(session.spectrumCSV, "the region is selected, its spectrum is not summed yet")
+        session.stop()
+        XCTAssertFalse(session.hasSpectrumOfRegion)
+        XCTAssertEqual(session.spectrumCounts, Self.both, "the whole map's spectrum is still the one on the plot")
+        XCTAssertNil(session.spectrumCSV)
+        XCTAssertNil(try session.spectrumMSA())
+        session.selectRectangle(left)
+        await session.settled()
+        XCTAssertTrue(session.hasSpectrumOfRegion)
+        XCTAssertEqual(session.spectrumCounts, Self.left)
+        XCTAssertTrue(try XCTUnwrap(session.spectrumCSV).contains("region: Region"))
+        XCTAssertNotNil(try session.spectrumMSA())
+    }
+
+    /// After the same Stop the results are still the whole map's: they must say so, and the kept region's own numbers stay in the table, not under them.
+    /// Red under: the results named after the selected region, and that region taken for theirs.
+    @MainActor func testAStoppedSumLeavesTheResultsUnderTheirOwnRegionsName() async throws {
+        let session = await openRoom()
+        for symbol in ["Mg", "Al", "Si"] where !session.picks.contains(where: { $0.symbol == symbol }) { session.toggle(symbol) }
+        await session.settled()
+        session.drawRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
+        session.stop()
+        await session.settled()
+        XCTAssertEqual(session.regionName, "Region 1")
+        XCTAssertFalse(session.isPlotOfRegion)
+        XCTAssertFalse(session.windowRows.isEmpty)
+        XCTAssertEqual(session.resultsName, "Whole map")
+        XCTAssertNil(session.resultsPin)
+        XCTAssertTrue(EDXRoomFormat.capsuleDetail(session).contains("Whole map · 2 px"), EDXRoomFormat.capsuleDetail(session))
+        let rows = EDXRegionRows(session.pinRows, resultsOf: session.resultsPin?.id, hasFit: false)
+        XCTAssertNil(rows.only)
+        XCTAssertEqual(rows.listed.map(\.counts), [Self.left.reduce(0, +)])
+        session.selectPin(session.pins[0].id)
+        await session.settled()
+        XCTAssertEqual(session.resultsName, "Region 1")
+        XCTAssertEqual(session.resultsPin?.id, session.pins[0].id)
+    }
+
+    /// The fit of the region before stays until the new region's lands: its table carries the name of its own region (`set_eds` answers in between),
+    /// and a Stop leaves no "Quantified" behind. Red under: a table named after the selected region; a status that asks only whether Quantify ran.
+    @MainActor func testTheTableCarriesTheNameOfItsOwnRegion() async throws {
+        let session = await openRoom()
+        for symbol in ["Mg", "Al", "Si"] where !session.picks.contains(where: { $0.symbol == symbol }) { session.toggle(symbol) }
+        await session.quantify()?.value
+        await session.settled()
+        let whole = try XCTUnwrap(session.resultsCSV, session.fitFailure ?? "no fit")
+        XCTAssertTrue(whole.contains("region: Whole map"), whole)
+        XCTAssertTrue(EDXRoomFormat.capsuleDetail(session).contains("Quantified"))
+        session.drawRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
+        if let early = session.resultsCSV { XCTAssertEqual(early, whole, "the same numbers under the same name") }
+        session.stop()
+        XCTAssertNil(session.resultsCSV)
+        XCTAssertFalse(EDXRoomFormat.capsuleDetail(session).contains("Quantified"), EDXRoomFormat.capsuleDetail(session))
+        session.selectPin(session.pins[0].id)
+        await session.settled()
+        XCTAssertTrue(try XCTUnwrap(session.resultsCSV).contains("region: Region 1"))
+    }
+
+    /// A region renamed or given another colour while its sums run keeps both in the table. Red under: rows that land with the pins they were asked with.
+    @MainActor func testARenamedRegionKeepsItsNewNameWhenItsSumsLand() async {
+        let session = await openRoom()
+        session.drawRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
+        let id = session.pins[0].id, blue = EDXPinColor(red: 0, green: 0, blue: 1)
+        session.renamePin(id, to: "Matrix")
+        session.setPinColor(id, blue)
+        await session.settled()
+        XCTAssertEqual(session.pinRows.map(\.pin.name), ["Matrix"])
+        XCTAssertEqual(session.pinRows.map(\.pin.color), [blue])
+        session.renamePin(id, to: "Precipitate")
+        session.setPinColor(id, EDXPinColor(red: 1, green: 0, blue: 0))
+        XCTAssertEqual(session.pinRows.map(\.pin), session.pins)
+    }
+
     /// Every shape drawn is kept as the next numbered region: two drawn shapes are two regions, each with its own pooled spectrum (the kit's sum of its pixels,
     /// exact), a table row with its pixel count and counts, and hiding one drops its layer but keeps its row. A shape drawn twice is one region; a deleted
     /// region's number is not reused. Red under: a second drawing replacing the first; the layer of a hidden region kept; numbers recycled.

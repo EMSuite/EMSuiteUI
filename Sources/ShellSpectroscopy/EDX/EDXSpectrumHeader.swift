@@ -22,7 +22,6 @@ struct EDXSpectrumHeader: View {
 
     let session: EDXSession
     let plot: EDXPlot
-    let markers: [EDXMarker]
     @Bindable var state: EDXRoomState
 
     var body: some View {
@@ -40,7 +39,7 @@ struct EDXSpectrumHeader: View {
             }
             Spacer(minLength: 8)
             button("Zoom Out", "minus.magnifyingglass") { step(.zoomOut) }
-            button("Show Whole Spectrum", "arrow.left.and.line.vertical.and.arrow.right") { state.window = nil; state.yZoom = 1 }
+            button("Show Whole Spectrum", "arrow.left.and.line.vertical.and.arrow.right") { state.showWholeSpectrum() }
             button("Zoom In", "plus.magnifyingglass") { step(.zoomIn) }
             Menu {
                 Button("Taller Peaks", systemImage: "arrow.up.and.line.horizontal.and.arrow.down") { state.yZoom = min(state.yZoom * 2, 1000) }
@@ -137,7 +136,6 @@ struct EDXSpectrumHeader: View {
     }
 
     private func step(_ step: EDXSpectrumWindow.Step) {
-        state.window = EDXSpectrumWindow.stepped(EDXSpectrumWindow.shown(state.window, plot: plot, markers: markers), step,
-                                                 domain: EDXSpectrumWindow.domain(of: plot), minimumSpan: EDXSpectrumWindow.minimumSpan(of: plot))
+        state.zoomSpectrum(step, in: session)
     }
 }

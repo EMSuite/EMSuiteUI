@@ -246,7 +246,9 @@ public final class EDXRoomState {
         }
         // The words belong to these pictures, whatever the person changes while they are made.
         let filter = mapFilter, drawings = Self.drawings(of: content.tiles)
-        content.rasters = await Self.figureRasters(of: session, appearance: appearance, filter: filter)
+        let pictures = await Self.figurePictures(of: session, appearance: appearance, filter: filter)
+        content.rasters = pictures.mapValues(\.rgba)
+        content.colourBars = pictures.compactMapValues(\.colourBar)
         content.pictureNotes = await Task.detached(priority: .userInitiated) { drawings.compactMapValues { $0.note(filter) } }.value
         return content
     }
@@ -260,10 +262,10 @@ public final class EDXRoomState {
 
     /// The maps as the room's tiles draw them (`EDXMapTileHost.spec`: the person's colours, contrast, gamma and display filter), made off the main
     /// actor: each element map by its symbol, the colour mix under `EDXFigureContent.mixKey` (EMSuiteUI#125).
-    @MainActor static func figureRasters(of session: EDXSession, appearance: MapAppearance, filter: EDXMapFilter) async -> [String: [UInt8]] {
-        let jobs = figureRasterJobs(of: session, appearance: appearance, filter: filter)
-        let keys = jobs.map(\.key), rasters = jobs.map(\.raster)
-        let made = await Task.detached(priority: .userInitiated) { rasters.map { $0() } }.value
+    @MainActor static func figurePictures(of session: EDXSession, appearance: MapAppearance, filter: EDXMapFilter) async -> [String: EDXFigurePicture] {
+        let jobs = figurePictureJobs(of: session, appearance: appearance, filter: filter)
+        let keys = jobs.map(\.key), pictures = jobs.map(\.picture)
+        let made = await Task.detached(priority: .userInitiated) { pictures.map { $0() } }.value
         return Dictionary(zip(keys, made), uniquingKeysWith: { first, _ in first })
     }
 
@@ -272,19 +274,23 @@ public final class EDXRoomState {
         Dictionary(tiles.compactMap { tile in tile.drawing.map { (tile.symbol, $0) } }, uniquingKeysWith: { first, _ in first })
     }
 
-    /// The work `figureRasters` does, one job per picture: the colour mix under `EDXFigureContent.mixKey` when it has members, then each
+    /// The work `figurePictures` does, one job per picture: the colour mix under `EDXFigureContent.mixKey` when it has members, then each
     /// element map by its symbol (`mapsContentNow` runs them at once).
-    @MainActor static func figureRasterJobs(of session: EDXSession, appearance: MapAppearance, filter: EDXMapFilter)
-        -> [(key: String, raster: @Sendable () -> [UInt8])] {
+    @MainActor static func figurePictureJobs(of session: EDXSession, appearance: MapAppearance, filter: EDXMapFilter)
+        -> [(key: String, picture: @Sendable () -> EDXFigurePicture)] {
         let items = EDXMapsComposition.items(scan: session.source?.scanImage, tiles: session.shownTiles, appearance: appearance)
         let width = session.source?.nx ?? 0, memo = session.filteredMaps
-        var jobs: [(key: String, raster: @Sendable () -> [UInt8])] = []
+        var jobs: [(key: String, picture: @Sendable () -> EDXFigurePicture)] = []
+        func add(_ key: String, _ item: EDXGridItem) {
+            let spec = EDXMapTileHost.spec(for: item, appearance: appearance, filter: filter, width: width, memo: memo)
+            jobs.append((key, { @Sendable [raster = spec.raster, bar = spec.colourBar] in EDXFigurePicture(rgba: raster(), colourBar: bar()) }))
+        }
         if let anchor = items.anchor, case .mix(let members) = anchor.kind, !members.isEmpty {
-            jobs.append((EDXFigureContent.mixKey, EDXMapTileHost.spec(for: anchor, appearance: appearance, filter: filter, width: width, memo: memo).raster))
+            add(EDXFigureContent.mixKey, anchor)
         }
         for item in items.rest {
             guard case .map(let tile) = item.kind else { continue }
-            jobs.append((tile.symbol, EDXMapTileHost.spec(for: item, appearance: appearance, filter: filter, width: width, memo: memo).raster))
+            add(tile.symbol, item)
         }
         return jobs
     }

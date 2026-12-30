@@ -75,14 +75,24 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   in the same colours what each map is summed over; the maps side by side are a press away. The spectrum and the results share one
   place where the window is too narrow for both. The tool strip and the zoom buttons stop growing at `xxxLarge` and show large under a
   long press; the sentence over the maps takes the lines it needs. Seen in test pictures from the Simulator, not yet in an app.
+- The EDS room in parts (`EDXRoomParts`), for a window with its own frame: `EDXMixPicture`, `EDXMixElements`, `EDXSpectrumPicture`, `EDXResults`,
+  `EDXRoomSettings`, `EDXRoomState.sentence(for:)`, and `reading(in:)`, `clearReading()` and `zoomSpectrum(_:in:)` in place of the spectrum's header, with `edxRoomLife` once on the view that stays. The results list the regions only where
+  they add something: the only region's pixels and counts stand under its own results, several are compared by at%,
+  each from its own fit once Quantify has run. The regions CSV has these numbers as `fit_net_`, `fit_wt_` and `fit_at_` beside the line windows'
+  (which have no composition with computed k-factors), and `get_eds` as `region_rows`. The table never scrolls sideways: in a narrow place it
+  lists the numbers downwards with a column for each region, then the regions one under the other.
 - The shared EDS room (`ShellEDXModel` and `EDXRoom` in `ShellSpectroscopy`, 0.4.0): the model and session (`EDXSession`, regions,
   pins, maps, exports) that both apps showed as copies; each app passes `EDXRoomHost`, `EDXRoomActions` and its Open panel
   extensions. Results name the kept region, carry the whole value and its sigma, and say no "unvalidated"; the typed-k and
   factors sheets read either decimal separator and keep their accessibility identifiers. The wt%, at% and thickness maps are drawn
   from the net counts pooled by the display filter, so few counts do not turn a map around, and too few stay dark; the readout and the exported
-  tables keep each pixel's own value (#357). An app can mark a spectrum
-  intensities-only (`setIntensitiesOnly`, an SEM spectrum as exSpy treats it): the fit shows net counts and no at%.
-  `EDXSession.work` is what a person did on a file (elements, regions, lines, settings; no results) as a Codable value, and
+  tables keep each pixel's own value (#357). The specimen's density can be typed for the absorption correction (#380); without one it is
+  the weight mean of the elements, which is wrong for oxides and nitrides, and the line under the results says that none is typed. Another file
+  starts without the last one's thickness and density. The absorption switch is off and disabled exactly where the kit refuses the file's
+  geometry, so a GMS file that states its tilt and detector has it. An app can mark a spectrum
+  intensities-only (`setIntensitiesOnly`, an SEM spectrum as exSpy treats it): the fit shows net counts and no at%, for elements with L and M lines too.
+  A picked element without a row in the results says why (`EDXNotQuantified`): under the table, in the results CSV and at the agent door.
+  `EDXSession.work` is what a person did on a file (elements, regions, lines, settings; no results; a background kept with a file stays with it, the next file starts on the one last picked) as a Codable value, and
   `open(url:restoring:)` or `restore(_:on:)` starts the room on it; `onBind` tells the app of each image the room begins on, whichever
   button opened it, `onWillReplace` is called before it goes, `startOver()` clears it, `workLeftOut` says what a
   restore could not use, and work of a newer version comes back unchanged (#325). `complete(from:on:)` adds work read after the
@@ -91,13 +101,14 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   parallel projection, turned by drag, ⌥ drag, two fingers, the arrow keys and VoiceOver actions (on iPad also a tap for an
   atom's name and a menu in the corner); plain atoms, a cell and an orientation
   in, orientation changes out; its own element colours in one file; a still mode and an offscreen snapshot. Space filling,
-  coordination polyhedra, shared sites and perspective are drawn by `CrystalPicture`; `CrystalView` does not offer them yet.
+  coordination polyhedra, shared sites and perspective are drawn when `CrystalView` is given a `CrystalAppearance`.
 - Figures (`ShellExport`, since 0.14.0): a figure as one value, `FigureScene` (a picture at its own pixels, paths,
   markers in six shapes, one-line labels, a ruled table, a legend; 90, 140 or 190 mm wide, 7 pt Helvetica), drawn by
   `FigureRenderer` as PDF and SVG with live text and as PNG, each carrying its title, software line and methods record. Two shared
   layouts (`FigurePlot`): a spectrum as one path in a framed plot with round ticks, titles and labelled lines, and a map as its
   picture with a vector scale bar and a key (colour boxes or a ramp), and maps side by side as panels (`FigurePlot.panels`),
-  which the EDS room writes as Maps PDF… and Maps SVG… beside Spectrum PDF… and Spectrum SVG…. Core
+  which the EDS room writes as Maps PDF… and Maps SVG… beside Spectrum PDF… and Spectrum SVG…. Every map in the EDS maps figure
+  carries its colour scale with the values at the picture's two ends, and how the maps were made stands once under them all. Core
   Graphics and Core Text only, off the main actor. The methods record (`MethodsRecord`, schema `emsuite.methods/1`,
   `docs/schema/emsuite.methods-1.schema.json`): app, kit and reference versions, sources by file name, size and SHA-256 with
   their calibrations as FormatoCore's `FormatoMetadataEntry` and `FormatoProvenance`, phases with source and licence, steps
@@ -122,7 +133,7 @@ at `github.com/EMSuite/...` (the old org address only redirected).
   over HTTP at `/mcp`; Claude desktop connects through the extension in `DesktopExtension/` (`docs/agent-door.md`). Since
   0.7.0: typed inputs and tools that act (`AgentParameter`, `AgentTool(acts:)`), behind a second switch, "Let agents run
   analyses" (`runsAllowed`). The EDS room's tools are written once for both apps (`ShellEDXAgent`): `get_eds`, `set_eds` (elements,
-  regions, lines, and the background and other fit settings), `run_eds`, and `EDXDisplayAgentTools`
+  regions, lines, and the background, one of three, each with the estimator it was checked with, and other fit settings), `run_eds`, and `EDXDisplayAgentTools`
   for how the maps are drawn: `get_eds_display` (each map's colour, window, gamma, histogram and percentiles, the colour mix), `set_eds_display` (named colours, a colour-blind-safe set, colormap, window,
   percentile clip, gamma, Reset Range, the mix, the figure's switches), `read_eds_point` (each map's value at a pixel, the counts and
   the likely lines at an energy) and `get_eds_figure` (the maps as Maps as PNG… draws them,

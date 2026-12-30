@@ -46,6 +46,12 @@ nonisolated final class EDXHonestResultsTests: XCTestCase {
         XCTAssertEqual(EDXRoomFormat.regionPercent(0), "not detected")
         XCTAssertEqual(EDXRoomFormat.regionPercent(12.34, locale: german), "12,3")
         XCTAssertEqual(EDXRoomFormat.regionPercent(nil), "–")
+        XCTAssertEqual(EDXRoomFormat.regionPercent(19, locale: german), "19,0", "the results say 19,0 too")
+        let english = Locale(identifier: "en_US")
+        XCTAssertEqual(EDXRoomFormat.plusMinus(3.4567, 0.0996, locale: english), "3.46 \u{00B1} 0.10", "two digits after rounding (EMSuiteUI#387)")
+        XCTAssertEqual(EDXRoomFormat.plusMinus(12.34, 9.96, locale: english), "12 \u{00B1} 10")
+        XCTAssertEqual(EDXRoomFormat.plusMinus(12.34, 0.31, locale: english), "12.34 \u{00B1} 0.31")
+        XCTAssertEqual(EDXRoomFormat.regionPercent(0.0412, locale: german), "0,041")
     }
 
     /// The caveat stands while absorption is off or was refused, and goes when it was applied or there is no composition.
