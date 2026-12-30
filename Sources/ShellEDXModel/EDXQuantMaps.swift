@@ -1,12 +1,12 @@
 // The EDX room's composition maps and typed k-factors, on SpectroKit 0.8.1's public quantification API. Nothing here is a number
 // of macTEM's own: `EDXQuantification.quantifyMaps` makes every pixel; this file chooses its inputs (the picked elements' net-count
-// maps, the typed k, the region as the navigation mask) and words its refusals and its tile footers.
+// maps, the typed k, the region as the navigation mask) and words its refusals and how a map was made.
 //
 // Cliff-Lorimer with typed k, or with the computed k the room's pooled fit used (`PooledQuantification.kFactors`, public since
 // SpectroKit 0.8.2; the maps then wait for the fit). Absorption, when the Quantification section asks for it and the file gives the
 // geometry (`EDXQuantification.takeOffDegrees(metadata:)`) and, for Cliff-Lorimer, a thickness: the kit's per-pixel absorption takes ONE
 // take-off angle where the pooled fit averages four segments, so a map with absorption differs slightly from the pooled number. The
-// tile footer says whether it was applied, or why not.
+// map's words say whether it was applied, or why not.
 import Foundation
 import SpectroCore
 import SpectroEDX
@@ -169,7 +169,7 @@ package nonisolated enum EDXQuantMaps {
                     if let k = fitK.first(where: { $0.element == s })?.k, k > 0, k.isFinite { ks.append(k) } else { missing.append(s) }
                 }
                 guard missing.isEmpty else { throw Refusal.needsFit }
-                factorText = "computed k: " + sourceWithoutValidationClause(source)
+                factorText = "computed k: " + sourceForFigure(source)
             }
             setup = EDXQuantificationSetup(elements: symbols, method: .cliffLorimer(kFactors: ks, thicknessNm: nil))
         case .zeta, .crossSection:
@@ -196,15 +196,21 @@ package nonisolated enum EDXQuantMaps {
             let thickness = method.thickness.flatMap { positive($0.nanometres) }
             let energies = symbols.compactMap { lineEnergies[$0] }
             if case .cliffLorimer = mapMethod, thickness == nil {
-                absorptionText = "absorption not applied: type the thickness"
+                absorptionText = "absorption not applied: no thickness was typed"
             } else if energies.count != symbols.count {
                 absorptionText = "absorption not applied: no line energy for every element"
             } else if let metadata {
                 do {
                     let angle = try EDXQuantification.takeOffDegrees(metadata: metadata)
                     setup.absorption = EDXAbsorptionSetting(takeOffDegrees: angle, lineEnergiesKeV: energies)
-                    if case .cliffLorimer(let ks, _) = setup.method { setup.method = .cliffLorimer(kFactors: ks, thicknessNm: thickness) }
                     absorptionText = "absorption applied (take-off \(String(format: "%.1f", angle))°, one angle)"
+                    // Zeta factors and cross sections measure the mass thickness, so only Cliff-Lorimer takes a thickness and a density.
+                    if case .cliffLorimer(let ks, _) = setup.method {
+                        setup.method = .cliffLorimer(kFactors: ks, thicknessNm: thickness)
+                        setup.densityGPerCm3 = positive(method.densityGPerCm3)
+                        absorptionText += setup.densityGPerCm3.map { ", density \(String(format: "%.4g", $0)) g/cm\u{00B3} (typed)" }
+                            ?? ", density: weight mean of each pixel's elements"
+                    }
                 } catch {
                     absorptionText = "absorption not applied: " + ((error as? LocalizedError)?.errorDescription ?? "\(error)")
                 }
@@ -248,21 +254,53 @@ package nonisolated enum EDXQuantMaps {
             .joined(separator: "; ")
     }
 
-    /// The tile footer: the quantity, the factor source, what became of absorption, how many pixels failed and why.
-    public static func footer(mode: EDXMapMode, factorText: String, absorptionText: String, dose: EDXDoseInputs? = nil,
-                               result: EDXQuantificationMaps, masked: Int) -> String {
-        let failed = result.failures.compactMap { $0 }
-        // The order and the words of mac4DSTEM's tile footer (failed, masked, per-pixel, absorption), with this app's own k source
-        // and dose where it has them: one vocabulary for the shared EDX room (rooms design section 1).
-        var parts: [String] = []
-        if let first = failed.first { parts.append("\(failed.count) failed px: \(first)") }
-        if masked > 0 { parts.append("\(masked) masked px") }
-        parts.append("per-pixel, no \u{03C3}; pool a region for a \u{03C3}")
-        parts.append(mode == .massThickness ? "\u{03C1}t (kg/m\u{00B2})" : mode.title)
-        parts.append(factorText)
-        if let dose, let c = dose.beamCurrentNA, let t = dose.liveTimeSeconds { parts.append("\(String(format: "%g", c)) nA, \(String(format: "%g", t)) s") }
-        parts.append(absorptionText)
-        return parts.joined(separator: " \u{00B7} ")
+    /// The kit's computed-k source as a figure's caption names it: the literature, the detector's layers, the reference and the beam. The kit's
+    /// own sentence also names its tables' files; it stands whole beside the results and in the exports. Another sentence is kept as it is.
+    package static func sourceForFigure(_ source: String) -> String {
+        let text = sourceWithoutValidationClause(source), label = "computed: "   // the kit's own first word, said already
+        let plain = text.hasPrefix(label) ? String(text.dropFirst(label.count)) : text
+        guard text.contains("Bote-Salvat 2008"), text.contains("omega: Krause 1979"), text.contains("FFAST MACs"),
+              let layers = text.firstMatch(of: /\(Au ([0-9.]+) nm, Al ([0-9.]+) nm, Si dead layer ([0-9.]+) µm, Si ([0-9.]+) µm\)/),
+              let state = text.firstMatch(of: /relative to ([A-Z][a-z]?); beam ([0-9.]+) keV/) else { return plain }
+        func layer(_ number: Substring, _ unit: String) -> String? {
+            Double(number).flatMap { $0 > 0 ? String(format: "%g ", $0) + unit : nil }
+        }
+        let detector = [layer(layers.1, "nm Au"), layer(layers.2, "nm Al"), layer(layers.3, "µm Si dead layer"), layer(layers.4, "µm Si")].compactMap { $0 }
+        let beam = Double(state.2).map { String(format: "%g", $0) } ?? String(state.2)
+        return "cross sections of Bote and Salvat (2008), fluorescence yields of Krause (1979), generic silicon drift detector "
+            + "(\(detector.joined(separator: ", "))) with FFAST absorption coefficients, relative to \(state.1), \(beam) keV"
+    }
+
+    /// The pixels that have no composition of their own and why. About the numbers: the picture is drawn from pooled counts and says itself which
+    /// of its pixels are empty (`EDXTileDrawing.note`).
+    public static func gaps(_ result: EDXQuantificationMaps, masked: Int) -> [String] {
+        let failed = result.failures.compactMap { $0 }, few = failed.count(where: isUncounted), all = result.failures.count
+        var words: [String] = []
+        if few > 0 {
+            let pixels = few == 1 ? "pixels has no composition of its own" : "pixels have no composition of their own"
+            words.append("\(few) of \(all) \(pixels): fewer than two elements counted, or a net count below 0")
+        }
+        if let other = failed.first(where: { !isUncounted($0) }) {
+            words.append("\(failed.count - few) of \(all) pixels failed: \(other.hasSuffix(".") ? String(other.dropLast()) : other)")
+        }
+        if masked > 0 { words.append("\(masked) of \(all) pixels left out") }
+        return words
+    }
+
+    /// How the composition maps were made, one statement each: the factor source, the dose, what became of absorption. The unit is the map's
+    /// title's. A figure says what is the same for all its maps once (`EDXFigureContent`).
+    public static func words(factorText: String, absorptionText: String, dose: EDXDoseInputs? = nil) -> [String] {
+        var words = ["no \u{03C3} for a single pixel"]
+        words.append(factorText)
+        if let dose, let c = dose.beamCurrentNA, let t = dose.liveTimeSeconds { words.append("\(String(format: "%g", c)) nA, \(String(format: "%g", t)) s") }
+        words.append(absorptionText)
+        return words
+    }
+
+    /// Whether the kit refused a pixel for what was counted in it: fewer than two lines above Cliff-Lorimer's floor, or a net count
+    /// below 0. The kit gives only the sentence; `EDXMapsTests` reads both from it, so another wording there fails a test.
+    static func isUncounted(_ failure: String) -> Bool {
+        failure.contains("at least two lines above the intensity floor") || failure.contains("finite and not negative")
     }
 }
 

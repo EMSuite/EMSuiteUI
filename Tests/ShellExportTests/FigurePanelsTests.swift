@@ -51,4 +51,24 @@ final class FigurePanelsTests: XCTestCase {
         XCTAssertGreaterThan(footerLines, 1, "the footer wraps")
         XCTAssertEqual(FigurePlot.wrapped("a b", width: 1000, size: 7), ["a b"])
     }
+
+    /// What holds for all the panels stands once below them, across the page (EMSuiteUI#391).
+    func testTheNoteStandsUnderAllThePanels() throws {
+        let note = "no \u{03C3} for a single pixel \u{00B7} computed k: Bote and Salvat cross sections, hydrogenic yields \u{00B7} absorption not applied: no thickness was typed"
+        let style = FigureStyle(width: .mm90)
+        let plain = FigurePlot.panels([panel("O"), panel("Ni"), panel("Al")], title: "scan.dm4", style: style)
+        let scene = FigurePlot.panels([panel("O"), panel("Ni"), panel("Al")], title: "scan.dm4", note: note, style: style)
+        let bottom = try XCTUnwrap(scene.layers.compactMap { if case .raster(_, let frame) = $0 { frame.y + frame.height } else { nil } }.max())
+        var lines: [FigureText] = []
+        for case .text(let text) in scene.layers where note.contains(text.string) && text.string.count > 3 { lines.append(text) }
+        XCTAssertEqual(lines.map(\.string).joined(separator: " "), note, "whole, and once")
+        XCTAssertGreaterThan(lines.count, 1, "it wraps")
+        for line in lines {
+            XCTAssertGreaterThan(line.origin.y, bottom)
+            XCTAssertLessThan(line.origin.y, scene.heightPoints, "on the page")
+            XCTAssertLessThanOrEqual(FigurePlot.textWidth(line.string, size: line.size ?? scene.style.typeSize), scene.widthPoints + 1e-9)
+        }
+        XCTAssertGreaterThan(scene.heightPoints, plain.heightPoints)
+        XCTAssertEqual(plain.layers.count, scene.layers.count - lines.count, "nothing else moves")
+    }
 }

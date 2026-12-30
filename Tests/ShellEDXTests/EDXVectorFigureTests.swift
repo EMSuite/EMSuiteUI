@@ -54,6 +54,19 @@ nonisolated final class EDXVectorFigureTests: XCTestCase {
         XCTAssertEqual(greens.count, 15, "the colour bar as sixteen boxes, the first black")
     }
 
+    /// The vector figure says the same as the PNG: a scale under each composition map, the method once (EMSuiteUI#391). Red under: a ramp or the
+    /// note left out of `vectorScene`.
+    @MainActor func testEveryCompositionMapHasItsScaleAndTheMethodStandsOnce() throws {
+        let tiles = [("O", 40.0), ("Ni", 60.0)].map { symbol, top in
+            EDXMapTile(symbol: symbol, width: 2, height: 1, values: [top / 2, top], version: 1, line: symbol + " Kα", mode: .weight, words: ["typed k: unit"],
+                       gaps: [], drawing: nil)
+        }
+        let scene = try XCTUnwrap(EDXFigureContent(title: "planted.dm4", subtitle: "", tiles: tiles, region: .wholeMap, nx: 2, ny: 1, bar: nil).vectorScene())
+        let texts = scene.layers.compactMap { if case .text(let text) = $0 { text.string } else { nil } }
+        XCTAssertEqual(texts.filter { $0.hasSuffix(" wt%") }, ["40 wt%", "60 wt%"], "\(texts)")
+        XCTAssertEqual(texts.filter { $0 == "typed k: unit" }.count, 1, "\(texts)")
+    }
+
     /// A region's outline in picture pixels: a rectangle's four corners, an ellipse of 64 points, a line's two ends, open.
     @MainActor func testRegionOutlines() {
         let rect = EDXFigureContent.outline(.rectangle(x0: 1, y0: 2, x1: 3, y1: 4), scale: 2)
