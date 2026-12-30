@@ -42,7 +42,8 @@ nonisolated final class PictureMarksTests: XCTestCase {
             XCTAssertEqual(width(.predicted, strength), 2 * radius, accuracy: 1e-9, "\(strength)")
             XCTAssertEqual(SpotMark.dotRadius(strength: strength), radius, accuracy: 1e-9, "\(strength)")
         }
-        XCTAssertEqual(SpotMark.predicted.path(at: places, strengths: [1]).boundingRect.maxX, 101.8, accuracy: 1e-9, "one without a strength is a plain dot")
+        // A path of several pieces keeps them in single precision.
+        XCTAssertEqual(SpotMark.predicted.path(at: places, strengths: [1]).boundingRect.maxX, 101.8, accuracy: 1e-4, "one without a strength is a plain dot")
         XCTAssertEqual(SpotMark.found.path(at: places, strengths: [0, 1]), SpotMark.found.path(at: places), "a found spot shows its own brightness")
     }
 

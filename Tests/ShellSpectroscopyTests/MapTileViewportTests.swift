@@ -128,7 +128,7 @@ nonisolated final class MapTileViewportTests: XCTestCase {
         let room = squeezed(try source("Sources/ShellSpectroscopy/EDX/EDXRoom.swift"))
         XCTAssertTrue(room.contains("EDXMapsBlock(session: session, state: state, overlay: actions.mapOverlay)"))
         let block = squeezed(try source("Sources/ShellSpectroscopy/EDX/EDXMapsBlock.swift"))
-        XCTAssertTrue(block.contains("session: session, state: state, overlay: overlay)"))
+        XCTAssertTrue(block.contains("session: session, state: state, overlay: overlay, speaker: speaker)"))
         XCTAssertTrue(block.contains("if let overlay { overlay(tileID ?? EDXGridItem.mixID, context) }"))
     }
 }
