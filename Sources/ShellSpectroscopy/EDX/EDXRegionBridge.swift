@@ -149,7 +149,9 @@ public enum EDXRegionBridge {
     public static func layers(_ session: EDXSession, pixel: [Double]?, plot: EDXPlot) -> [SpectrumLayer] {
         var out: [SpectrumLayer] = []
         for pin in session.pins where pin.isVisible {
-            guard let counts = session.pinSpectra[pin.id] else { continue }
+            // The plot's own region has the plot's counts: its sum among the regions' comes a moment later.
+            let own = pin.id == session.plotPin?.id ? plot.data : nil
+            guard let counts = own ?? session.pinSpectra[pin.id] else { continue }
             out.append(SpectrumLayer(id: pin.id.uuidString, name: pin.name, color: color(pin.color, number: pin.number),
                                      origin: plot.energyStart, step: plot.energyStep, counts: counts))
         }
