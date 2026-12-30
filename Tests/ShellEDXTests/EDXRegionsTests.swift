@@ -96,6 +96,38 @@ nonisolated final class EDXRegionsTests: XCTestCase {
         XCTAssertEqual(session.resultsPin?.id, session.pins[0].id)
     }
 
+    /// The plot's curve has the colour of the region its counts are of. Red under: the selected region taken for it before its sum lands; the
+    /// region kept for it while a shape is dragged.
+    @MainActor func testThePlotSaysWhichRegionItIsOf() async throws {
+        let session = await openRoom()
+        XCTAssertNil(session.plotPin, "the whole map is no kept region")
+        session.drawRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
+        XCTAssertNil(session.plotPin, "the plot is still the whole map's")
+        await session.settled()
+        let region = try XCTUnwrap(session.plotPin)
+        XCTAssertEqual(region.id, session.pins[0].id)
+        XCTAssertEqual(session.pinSpectra[region.id], session.plot.data)
+        await session.previewRegion(.wholeMap)?.value
+        XCTAssertNil(session.plotPin, "the plot follows the shape under the pointer")
+        await session.previewRegion(nil)?.value
+        XCTAssertEqual(session.plotPin?.id, region.id)
+    }
+
+    /// A changed region's sum among the regions' lands after the plot's: until then its own curve lay beside its fit. Red under: every
+    /// layer drawn from the regions' sums.
+    @MainActor func testThePlotsOwnRegionHasThePlotsCounts() async throws {
+        let session = await openRoom()
+        session.drawRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
+        session.drawRectangle(PixelRect(x0: 1, y0: 0, x1: 2, y1: 1))
+        await session.settled()
+        var plot = session.plot
+        plot.data = plot.data.map { $0 + 1 }
+        let layers = EDXRegionBridge.layers(session, pixel: nil, plot: plot)
+        XCTAssertEqual(layers.map(\.name), ["Region 1", "Region 2"])
+        XCTAssertEqual(layers[1].counts, plot.data)
+        XCTAssertEqual(layers[0].counts, session.pinSpectra[session.pins[0].id])
+    }
+
     /// The fit of the region before stays until the new region's lands: its table carries the name of its own region (`set_eds` answers in between),
     /// and a Stop leaves no "Quantified" behind. Red under: a table named after the selected region; a status that asks only whether Quantify ran.
     @MainActor func testTheTableCarriesTheNameOfItsOwnRegion() async throws {

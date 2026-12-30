@@ -63,12 +63,13 @@ public struct EDXSpectrumPicture: View {
                 if !profile.isEmpty {
                     // The profile along the selected line, over the spectrum: its own colours on a faint plate, so the spectrum stays visible.
                     ProfileChart(series: profile, unit: session.scanPixel?.unit ?? "px", valueTitle: session.mapMode.title)
-                        .frame(width: 240, height: 120)   // science: an inset chart
+                        .frame(width: 240).frame(maxHeight: 132)   // science: an inset chart
                         .padding(6)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 6))
-                        .padding(8)
-                        // Under the spectrum's own header, where it has one.
-                        .padding(.top, isRoomy && showsHeader ? EDXSpectrumHeader.height : 0)
+                        // Under the names of the lines, which it would hide, and under the spectrum's own header, where it has one. A low
+                        // pane takes from its height, so the energies under the plot stay in sight.
+                        .padding(.top, EDXSpectrumView.rowsHeight + (isRoomy && showsHeader ? EDXSpectrumHeader.height : 0))
+                        .padding(.bottom, EDXSpectrumView.bottom).padding(.trailing, 8)
                         .allowsHitTesting(!isRoomy)
                 }
             }
@@ -222,7 +223,6 @@ private struct EDXRoomLife: ViewModifier {
     let actions: EDXRoomActions
     let openExtensions: [String]
     @State private var showImporter = false
-    @Environment(\.roomyControls) private var isRoomy
 
     func body(content: Content) -> some View {
         content
@@ -231,7 +231,7 @@ private struct EDXRoomLife: ViewModifier {
         .onChange(of: session.source.map { ObjectIdentifier($0) }, initial: true) {
             state.follow(session.source)
             // Maps that were there before this ran: their elements do not change again.
-            if isRoomy { state.startMix(with: EDXMapsComposition.strongest(session.tiles, among: session.shownTiles.map(\.symbol))) }
+            state.startMix(with: EDXMapsComposition.strongest(session.tiles, among: session.shownTiles.map(\.symbol)))
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: EDXRoom.importTypes(for: openExtensions), allowsMultipleSelection: false) { result in
             switch result {

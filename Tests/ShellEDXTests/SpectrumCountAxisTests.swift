@@ -4,6 +4,8 @@
 //  its tallest channel: ticks at "3 617 202", "7 234 404", ... with the first digit cut off on the left.
 //
 
+import CoreGraphics
+import ShellEDXModel
 import XCTest
 @testable import ShellSpectroscopy
 
@@ -32,5 +34,22 @@ nonisolated final class SpectrumCountAxisTests: XCTestCase {
     func testTheStrobePeakIsBelowTheFirstLineAnyoneQuantifies() {
         XCTAssertLessThan(EDXSpectrumWindow.strobeCeilingKeV, EDXRoomFormat.fitToMinimumKeV)
         XCTAssertGreaterThan(EDXSpectrumWindow.strobeCeilingKeV, 0)
+    }
+
+    /// The tallest line sets the top of the axis, never the strobe. Red before: with a region kept, the strobe in the region's spectrum did,
+    /// and every line was a few pixels high.
+    func testNoStrobeSetsTheTopOfTheAxis() {
+        var counts = [Double](repeating: 10, count: 1000)   // 10 eV a channel
+        for i in 0..<10 { counts[i] = 1_000_000 }
+        counts[174] = 900
+        let plot = EDXPlot(energyStart: 0, energyStep: 0.01, data: counts)
+        let region = SpectrumLayer(id: "1", name: "Region 1", color: RegionPalette.color(at: 0), origin: 0, step: 0.01, counts: counts.map { $0 * 1.5 })
+        func tallest(_ window: ClosedRange<Double>, _ layers: [SpectrumLayer]) -> Double {
+            EDXSpectrumScale(window: window, area: CGRect(x: 0, y: 0, width: 400, height: 200)).tallest(of: plot, and: layers)
+        }
+        XCTAssertEqual(tallest(0...9.99, []), 900)
+        XCTAssertEqual(tallest(0...9.99, [region]), 1350, "a region's line can be the tallest")
+        XCTAssertEqual(tallest(2...3, [region]), 15, "a line outside the window does not count")
+        XCTAssertEqual(tallest(0...0.08, [region]), 1, "in the strobe there is no line")
     }
 }

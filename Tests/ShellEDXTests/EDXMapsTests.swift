@@ -394,7 +394,8 @@ nonisolated final class EDXMapsTests: XCTestCase {
     // MARK: The display filter of the quantified maps (EDXMapFilter)
 
     /// A contrast or gamma tick makes a tile's picture again; the filter and the percentile sort are made once per map version and filter, not
-    /// per picture (MacEMUI#158). The kept result equals a fresh one, a new version or filter makes it again, and with the filter off nothing is made.
+    /// per picture (MacEMUI#158). The kept result equals a fresh one, a new version or filter makes it again, and a net map's window, which needs no
+    /// filter, is found once too.
     func testTheFilteredMapIsMadeOncePerVersionAndFilter() {
         var a = [Double](repeating: 0, count: 9); a[4] = 9; a[0] = 3
         let maps = EDXFilteredMaps()
@@ -410,8 +411,48 @@ nonisolated final class EDXMapsTests: XCTestCase {
         _ = tile(2, .mean3x3)
         _ = tile(2, .gaussian1px)
         XCTAssertEqual(maps.computeCount, 3, "a new version or filter is made again")
-        XCTAssertEqual(tile(2, .off).values, a)
-        XCTAssertEqual(maps.computeCount, 3, "with the filter off nothing is made or kept")
+        for _ in 1...2 { XCTAssertEqual(tile(2, .off).values, a) }
+        XCTAssertEqual(maps.computeCount, 4, "a net map: its window is found once")
+    }
+
+    /// A net map opens on its brightest structure (`EDXMapFilter.netRange`): one hot pixel does not set the top, a small particle does, and a map too
+    /// small or too empty to tell keeps its whole range. Red under: 0 to the maximum (one pixel of 1000 leaves counts of 3 black); a percentile
+    /// alone, or a 3 × 3 median (a precipitate of 2 × 2 pixels and a line one pixel wide drawn like the noise).
+    func testANetMapOpensOnItsBrightestStructure() {
+        let side = 100
+        func top(_ values: [Double]) -> Double? { EDXMapFilter.netRange(of: values, width: side, height: side)?.upperBound }
+        var map = (0..<side * side).map { Double($0 * 7 % 5) - 1 }   // -1 to 3: a net map is below 0 where the background is
+        XCTAssertEqual(top(map), 3)
+        map[50 * side + 50] = 1000
+        map[0] = .nan
+        XCTAssertEqual(top(map), 3, "one hot pixel")
+        for y in 20..<22 { for x in 30..<32 { map[y * side + x] = 40 } }
+        XCTAssertEqual(top(map), 40, "a precipitate of 2 × 2 pixels, not the hot one")
+        for step in 0..<10 { map[(70 + step) * side + 20 + step] = 60 }
+        XCTAssertEqual(top(map), 60, "a slanted line, one pixel wide")
+        for y in 0..<side { map[y * side + 99] = 80 }
+        XCTAssertEqual(top(map), 80, "a bright edge, one pixel wide but 1 % of the map")
+        map[0] = .infinity; map[1] = .infinity
+        XCTAssertEqual(top(map), 80, "no number, however many of them")
+
+        let shown = EDXTileDisplay.make(values: map, width: side, height: side, top: 1000, filter: .off, stored: nil)
+        XCTAssertEqual(shown.adjustment, MapAdjustment(low: 0, high: 0.08))
+        XCTAssertEqual(shown.upper, 1000, "the scale stays the whole one, so the histogram shows what lies beyond the window")
+        let chosen = MapAdjustment(low: 0.1, high: 0.9)
+        XCTAssertEqual(EDXTileDisplay.make(values: map, width: side, height: side, top: 1000, filter: .off, stored: chosen).adjustment, chosen, "the person's own stays")
+
+        // Reset Range: from the map's own window to the whole range, and from there or from a window set by hand back.
+        XCTAssertEqual(EDXTileDisplay.afterReset(shown.fallback, own: shown.fallback), MapAdjustment())
+        XCTAssertEqual(EDXTileDisplay.afterReset(MapAdjustment(), own: shown.fallback), shown.fallback)
+        XCTAssertEqual(EDXTileDisplay.afterReset(chosen, own: shown.fallback), shown.fallback)
+        XCTAssertEqual(EDXTileDisplay.afterReset(MapAdjustment(gamma: 2), own: shown.fallback), MapAdjustment(low: 0, high: 0.08, gamma: 2), "the gamma stays")
+        XCTAssertNil(EDXTileDisplay.afterReset(MapAdjustment(gamma: 2), own: MapAdjustment()), "all of it is shown: no link that does nothing")
+
+        XCTAssertEqual(EDXMapFilter.netRange(of: [4, 12], width: 2, height: 1), 0...12, "two pixels: the whole range")
+        var empty = [Double](repeating: 0, count: side * side); empty[7] = 3
+        XCTAssertNil(top(empty), "nothing but one pixel: the whole range")
+        XCTAssertNil(top([Double](repeating: -2, count: side * side)))
+        XCTAssertNil(EDXMapFilter.netRange(of: [1, 2, 3], width: 2, height: 2), "a wrong shape")
     }
 
     /// A single 9 at the centre of a 3 × 3: the 3 × 3 average makes every pixel 1 (the window holds the centre; reflect keeps the edges inside the picture);

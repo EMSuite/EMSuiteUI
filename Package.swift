@@ -153,7 +153,7 @@ let package = Package(
         .testTarget(name: "ShellLayoutTests", dependencies: ["ShellLayout", "ShellControls"], swiftSettings: shellSettings),
         .testTarget(name: "ShellSpectroscopyTests", dependencies: ["ShellSpectroscopy", "ShellMetal", "ShellControls"], swiftSettings: shellSettings),
         .testTarget(name: "ShellSnapshotTests",
-                    dependencies: ["ShellSnapshotTesting", "ShellControls", "ShellInspector", "ShellLayout", "ShellMetal", "ShellSpectroscopy"],
+                    dependencies: ["ShellSnapshotTesting", "ShellControls", "ShellEDXModel", "ShellInspector", "ShellLayout", "ShellMetal", "ShellSpectroscopy"],
                     exclude: ["__Snapshots__"],
                     swiftSettings: shellSettings),
         .testTarget(name: "ShellSnapshotTestingTests", dependencies: ["ShellSnapshotTesting"], swiftSettings: shellSettings),

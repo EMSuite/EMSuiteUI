@@ -106,10 +106,18 @@ public nonisolated struct MapAppearance: Equatable, Sendable, Codable {
 
     private enum CodingKeys: String, CodingKey { case colorings, adjustments, mix }
 
-    /// Tolerant: an appearance saved before adjustments existed has no `adjustments` key.
+    /// A saved colouring, or none where it names a colour map this version does not have: that map goes back to the room's colour.
+    private struct SavedColoring: Decodable {
+        let known: MapColoring?
+
+        init(from decoder: Decoder) throws { known = try? MapColoring(from: decoder) }
+    }
+
+    /// Tolerant: an appearance saved before adjustments existed has no `adjustments` key, and one saved by a later version can name a colour
+    /// map that is new there, which must not cost the rest of the file.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        colorings = try c.decodeIfPresent([String: MapColoring].self, forKey: .colorings) ?? [:]
+        colorings = try c.decodeIfPresent([String: SavedColoring].self, forKey: .colorings)?.compactMapValues(\.known) ?? [:]
         adjustments = try c.decodeIfPresent([String: MapAdjustment].self, forKey: .adjustments) ?? [:]
         mix = try c.decodeIfPresent(ColorMix.self, forKey: .mix) ?? ColorMix()
     }

@@ -181,6 +181,8 @@ public final class EDXSession {
     package var plotName: String { isPlotOfRegion ? regionName : "another region" }
     /// The kept region that the results and the counts are of. Not always the selected one: a new selection's sum takes a moment, and a Stop ends it.
     package var resultsPin: EDXPin? { pins.first { $0.region == summedRegion } }
+    /// The kept region whose spectrum the plot is: the results' one, but none while a shape is dragged, because the plot follows the shape.
+    package var plotPin: EDXPin? { isPreviewing ? nil : resultsPin }
     /// The name of the region that the results and the counts are of, as `regionName` for the selected one.
     package var resultsName: String {
         guard !isSingleSpectrum, let summedRegion else { return regionName }

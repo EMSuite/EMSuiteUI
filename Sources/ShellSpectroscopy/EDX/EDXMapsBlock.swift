@@ -54,13 +54,31 @@ public enum EDXMapsComposition {
         return mix.isCustom ? ids.filter(mix.members.contains) : tiles.map(\.symbol)
     }
 
-    /// The elements a mix starts with where the room is one picture (iPad): the three with the most net counts in the whole scan (`maps`, the
-    /// net maps), in the order of `symbols`. More colours than that add up to white. Empty where there are no more than three: they are all in.
+    /// The elements a mix starts with: the three with the most net counts in the whole scan (`maps`, the net maps), in the order of `symbols`.
+    /// More colours than that add up to white. Empty where there are no more than three: they are all in.
     static func strongest(_ maps: [EDXMapTile], among symbols: [String]) -> [String] {
         guard symbols.count > 3 else { return [] }
         let sums = maps.filter { symbols.contains($0.symbol) }.map { map in (symbol: map.symbol, net: map.values.reduce(0) { $1.isFinite ? $0 + $1 : $0 }) }
         let ranked = sums.sorted { ($0.net, $1.symbol) > ($1.net, $0.symbol) }.prefix(3).map(\.symbol)
         return symbols.filter(ranked.contains)
+    }
+
+    /// The tiles that say for the whole block what is the same on all of its maps: the maps beside the mix are equally large and zoom together,
+    /// so the first one's scale bar is every one's, and one display filter draws them all.
+    struct Speaker: Equatable {
+        /// The map beside the mix that has the scale bar (the mix, of another size, has its own).
+        var scaleBar: String?
+        /// The mix where it draws element maps, else the first element map.
+        var filter: String?
+
+        init(_ composition: (anchor: EDXGridItem?, rest: [EDXGridItem])) {
+            scaleBar = composition.rest.first?.id
+            if case .mix(let members)? = composition.anchor?.kind, members.contains(where: { $0.tile != nil }) {
+                filter = EDXGridItem.mixID
+            } else {
+                filter = composition.rest.first { if case .map = $0.kind { true } else { false } }?.id
+            }
+        }
     }
 
     /// A click on a tile: in the mix or out. The choice becomes the person's (an empty choice is a valid one).
@@ -99,6 +117,7 @@ struct EDXMapsBlock: View {
         let scan = session.source?.scanImage
         let composition = EDXMapsComposition.items(scan: scan, tiles: tiles, appearance: state.appearance)
         let regions = EDXRegionBridge.set(session, linesFocused: state.linesFocused)
+        let speaker = EDXMapsComposition.Speaker(composition)
         VStack(spacing: 0) {
             if nx * ny == 1 {
                 // One pixel: a map would be one flat square. The spectrum and the composition below are the result.
@@ -113,14 +132,14 @@ struct EDXMapsBlock: View {
                                   aspect: CGFloat(max(nx, 1)) / CGFloat(max(ny, 1)), storageKey: "edx.mapsSplit",
                                   solo: $state.soloTile, soloEnabled: false) { item, size, isAnchor in
                     EDXMapTileHost(item: item, size: size, nx: nx, ny: ny, mapsState: mapsState,
-                                   regions: isAnchor ? regions : nil, session: session, state: state, overlay: overlay)
+                                   regions: isAnchor ? regions : nil, session: session, state: state, overlay: overlay, speaker: speaker)
                 }
                 // The maps are what the room zooms: the View menu's Zoom commands act on them.
                 .mapZoomCommandTarget($state.mapView)
             }
         }
         // Once for a set of elements: a region that is drawn or left must not change the picture's colours.
-        .onChange(of: isRoomy ? tiles.map(\.symbol) : [], initial: true) { _, symbols in
+        .onChange(of: tiles.map(\.symbol), initial: true) { _, symbols in
             state.startMix(with: EDXMapsComposition.strongest(session.tiles, among: symbols))
         }
         .accessibilityIdentifier("edx.maps")
@@ -138,6 +157,7 @@ struct EDXMapTileHost: View {
     let session: EDXSession
     @Bindable var state: EDXRoomState
     let overlay: ((_ tileID: String, _ context: MapTileOverlayContext) -> AnyView)?
+    let speaker: EDXMapsComposition.Speaker
     @State private var image: CGImage?
     @Environment(\.roomyControls) private var isRoomy
 
@@ -153,6 +173,16 @@ struct EDXMapTileHost: View {
     private var toggleMix: (() -> Void)? {
         guard let id = tileID else { return nil }
         return { EDXMapsComposition.toggle(id, in: &state.appearance.mix, scan: session.source?.scanImage, tiles: session.shownTiles) }
+    }
+
+    /// The colours the tile's name stands beside, and the scale bar where this tile has it.
+    private var key: MapTileKey {
+        func color(_ id: String) -> RegionColor {
+            appearance.coloring(for: id, default: id == "haadf" ? .colormap(.gray) : EDXRegionBridge.defaultColoring(id)).endColor
+        }
+        var members: [MapTileMember] = []
+        if case .mix(let maps) = item.kind { members = maps.map { MapTileMember(name: $0.id == "haadf" ? "HAADF" : $0.id, color: color($0.id)) } }
+        return MapTileKey(color: tileID.map(color), members: members, showsScaleBar: isMix || speaker.scaleBar == item.id)
     }
 
     /// The pixel read on all tiles, with this one's value; only where the maps are worked by touch, so a Mac's tile does not follow the
@@ -181,8 +211,8 @@ struct EDXMapTileHost: View {
                         if isRoomy { tile.sketch = state.polygonSketch }
                         return tile
                     },
-                    filteredTag: spec.filtered,
-                    inMix: inMix, onToggleMix: toggleMix, placeholder: isMix && spec.isEmpty ? (isRoomy ? EDXMapsComposition.touchPlaceholder : EDXMapsComposition.placeholder) : nil, transform: $state.mapView,
+                    filteredTag: spec.filtered && speaker.filter == item.id,
+                    inMix: inMix, onToggleMix: toggleMix, key: key, placeholder: isMix && spec.isEmpty ? (isRoomy ? EDXMapsComposition.touchPlaceholder : EDXMapsComposition.placeholder) : nil, transform: $state.mapView,
                     probe: probe(spec),
                     onHover: { pixel in
                         state.hoverPixel = pixel.map { EDXHoverPixel(x: $0.x, y: $0.y) }
@@ -215,7 +245,7 @@ struct EDXMapTileHost: View {
             }
     }
 
-    /// The popover the scale bar opens: mac4DSTEM's display popover.
+    /// The popover a tile's name opens (on iPad its scale bar): mac4DSTEM's display popover.
     private var controls: some View { EDXMapPopover(item: item, session: session, state: state) }
 
     /// Everything the tile shows that depends on its kind, as values.
@@ -261,7 +291,7 @@ struct EDXMapTileHost: View {
                 EDXTileDisplay.make(values: values, width: width, height: height, top: top, filter: filter, stored: stored,
                                     drawing: drawing, memo: memo.map { (maps: $0, symbol: symbol, version: version) })
             }
-            return Spec(title: tile.symbol, detail: tile.line.replacingOccurrences(of: tile.symbol + " ", with: ""),
+            return Spec(title: tile.symbol, detail: tile.mode == .massThickness ? unit : tile.line.replacingOccurrences(of: tile.symbol + " ", with: ""),
                         valueText: { [symbol = tile.symbol, mode = tile.mode] x, y in
                             let i = y * width + x
                             guard i < values.count else { return nil }
@@ -312,13 +342,20 @@ struct EDXMapTileHost: View {
 
 /// What a numeric tile draws (pure, made off the main actor): the values through the display filter, for a composition tile the composition of the pooled
 /// counts (`EDXDrawnComposition`); the scale's top (the raw map's maximum, so the filter does not rescale a map, or the drawn one's where that is larger);
-/// and the contrast window: the stored one, else the filtered map's default, the 1st to 99th percentile of what is drawn.
+/// and the contrast window: the stored one, else the map's own (`EDXFilteredMaps.Result.displayRange`).
 nonisolated struct EDXTileDisplay {
     var values: [Double]
     var upper: Double
     var adjustment: MapAdjustment
-    /// The window "Reset Range" returns to: the full range, or the percentile window of a filtered map.
+    /// The map's own window, which it opens with.
     var fallback: MapAdjustment
+
+    /// What Reset Range makes of the window `shown`: one set by hand goes back to the map's own, the map's own opens to the whole range, so that the
+    /// link always does something. The gamma stays, it is no range. nil where the whole range is the map's own and is shown.
+    static func afterReset(_ shown: MapAdjustment, own: MapAdjustment) -> MapAdjustment? {
+        guard shown.low == own.low, shown.high == own.high else { return MapAdjustment(low: own.low, high: own.high, gamma: shown.gamma) }
+        return own.low == 0 && own.high == 1 ? nil : MapAdjustment(gamma: shown.gamma)
+    }
 
     /// The tile a session's map draws. `memo` (the session's `filteredMaps`, the map's symbol and version) keeps the filtered values and the
     /// percentile window between pictures, so a contrast or gamma tick only recolours (MacEMUI#158); nil makes them afresh.
@@ -330,7 +367,7 @@ nonisolated struct EDXTileDisplay {
         // A drawn pixel can be above every raw one: where one element was seen alone the raw map has no value.
         let upper = drawing == nil ? top : drawn.values.reduce(top) { $1.isFinite ? max($0, $1) : $0 }
         var fallback = MapAdjustment()
-        if filter.isOn, upper > 0, let range = drawn.displayRange { fallback = MapAdjustment(low: range.lowerBound / upper, high: range.upperBound / upper) }
+        if upper > 0, let range = drawn.displayRange { fallback = MapAdjustment(low: range.lowerBound / upper, high: range.upperBound / upper) }
         return EDXTileDisplay(values: drawn.values, upper: upper, adjustment: stored ?? fallback, fallback: fallback)
     }
 
@@ -342,7 +379,7 @@ nonisolated struct EDXTileDisplay {
     }
 }
 
-/// The popover of a tile's scale bar: `MapDisplayPopover` over the session's values. The histogram is made once per tile and filter, off the main actor.
+/// The popover of a tile: `MapDisplayPopover` over the session's values. The histogram is made once per tile and filter, off the main actor.
 private struct EDXMapPopover: View {
     let item: EDXGridItem
     let session: EDXSession
@@ -359,6 +396,11 @@ private struct EDXMapPopover: View {
     private var id: String? { switch item.kind { case .scan: "haadf"; case .map(let tile): tile.symbol; case .mix: nil } }
     private var fallback: MapAdjustment { shown?.fallback ?? MapAdjustment() }
     private var effective: MapAdjustment { id.flatMap { state.appearance.adjustments[$0] } ?? fallback }
+    private var afterReset: MapAdjustment? { EDXTileDisplay.afterReset(effective, own: fallback) }
+    private var resetHelp: String {
+        let leadsBack = afterReset?.low == fallback.low && afterReset?.high == fallback.high
+        return leadsBack ? "Back to the range the map opened with" : ShellSpectroscopy.MapDisplayPopover.fullRangeHelp
+    }
     /// The window is stored unless it is the default one.
     private func commit(_ a: MapAdjustment) { if let id { state.appearance.adjustments[id] = a == fallback ? nil : a } }
     private func binding(_ keyPath: WritableKeyPath<MapAdjustment, Double>) -> Binding<Double> {
@@ -369,7 +411,9 @@ private struct EDXMapPopover: View {
         let scan = session.source?.scanImage, tiles = session.shownTiles
         ShellSpectroscopy.MapDisplayPopover(kind: kind(scan: scan, tiles: tiles), histogram: shown.map { MapDisplayHistogram(counts: $0.counts, statistics: $0.statistics, title: $0.title) },
                           low: binding(\.low), high: binding(\.high), gamma: binding(\.gamma),
-                          reset: { if let id { state.appearance.adjustments[id] = nil } })
+                          reset: { if let afterReset { commit(afterReset) } },
+                          resetHelp: resetHelp,
+                          offersReset: afterReset != nil)
             .modifier(PopoverForm())
             .task(id: key) {
                 let made = await Self.histogram(of: item.kind, filter: state.mapFilter, memo: session.filteredMaps)

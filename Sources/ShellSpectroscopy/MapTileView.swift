@@ -1,7 +1,7 @@
 //
 //  MapTileView.swift
-//  Role: one map of a spectroscopy room as the corrected design draws it (2026-10-22): the picture at the size the grid gives it, its name in the corner, a calibrated scale bar that opens
-//        the map's colour controls, ONE cursor (only the tile under the pointer marks the pixel), and, on the anchor
+//  Role: one map of a spectroscopy room as the corrected design draws it (2026-10-22): the picture at the size the grid gives it, its name in the corner behind a dot in its colour, which opens
+//        the map's colour controls (on iPad the scale bar does), a calibrated scale bar, ONE cursor (only the tile under the pointer marks the pixel), and, on the anchor
 //        tile only, the regions and the tools that draw and edit them. Nothing is drawn over a picture but the cursor (no chip, no hover colour scale): the status line
 //        carries the value, the histogram in the popover the scale. The picture itself (the pixels) and the numbers are the app's; this is the frame.
 //        The picture sits in the shared `ImageViewport` (zoom and pan by the panes' routes), through a per-tile `PaneZoomModel` kept equal to the room's one
@@ -62,6 +62,28 @@ final class PaneZoomHolder: ObservableObject {
     init(state: ZoomPan) { model.state = state }
 }
 
+/// One map of the colour mix, as the mix's own plate names it.
+public nonisolated struct MapTileMember: Equatable, Hashable, Sendable {
+    public var name: String
+    public var color: RegionColor
+
+    public init(name: String, color: RegionColor) { self.name = name; self.color = color }
+}
+
+/// What a tile says about its colours and its size.
+public nonisolated struct MapTileKey: Equatable, Sendable {
+    /// The map's own colour: the dot before its name, full while the map is in the colour mix and a ring while it is not.
+    public var color: RegionColor?
+    /// On the colour mix: the maps in it, so that the picture says which colour is which element.
+    public var members: [MapTileMember]
+    /// Off on the maps beside one that has the bar already: they are equally large and zoom together. A tile whose bar is a button keeps it.
+    public var showsScaleBar: Bool
+
+    public init(color: RegionColor? = nil, members: [MapTileMember] = [], showsScaleBar: Bool = true) {
+        self.color = color; self.members = members; self.showsScaleBar = showsScaleBar
+    }
+}
+
 public struct MapTileView<Controls: View, Overlay: View>: View {
     private let title: String
     private let detail: String?
@@ -72,6 +94,7 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
     private let pixelSize: Double?
     private let pixelUnit: String?
     private let filteredTag: Bool
+    private let key: MapTileKey
     private let regions: MapTileRegions?
     private let inMix: Bool?
     private let onToggleMix: (() -> Void)?
@@ -92,22 +115,23 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
     @Environment(\.roomyControls) private var isRoomy
 
     /// - `pixelSize` / `pixelUnit`: the scan's real-space step ("nm") for the scale bar; nil draws the bar in scan pixels.
-    /// - `inMix` / `onToggleMix`: on an element map, whether the map is in the colour mix (a ring on the tile) and the click that adds it or takes it out; nil on tiles that are not selectable.
+    /// - `inMix` / `onToggleMix`: on an element map, whether the map is in the colour mix (its dot is full) and the click that adds it or takes it out; nil on tiles that are not selectable.
+    /// - `key`: the colours the name stands beside, and whether the tile has a scale bar.
     /// - `regions`: set on the anchor tile only. `filteredTag`: the picture is drawn through a display filter; a small tag beside the name says so.
     /// - `transform`: the room's one zoom and pan, shared by every tile.
     /// - `probe`: for a map worked by touch (`roomyControls`): a tap reads the pixel instead of toggling the mix, which gets a button of its
     ///   own in the corner, and the pixel is marked on every map with that map's value. nil, or on a Mac that is not roomy: as before.
-    /// - `controls`: the content of the popover the scale bar opens (the map's colour, histogram and gamma).
+    /// - `controls`: the content of the popover the name opens, on iPad the scale bar (the map's colour, histogram and gamma).
     /// - `overlay`: the app's marks over the picture, under the regions; it zooms with the picture and takes no clicks (`MapTileOverlayContext`).
     public init(title: String, detail: String? = nil, image: CGImage?, size: CGSize, scanWidth: Int, scanHeight: Int,
                 pixelSize: Double? = nil, pixelUnit: String? = nil, regions: MapTileRegions? = nil, filteredTag: Bool = false,
-                inMix: Bool? = nil, onToggleMix: (() -> Void)? = nil, placeholder: String? = nil, transform: Binding<MapViewTransform> = .constant(MapViewTransform()),
-                probe: MapTileProbe? = nil, onHover: @escaping ((x: Int, y: Int)?) -> Void,
+                inMix: Bool? = nil, onToggleMix: (() -> Void)? = nil, key: MapTileKey = MapTileKey(), placeholder: String? = nil,
+                transform: Binding<MapViewTransform> = .constant(MapViewTransform()), probe: MapTileProbe? = nil, onHover: @escaping ((x: Int, y: Int)?) -> Void,
                 @ViewBuilder controls: () -> Controls,
                 @ViewBuilder overlay: @escaping (MapTileOverlayContext) -> Overlay) {
         self.placeholder = placeholder; self._transform = transform
         self.title = title; self.detail = detail; self.image = image; self.size = size; self.scanWidth = scanWidth; self.scanHeight = scanHeight
-        self.pixelSize = pixelSize; self.pixelUnit = pixelUnit; self.filteredTag = filteredTag; self.regions = regions; self.inMix = inMix; self.onToggleMix = onToggleMix
+        self.pixelSize = pixelSize; self.pixelUnit = pixelUnit; self.filteredTag = filteredTag; self.regions = regions; self.key = key; self.inMix = inMix; self.onToggleMix = onToggleMix
         self.probe = probe; self.onHover = onHover; self.controls = controls(); self.overlay = overlay
         // The first state is the shared transform already, so the first frame draws it (the sync below keeps it so). Made once, when the tile
         // first appears: `@StateObject` takes an autoclosure, where `State(initialValue:)` built a model on every init of every tile and
@@ -136,14 +160,12 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
                     .accessibilityIdentifier("maps.placeholder")
             }
             HStack(spacing: 6) {
-                // On a dark plate: a shadow alone left the name unreadable on a white map (a diverging map near 0, macTEM#563).
-                name
-                    .lineLimit(1)
-                    .pictureLabelPlate()
+                namePlate
                 if filteredTag {
                     Text("filtered").foregroundStyle(.white.opacity(PictureLook.secondaryOpacity))
                         .lineLimit(1).fixedSize()
                         .pictureLabelPlate()
+                        .allowsHitTesting(false)
                         .accessibilityLabel("Display filter on")
                         .accessibilityIdentifier("maps.filteredTag")
                 }
@@ -152,7 +174,6 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
             .padding(6)
             // The corner buttons' room, so a long name ends before them.
             .padding(.trailing, touchProbe == nil ? 0 : CGFloat(cornerButtonCount) * PictureControlMetrics.target)
-            .allowsHitTesting(false)
         }
         .frame(width: size.width, height: size.height)
         .coordinateSpace(.named("mapTile"))
@@ -162,10 +183,8 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
         .clipShape(RoundedRectangle(cornerRadius: 3))
         // A hairline edge: a bright map would otherwise run into a light window.
         .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(.separator) }
-        // A map that is selected on the right wears a ring; a click on a map toggles it (what is shown in the colour mix).
-        .overlay { if inMix == true { RoundedRectangle(cornerRadius: 3).strokeBorder(Color.accentColor, lineWidth: 2).allowsHitTesting(false) } }
         // The keyboard focus, drawn here: the system ring is off (it ran outside the clipped tile), and a focusable tile with no ring
-        // left a keyboard user not knowing which map Space or Delete acts on (EMSuiteUI#126). Outside the mix ring, so both show.
+        // left a keyboard user not knowing which map Space or Delete acts on (EMSuiteUI#126).
         .overlay {
             if focused {
                 RoundedRectangle(cornerRadius: 5)
@@ -200,18 +219,35 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
         .help(onToggleMix == nil || touchProbe != nil ? "" : (inMix == true ? "Shown in the colour mix: click to take it out" : "Click to show this map in the colour mix"))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityName)
-        .accessibilityValue(touchProbe?.reading ?? "")
+        // What the dot before the name shows; on iPad the corner button says it.
+        .accessibilityValue(touchProbe?.reading ?? (inMix == true && !isRoomy ? "In the colour mix" : ""))
         // VoiceOver's zoom and pan actions, the viewport's, listed once, on the labelled tile.
         .zoomPanAccessibilityActions(zoomModel, box: size)
         .modifier(MixAccessibilityAction(name: TileClickAction.mixActionName(inMix: inMix), toggle: onToggleMix))
         .accessibilityAction(named: "Colour Controls") { showControls = true }
     }
 
-    /// The map's name on its plate; its value takes the place while a pixel is read.
-    private var name: Text {
-        if let reading = touchProbe?.reading { return Text(reading).fontWeight(.semibold) }
-        let rest = Text(detail.map { " · \($0)" } ?? "").foregroundStyle(.white.opacity(PictureLook.secondaryOpacity))
-        return Text("\(Text(title).fontWeight(.semibold))\(rest)")
+    /// The name opens the colour controls where there are any; under a finger the scale bar does, which has a target of its own size.
+    private var isNameButton: Bool { !isRoomy && Controls.self != EmptyView.self }
+
+    /// The map's name on its plate (a shadow alone left it unreadable on a white map, macTEM#563).
+    @ViewBuilder private var namePlate: some View {
+        if isNameButton {
+            // A button, not a tap gesture: the keyboard reaches it, and VoiceOver presses it (EMSuiteUI#126).
+            Button { showControls.toggle() } label: {
+                MapTileName(title: title, detail: detail, inMix: inMix, key: key, opens: true).pictureLabelPlate().contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            // A region can begin under the name while a tool is in hand.
+            .allowsHitTesting(regions.map { $0.tool == .pointer } ?? true)
+            .help("Colour, range and gamma of this map")
+            .popover(isPresented: $showControls, arrowEdge: .top) { controls.padding(12).frame(width: 260) }
+            .accessibilityLabel("Colours of \(title)")
+            .accessibilityHint("Opens the colour controls of this map")
+            .accessibilityIdentifier("maps.name.\(title)")
+        } else {
+            MapTileName(title: title, detail: detail, inMix: inMix, key: key, reading: touchProbe?.reading).pictureLabelPlate().allowsHitTesting(false)
+        }
     }
 
     /// How many of `cornerButtons` stand side by side.
@@ -330,21 +366,30 @@ public struct MapTileView<Controls: View, Overlay: View>: View {
         onHover(pixel)
     }
 
-    private var scaleBar: some View {
+    /// On a small tile the bar is short enough to leave the map in sight.
+    private var bar: some View {
         let perPoint = (pixelSize ?? 1) * Double(scanWidth) / max(Double(size.width), 1) / Double(transform.zoom)
-        // A button, not a tap gesture: the keyboard reaches it, and VoiceOver presses it (EMSuiteUI#126).
-        return Button { showControls.toggle() } label: {
-            ScaleBar(unitsPerPoint: perPoint, unitLabel: pixelUnit ?? "px")
-                .dynamicTypeSize(...PictureLook.largestType)
-                .padding(4)
-                .frame(minWidth: isRoomy ? PictureControlMetrics.target : nil, minHeight: isRoomy ? PictureControlMetrics.target : nil, alignment: .bottomLeading)
-                .contentShape(Rectangle())
-        }
+        return ScaleBar(unitsPerPoint: perPoint, unitLabel: pixelUnit ?? "px", targetPoints: min(ScaleBar.targetPoints, 0.4 * Double(size.width)))
+            .dynamicTypeSize(...PictureLook.largestType)
+            .padding(4)
+    }
+
+    @ViewBuilder private var scaleBar: some View {
+        if isRoomy {
+            Button { showControls.toggle() } label: {
+                bar.frame(minWidth: PictureControlMetrics.target, minHeight: PictureControlMetrics.target, alignment: .bottomLeading)
+                    .contentShape(Rectangle())
+            }
             .buttonStyle(.plain)
             .help("Colour, range and gamma of this map")
-            .popover(isPresented: $showControls, arrowEdge: .top) { controls.padding(12).frame(width: isRoomy ? 340 : 260).presentationCompactAdaptation(.popover) }
+            .popover(isPresented: $showControls, arrowEdge: .top) { controls.padding(12).frame(width: 340).presentationCompactAdaptation(.popover) }
             .accessibilityHint("Opens the colour controls of this map")
             .accessibilityIdentifier("maps.scaleBar.\(title)")
+        } else if key.showsScaleBar {
+            bar.allowsHitTesting(false)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("maps.scaleBar.\(title)")
+        }
     }
 }
 
@@ -395,11 +440,11 @@ extension MapTileView where Overlay == EmptyView {
     /// A tile with nothing of the app's drawn over its picture.
     public init(title: String, detail: String? = nil, image: CGImage?, size: CGSize, scanWidth: Int, scanHeight: Int,
                 pixelSize: Double? = nil, pixelUnit: String? = nil, regions: MapTileRegions? = nil, filteredTag: Bool = false,
-                inMix: Bool? = nil, onToggleMix: (() -> Void)? = nil, placeholder: String? = nil, transform: Binding<MapViewTransform> = .constant(MapViewTransform()),
-                probe: MapTileProbe? = nil, onHover: @escaping ((x: Int, y: Int)?) -> Void,
+                inMix: Bool? = nil, onToggleMix: (() -> Void)? = nil, key: MapTileKey = MapTileKey(), placeholder: String? = nil,
+                transform: Binding<MapViewTransform> = .constant(MapViewTransform()), probe: MapTileProbe? = nil, onHover: @escaping ((x: Int, y: Int)?) -> Void,
                 @ViewBuilder controls: () -> Controls) {
         self.init(title: title, detail: detail, image: image, size: size, scanWidth: scanWidth, scanHeight: scanHeight, pixelSize: pixelSize, pixelUnit: pixelUnit,
-                  regions: regions, filteredTag: filteredTag, inMix: inMix, onToggleMix: onToggleMix, placeholder: placeholder, transform: transform,
+                  regions: regions, filteredTag: filteredTag, inMix: inMix, onToggleMix: onToggleMix, key: key, placeholder: placeholder, transform: transform,
                   probe: probe, onHover: onHover, controls: controls, overlay: { _ in EmptyView() })
     }
 }

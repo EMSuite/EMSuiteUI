@@ -39,4 +39,24 @@ nonisolated final class ProfileThinningTests: XCTestCase {
         let points = series(values).plotted(buckets: 512)
         XCTAssertFalse(points.contains { $0.value.isNaN })
     }
+
+    /// Nothing was measured there, so neither the curve nor its fill goes on across it.
+    func testAMissingSampleBreaksTheCurve() {
+        XCTAssertEqual(series([1, 2, .nan, 3, .nan, .nan, 4, 5]).runs().map { $0.map(\.index) }, [[0, 1], [3], [6, 7]])
+        XCTAssertEqual(series([.nan, .nan]).runs(), [])
+        XCTAssertEqual(series([1, 2, 3]).runs().map(\.count), [3])
+    }
+
+    /// The gap is there too where the line is long and its samples are thinned: a run ends at a missing sample that no mark was drawn for.
+    func testAGapInALongProfileStaysAGap() {
+        var values = (0..<4_000).map { Double($0 % 5) }
+        for i in 1_000..<1_100 { values[i] = .nan }
+        values[3_001] = .nan
+        let runs = series(values).runs(buckets: 512)
+        XCTAssertEqual(runs.count, 3)
+        XCTAssertLessThan(runs[0].last?.index ?? .max, 1_000)
+        XCTAssertGreaterThanOrEqual(runs[1].first?.index ?? 0, 1_100)
+        XCTAssertLessThan(runs[1].last?.index ?? .max, 3_001)
+        XCTAssertGreaterThan(runs[2].first?.index ?? 0, 3_001)
+    }
 }

@@ -472,7 +472,22 @@ nonisolated final class EDXRoomTests: XCTestCase {
     /// hid its white name, which had only a shadow).
     func testATilesNameSitsOnADarkPlate() throws {
         let tile = squeezed(try source("Sources/ShellSpectroscopy/MapTileView.swift"))
-        XCTAssertTrue(tile.contains(".lineLimit(1) .pictureLabelPlate()"), "the name stands on the plate of the pictures (PictureLookTests holds its contrast)")
+        XCTAssertTrue(tile.contains("key: key, opens: true).pictureLabelPlate()"), "the name stands on the plate of the pictures (PictureLookTests holds its contrast)")
+        XCTAssertTrue(tile.contains("key: key, reading: touchProbe?.reading).pictureLabelPlate()"))
+    }
+
+    /// What is the same on all maps is said once: the first map beside the mix has the scale bar, the mix the filter's tag, or the first
+    /// element map where the mix draws none. Red under: a bar and a tag on every map; the tag on the scan image, which is never filtered.
+    @MainActor func testOneTileSpeaksForAllMaps() {
+        let tile = EDXMapTile(symbol: "Mg", width: 1, height: 1, values: [1], version: 1, line: "Mg Kα", note: nil, mode: .atomic)
+        var appearance = MapAppearance()
+        func speaker(scan: [Float]?) -> EDXMapsComposition.Speaker {
+            EDXMapsComposition.Speaker(EDXMapsComposition.items(scan: scan, tiles: [tile], appearance: appearance))
+        }
+        XCTAssertEqual(speaker(scan: [1]).scaleBar, "haadf"); XCTAssertEqual(speaker(scan: [1]).filter, EDXGridItem.mixID)
+        XCTAssertEqual(speaker(scan: nil).scaleBar, "Mg")
+        appearance.mix.isCustom = true; appearance.mix.members = ["haadf"]
+        XCTAssertEqual(speaker(scan: [1]).filter, "Mg", "the mix holds the scan image alone")
     }
 
     // MARK: What the pictures of the iPad room showed (EMSuiteUI#294)
