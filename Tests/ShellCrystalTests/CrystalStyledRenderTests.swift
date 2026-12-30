@@ -23,6 +23,21 @@ nonisolated final class CrystalStyledRenderTests: XCTestCase {
         return .unitCell(cell: simd_double3x3(diagonal: [3.905, 3.905, 3.905]), sites: sites, bonds: bonds, repeats: [2, 2, 2])
     }()
 
+    /// The view shows and says what the reader chose; a view given a plain scene stays as it was.
+    @MainActor func testTheViewFollowsTheAppearance() {
+        func view(_ appearance: CrystalAppearance) -> CrystalView {
+            CrystalView(Self.titanate, appearance: appearance, orientation: Self.tilted, accessibilityLabel: "")
+        }
+        let plain = CrystalView(Self.titanate.scene, orientation: Self.tilted, accessibilityLabel: "")
+        XCTAssertNil(plain.appearance)
+        XCTAssertEqual(view(CrystalAppearance()).scene, plain.scene)
+        XCTAssertEqual(view(CrystalAppearance()).spokenValue, plain.spokenValue, "the usual style and lens need no words")
+        // The octahedra on the cell's faces are completed with oxygens outside it.
+        let polyhedra = view(CrystalAppearance(style: .polyhedra, perspective: true))
+        XCTAssertEqual(polyhedra.scene, Self.titanate.completed)
+        XCTAssertTrue(polyhedra.spokenValue.hasSuffix(", perspective"), polyhedra.spokenValue)
+    }
+
     private static let tilted = CrystalTurn.lookingDown([1, 0.32, 0.24], up: [0, 0, 1])
 
     @MainActor private func picture(_ coordination: CrystalCoordination, _ appearance: CrystalAppearance, orientation: simd_double3x3 = tilted,

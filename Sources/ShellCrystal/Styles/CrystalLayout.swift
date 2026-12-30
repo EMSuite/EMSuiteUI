@@ -13,6 +13,12 @@ nonisolated struct CrystalBall: Equatable, Sendable {
     struct Share: Equatable, Sendable {
         var atomicNumber: Int?
         var fraction: Double
+
+        /// The fraction in whole percent; a trace is not nothing.
+        var percent: String {
+            let whole = Int((fraction * 100).rounded())
+            return whole == 0 ? "<1" : whole == 100 ? ">99" : "\(whole)"
+        }
     }
 
     /// Position in Å, crystal frame.
@@ -32,11 +38,7 @@ nonisolated struct CrystalBall: Equatable, Sendable {
         if shares.count == 1 {
             return shares[0].atomicNumber.map { "\(CrystalElements.symbol(z: $0)) · \(CrystalElements.name(z: $0))" } ?? "vacant"
         }
-        return shares.map { share in
-            let whole = Int((share.fraction * 100).rounded())
-            let percent = whole == 0 ? "<1" : whole == 100 ? ">99" : "\(whole)"     // a trace is not nothing
-            return "\(share.atomicNumber.map(CrystalElements.symbol(z:)) ?? "vacant") \(percent) %"
-        }.joined(separator: ", ")
+        return shares.map { "\($0.atomicNumber.map(CrystalElements.symbol(z:)) ?? "vacant") \($0.percent) %" }.joined(separator: ", ")
     }
 }
 

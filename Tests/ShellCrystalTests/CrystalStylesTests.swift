@@ -308,6 +308,20 @@ nonisolated final class CrystalStylesTests: XCTestCase {
         XCTAssertEqual(alone.surfaces[0].openness.min(), 1)
     }
 
+    /// The strongest blockers come first however few there are: a stick is shaded by the first six, which around titanium are its oxygens.
+    func testTheStrongestBlockersComeFirst() {
+        let a = 3.905, sr = [SIMD3(0.0, 0, 0), SIMD3(a, 0, 0), SIMD3(0, a, 0), SIMD3(0, 0, a), SIMD3(a, a, 0), SIMD3(a, 0, a), SIMD3(0, a, a), SIMD3(a, a, a)]
+        let o = [SIMD3(a / 2, a / 2, 0), SIMD3(a / 2, 0, a / 2), SIMD3(0, a / 2, a / 2), SIMD3(a / 2, a / 2, a), SIMD3(a / 2, a, a / 2), SIMD3(a, a / 2, a / 2)]
+        let atoms = [CrystalAtom(position: [a / 2, a / 2, a / 2], atomicNumber: 22)] + sr.map { CrystalAtom(position: $0, atomicNumber: 38) }
+            + o.map { CrystalAtom(position: $0, atomicNumber: 8) }
+        let layout = CrystalLayout(scene: CrystalScene(atoms: atoms))
+        let around = CrystalShading.neighbours(of: layout.balls, centre: layout.centre, limit: 40)
+        let middle = SIMD3<Float>(layout.balls[0].position - layout.centre)
+        let first = around.blockers[around.ranges[0]].prefix(6)
+        XCTAssertEqual(first.count, 6)
+        for b in first { XCTAssertEqual(Double(simd_distance(b.centre, middle)), a / 2, accuracy: 1e-4) }
+    }
+
     /// The table: brighter with openness and towards the front, white only at its best corner, and never black.
     func testShadeTable() {
         let n = CrystalStudio.shadeSize, table = CrystalStudio.shadeTable()
@@ -508,12 +522,57 @@ nonisolated final class CrystalStylesTests: XCTestCase {
         }
     }
 
+    /// VoiceOver hears of what is drawn. Red before: the sticks of ball and stick were counted in every style.
+    func testTheSpokenValueCountsWhatIsDrawn() {
+        func words(_ c: CrystalCoordination, _ style: CrystalStyle) -> String { CrystalDrawing(Self.layout(c, style)).words.value }
+        let atoms = "15 atoms: 8 strontium, 6 oxygen, 1 titanium"
+        XCTAssertEqual(words(Self.titanate, .ballAndStick), atoms + ", 30 bonds, unit cell shown")
+        XCTAssertEqual(words(Self.titanate, .ballAndStick), CrystalDescription.value(Self.titanate.scene, showsUnitCell: true), "as without a style")
+        XCTAssertEqual(words(Self.titanate, .spaceFilling), atoms + ", unit cell shown, space filling")
+        XCTAssertEqual(words(Self.titanate, .polyhedra), atoms + ", 1 polyhedron, unit cell shown")
+        let slab = CrystalCoordination(Self.titanate.scene)
+        XCTAssertEqual(words(slab, .polyhedra), words(slab, .ballAndStick), "without polyhedra, ball and stick is drawn")
+        XCTAssertEqual(words(CrystalCoordination(.empty), .ballAndStick), "No atoms")
+    }
+
+    /// (Mg0.8Fe0.2)O and one with vacancies: a shared site is one ball and one entry, each stick counts once. Red before: 14 magnesium,
+    /// 14 iron and 108 bonds were counted, an 80:20 solution heard as equal parts.
+    func testASharedSiteIsSpokenOfAsOne() {
+        func rockSalt(_ metals: [(z: Int, occupancy: Double)]) -> CrystalDrawnWords {
+            let sites = metals.flatMap { m in Self.fcc.map { CrystalSite(fractional: $0, atomicNumber: m.z, occupancy: m.occupancy) } }
+                + Self.fcc.map { CrystalSite(fractional: $0 + [0.5, 0.5, 0.5], atomicNumber: 8) }
+            let cell = Self.cubic(4.24)
+            let bonds = metals.flatMap { Self.bonds(sites, cell: cell, ($0.z, 8), cutoff: 2.3) }
+            return CrystalDrawing(Self.layout(.unitCell(cell: cell, sites: sites, bonds: bonds), .ballAndStick)).words
+        }
+        let solution = rockSalt([(12, 0.8), (26, 0.2)])
+        XCTAssertEqual(solution.value, "27 sites: 14 of 80 % magnesium and 20 % iron, 13 oxygen, 54 bonds, unit cell shown")
+        XCTAssertFalse(solution.showsVacancy)
+        let deficient = rockSalt([(26, 0.9)])
+        XCTAssertEqual(deficient.value, "27 sites: 14 of 90 % iron and 10 % vacant, 13 oxygen, 54 bonds, unit cell shown")
+        XCTAssertTrue(deficient.showsVacancy)
+    }
+
+    /// The view's one VoiceOver element speaks for the pane: the atoms to come, then what is drawn with the lens, or that it failed.
+    func testTheViewSpeaksForThePane() {
+        func spoken(_ report: CrystalPaneReport, perspective: Bool = false) -> String {
+            report.spoken(before: Self.titanate.scene, showsUnitCell: false, perspective: perspective)
+        }
+        let words = CrystalDrawing(Self.layout(Self.titanate, .polyhedra)).words
+        XCTAssertEqual(spoken(.drawing), CrystalDescription.value(Self.titanate.scene, showsUnitCell: false))
+        XCTAssertEqual(spoken(.drawn(words)), words.value)
+        XCTAssertEqual(spoken(.drawn(words), perspective: true), words.value + ", perspective")
+        XCTAssertEqual(spoken(.failed, perspective: true), "The crystal could not be drawn.")
+    }
+
+    /// A dimmed Polyhedra says why on the control itself.
+    func testTheStylesHelpSaysWhyThereAreNoPolyhedra() {
+        XCTAssertEqual(CrystalStyle.ballAndStick.help(noPolyhedra: nil), CrystalStyle.ballAndStick.help)
+        XCTAssertEqual(CrystalStyle.ballAndStick.help(noPolyhedra: "No polyhedra: a slab."), "Small balls joined by bonds. No polyhedra: a slab.")
+    }
+
     /// The words and the saved form.
     func testAppearanceIsPlainData() throws {
-        XCTAssertEqual(CrystalAppearance().spoken(hasPolyhedra: true), "")
-        XCTAssertEqual(CrystalAppearance(style: .spaceFilling, perspective: true).spoken(hasPolyhedra: true), "space filling, perspective")
-        XCTAssertEqual(CrystalAppearance(style: .polyhedra).spoken(hasPolyhedra: true), "polyhedra")
-        XCTAssertEqual(CrystalAppearance(style: .polyhedra).spoken(hasPolyhedra: false), "")
         let saved = try JSONEncoder().encode(CrystalAppearance(style: .polyhedra, perspective: true))
         XCTAssertEqual(try JSONDecoder().decode(CrystalAppearance.self, from: saved), CrystalAppearance(style: .polyhedra, perspective: true))
         XCTAssertEqual(CrystalStyle.allCases.map(\.title), ["Ball and Stick", "Space Filling", "Polyhedra"])
@@ -627,8 +686,28 @@ nonisolated final class CrystalStylesTests: XCTestCase {
                 XCTAssertFalse(covers, "\(chip) covers \(point)")
             }}}
         }
-        XCTAssertEqual(CrystalChipPlace.origin(of: CGSize(width: 90, height: 30), beside: .zero, underFinger: true, in: CGSize(width: 40, height: 20)), CGPoint(x: 6, y: 6))
+        XCTAssertEqual(CrystalChipPlace.origin(of: CGSize(width: 90, height: 30), beside: .zero, underFinger: true, in: CGSize(width: 40, height: 20),
+                                               clearOf: .zero), CGPoint(x: 6, y: 6))
         XCTAssertEqual(CrystalChipPlace.widest(in: CGSize(width: 120, height: 90)), 108)
+    }
+
+    /// iPad has a menu button in the upper left corner, drawn over the chip: the name stands beside it, or below it in a narrow pane,
+    /// still whole and still not under the finger. Red before: the corner was unknown to the styled pane, and the name lay under it.
+    func testTheChipKeepsClearOfTheMenuButton() {
+        let corner = CGSize(width: 54, height: 54)
+        for (pane, chip) in [(CGSize(width: 400, height: 300), CGSize(width: 90, height: 28)), (CGSize(width: 400, height: 300), CGSize(width: 240, height: 60)),
+                             (CGSize(width: 200, height: 300), CGSize(width: 180, height: 40))] {
+            for x in stride(from: 0.0, through: pane.width, by: 10) { for y in stride(from: 0.0, through: pane.height, by: 10) { for finger in [false, true] {
+                let o = CrystalChipPlace.origin(of: chip, beside: CGPoint(x: x, y: y), underFinger: finger, in: pane, clearOf: corner)
+                XCTAssertFalse(o.x < corner.width && o.y < corner.height, "\(chip) at \(o) lies under the button, pointed at \(x), \(y)")
+                XCTAssertGreaterThanOrEqual(min(o.x, o.y), 6)
+                XCTAssertLessThanOrEqual(o.x + chip.width, pane.width - 6)
+                XCTAssertLessThanOrEqual(o.y + chip.height, pane.height - 6)
+                XCTAssertFalse(o.x < x && x < o.x + chip.width && o.y < y && y < o.y + chip.height, "\(chip) covers \(x), \(y)")
+            }}}
+        }
+        XCTAssertEqual(CrystalChipPlace.origin(of: CGSize(width: 90, height: 28), beside: CGPoint(x: 60, y: 80), underFinger: true,
+                                               in: CGSize(width: 400, height: 300), clearOf: corner), CGPoint(x: 54, y: 22))
     }
 
     /// Fluorapatite, P6_3/m, a = 9.367 Å, c = 6.884 Å (Hughes, Cameron and Crowley 1989), with every bond the kit's table of cut-offs
