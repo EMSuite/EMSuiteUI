@@ -1,7 +1,7 @@
 //
 //  CrystalChipPlace.swift
 //  Role: where the chip that names a ball stands: beside the pointer or above the finger, never over either while there is room,
-//        clear of the menu button in the corner, and always whole inside the pane. Plain arithmetic, tested without a screen.
+//        clear of the menu button in the corner while there is room, and always whole inside the pane. Plain arithmetic, tested without a screen.
 //
 
 import CoreGraphics

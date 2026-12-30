@@ -114,7 +114,10 @@ public struct CrystalView: View {
         }
         .background(Color(red: CrystalPalette.stage.x, green: CrystalPalette.stage.y, blue: CrystalPalette.stage.z))
         .overlay(alignment: .bottomLeading) {
-            if scene.cell != nil { CrystalTriad(cell: scene.cell!, orientation: shown).padding(10) }
+            if let cell = scene.cell {
+                CrystalTriad(cell: cell, orientation: shown).padding(4)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)   // as the names of the atoms: larger, it would cover the crystal
+            }
         }
         .overlay(alignment: .topTrailing) {
             if !scene.atoms.isEmpty { CrystalLegend(scene: scene, showsVacancy: showsVacancy).padding(10) }
@@ -509,34 +512,26 @@ struct CrystalSymbols: View {
 struct CrystalTriad: View {
     let cell: simd_double3x3
     let orientation: simd_double3x3
+    /// The callout size of each platform; the ground grows with it, so no letter is cut off.
+    #if os(macOS)
+    @ScaledMetric(relativeTo: .callout) private var letterSize = 12.0
+    #else
+    @ScaledMetric(relativeTo: .callout) private var letterSize = 16.0
+    #endif
 
     var body: some View {
-        let arms = CrystalTriad.arms(cell: cell, orientation: orientation)
+        let layout = CrystalTriadLayout(cell: cell, orientation: orientation, letterSize: letterSize)
         Canvas { context, size in
-            let o = CGPoint(x: size.width / 2, y: size.height / 2)
-            let length = min(size.width, size.height) / 2 - 10
-            for arm in arms.sorted(by: { $0.depth < $1.depth }) {
-                let tip = CGPoint(x: o.x + arm.direction.x * length, y: o.y - arm.direction.y * length)
-                var path = Path(); path.move(to: o); path.addLine(to: tip)
-                let colour = Color(red: CrystalPalette.cellEdge.x, green: CrystalPalette.cellEdge.y, blue: CrystalPalette.cellEdge.z)
+            let middle = CGPoint(x: size.width / 2, y: size.height / 2)
+            let colour = Color(red: CrystalPalette.cellEdge.x, green: CrystalPalette.cellEdge.y, blue: CrystalPalette.cellEdge.z)
+            for arm in layout.arms.sorted(by: { $0.depth < $1.depth }) {
+                var path = Path(); path.move(to: middle); path.addLine(to: arm.tip)
                 context.stroke(path, with: .color(colour.opacity(arm.depth < 0 ? 0.55 : 1)), lineWidth: 1.5)
-                let labelPoint = CGPoint(x: o.x + arm.direction.x * (length + 7), y: o.y - arm.direction.y * (length + 7))
-                context.draw(Text(arm.name).font(.callout.italic()).foregroundStyle(colour), at: labelPoint)
+                context.draw(Text(arm.name).font(.system(size: letterSize).italic()).foregroundStyle(colour), at: arm.letter)
             }
         }
-        .frame(width: 64, height: 64)
+        .frame(width: layout.side, height: layout.side)
+        .allowsHitTesting(false)      // an atom behind it still tells its name
         .accessibilityHidden(true)
-    }
-
-    struct Arm { let name: String; let direction: CGPoint; let depth: Double }
-
-    /// The screen direction (x right, y up, at most length 1) and depth of a, b and c.
-    static func arms(cell: simd_double3x3, orientation: simd_double3x3) -> [Arm] {
-        let r = CrystalTurn.viewRotation(orientation)
-        let columns = [("a", cell.columns.0), ("b", cell.columns.1), ("c", cell.columns.2)]
-        return columns.map { name, v in
-            let s = r * simd_normalize(v)
-            return Arm(name: name, direction: CGPoint(x: s.x, y: s.y), depth: s.z)
-        }
     }
 }
