@@ -125,6 +125,8 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         public var safeArea = PadInsets()
         /// What a keyboard on screen covers, from the window's bottom edge.
         public var keyboard: CGFloat = 0
+        /// Whether a verb stands on the bottom line: the line rises above a keyboard with it, so what was typed can be used.
+        public var hasVerb = false
         public var toolCount = 0
         public var text = PadTextClass.standard
         public var isTrayOpen = false
@@ -139,6 +141,8 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         public var restingLineHeight = PadMetrics.lineHeight
         /// The natural height of what the open tray shows under its line; nil takes all it may have (a plot).
         public var trayBodyHeight: CGFloat?
+        /// What the number pad needs under the line of the tray while a field there is edited; zero without it. A lower tray grows over the picture.
+        var numberPadBody: CGFloat = 0
         /// The tray's two tabs with the gap under them; zero without them.
         public var tabsHeight: CGFloat = 0
         /// Whether a colour key stands above the picture.
@@ -158,6 +162,8 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
     public let zoomButtons: CGRect?
     /// The bottom line, with the tray above it when that is open.
     public let tray: CGRect
+    /// Whether the line stands higher than usual, above a keyboard, over the picture.
+    public let isRaised: Bool
     /// The bottom line's height in the tray as it is now. An open tray keeps the resting height for it.
     let lineHeight: CGFloat
     /// The line's height in the open tray.
@@ -199,14 +205,15 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         let freeRight = max(freeLeft, settings.map { $0.minX - margin } ?? right)
 
         // The line and the tray. In a wide window they stand between the strip and the panel, else they take the full width.
-        // Settings in the tray have fields to type in, so the tray rises above the keyboard with them.
+        // It rises above a keyboard where a person needs it while they type: with the settings in the tray, which have the fields, and with a
+        // verb on the line, which uses what they typed. Never past the top row, so in the lowest windows a part may stay behind the keyboard.
         let trayLeft = placement == .panel ? freeLeft : left
         let trayRight = placement == .panel ? freeRight : right
-        let isTyping = placement == .tray && input.isTrayOpen && input.trayShowsSettings && input.keyboard > 0
-        let trayBottom = isTyping ? min(bottom, window.height - input.keyboard - margin) : bottom
         let line = max(PadMetrics.lineHeight, input.lineHeight), restingLine = max(PadMetrics.lineHeight, input.restingLineHeight)
         // A line that has become lower (its verb is gone) leaves the tools and an open tray where they are.
         let keptLine = max(line, restingLine)
+        let isTyping = input.keyboard > 0 && (input.hasVerb || placement == .tray && input.isTrayOpen && input.trayShowsSettings)
+        let trayBottom = isTyping ? min(bottom, max(top + keptLine, window.height - input.keyboard - margin)) : bottom
         let leastBody = placement == .tray ? PadMetrics.leastTrayBodyWithTabs + max(0, input.tabsHeight - PadTrayHeights.tabs) : PadMetrics.leastTrayBody
         // In a low window the open tray takes the tool row's place, before the picture gives up more than its least height.
         let isRowHidden = axis == .row && input.isTrayOpen
@@ -218,7 +225,8 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
             Self.openTrayHeight(line: line, body: input.trayBodyHeight, leastBody: leastBody, window: window, placement: placement, text: input.text,
                                 available: bottom - top - PadMetrics.gap - picture, most: bottom - top)
         }
-        let open = openHeight(line: keptLine, above: trayBottom, leaving: isTyping ? 0 : leastPicture)
+        let open = max(openHeight(line: keptLine, above: trayBottom, leaving: isTyping ? 0 : leastPicture),
+                       input.numberPadBody > 0 ? min(keptLine + input.numberPadBody, trayBottom - top) : 0)
         let height = input.isTrayOpen ? open : line
         let tray = CGRect(x: trayLeft, y: trayBottom - height, width: max(0, trayRight - trayLeft), height: height)
 
@@ -238,6 +246,7 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         self.toolAxis = axis
         self.settings = settings
         self.tray = tray
+        self.isRaised = trayBottom < bottom
         self.lineHeight = input.isTrayOpen ? keptLine : line
         self.openLineHeight = keptLine
         self.closedTrayHeight = line
@@ -252,10 +261,11 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
         } else if axis == .column {
             let count = CGFloat(input.toolCount)
             let natural = count * PadMetrics.toolSize.height + (count - 1) * PadMetrics.toolSpacing + 2 * PadMetrics.stripPadding
-            let room = restingTop - PadMetrics.gap - top
-            // It stands still like the picture, and gives way only where the line reaches it.
-            let height = max(0, min(natural, room, lineTop - PadMetrics.gap - top))
-            self.strip = CGRect(x: left, y: min(top + (room - height) / 2, lineTop - PadMetrics.gap - height), width: columnWidth, height: height)
+            // Its place is the one over the closed line. An open tray or a grown line moves it only where they reach it: never beside a
+            // panel, where they stand at its right.
+            let room = max(0, bottom - restingLine - PadMetrics.gap - top)
+            let reach = placement == .panel ? room : max(0, min(room, lineTop - PadMetrics.gap - top)), height = min(natural, reach)
+            self.strip = CGRect(x: left, y: top + min((room - height) / 2, reach - height), width: columnWidth, height: height)
             self.zoomButtons = nil
         } else {
             let height = PadMetrics.toolRowHeight + 2 * PadMetrics.stripPadding, width = max(0, right - left), count = CGFloat(input.toolCount)
@@ -273,6 +283,12 @@ public nonisolated struct PadFrameLayout: Equatable, Sendable {
 
     /// What the open tray has under its line, its tabs and over its lower margin.
     var plotHeight: CGFloat { max(0, openTrayHeight - openLineHeight - tabsHeight - PadTrayHeights.bottomPadding) }
+
+    /// The open tray under its line, tabs included; nil while it is closed.
+    var trayBody: CGRect? {
+        guard tray.height > lineHeight + 1 else { return nil }
+        return CGRect(x: tray.minX, y: tray.minY + lineHeight, width: tray.width, height: tray.height - lineHeight)
+    }
 
     /// Whether the zoom buttons have a place off the other controls. In the very lowest windows an open tray, or a line that has grown, leaves
     /// the pictures less than their height; two fingers still zoom there.

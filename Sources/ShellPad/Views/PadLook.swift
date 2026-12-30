@@ -37,7 +37,21 @@ extension ShapeStyle where Self == Color {
     public static var padSecondary: Color { .primary.opacity(0.68) }
 }
 
+/// Hears that the settings have been scrolled: the number pad looks again where its field stands.
+final class PadScrolling {
+    var ended: (() -> Void)?
+}
+
+private struct PadScrollingKey: EnvironmentKey {
+    static let defaultValue: PadScrolling? = nil
+}
+
 extension EnvironmentValues {
+    var padScrolling: PadScrolling? {
+        get { self[PadScrollingKey.self] }
+        set { self[PadScrollingKey.self] = newValue }
+    }
+
     /// The look of Reduce Transparency, for a picture drawn without a screen: glass and what stands on it come out in wrong colours there.
     @Entry var padIsOpaque = false
 }

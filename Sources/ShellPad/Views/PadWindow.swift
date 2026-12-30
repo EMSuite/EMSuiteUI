@@ -22,6 +22,9 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
     @State private var heights = PadTrayHeights()
     @State private var zoomPlaces = PadZoomPlaces()
     @State private var marks = PadMarkBoard()
+    /// What the number pad needs of the tray while a field there is edited; zero without it.
+    @State private var numberPadBody: CGFloat = 0
+    @State private var scrolling = PadScrolling()
     /// The bottom safe area with the keyboard in it.
     @State private var bottomInset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
@@ -57,7 +60,7 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
                     .onChange(of: PadStepStart(content), initial: true) { start = PadStepStart(content, hasVerb: content.verb() != nil) }
                     .onChange(of: isOpen) { if !isOpen { heights.trayClosed() } }
             }
-            // The picture does not shrink for a keyboard; the settings rise above it (`PadFrameLayout`).
+            // The picture does not shrink for a keyboard; the settings and a line with a verb rise above it (`PadFrameLayout`).
             .ignoresSafeArea(.keyboard)
         }
     }
@@ -74,10 +77,12 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
         input.isSettingsPanelOpen = situation.placement == .panel && state.showsSettings(in: situation)
         // Kept free for the step as it opened, and drawn as high as it is now needed.
         input.restingLineHeight = restingLine(width: window.width, text: situation.text, hasVerb: startsWithVerb)
-        input.lineHeight = max(heights.line, restingLine(width: window.width, text: situation.text, hasVerb: heights.lineHasVerb ?? startsWithVerb))
+        input.hasVerb = heights.lineHasVerb ?? startsWithVerb
+        input.lineHeight = max(heights.line, restingLine(width: window.width, text: situation.text, hasVerb: input.hasVerb))
         // The words of a tab are as large as the verb's.
         input.tabsHeight = !situation.hasTabs ? 0 : situation.text == .accessibility ? PadTrayHeights.largeTabs(row: verbRow) : PadTrayHeights.tabs
         input.trayBodyHeight = heights.body(tab: tab, results: content.stage.results, tabs: input.tabsHeight)
+        input.numberPadBody = numberPadBody
         input.hasKey = content.stage.hasColourKey && !content.stage.panes.isEmpty
         input.zoomButtons = zoomButtons
         return PadFrameLayout(input)
@@ -148,7 +153,16 @@ struct PadWindow<StepID: Hashable, ToolID: Hashable, Picture: View, ColourKey: V
             }
             PadTray(layout: layout, state: state, situation: situation, resultsKind: stage.results, sentence: content.sentence, verb: content.verb,
                     identifiers: content.identifiers, heights: $heights, moment: moment, results: results, settings: settings)
+                // A verb that comes or goes while a keyboard is up; with the keyboard itself it moves anyway.
+                .animation(motion, value: layout.isRaised)
+            #if os(iOS)
+            PadNumberPadLayer(layout: layout, safeTop: safeTop, identifiers: content.identifiers, trayBody: $numberPadBody.animation(motion), scrolling: scrolling)
+            #endif
         }
+        #if os(iOS)
+        .environment(\.numberPadIsThere, true)
+        #endif
+        .environment(\.padScrolling, scrolling)
     }
 
     private var motion: Animation? { reducesMotion ? nil : .pad }

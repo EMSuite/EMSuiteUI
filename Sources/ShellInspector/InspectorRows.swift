@@ -677,7 +677,7 @@ public struct AdjustmentSlider: View {
     /// The editable value and its unit, at the row's trailing edge in either density.
     @ViewBuilder
     private var valueField: some View {
-        NumberEntryField(title: label, value: value, format: format) {
+        NumberEntryField(title: label, value: value, format: format, allowsNegative: range.lowerBound < 0) {
             if let typed = $0 { value = Self.clamp(typed, to: range) }
         }
             .labelsHidden()

@@ -3,6 +3,7 @@
 //  Role: the calls of this module that macOS has and iPadOS lacks, each with what stands for it on iPad. The Mac side is the plain call.
 //
 
+import ShellControls
 import SwiftUI
 #if os(macOS)
 import AppKit
@@ -40,12 +41,12 @@ extension View {
 }
 
 extension View {
-    /// Digits and the decimal separator on the keyboard on screen; a Mac has none.
+    /// Digits and the decimal separator on the keyboard on screen, and the whole number selected when editing begins; a Mac has none of it.
     func numberKeyboard() -> some View {
         #if os(macOS)
         self
         #else
-        keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
+        keyboardType(.decimalPad).textFieldStyle(.roundedBorder).selectsNumberWhenEditingBegins()
         #endif
     }
 }

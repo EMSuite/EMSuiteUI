@@ -49,7 +49,8 @@ struct PadTray<Results: View, Settings: View>: View {
                 .accessibilityHidden(true)
         }
         .clipShape(shape)
-        .padSurface(shape, isDense: isBodyShown)
+        // Over the picture and the zoom buttons, words need the denser ground.
+        .padSurface(shape, isDense: isBodyShown || layout.isRaised)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifiers.tray)
         .accessibilityAction(.escape) { withAnimation(motion) { state.setTray(open: false, in: situation) } }

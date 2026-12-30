@@ -147,12 +147,12 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
                             $0.isTrayOpen = tray; $0.toolCount = tools; $0.trayBodyHeight = 180; $0.lineHeight = line
                         })
                         XCTAssertEqual(layout.free, resting.free, "\(window), line \(line)")
-                        // The line reaches up over the picture, and a row of tools goes with it.
+                        // The line reaches up over the picture, and a row of tools goes with it. A column stands beside it where a panel does.
                         XCTAssertGreaterThanOrEqual(layout.tray.height, line)
                         XCTAssertLessThanOrEqual(layout.glassBottom, layout.tray.minY - 12 + 1e-9)
                         XCTAssertLessThanOrEqual(layout.glassBottom, layout.free.maxY)
                         if let strip = layout.strip {
-                            XCTAssertLessThanOrEqual(strip.maxY, layout.tray.minY - 12 + 1e-9, "\(window), line \(line)")
+                            XCTAssertFalse(strip.insetBy(dx: -11, dy: -11).intersects(layout.tray), "\(window), line \(line)")
                             if layout.toolAxis == .column, let rest = resting.strip, rest.maxY <= layout.tray.minY - 12 { XCTAssertEqual(strip, rest) }
                         }
                         if let strip = layout.strip, layout.toolAxis == .row { XCTAssertEqual(strip.maxY, layout.tray.minY - 12, accuracy: 1e-9) }
@@ -409,13 +409,86 @@ nonisolated final class PadFrameLayoutTests: XCTestCase {
         XCTAssertEqual(layout.tray, CGRect(x: 16, y: 184, width: 802, height: 400))
     }
 
+    /// Set Scale in landscape: the length is typed in the panel, and the button that uses it stands on the line.
+    func testALineWithAVerbRisesAboveTheKeyboardAndNothingElseMoves() {
+        for window in Self.windows {
+            for isTrayOpen in [false, true] {
+                let resting = PadFrameLayout(input(window) { $0.isTrayOpen = isTrayOpen; $0.hasVerb = true })
+                let typing = PadFrameLayout(input(window) { $0.isTrayOpen = isTrayOpen; $0.hasVerb = true; $0.keyboard = window.height * 0.45 })
+                let margin: CGFloat = window.width < 700 ? 12 : 16
+                XCTAssertFalse(resting.isRaised)
+                XCTAssertTrue(typing.isRaised)
+                XCTAssertEqual(typing.tray.maxY, window.height * 0.55 - margin, accuracy: 1e-9, "\(window)")
+                XCTAssertGreaterThanOrEqual(typing.tray.minY, 86, "\(window)")
+                XCTAssertGreaterThanOrEqual(typing.tray.height, typing.lineHeight, "\(window)")
+                XCTAssertEqual(typing.tray.minX, resting.tray.minX)
+                XCTAssertEqual(typing.tray.width, resting.tray.width)
+                XCTAssertEqual(typing.free, resting.free)
+                XCTAssertEqual(typing.glassBottom, resting.glassBottom)
+                XCTAssertEqual(typing.strip, resting.strip)
+                XCTAssertEqual(typing.zoomButtons, resting.zoomButtons)
+                if let panel = typing.settings { XCTAssertFalse(typing.tray.intersects(panel), "\(window)") }
+            }
+        }
+    }
+
+    func testALineWithoutAVerbStaysUnderTheKeyboard() {
+        for window in Self.windows {
+            let layout = PadFrameLayout(input(window) { $0.keyboard = 400 })
+            XCTAssertEqual(layout.tray, PadFrameLayout(input(window)).tray)
+            XCTAssertFalse(layout.isRaised)
+        }
+    }
+
+    /// A keyboard that leaves less than the line's height pushes it to the top row and no further.
+    func testARaisedLineNeverLeavesTheWindow() {
+        for window in Self.windows + [CGSize(width: 1000, height: 420), CGSize(width: 375, height: 420), .zero] {
+            for keyboard in [1, 60, 300, 420, 2000] as [CGFloat] {
+                for line in [60, 140, 300] as [CGFloat] {
+                    for isTrayOpen in [false, true] {
+                        let layout = PadFrameLayout(input(window) {
+                            $0.keyboard = keyboard; $0.hasVerb = true; $0.lineHeight = line; $0.restingLineHeight = line; $0.isTrayOpen = isTrayOpen
+                        })
+                        let resting = PadFrameLayout(input(window) {
+                            $0.hasVerb = true; $0.lineHeight = line; $0.restingLineHeight = line; $0.isTrayOpen = isTrayOpen
+                        })
+                        XCTAssertLessThanOrEqual(layout.tray.maxY, resting.tray.maxY)
+                        XCTAssertGreaterThanOrEqual(layout.tray.minY, min(86, resting.tray.minY) - 1e-9, "\(window) \(keyboard) \(line)")
+                        XCTAssertEqual(layout.free, resting.free)
+                    }
+                }
+            }
+        }
+    }
+
     func testTheToolColumnGivesWayToAGrownLineAndNoFurther() throws {
-        let window = CGSize(width: 1000, height: 700)
+        let window = CGSize(width: 999, height: 700)
         let resting = try XCTUnwrap(PadFrameLayout(input(window)).strip)
         for line in [200, 300, 420] as [CGFloat] {
             let layout = PadFrameLayout(input(window) { $0.lineHeight = line }), strip = try XCTUnwrap(layout.strip)
             XCTAssertEqual(strip.maxY, layout.tray.minY - 12, accuracy: 1e-9)
             XCTAssertEqual(strip.height, min(resting.height, layout.tray.minY - 12 - 86), accuracy: 1e-9)
+        }
+    }
+
+    /// The tools have their place over the closed line. The first profile opens the tray, and the hand finds the next tool where it was.
+    func testTheToolColumnStandsStillWhenTheTrayOpens() throws {
+        for window in Self.windows where window.width >= 700 {
+            for tools in [1, 5, 7] {
+                for hasVerb in [false, true] {
+                    let closed = PadFrameLayout(input(window) { $0.toolCount = tools; $0.hasVerb = hasVerb })
+                    let open = PadFrameLayout(input(window) { $0.toolCount = tools; $0.hasVerb = hasVerb; $0.isTrayOpen = true })
+                    let before = try XCTUnwrap(closed.strip), after = try XCTUnwrap(open.strip)
+                    if open.settingsPlacement == .panel {
+                        XCTAssertEqual(after, before, "\(window): the tray stands beside the tools")
+                    } else if before.maxY <= open.tray.minY - 12 {
+                        XCTAssertEqual(after, before, "\(window): they fit where they are")
+                    } else {
+                        XCTAssertEqual(after.maxY, open.tray.minY - 12, accuracy: 1e-9, "\(window): no further than needed")
+                    }
+                    XCTAssertFalse(after.intersects(open.tray))
+                }
+            }
         }
     }
 
