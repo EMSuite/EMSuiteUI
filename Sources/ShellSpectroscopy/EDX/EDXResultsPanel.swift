@@ -6,6 +6,7 @@
 //        every number and sentence is the kit's (`PooledQuantification`), formatted by `EDXRoomFormat`.
 //
 
+import ShellControls
 import ShellInspector
 import ShellLayout
 import SwiftUI
@@ -21,10 +22,36 @@ nonisolated enum EDXResultsColumns {
     static let percentMinimum: CGFloat = 116
     /// Net counts: "10000000 ± 31307", 121 pt.
     static let netMinimum: CGFloat = 134
+
+    /// The minimum of a column that shows `texts`: what they need, up to `longest`. Every column at its longest kept 366 pt for the numbers
+    /// of a fit that needs 250, and wt% ran out of the pane with its σ.
+    static func minimum(for texts: [String], longest: CGFloat) -> CGFloat {
+        let widest = texts.map(estimate).max() ?? 0
+        return min(max(widest + cellAllowance, 60), longest)
+    }
+
+    static let elementMinimum: CGFloat = 56
+    /// What AppKit's table puts between and beside its columns, for each (an allowance, not a measured constant).
+    static let columnGap: CGFloat = 17
+
+    /// The width the fit's table needs to show every column whole.
+    static func tableWidth(of rows: [EDXRoomFormat.FitRow]) -> CGFloat {
+        elementMinimum + minimum(for: rows.map(\.net), longest: netMinimum) + minimum(for: rows.map(\.atPercent), longest: percentMinimum)
+            + minimum(for: rows.map(\.wtPercent), longest: percentMinimum) + 4 * columnGap
+    }
+
+    /// No less than the width of a number in the cell font: a digit or a sign 8.2 pt, a separator or a space 4.2 pt.
+    static func estimate(_ text: String) -> CGFloat {
+        text.reduce(0) { $0 + ($1 == "." || $1 == "," || $1 == " " ? 4.2 : 8.2) }
+    }
 }
 
 struct EDXResultsPanel: View {
     let session: EDXSession
+    @Environment(\.roomyControls) private var isRoomy
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// In the accessibility text sizes the numbers stand under their names (iPad).
+    private var isStacked: Bool { isRoomy && typeSize.isAccessibilitySize }
 
     var body: some View {
         // One read of each observed property, here.
@@ -34,41 +61,23 @@ struct EDXResultsPanel: View {
         let isFitting = session.isFitting
         let isChecking = session.isChecking
         let autoID = session.autoID
+        let regions = EDXRegionRows(session.pinRows, resultsOf: fit == nil && rows.isEmpty ? nil : session.resultsPin?.id, hasFit: fit != nil)
         VStack(spacing: 0) {
-            HStack(spacing: LayoutPolicy.inspectorRowSpacing) {
-                Text("Results · \(session.regionName)").font(.callout.weight(.semibold)).lineLimit(1)
-                Spacer(minLength: 0)
-                // The method, once, here: the at% and wt% columns say only their names.
-                if let fit, fit.hasAbundance {
-                    Text(EDXRoomFormat.methodCaption(fit.method))
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                        .help(fit.method.kSource.isEmpty ? "The method at% and wt% come from" : "k-factors: \(EDXQuantMaps.sourceWithoutValidationClause(fit.method.kSource))")
-                        .accessibilityIdentifier("edx.method")
-                }
-                // No composition: the header says so and why, where the at% column's dashes are (Electron-Microscopy-Studio#1027);
-                // the reason was only in the notes' popover.
-                // A spectrum the app marks intensities-only (an SEM spectrum: exSpy gives its line intensities only) says so in words.
-                if fit != nil, let why = session.intensitiesOnly {
-                    Text("Line intensities only")
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        .help(why).accessibilityLabel("Line intensities only: \(why)")
-                        .accessibilityIdentifier("edx.intensitiesOnly")
-                } else if let fit, !fit.hasAbundance {
-                    Text("at% not computed")
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        .help(fit.abundanceRefusal.map { "at% not computed: \($0)" } ?? "at% not computed")
-                        .accessibilityLabel(fit.abundanceRefusal.map { "at% not computed: \($0)" } ?? "at% not computed")
-                        .accessibilityIdentifier("edx.atPercentRefused")
-                }
-                if isFitting { ProgressView().controlSize(.small).accessibilityLabel("Fitting the spectrum") }
-            }
-            .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding)
-            .frame(height: LayoutPolicy.paneHeaderHeight)
+            header(fit: fit, isFitting: isFitting)
+                .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding)
+                .frame(minHeight: LayoutPolicy.paneHeaderHeight, maxHeight: isRoomy ? nil : LayoutPolicy.paneHeaderHeight)
             Divider()
             // The table keeps the room: whatever the fit says about itself is one line below it, opening a popover.
             Group {
-                if let fit {
-                    FitTable(fit: fit)
+                if isRoomy, fit != nil || !rows.isEmpty {
+                    // One scroll for the results and the regions: with two, each cut the other's rows in half.
+                    ScrollView { if isStacked { stacked(fit: fit, rows: rows, regions: regions) } else { listed(fit: fit, rows: rows, regions: regions) } }
+                        .scrollBounceBehavior(.basedOnSize)
+                        // More rows under the edge: the bar shows once, without a touch.
+                        .scrollIndicatorsFlash(trigger: session.pinRows.count)
+                        .scrollIndicatorsFlash(onAppear: true)
+                } else if let fit {
+                    MacFitTable(fit: fit)
                 } else if rows.isEmpty {
                     ContentUnavailableView("No results yet", systemImage: "list.bullet.rectangle",
                                            description: Text(EDXRoomFormat.noElementsDetail))
@@ -77,24 +86,153 @@ struct EDXResultsPanel: View {
                 }
             }
             .frame(maxHeight: .infinity)
-            if !session.pinRows.isEmpty {
-                // The regions, one row each: a result of the same standing as the composition (it was a tab of its own).
-                Divider()
-                Text("Regions").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.top, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                EDXRegionTable(rows: session.pinRows)
-                    .frame(height: min(CGFloat(session.pinRows.count) * 22 + 34, 170))   // science: a table's rows
+            if !isRoomy { notQuantifiedLine(besideRegions: !regions.listed.isEmpty) }
+            if !isRoomy || (fit == nil && rows.isEmpty) {
+                if let only = regions.only {
+                    Divider()
+                    regionSize(only)
+                } else if !regions.listed.isEmpty {
+                    // The regions, one row each: a result of the same standing as the composition (it was a tab of its own). In the pane of a
+                    // window 1280 pt wide three elements and a region are in sight together.
+                    Divider()
+                    EDXRegionTable(regions: regions, maxHeight: 170)
+                }
             }
             if let failure {
                 InspectorWarning(failure, systemImage: "xmark.octagon.fill")
                     .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if fit != nil || autoID.outcome != nil { FitFooter(fit: fit, autoID: autoID.outcome, isChecking: isChecking) }
+            if fit != nil || autoID.outcome != nil { FitFooter(fit: fit, notQuantified: isRoomy ? nil : session.notQuantifiedLine, autoID: autoID.outcome, isChecking: isChecking) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("edx.results")
+    }
+
+    private func header(fit: PooledQuantification?, isFitting: Bool) -> some View {
+        HStack(spacing: LayoutPolicy.inspectorRowSpacing) {
+            // The method, once, here: the at% and wt% columns say only their names. On iPad it gives way to the title where both do not
+            // fit: the button beside it says it too.
+            let method: PooledQuantification? = fit.flatMap { $0.hasAbundance ? $0 : nil }
+            if isRoomy, let method {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: LayoutPolicy.inspectorRowSpacing) {
+                        title
+                        Spacer(minLength: 0)
+                        Text(EDXRoomFormat.methodCaption(method.method)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            .accessibilityIdentifier("edx.method")
+                    }
+                    title
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                title
+                Spacer(minLength: 0)
+            }
+            if !isRoomy, let fit = method {
+                Text(EDXRoomFormat.methodCaption(fit.method))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    .help(fit.method.kSource.isEmpty ? "The method at% and wt% come from" : "k-factors: \(EDXQuantMaps.sourceWithoutValidationClause(fit.method.kSource))")
+                    .accessibilityIdentifier("edx.method")
+            }
+            // No composition: the header says so and why, where the at% column's dashes are (Electron-Microscopy-Studio#1027);
+            // the reason was only in the notes' popover.
+            // A spectrum the app marks intensities-only (an SEM spectrum: exSpy gives its line intensities only) says so in words.
+            if fit != nil, let why = session.intensitiesOnly {
+                Text("Line intensities only")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .help(why).accessibilityLabel("Line intensities only: \(why)")
+                    .accessibilityIdentifier("edx.intensitiesOnly")
+            } else if let fit, !fit.hasAbundance {
+                Text("at% not computed")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .help(fit.abundanceRefusal.map { "at% not computed: \($0)" } ?? "at% not computed")
+                    .accessibilityLabel(fit.abundanceRefusal.map { "at% not computed: \($0)" } ?? "at% not computed")
+                    .accessibilityIdentifier("edx.atPercentRefused")
+            }
+            if isRoomy, let reason = Self.reason(fit: fit, intensitiesOnly: session.intensitiesOnly) { ReasonButton(reason, about: "the composition", symbol: "info.circle").dynamicTypeSize(...SpectrumType.symbols) }
+            if isFitting { ProgressView().controlSize(.small).accessibilityLabel("Fitting the spectrum") }
+        }
+    }
+
+    private var title: some View {
+        Text("Results · \(session.resultsName)").font(.callout.weight(.semibold)).lineLimit(1).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
+    private var regionsTitle: some View {
+        Text("Regions")
+            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.top, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The only region's pixels and counts, under its own results.
+    private func regionSize(_ row: EDXRegionRows.Row) -> some View {
+        Text(EDXRoomFormat.regionSize(pixels: row.pixels, counts: row.counts))
+            .font(isRoomy ? .callout : .caption).monospacedDigit().foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, isRoomy ? 8 : 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("edx.region.size")
+    }
+
+    /// A picked element without a row says why, right under the table (Electron-Microscopy-Studio#1466). On iPad it scrolls with the rows and is whole.
+    /// The Mac's table keeps the room: with regions below it, or three elements and more, one line names them all and the notes hold the reasons.
+    @ViewBuilder private func notQuantifiedLine(besideRegions hasRegions: Bool = false) -> some View {
+        let isShort = !isRoomy && (hasRegions || session.notQuantified.count > 2)
+        if let left = isShort ? session.notQuantifiedShortLine : session.notQuantifiedLine {
+            Text(left)
+                .font(.caption).foregroundStyle(.secondary).lineLimit(isRoomy ? nil : isShort ? 1 : 3).fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding).padding(.vertical, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("edx.notQuantified")
+        }
+    }
+
+    private func listed(fit: PooledQuantification?, rows: [EDXWindowRow], regions: EDXRegionRows) -> some View {
+        VStack(spacing: 0) {
+            if let fit {
+                EDXResultGrid(titles: ["Net", "at%", "wt%"], rows: EDXResultRow.rows(of: EDXRoomFormat.fitRows(fit)), identifier: "edx.compositionTable", scrolls: false)
+                notQuantifiedLine()
+            } else {
+                EDXResultGrid(titles: ["Net counts"], rows: EDXResultRow.rows(of: rows), identifier: "edx.results.table", footer: Self.sigmaNote, scrolls: false)
+            }
+            if let only = regions.only { regionSize(only) }
+            if !regions.listed.isEmpty {
+                // Its own first column names it.
+                Divider()
+                EDXRegionTable(regions: regions)
+            }
+        }
+    }
+
+    private func stacked(fit: PooledQuantification?, rows: [EDXWindowRow], regions: EDXRegionRows) -> some View {
+        VStack(spacing: 0) {
+            if let fit {
+                EDXResultStack(titles: ["Net", "at%", "wt%"], rows: EDXResultRow.rows(of: EDXRoomFormat.fitRows(fit)), identifier: "edx.compositionTable")
+                notQuantifiedLine()
+            } else {
+                EDXResultStack(titles: ["Net counts"], rows: EDXResultRow.rows(of: rows), identifier: "edx.results.table", footer: Self.sigmaNote)
+            }
+            if let only = regions.only { regionSize(only) }
+            if !regions.listed.isEmpty {
+                regionsTitle
+                EDXRegionStack(regions: regions)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("edx.regionTable")
+            }
+        }
+    }
+
+    private static let sigmaNote = "± is 1σ of the counting alone: σ² = G + s²B."
+
+    /// What the header's caption says on hover, for a reader without a pointer: where at% and wt% come from, or why there is none.
+    static func reason(fit: PooledQuantification?, intensitiesOnly: String?) -> String? {
+        guard let fit else { return nil }
+        if let intensitiesOnly { return "Line intensities only: \(intensitiesOnly)" }
+        guard fit.hasAbundance else { return fit.abundanceRefusal.map { "at% not computed: \($0)" } }
+        let source = fit.method.kSource
+        return EDXRoomFormat.methodCaption(fit.method) + (source.isEmpty ? "" : "\nk-factors: \(EDXQuantMaps.sourceWithoutValidationClause(source))")
     }
 }
 
@@ -113,16 +251,34 @@ private struct WindowTable: View {
                 }
             }.width(min: EDXResultsColumns.netMinimum, ideal: EDXResultsColumns.netMinimum + 6)
         }
-        .alternatingRowBackgrounds(.disabled)   // three rows, not a page of stripes
+        .plainTableRows()   // three rows, not a page of stripes
         .accessibilityIdentifier("edx.results.table")
     }
 }
 
-private struct FitTable: View {
+/// The fit's table; in a pane too narrow for its columns the rows with each σ under its value, so no column is cut off.
+private struct MacFitTable: View {
     let fit: PooledQuantification
 
     var body: some View {
         let rows = EDXRoomFormat.fitRows(fit)
+        GeometryReader { geo in
+            if geo.size.width >= EDXResultsColumns.tableWidth(of: rows) {
+                FitTable(rows: rows)
+            } else {
+                EDXResultGrid(titles: ["Net", "at%", "wt%"], rows: EDXResultRow.rows(of: rows), identifier: "edx.compositionTable")
+            }
+        }
+    }
+}
+
+private struct FitTable: View {
+    let rows: [EDXRoomFormat.FitRow]
+
+    var body: some View {
+        let net = EDXResultsColumns.minimum(for: rows.map(\.net), longest: EDXResultsColumns.netMinimum)
+        let at = EDXResultsColumns.minimum(for: rows.map(\.atPercent), longest: EDXResultsColumns.percentMinimum)
+        let wt = EDXResultsColumns.minimum(for: rows.map(\.wtPercent), longest: EDXResultsColumns.percentMinimum)
         Table(rows) {
             TableColumn("Element") { r in
                 HStack(spacing: 4) {
@@ -131,16 +287,16 @@ private struct FitTable: View {
                     if r.isReference { Text("ref.").font(.caption).foregroundStyle(.secondary).help("The reference element: its computed k is 1 by definition, the others are relative to it") }
                     if let n = r.note { Image(systemName: "exclamationmark.circle").foregroundStyle(.secondary).help(n).accessibilityLabel(n) }
                 }
-            }.width(min: 56, ideal: 70)
-            TableColumn("Net") { r in Text(r.net).monospacedDigit().lineLimit(1).help(r.line) }.width(min: EDXResultsColumns.netMinimum, ideal: EDXResultsColumns.netMinimum + 6)
-            TableColumn("at%") { r in Text(r.atPercent).monospacedDigit().lineLimit(1) }.width(min: EDXResultsColumns.percentMinimum, ideal: EDXResultsColumns.percentMinimum + 6)
+            }.width(min: EDXResultsColumns.elementMinimum, ideal: 70)
+            TableColumn("Net") { r in Text(r.net).monospacedDigit().lineLimit(1).help(r.line) }.width(min: net, ideal: net + 6)
+            TableColumn("at%") { r in Text(r.atPercent).monospacedDigit().lineLimit(1) }.width(min: at, ideal: at + 6)
             TableColumn("wt%") { r in
                 Text(r.wtPercent).monospacedDigit().lineLimit(1)
                     .accessibilityIdentifier("edx.composition.\(r.element).wt")
                     .accessibilityValue(r.wtValue.map { String(format: "%.4f", $0) } ?? "")
-            }.width(min: EDXResultsColumns.percentMinimum, ideal: EDXResultsColumns.percentMinimum + 6)
+            }.width(min: wt, ideal: wt + 6)
         }
-        .alternatingRowBackgrounds(.disabled)
+        .plainTableRows()
         .accessibilityIdentifier("edx.compositionTable")
     }
 }
@@ -149,20 +305,16 @@ private struct FitTable: View {
 /// fit's own footer lines) in a popover, so the table is never squeezed.
 private struct FitFooter: View {
     let fit: PooledQuantification?
+    /// The picked elements without a row and why (`EDXSession.notQuantifiedLine`); nil on iPad, where the results show it whole.
+    let notQuantified: String?
     let autoID: EDXCompute.AutoIDOutcome?
     let isChecking: Bool
     @State private var open = false
+    @Environment(\.roomyControls) private var isRoomy
 
-    /// What the fit says about its abundances and its lines, each the kit's own sentence (the method is in the panel header), then what the last Auto ID run found and doubted.
-    private static func notes(of fit: PooledQuantification?, autoID: EDXCompute.AutoIDOutcome?) -> [String] {
-        var out: [String] = []
-        if let fit {
-            if let why = fit.abundanceRefusal, !fit.hasAbundance { out.append("at% not computed: \(why)") }
-            if let caveat = fit.abundanceCaveat { out.append("at% caveat: \(caveat)") }
-            out += fit.warnings
-        }
-        if let autoID { out += autoID.suspects + autoID.excesses + autoID.uncorroborated }
-        return out
+    /// What the fit says about itself (the method is in the panel header), the elements without a row, then what the last Auto ID run found and doubted.
+    private var notes: [String] {
+        (fit.map { EDXRoomFormat.notes(of: $0) } ?? []) + [notQuantified].compactMap { $0 } + (autoID.map { $0.suspects + $0.excesses + $0.uncorroborated } ?? [])
     }
 
     private var summary: String {
@@ -172,18 +324,42 @@ private struct FitFooter: View {
     }
 
     var body: some View {
-        let notes = Self.notes(of: fit, autoID: autoID)
+        // In sight, not only among the notes: it can be as large as the error of the k-factors and always goes one way. A line of its own
+        // took the regions' rows in a low pane, and in the largest text the whole table.
+        let caveat = fit.flatMap { EDXRoomFormat.caveat(of: $0) }
+        let density = fit.flatMap { EDXRoomFormat.densityUsed($0) }
+        let notes = self.notes
         Button { open.toggle() } label: {
             HStack(spacing: 6) {
-                if !notes.isEmpty { Text("\(notes.count) \(notes.count == 1 ? "note" : "notes")") ; Text("·") }
-                Text(summary)
+                let count = notes.isEmpty ? nil : "\(notes.count) \(notes.count == 1 ? "note" : "notes")"
+                // The notes before the fit's quality where there is no room for both: the popover has it.
+                if let caveat {
+                    Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
+                    // Without a typed density the number that was taken instead stands in the short words too.
+                    let short = fit.flatMap { EDXRoomFormat.shortCaveat(of: $0) } ?? caveat
+                    let origin = fit.flatMap { EDXRoomFormat.densityCaveat($0) } == caveat ? short + " (mean of the elements)" : short
+                    ViewThatFits(in: .horizontal) {
+                        Text([origin, count, summary].compactMap { $0 }.joined(separator: " · "))
+                        Text([short, count, summary].compactMap { $0 }.joined(separator: " · "))
+                        Text([short, count].compactMap { $0 }.joined(separator: " · "))
+                        Text(short)
+                        Text(short).lineLimit(isRoomy ? 2 : 1)
+                    }
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        Text([count, density, summary].compactMap { $0 }.joined(separator: " · "))
+                        Text([count, density ?? summary].compactMap { $0 }.joined(separator: " · "))
+                        Text(count ?? density ?? summary)
+                    }
+                }
                 if isChecking { ProgressView().controlSize(.mini).accessibilityLabel("Checking the result") }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up").font(.caption2)
             }
-            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            .font(isRoomy ? .callout : .caption).foregroundStyle(.secondary).lineLimit(1)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .padding(.horizontal, LayoutPolicy.infobarHorizontalPadding)
-            .frame(height: LayoutPolicy.paneHeaderHeight)
+            .frame(minHeight: LayoutPolicy.paneHeaderHeight, maxHeight: isRoomy ? nil : LayoutPolicy.paneHeaderHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -197,7 +373,7 @@ private struct FitFooter: View {
                         ForEach(autoID.suggestions, id: \.symbol) { InspectorNote("\($0.symbol): \($0.reason)") }
                     }
                     if let fit {
-                        if let check = fit.unlistedCheck { InspectorNote(check.line).help(check.summary) }
+                        if let clean = EDXRoomFormat.cleanCheck(fit) { InspectorNote(clean) }
                         Text("Fit · \(EDXRoomFormat.fitQuality(fit))").font(.caption.weight(.semibold))
                         ForEach(fit.footerLines, id: \.self) { InspectorNote($0) }
                     }
@@ -206,8 +382,8 @@ private struct FitFooter: View {
             }
             .frame(width: 360, height: 280)   // science: a popover's text
         }
-        .help("What the fit and Auto ID say about their own numbers")
-        .accessibilityLabel("Fit notes")
+        .help(caveat ?? "What the fit and Auto ID say about their own numbers")
+        .accessibilityLabel(caveat.map { "Fit notes. \($0)" } ?? "Fit notes")
         .accessibilityIdentifier("edx.notes")
     }
 }

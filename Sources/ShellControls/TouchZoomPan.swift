@@ -37,6 +37,7 @@ final class TouchZoomSession {
         if active.isEmpty {
             magnification = 1
             translation = .zero
+            model.hasTwoFingers = true
             model.update { $0.settle(in: box) }
         }
         // The landing point: the midpoint now, less what the pan has moved it already.
@@ -54,6 +55,7 @@ final class TouchZoomSession {
 
     func end(_ part: Part, model: PaneZoomModel, box: CGSize) {
         guard active.remove(part) != nil, active.isEmpty else { return }
+        model.hasTwoFingers = false
         model.update { $0.settle(in: box) }
     }
 }

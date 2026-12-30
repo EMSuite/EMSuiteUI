@@ -46,6 +46,18 @@ nonisolated final class SnapshotRenderTests: XCTestCase {
         }
     }
 
+    /// A view that makes its picture in a task shows it only where the drawing waits for the task: an async test holds the main actor.
+    private struct MadeInATask: View {
+        @State private var isMade = false
+        var body: some View { Rectangle().fill(isMade ? Color.red : Color.blue).task { isMade = true } }
+    }
+
+    @MainActor func testATaskOfTheViewRunsBeforeAnAwaitedPicture() async throws {
+        let size = CGSize(width: 40, height: 40)
+        let drawn = await Snapshot.render(MadeInATask(), size: size, appearance: .light, settling: 0.5)
+        XCTAssertNil(Snapshot.compare(try XCTUnwrap(drawn), try picture(Rectangle().fill(Color.red), size: size)))
+    }
+
     /// One digit, and each control's state: a control the drawing left out would match whatever its state.
     @MainActor func testAPlantedChangeIsFound() throws {
         let label = CGSize(width: 160, height: 40)

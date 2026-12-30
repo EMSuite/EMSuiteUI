@@ -56,14 +56,16 @@ private struct EDXMapsSection: View {
                 SegmentedPicker(label: "Maps", items: EDXMapMode.allCases.map { ($0, .title($0.title, help: Self.help($0))) },
                                 selection: Binding(get: { session.mapMode }, set: { session.setMapMode($0) }))
                     .accessibilityIdentifier("edx.mapMode")
-                InspectorRow("Filter") {
+                InspectorRow("Filter", help: "For the wt%, at% and Thickness maps, on by default: the picture of a pixel is made from the counts around it, with Off from its own. Too few counts stay dark. The readout, the exports and the results use the raw values; a filtered tile says so. Net maps are never filtered.") {
                     Picker("Filter", selection: $state.mapFilter) {
                         ForEach(EDXMapFilter.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.menu).labelsHidden().fixedSize()
                     .disabled(session.mapMode == .net)
-                    .help("For the wt%, at% and Thickness maps, on by default: the picture of a pixel is made from the counts around it, with Off from its own. Too few counts stay dark. The readout, the exports and the results use the raw values; a filtered tile says so. Net maps are never filtered.")
                     .accessibilityIdentifier("edx.mapFilter")
+                }
+                if session.mapMode == .massThickness, session.mapMethod == .cliffLorimer, session.method.densityGPerCm3 != nil {
+                    InspectorNote("The typed thickness times the typed density: the same in every pixel.")
                 }
                 status
             }
@@ -95,6 +97,7 @@ private struct EDXMapsSection: View {
 /// Elements: the periodic table and Auto ID; what Auto ID found is one line under the results (the fit footer's popover), not here.
 private struct EDXElementsSection: View {
     let session: EDXSession
+    @Environment(\.inspectorDensity) private var density
 
     var body: some View {
         let autoID = session.autoID
@@ -111,7 +114,17 @@ private struct EDXElementsSection: View {
             // Near misses Auto ID did not add (EMSuiteUI#143): one click each adds the element, as the periodic table does. Velox, AZtec and
             // AutoEMX leave this call to the analyst too.
             let possible = session.alsoPossible.prefix(4)
-            if !possible.isEmpty {
+            if !possible.isEmpty, density == .roomy {
+                // A row each: why the element is only possible opens by a press on its name.
+                InspectorNote("Also possible")
+                ForEach(Array(possible), id: \.symbol) { s in
+                    InspectorRow(s.symbol, help: s.reason) {
+                        Button("Add") { session.addPossible(s.symbol) }
+                            .accessibilityLabel("Add \(s.symbol)")
+                            .accessibilityIdentifier("edx.addPossible.\(s.symbol)")
+                    }
+                }
+            } else if !possible.isEmpty {
                 InspectorActionRow {
                     Text("Also possible").font(.caption).foregroundStyle(.secondary)
                     ForEach(Array(possible), id: \.symbol) { s in
@@ -158,7 +171,7 @@ private struct EDXToolsSection: View {
                 }
                 // mac4DSTEM: with a 4D cube and a stated registration, the scan's pools (phases, groups, not indexed) are regions too.
                 if content.source {
-                    InspectorRow("Source") {
+                    InspectorRow("Source", help: "Pool the spectrum over a phase or a diffraction group of the 4D scan (the registration the window states).") {
                         Picker("Source", selection: Binding(get: { Self.selectedKey(session.region) },
                                                             set: { key in
                                                                 if let pool = session.pools.first(where: { $0.key == key }) { session.selectPool(pool) }
@@ -170,7 +183,6 @@ private struct EDXToolsSection: View {
                             if !groups.isEmpty { Section("Groups") { ForEach(groups, id: \.key) { Text($0.name).tag($0.key) } } }
                         }
                         .labelsHidden()
-                        .help("Pool the spectrum over a phase or a diffraction group of the 4D scan (the registration the window states).")
                         .accessibilityIdentifier("edx.source")
                     }
                 }
@@ -185,32 +197,36 @@ private struct EDXToolsSection: View {
 }
 
 private struct EDXQuantificationSection: View {
+    private static let densityHelp = """
+    The specimen's own density, for the absorption correction (MgO 3.58). Without one the densities of the elements are averaged by weight, \
+    with O, N, F and Cl as gases: far off in an oxide or a nitride. It holds for the whole region and every pixel of the maps.
+    """
     let session: EDXSession
     @State private var showTypedK = false
     @State private var showFactors = false
     /// Why the last Fit to entry was refused (at or below the minimum); cleared by the next entry.
     @State private var fitToRefusal: String?
+    @State private var densityRefusal: String?
 
     var body: some View {
         let method = session.method
         let fit = session.fit
         InspectorSection("Quantification") {
-            InspectorRow("Continuum") {
-                Picker("Continuum", selection: binding(\.background)) {
+            InspectorRow("Continuum", help: "Smooth: a smooth curve on Kramers' law, the default; it takes up part of a line that no listed element explains. Polynomial: exSpy's sixth-order polynomial; a little Mg beside much Al reads far too high with it. Al K edge: a fitted continuum with a step at the Al K edge, only for specimens with Al; a little Mg beside much Al reads too low with it. Each sets the estimator it was checked with, which you can change under Fitting.") {
+                Picker("Continuum", selection: Binding(get: { method.background }, set: { session.changeMethod(background: $0) })) {
+                    Text("Smooth").tag(QuantificationMethod.Background.flexible)
                     Text("Polynomial").tag(QuantificationMethod.Background.wholeRangePolynomial6)
                     Text("Al K edge").tag(QuantificationMethod.Background.empiricalWithAlEdge)
                 }
                 .labelsHidden().fixedSize()
-                .help("Polynomial: exSpy's sixth-order polynomial, the default. Al K edge: a fitted continuum with a step at the Al K edge, for specimens that contain Al.")
             }
-            InspectorRow("k-factors") {
+            InspectorRow("k-factors", help: "Computed: k from cross sections and the detector's efficiency. Typed: Cliff-Lorimer k-factors you give, with their source. The wt% and at% maps take either; the computed k comes from the fit (press Quantify).") {
                 Picker("k-factors", selection: Binding(get: { method.kFactorSource },
                                                       set: { session.setKFactorSource($0) })) {
                     Text("Computed").tag(QuantificationMethod.KFactorSource.computed)
                     Text("Typed").tag(QuantificationMethod.KFactorSource.typed)
                 }
                 .labelsHidden().fixedSize()
-                .help("Computed: the kit's own k. Typed: Cliff-Lorimer k-factors you give, with their source. The wt% and at% maps take either; the computed k comes from the fit (press Quantify).")
                 .accessibilityIdentifier("edx.kSource")
             }
             if method.kFactorSource == .typed {
@@ -223,7 +239,7 @@ private struct EDXQuantificationSection: View {
             } else {
                 InspectorNote("Bote-Salvat cross sections, Krause yield, EPQ detector efficiency. The maps take this k from the fit once Quantify has run.")
             }
-            InspectorRow("Maps method") {
+            InspectorRow("Maps method", help: "How the wt% and at% maps are quantified. The results table is always Cliff-Lorimer.") {
                 Picker("Maps method", selection: Binding(get: { session.mapMethod },
                                                          set: { new in
                                                              session.setMapMethod(new)
@@ -232,7 +248,6 @@ private struct EDXQuantificationSection: View {
                     ForEach(EDXMapMethod.allCases) { Text($0.title).tag($0) }
                 }
                 .labelsHidden().fixedSize()
-                .help("How the wt% and at% maps are quantified. The results table is always Cliff-Lorimer.")
                 .accessibilityIdentifier("edx.mapMethod")
             }
             if session.mapMethod != .cliffLorimer {
@@ -251,39 +266,63 @@ private struct EDXQuantificationSection: View {
             if session.fileBeamEnergy == nil {
                 InspectorNote("The file does not state the beam energy: type it.")
             }
-            InspectorRow("Absorption") {
-                // Off and disabled where the file gives no detector geometry: "on" beside "not applied" said two things at once.
-                // The method's own setting is left as it is, so another file opened in the session takes it up again.
-                let unavailable = session.absorptionUnavailableReason
+            // Off and disabled where the file gives no detector geometry: "on" beside "not applied" said two things at once.
+            // The method's own setting is left as it is, so another file opened in the session takes it up again.
+            let unavailable = session.absorptionUnavailableReason
+            InspectorRow("Absorption", help: unavailable ?? "Four-detector weighted transmission. It needs the thickness; without one the fit says it was not applied.") {
                 Toggle("Absorption", isOn: unavailable == nil ? binding(\.absorptionCorrection) : .constant(false))
                     .labelsHidden().toggleStyle(.switch)
                     .disabled(unavailable != nil)
-                    .help(unavailable ?? "Four-detector weighted transmission. It needs the thickness; without one the fit says it was not applied.")
+                    .switchOnTheLine()
+            }
+            if let unavailable {
+                // A grey switch says why without a pointer over it.
+                InspectorNote(unavailable).accessibilityIdentifier("edx.absorption.unavailable")
+            } else if method.absorptionCorrection, method.thickness == nil {
+                InspectorNote("Not corrected yet: type the thickness.").accessibilityIdentifier("edx.absorption.needsThickness")
             }
             InspectorRow("Thickness") {
-                OptionalNumericField(title: "Thickness", value: method.thickness?.nanometres ?? 0,
-                                     format: FloatingPointFormatStyle<Double>.number.precision(.significantDigits(1...6)), unit: "nm", prompt: "Not set") { v in
+                OptionalNumericField(title: "Thickness", value: method.thickness?.nanometres,
+                                     format: FloatingPointFormatStyle<Double>.number.precision(.significantDigits(1...6)), unit: "nm", prompt: "Not set",
+                                     onClear: { session.changeMethod { $0.thickness = nil } }) { v in
                     session.changeMethod { $0.thickness = v > 0 ? .init(nanometres: v, sigmaNanometres: $0.thickness?.sigmaNanometres ?? 0) : nil }
                 }
             }
             InspectorRow("Thickness ±") {
-                OptionalNumericField(title: "Thickness uncertainty", value: method.thickness?.sigmaNanometres ?? 0,
-                                     format: FloatingPointFormatStyle<Double>.number.precision(.significantDigits(1...6)), unit: "nm", prompt: "0") { v in
+                OptionalNumericField(title: "Thickness uncertainty", value: method.thickness.flatMap { $0.sigmaNanometres > 0 ? $0.sigmaNanometres : nil },
+                                     format: FloatingPointFormatStyle<Double>.number.precision(.significantDigits(1...6)), unit: "nm", prompt: "Not set",
+                                     onClear: { session.changeMethod { if let t = $0.thickness { $0.thickness = .init(nanometres: t.nanometres, sigmaNanometres: 0) } } }) { v in
                     session.changeMethod { if let t = $0.thickness { $0.thickness = .init(nanometres: t.nanometres, sigmaNanometres: max(v, 0)) } }
                 }
                 .disabled(method.thickness == nil)
             }
+            InspectorRow("Density", help: Self.densityHelp) {
+                OptionalNumericField(title: "Density", value: method.densityGPerCm3,
+                                     format: FloatingPointFormatStyle<Double>.number.precision(.significantDigits(1...6)), unit: "g/cm³", prompt: "Not set",
+                                     onClear: { densityRefusal = nil; session.changeMethod { $0.densityGPerCm3 = nil } }) { v in
+                    let entry = EDXRoomFormat.density(entered: v)
+                    densityRefusal = entry.refusal
+                    session.changeMethod { $0.densityGPerCm3 = entry.gPerCm3 }
+                }
+                .accessibilityIdentifier("edx.density")
+            }
+            if let densityRefusal {
+                InspectorNote(densityRefusal).accessibilityIdentifier("edx.density.refused")
+                    .onChange(of: session.source.map { ObjectIdentifier($0) }) { self.densityRefusal = nil }
+                    .onChange(of: method.densityGPerCm3) { _, used in if used != nil { self.densityRefusal = nil } }
+            }
             if let fit {
                 InspectorValueRow("Fit quality", EDXRoomFormat.fitQuality(fit))
-                // With the switch disabled for this file its help says why; the fit's own sentence would say it a second time.
-                if case .refused(let why) = fit.absorption, session.absorptionUnavailableReason == nil {
+                // Where the switch is disabled, and without a thickness, the note under it says why; the fit's own
+                // sentence would say it a second time.
+                if case .refused(let why) = fit.absorption, unavailable == nil, method.thickness != nil {
                     InspectorNote("Absorption not applied: \(why)")
                 }
             }
         }
         // Fitting: the fit's own knobs as plain rows of their own section (mac4DSTEM's Fitting), not a disclosure inside Quantification.
         InspectorSection("Fitting") {
-            InspectorRow("Estimator") {
+            InspectorRow("Estimator", help: "Poisson ML: maximum likelihood for counts, every channel weighs by its own noise; it belongs to the smooth continuum. Least squares: exSpy's default; it belongs to the two others.") {
                 Picker("Estimator", selection: binding(\.estimator)) {
                     Text("Least squares").tag(QuantificationMethod.Estimator.leastSquares)
                     Text("Poisson ML").tag(QuantificationMethod.Estimator.poissonMaximumLikelihood)
@@ -291,11 +330,10 @@ private struct EDXQuantificationSection: View {
                 .labelsHidden().fixedSize()
                 .accessibilityIdentifier("edx.estimator")
             }
-            InspectorRow("σ_k") {
+            InspectorRow("σ_k", help: "The relative uncertainty of a computed k-factor, carried into the composition's uncertainties") {
                 OptionalNumericField(title: "σ_k", value: method.sigmaK * 100, format: FloatingPointFormatStyle<Double>.number.precision(.significantDigits(1...4)), unit: "%") { v in
                     session.changeMethod { $0.sigmaK = min(max(v, 0), 100) / 100 }
                 }
-                .help("The relative uncertainty of a computed k-factor, carried into the composition's uncertainties")
                 .accessibilityIdentifier("edx.sigmaK")
             }
             if method.background == .wholeRangePolynomial6 {
@@ -303,26 +341,25 @@ private struct EDXQuantificationSection: View {
                     Stepper("\(method.polynomialOrder ?? 6)", value: Binding(get: { method.polynomialOrder ?? 6 }, set: { v in session.changeMethod { $0.polynomialOrder = v } }), in: 0...8)
                 }
             }
-            InspectorRow("Lock energy axis") {
+            InspectorRow("Lock energy axis", help: "Do not refine the energy offset, gain and width on the pooled spectrum") {
                 Toggle("Lock energy axis", isOn: Binding(get: { method.lockEnergyAxis == true },
                                                          set: { on in session.changeMethod { $0.lockEnergyAxis = on ? true : nil } }))
-                    .labelsHidden().toggleStyle(.checkbox)
-                    .help("Do not refine the energy offset, gain and width on the pooled spectrum")
+                    .labelsHidden().listToggleStyle()
                     .accessibilityIdentifier("edx.lockAxis")
+                    .switchOnTheLine()
             }
-            InspectorRow("Fit to") {
+            InspectorRow("Fit to", help: "Upper end of the fitted range. Empty: the default, the axis end or the beam energy but at most 20 keV. The smooth continuum ends at 95 % of the beam energy at the latest.") {
                 OptionalNumericField(title: "Fit to", value: method.fitToKeV,
                                      format: FloatingPointFormatStyle<Double>.number.precision(.significantDigits(1...6)), unit: "keV", prompt: "default") { v in
                     let entry = EDXRoomFormat.fitTo(entered: v)
                     fitToRefusal = entry.refusal
                     session.changeMethod { $0.fitToKeV = entry.keV }
                 }
-                .help("Upper end of the fitted range. Empty: the default, the axis end or the beam energy but at most 20 keV")
                 .accessibilityIdentifier("edx.fitTo")
             }
             if let fitToRefusal {
                 InspectorNote(fitToRefusal).accessibilityIdentifier("edx.fitTo.refused")
-                    .onChange(of: session.fileName) { self.fitToRefusal = nil }   // a new file starts with the default range
+                    .onChange(of: session.source.map { ObjectIdentifier($0) }) { self.fitToRefusal = nil }   // a new file starts with the default range
             }
         }
         // Choosing Typed opens the k-factors sheet. The picker's binding only writes the source; the presentation follows the change here, not
@@ -353,8 +390,8 @@ private struct EDXExportSection: View {
                 exportButton(.method, "Method JSON…", "curlybraces", enabled: hasFit, help: "The quantification method in its own sorted-keys encoding, with its SHA-256")
             }
             InspectorActionRow {
-                exportButton(.spectrum, "Spectrum CSV…", "waveform", enabled: !session.spectrumCounts.isEmpty, help: "The shown spectrum as energy and counts")
-                exportButton(.spectrumMSA, "Spectrum MSA…", "waveform.path", enabled: !session.spectrumCounts.isEmpty, help: "The shown spectrum as an EMSA/MAS file")
+                exportButton(.spectrum, "Spectrum CSV…", "waveform", enabled: session.hasSpectrumOfRegion, help: "The shown spectrum as energy and counts")
+                exportButton(.spectrumMSA, "Spectrum MSA…", "waveform.path", enabled: session.hasSpectrumOfRegion, help: "The shown spectrum as an EMSA/MAS file")
             }
             InspectorActionRow {
                 exportButton(.pins, "Regions CSV…", "square.dashed", enabled: !session.pins.isEmpty, help: "Each kept region's pixels, counts, net counts and composition")
@@ -362,9 +399,9 @@ private struct EDXExportSection: View {
             }
             // The figures for a paper (Electron-Microscopy-Studio#902): live text, the spectrum one path, the maps at their own pixels.
             InspectorActionRow {
-                exportButton(.spectrumPDF, "Spectrum PDF…", "doc.richtext", enabled: !session.spectrumCounts.isEmpty,
+                exportButton(.spectrumPDF, "Spectrum PDF…", "doc.richtext", enabled: session.hasSpectrumOfRegion,
                              help: "The spectrum as shown (its energy window, the strobe left out) as a 90 mm vector figure with its lines marked")
-                exportButton(.spectrumSVG, "Spectrum SVG…", "doc.richtext", enabled: !session.spectrumCounts.isEmpty,
+                exportButton(.spectrumSVG, "Spectrum SVG…", "doc.richtext", enabled: session.hasSpectrumOfRegion,
                              help: "The same spectrum figure as SVG, for Illustrator or Inkscape")
             }
             InspectorActionRow {
@@ -381,16 +418,16 @@ private struct EDXExportSection: View {
                         .accessibilityIdentifier("edx.export.compositionByClass")
                 }
             }
-            InspectorRow("Scale bar") {
+            InspectorRow("Scale bar", help: hasPixelSize ? "Draw the scale bar on the exported maps" : "The file has no pixel size") {
                 Toggle("Scale bar", isOn: Binding(get: { state.exportScaleBar && hasPixelSize }, set: { state.exportScaleBar = $0 })).labelsHidden().toggleStyle(.switch)
                     .disabled(!hasPixelSize)
-                    .help(hasPixelSize ? "Draw the scale bar on the exported maps" : "The file has no pixel size")
                     .accessibilityIdentifier("edx.export.scaleBar")
+                    .switchOnTheLine()
             }
-            InspectorRow("Regions") {
+            InspectorRow("Regions", help: "Draw the selected region on the exported maps") {
                 Toggle("Regions", isOn: Bindable(state).exportRegions).labelsHidden().toggleStyle(.switch)
-                    .help("Draw the selected region on the exported maps")
                     .accessibilityIdentifier("edx.export.regions")
+                    .switchOnTheLine()
             }
             if !hasFit { InspectorNote("Results and method need Quantify first.") }
         }

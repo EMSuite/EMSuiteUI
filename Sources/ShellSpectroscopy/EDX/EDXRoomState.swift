@@ -86,9 +86,15 @@ public final class EDXRoomState {
 
     /// The drawing tool: the inspector's picker, or the strip beside the maps (`toolsBesideMaps`).
     public var tool: RegionTool = .pointer
-    /// Puts the region tools beside the maps instead of in the inspector (EMSuiteUI#314), with zoom buttons under them. Off unless the app sets it when it makes the
-    /// window's state. The strip shows the keys ⌃⌘0 to ⌃⌘4 and leaves them to the app's menu.
-    public var toolsBesideMaps = false
+    /// Puts the region tools beside the maps instead of in the inspector (EMSuiteUI#314), with zoom buttons under them. On the Mac off unless the app sets it when
+    /// it makes the window's state; on iPad on, where the zoom buttons are what there is beside the pinch. The strip shows the keys ⌃⌘0 to
+    /// ⌃⌘4 and leaves them to the app's menu.
+    public var toolsBesideMaps = EDXRoomState.toolsStartBesideMaps
+    #if os(iOS)
+    private nonisolated static let toolsStartBesideMaps = true
+    #else
+    private nonisolated static let toolsStartBesideMaps = false
+    #endif
     /// Whether the inspector has its Export section (EMSuiteUI#316). An app whose own menu lists the room's files turns it off when it makes
     /// the window's state, and draws the switches of the maps figure from `exportScaleBar` and `exportRegions`.
     public var showsExportSection = true
@@ -97,11 +103,72 @@ public final class EDXRoomState {
     /// The zoom and position every map shares (pinch, scroll, drag; a double click resets).
     public var mapView = MapViewTransform()
     /// How the maps are coloured and the colour mix (the inspector's Maps section); window-wide, reset with a new file.
+    /// An app that brings a file's look back sets it after the room has seen the new image: another image starts it over (`follow`).
     public var appearance = MapAppearance()
     /// The display filter of the wt%, at% and Thickness tiles (never of the net maps or the HAADF, never of a number).
     package var mapFilter: EDXMapFilter = .mean3x3
     /// The pixel under the pointer on any map (its spectrum is the temporary layer); nil off the maps.
     package var hoverPixel: EDXHoverPixel?
+    /// The pixel a tap left the mark on (iPad); it stays until the same pixel is tapped again, its chip is closed or another file opens.
+    package var probePixel: EDXHoverPixel?
+    /// The polygon a finger is drawing on the maps, kept while the room is laid out anew.
+    @ObservationIgnored let polygonSketch = PolygonSketch()
+    /// The pixel whose spectrum and map values are shown: the pointer's, else the tapped one.
+    package var readPixel: EDXHoverPixel? { hoverPixel ?? probePixel }
+    /// iPad: the maps side by side under the colour mix, not the mix alone.
+    var showsEachMap = false
+    /// The elements the room itself put in the mix (`startMix`); nil once the person has chosen.
+    @ObservationIgnored private var startedMix: [String]?
+    /// Somebody set the mix through `chooseMix`, "every element" among the choices: the room does not set it again.
+    @ObservationIgnored private var hasChosenMix = false
+    /// The energy read on the spectrum (iPad), keV; nil for none.
+    package var energyCursor: Double?
+
+    /// Puts `strongest` in the mix as long as nobody has chosen: a mix that is neither the default nor the one put here is the person's.
+    func startMix(with strongest: [String]) {
+        guard !hasChosenMix, !appearance.mix.isCustom || appearance.mix.members == startedMix else { return }
+        startedMix = strongest.isEmpty ? nil : strongest
+        appearance.mix.members = strongest
+        appearance.mix.isCustom = !strongest.isEmpty
+    }
+
+    /// The mix an agent asks for; it stays when elements come or go.
+    package func chooseMix(_ mix: ColorMix) {
+        appearance.mix = mix
+        hasChosenMix = true
+    }
+
+    /// A tap on a map: the mark goes to the pixel, or goes away when it was there.
+    package func probe(x: Int, y: Int) {
+        let tapped = EDXHoverPixel(x: x, y: y)
+        probePixel = probePixel == tapped ? nil : tapped
+    }
+
+    /// An arrow key: the mark a pixel (shift: ten) further, inside the scan. False without a mark, so the key is left to others.
+    package func stepProbe(dx: Int, dy: Int, width: Int, height: Int) -> Bool {
+        guard let at = probePixel, width > 0, height > 0 else { return false }
+        probePixel = EDXHoverPixel(x: min(max(at.x + dx, 0), width - 1), y: min(max(at.y + dy, 0), height - 1))
+        return true
+    }
+
+    @ObservationIgnored private weak var lastSource: AnyObject?
+    @ObservationIgnored private var hadSource = false
+
+    /// Starts over when `source` is another image than the last one the room showed, whatever its name, or the image is closed. The first one
+    /// finds the state as the app made it. An app that brings back a room's colours does so after this has seen the new image.
+    package func follow(_ source: AnyObject?) {
+        if hadSource, source == nil || source !== lastSource { resetForNewFile() }
+        lastSource = source
+        if source != nil { hadSource = true }
+    }
+
+    /// What a new file starts with: nothing of the last one's pixels, energies and colours.
+    func resetForNewFile() {
+        window = nil; soloTile = nil; appearance = MapAppearance()
+        hoverPixel = nil; probePixel = nil; energyCursor = nil; polygonSketch.clear()
+        startedMix = nil; hasChosenMix = false
+    }
+
     /// The status line's cursor readout: the pixel and its value over a map, the energy and counts over the spectrum; nil when the pointer is elsewhere.
     public var readout: String?
     /// Whether the Regions list's selection (and the heavier outline) belongs to a line, the last thing the person drew or picked, or to a region.
@@ -179,7 +246,9 @@ public final class EDXRoomState {
         }
         // The words belong to these pictures, whatever the person changes while they are made.
         let filter = mapFilter, drawings = Self.drawings(of: content.tiles)
-        content.rasters = await Self.figureRasters(of: session, appearance: appearance, filter: filter)
+        let pictures = await Self.figurePictures(of: session, appearance: appearance, filter: filter)
+        content.rasters = pictures.mapValues(\.rgba)
+        content.colourBars = pictures.compactMapValues(\.colourBar)
         content.pictureNotes = await Task.detached(priority: .userInitiated) { drawings.compactMapValues { $0.note(filter) } }.value
         return content
     }
@@ -193,10 +262,10 @@ public final class EDXRoomState {
 
     /// The maps as the room's tiles draw them (`EDXMapTileHost.spec`: the person's colours, contrast, gamma and display filter), made off the main
     /// actor: each element map by its symbol, the colour mix under `EDXFigureContent.mixKey` (EMSuiteUI#125).
-    @MainActor static func figureRasters(of session: EDXSession, appearance: MapAppearance, filter: EDXMapFilter) async -> [String: [UInt8]] {
-        let jobs = figureRasterJobs(of: session, appearance: appearance, filter: filter)
-        let keys = jobs.map(\.key), rasters = jobs.map(\.raster)
-        let made = await Task.detached(priority: .userInitiated) { rasters.map { $0() } }.value
+    @MainActor static func figurePictures(of session: EDXSession, appearance: MapAppearance, filter: EDXMapFilter) async -> [String: EDXFigurePicture] {
+        let jobs = figurePictureJobs(of: session, appearance: appearance, filter: filter)
+        let keys = jobs.map(\.key), pictures = jobs.map(\.picture)
+        let made = await Task.detached(priority: .userInitiated) { pictures.map { $0() } }.value
         return Dictionary(zip(keys, made), uniquingKeysWith: { first, _ in first })
     }
 
@@ -205,19 +274,23 @@ public final class EDXRoomState {
         Dictionary(tiles.compactMap { tile in tile.drawing.map { (tile.symbol, $0) } }, uniquingKeysWith: { first, _ in first })
     }
 
-    /// The work `figureRasters` does, one job per picture: the colour mix under `EDXFigureContent.mixKey` when it has members, then each
+    /// The work `figurePictures` does, one job per picture: the colour mix under `EDXFigureContent.mixKey` when it has members, then each
     /// element map by its symbol (`mapsContentNow` runs them at once).
-    @MainActor static func figureRasterJobs(of session: EDXSession, appearance: MapAppearance, filter: EDXMapFilter)
-        -> [(key: String, raster: @Sendable () -> [UInt8])] {
+    @MainActor static func figurePictureJobs(of session: EDXSession, appearance: MapAppearance, filter: EDXMapFilter)
+        -> [(key: String, picture: @Sendable () -> EDXFigurePicture)] {
         let items = EDXMapsComposition.items(scan: session.source?.scanImage, tiles: session.shownTiles, appearance: appearance)
         let width = session.source?.nx ?? 0, memo = session.filteredMaps
-        var jobs: [(key: String, raster: @Sendable () -> [UInt8])] = []
+        var jobs: [(key: String, picture: @Sendable () -> EDXFigurePicture)] = []
+        func add(_ key: String, _ item: EDXGridItem) {
+            let spec = EDXMapTileHost.spec(for: item, appearance: appearance, filter: filter, width: width, memo: memo)
+            jobs.append((key, { @Sendable [raster = spec.raster, bar = spec.colourBar] in EDXFigurePicture(rgba: raster(), colourBar: bar()) }))
+        }
         if let anchor = items.anchor, case .mix(let members) = anchor.kind, !members.isEmpty {
-            jobs.append((EDXFigureContent.mixKey, EDXMapTileHost.spec(for: anchor, appearance: appearance, filter: filter, width: width, memo: memo).raster))
+            add(EDXFigureContent.mixKey, anchor)
         }
         for item in items.rest {
             guard case .map(let tile) = item.kind else { continue }
-            jobs.append((tile.symbol, EDXMapTileHost.spec(for: item, appearance: appearance, filter: filter, width: width, memo: memo).raster))
+            add(tile.symbol, item)
         }
         return jobs
     }

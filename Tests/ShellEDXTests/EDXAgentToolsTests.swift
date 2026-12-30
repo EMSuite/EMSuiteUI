@@ -59,6 +59,11 @@ nonisolated final class EDXAgentToolsTests: XCTestCase {
         XCTAssertEqual(Set(session.picks.map(\.symbol)), ["Al", "Mg", "Si"])
         XCTAssertEqual(session.regionPixels, 1, "the left pixel only")
 
+        // Before a fit a kept region has the line windows' numbers, as in the table.
+        let unfitted = try XCTUnwrap((try call(door, "get_eds").json["region_rows"] as? [[String: Any]])?.first)
+        XCTAssertEqual(unfitted["numbers_from"] as? String, "line_windows")
+        XCTAssertNotNil((unfitted["net"] as? [String: Any])?["Al"] as? Double)
+
         let started = try call(door, "run_eds", ["action": "quantify"])
         XCTAssertFalse(started.refused, started.text)
         await session.settled()
@@ -71,7 +76,37 @@ nonisolated final class EDXAgentToolsTests: XCTestCase {
         XCTAssertEqual(csv, session.resultsCSV, "the table is the room's own CSV")
         XCTAssertTrue(csv.contains("Al") && csv.contains("Mg") && csv.contains("Si"))
         XCTAssertEqual((read.json["picks"] as? [[String: Any]])?.count, 3)
+        XCTAssertNil(read.json["not_quantified"], "every picked element has a row")
 
+        // An element set to fit only leaves the table and is named with the reason (Electron-Microscopy-Studio#1466).
+        XCTAssertFalse(try call(door, "set_eds", ["fit_only": "Si"]).refused)
+        await session.settled()
+        let left = try XCTUnwrap(try call(door, "get_eds").json["not_quantified"] as? [[String: String]])
+        XCTAssertEqual(left, [["symbol": "Si", "reason": "set to fit only"]])
+        XCTAssertFalse(try call(door, "set_eds", ["quantify": "Si"]).refused)
+        await session.settled()
+
+        // The regions' table: each kept region with its own fit's numbers.
+        session.drawRectangle(PixelRect(x0: 0, y0: 0, x1: 1, y1: 1))
+        await session.settled()
+        let regions = try XCTUnwrap(try call(door, "get_eds").json["region_rows"] as? [[String: Any]])
+        XCTAssertEqual(regions.count, session.pinRows.count)
+        let last = try XCTUnwrap(regions.last), row = try XCTUnwrap(session.pinRows.last)
+        XCTAssertEqual(last["name"] as? String, row.pin.name)
+        XCTAssertEqual(last["numbers_from"] as? String, "fit")
+        XCTAssertEqual((last["net"] as? [String: Any])?["Al"] as? Double, row.fitted?.net[try XCTUnwrap(row.elements.firstIndex(of: "Al"))])
+
+        // The answer comes before the new region is summed: it names the region its numbers are of.
+        let before = session.regionName
+        let changed = try call(door, "set_eds", ["region": "rectangle", "x0": 1, "y0": 0, "x1": 2, "y1": 1, "keep": true, "name": "Right"])
+        XCTAssertEqual(changed.json["region"] as? String, "Right", changed.text)
+        XCTAssertEqual(changed.json["numbers_are_of_region"] as? String, session.resultsName)
+        XCTAssertNotEqual(session.resultsName, "Right")
+        if let csv = changed.json["results_csv"] as? String { XCTAssertFalse(csv.contains("region: Right"), "the numbers are still those of \(before)") }
+        await session.settled()
+        let settled = try call(door, "get_eds")
+        XCTAssertNil(settled.json["numbers_are_of_region"])
+        XCTAssertTrue(try XCTUnwrap(settled.json["results_csv"] as? String).contains("region: Right"))
         XCTAssertTrue(try call(door, "set_eds", ["region": "pin", "pin": "nothing"]).refused)
         XCTAssertFalse(try call(door, "set_eds", ["region": "whole"]).refused)
         await session.settled()
@@ -91,20 +126,21 @@ nonisolated final class EDXAgentToolsTests: XCTestCase {
         func method(_ answer: (refused: Bool, json: [String: Any], text: String)) throws -> [String: Any] {
             try XCTUnwrap(answer.json["method"] as? [String: Any], answer.text)
         }
-        XCTAssertEqual(try method(call(door, "get_eds"))["continuum"] as? String, "polynomial", "the default is stated")
+        XCTAssertEqual(try method(call(door, "get_eds"))["continuum"] as? String, "smooth", "the default is stated")
 
         let before = session.method
         XCTAssertTrue(try call(door, "set_eds", ["continuum": "al_k_edge", "fit_to_kev": 0.1]).refused, "below the lowest range")
         XCTAssertTrue(try call(door, "set_eds", ["continuum": "al_k_edge", "thickness_sigma_nm": 5]).refused, "no thickness yet")
         XCTAssertEqual(session.method, before, "a refused call changes nothing")
 
-        let set = try call(door, "set_eds", ["continuum": "al_k_edge", "beam_energy_kev": 120, "thickness_nm": 80, "thickness_sigma_nm": 5,
+        let set = try call(door, "set_eds", ["continuum": "al_k_edge", "beam_energy_kev": 120, "thickness_nm": 80, "thickness_sigma_nm": 5, "density_g_per_cm3": 3.58,
                                              "estimator": "poisson", "lock_axis": true, "fit_to_kev": 9, "absorption": false])
         XCTAssertFalse(set.refused, set.text)
         await session.settled()
         XCTAssertEqual(session.method.background, .empiricalWithAlEdge)
         XCTAssertEqual(session.beamEnergy, 120)
         XCTAssertEqual(session.method.thickness, QuantificationMethod.Thickness(nanometres: 80, sigmaNanometres: 5))
+        XCTAssertEqual(session.method.densityGPerCm3, 3.58)
         XCTAssertEqual(session.method.estimator, .poissonMaximumLikelihood)
         XCTAssertEqual(session.method.lockEnergyAxis, true)
         XCTAssertEqual(session.method.fitToKeV, 9)
@@ -112,14 +148,26 @@ nonisolated final class EDXAgentToolsTests: XCTestCase {
         let stated = try method(set)
         XCTAssertEqual(stated["continuum"] as? String, "al_k_edge")
         XCTAssertEqual(stated["fit_to_kev"] as? Double, 9)
+        XCTAssertEqual(stated["density_g_per_cm3"] as? Double, 3.58)
 
-        XCTAssertFalse(try call(door, "set_eds", ["beam_energy_kev": 0, "thickness_nm": 0, "fit_to_kev": 0, "lock_axis": false]).refused)
+        XCTAssertFalse(try call(door, "set_eds", ["beam_energy_kev": 0, "thickness_nm": 0, "density_g_per_cm3": 0, "fit_to_kev": 0, "lock_axis": false]).refused)
         await session.settled()
         XCTAssertNil(session.method.beamEnergyKeV, "back to the file's")
         XCTAssertNil(session.method.thickness)
+        XCTAssertNil(session.method.densityGPerCm3)
         XCTAssertNil(session.method.fitToKeV)
         XCTAssertNil(session.method.lockEnergyAxis)
         XCTAssertEqual(session.method.background, .empiricalWithAlEdge, "a setting not given stays")
+
+        for (name, background, estimator) in [("polynomial", QuantificationMethod.Background.wholeRangePolynomial6, "least_squares"),
+                                              ("smooth", .flexible, "poisson"), ("al_k_edge", .empiricalWithAlEdge, "least_squares")] {
+            let chosen = try method(call(door, "set_eds", ["continuum": name]))
+            await session.settled()
+            XCTAssertEqual(session.method.background, background)
+            XCTAssertEqual(chosen["continuum"] as? String, name)
+            XCTAssertEqual(chosen["estimator"] as? String, estimator, "\(name) brings its estimator")
+            XCTAssertEqual(chosen["polynomial_order"] as? Int, name == "polynomial" ? 6 : nil)
+        }
 
         await session.bind(EDXSessionTests.source(origin: .gmsDM4)).value
         await session.settled()

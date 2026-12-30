@@ -24,6 +24,7 @@ nonisolated final class EDXNoValidationLabelTests: XCTestCase {
         XCTAssertEqual(EDXQuantMaps.sourceWithoutValidationClause("Bote-Salvat 2008; relative to Al; beam 200.0 keV; UNVALIDATED"),
                        "Bote-Salvat 2008; relative to Al; beam 200.0 keV")
         XCTAssertEqual(EDXQuantMaps.sourceWithoutValidationClause("Lab standard; 2026"), "Lab standard; 2026")
+        XCTAssertEqual(EDXQuantMaps.sourceForFigure("computed: another model; relative to Al; UNVALIDATED"), "another model; relative to Al")
     }
 
     func testThePinnedRegionsCSVCarriesNoValidationLabel() {

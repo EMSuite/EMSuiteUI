@@ -37,6 +37,8 @@ public struct EDXMixMember: Identifiable {
 /// image and the maps are the tiles on the right.
 public enum EDXMapsComposition {
     public static let placeholder = "Select maps on the right to build the colour mix"
+    /// Where the elements are chips over the picture.
+    static let touchPlaceholder = "Tap an element above to give it a colour here"
 
     /// The ids a click can select: the scan image first, then the element maps.
     public static func selectable(scan: [Float]?, tiles: [EDXMapTile]) -> [String] { (scan == nil ? [] : ["haadf"]) + tiles.map(\.symbol) }
@@ -50,6 +52,15 @@ public enum EDXMapsComposition {
     public static func selection(_ mix: ColorMix, scan: [Float]?, tiles: [EDXMapTile]) -> [String] {
         let ids = selectable(scan: scan, tiles: tiles)
         return mix.isCustom ? ids.filter(mix.members.contains) : tiles.map(\.symbol)
+    }
+
+    /// The elements a mix starts with where the room is one picture (iPad): the three with the most net counts in the whole scan (`maps`, the
+    /// net maps), in the order of `symbols`. More colours than that add up to white. Empty where there are no more than three: they are all in.
+    static func strongest(_ maps: [EDXMapTile], among symbols: [String]) -> [String] {
+        guard symbols.count > 3 else { return [] }
+        let sums = maps.filter { symbols.contains($0.symbol) }.map { map in (symbol: map.symbol, net: map.values.reduce(0) { $1.isFinite ? $0 + $1 : $0 }) }
+        let ranked = sums.sorted { ($0.net, $1.symbol) > ($1.net, $0.symbol) }.prefix(3).map(\.symbol)
+        return symbols.filter(ranked.contains)
     }
 
     /// A click on a tile: in the mix or out. The choice becomes the person's (an empty choice is a valid one).
@@ -75,6 +86,10 @@ struct EDXMapsBlock: View {
     @Bindable var state: EDXRoomState
     /// The app's marks over a tile (`EDXRoomActions.mapOverlay`); nil draws nothing.
     var overlay: ((_ tileID: String, _ context: MapTileOverlayContext) -> AnyView)? = nil
+    /// Under a finger: the elements as chips above the picture.
+    var showsElements = true
+
+    @Environment(\.roomyControls) private var isRoomy
 
     var body: some View {
         // One read of each observed property, here, handed down as values.
@@ -88,11 +103,14 @@ struct EDXMapsBlock: View {
             if nx * ny == 1 {
                 // One pixel: a map would be one flat square. The spectrum and the composition below are the result.
                 ContentUnavailableView("A single spectrum has no maps", systemImage: "waveform.path",
-                                       description: Text("The spectrum and its composition are below; the elements are in the inspector."))
+                                       description: Text("Its spectrum and its composition are the result."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityIdentifier("edx.noMaps")
             } else {
-                AnchoredMapsBlock(anchor: composition.anchor, items: composition.rest, aspect: CGFloat(max(nx, 1)) / CGFloat(max(ny, 1)), storageKey: "edx.mapsSplit",
+                // Under a finger the elements are chips over one large picture; the maps side by side are a press away.
+                if isRoomy, showsElements { EDXElementChips(scan: scan, width: nx, tiles: tiles, state: state) }
+                AnchoredMapsBlock(anchor: composition.anchor, items: isRoomy && !state.showsEachMap ? [] : composition.rest,
+                                  aspect: CGFloat(max(nx, 1)) / CGFloat(max(ny, 1)), storageKey: "edx.mapsSplit",
                                   solo: $state.soloTile, soloEnabled: false) { item, size, isAnchor in
                     EDXMapTileHost(item: item, size: size, nx: nx, ny: ny, mapsState: mapsState,
                                    regions: isAnchor ? regions : nil, session: session, state: state, overlay: overlay)
@@ -100,6 +118,10 @@ struct EDXMapsBlock: View {
                 // The maps are what the room zooms: the View menu's Zoom commands act on them.
                 .mapZoomCommandTarget($state.mapView)
             }
+        }
+        // Once for a set of elements: a region that is drawn or left must not change the picture's colours.
+        .onChange(of: isRoomy ? tiles.map(\.symbol) : [], initial: true) { _, symbols in
+            state.startMix(with: EDXMapsComposition.strongest(session.tiles, among: symbols))
         }
         .accessibilityIdentifier("edx.maps")
     }
@@ -117,6 +139,7 @@ struct EDXMapTileHost: View {
     @Bindable var state: EDXRoomState
     let overlay: ((_ tileID: String, _ context: MapTileOverlayContext) -> AnyView)?
     @State private var image: CGImage?
+    @Environment(\.roomyControls) private var isRoomy
 
     private var appearance: MapAppearance { state.appearance }
 
@@ -132,12 +155,21 @@ struct EDXMapTileHost: View {
         return { EDXMapsComposition.toggle(id, in: &state.appearance.mix, scan: session.source?.scanImage, tiles: session.shownTiles) }
     }
 
+    /// The pixel read on all tiles, with this one's value; only where the maps are worked by touch, so a Mac's tile does not follow the
+    /// pointer over its neighbours.
+    private func probe(_ spec: Spec) -> MapTileProbe? {
+        guard isRoomy else { return nil }
+        let pixel = state.readPixel
+        return MapTileProbe(pixel: pixel.map { (x: $0.x, y: $0.y) }, reading: pixel.flatMap { p in spec.valueText(p.x, p.y).map { tileID == "haadf" ? "HAADF " + $0 : $0 } },
+                            onTap: { state.probe(x: $0, y: $1) })
+    }
+
     var body: some View {
         let spec = Self.spec(for: item, appearance: appearance, filter: state.mapFilter, width: nx, memo: session.filteredMaps)
         MapTileView(title: spec.title, detail: spec.detail, image: image, size: size, scanWidth: nx, scanHeight: ny,
                     pixelSize: session.scanPixel?.size, pixelUnit: session.scanPixel?.unit,
                     regions: regions.map { set in
-                        MapTileRegions(set: set, tool: state.tool,
+                        var tile = MapTileRegions(set: set, tool: state.tool,
                                        onRectangle: { state.linesFocused = false; session.drawRectangle(PixelRect(x0: $0, y0: $1, x1: $2, y1: $3)) },
                                        onEllipse: { state.linesFocused = false; session.drawEllipse(PixelRect(x0: $0, y0: $1, x1: $2, y1: $3)) },
                                        onPolygon: { state.linesFocused = false; session.drawPolygon($0.map { PixelPoint(x: $0.x, y: $0.y) }) },
@@ -146,9 +178,12 @@ struct EDXMapTileHost: View {
                                        onDrag: { session.previewRegion($0.flatMap { EDXRegionBridge.region($0.geometry) }) },
                                        onSelect: { EDXRegionBridge.select($0, in: session, state: state) },
                                        onDelete: { EDXRegionBridge.deleteSelected(in: session, state: state) })
+                        if isRoomy { tile.sketch = state.polygonSketch }
+                        return tile
                     },
                     filteredTag: spec.filtered,
-                    inMix: inMix, onToggleMix: toggleMix, placeholder: isMix ? EDXMapsComposition.placeholder : nil, transform: $state.mapView,
+                    inMix: inMix, onToggleMix: toggleMix, placeholder: isMix && spec.isEmpty ? (isRoomy ? EDXMapsComposition.touchPlaceholder : EDXMapsComposition.placeholder) : nil, transform: $state.mapView,
+                    probe: probe(spec),
                     onHover: { pixel in
                         state.hoverPixel = pixel.map { EDXHoverPixel(x: $0.x, y: $0.y) }
                         state.readout = pixel.map { p in ["x \(p.x), y \(p.y)", spec.valueText(p.x, p.y)].compactMap { $0 }.joined(separator: " · ") }
@@ -159,10 +194,12 @@ struct EDXMapTileHost: View {
                         if let overlay { overlay(tileID ?? EDXGridItem.mixID, context) }
                     })
             // The keyboard route to a region, heard on the tile itself (it has the focus after a click, or by Tab), never by the split's divider beside it:
-            // Return draws the chosen tool's shape in the middle of the scan, the arrows move the selected region a pixel (shift: ten).
+            // Return draws the chosen tool's shape in the middle of the scan, the arrows move the selected region a pixel (shift: ten). A pixel
+            // marked by a tap goes first: the tap leaves the region selected, and a region has no undo.
             .onKeyPress(.return) { EDXRegionBridge.drawByKeyboard(in: session, state: state) ? .handled : .ignored }
             .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
                 guard let step = EDXRegionBridge.arrowStep(press.key, shift: press.modifiers.contains(.shift)) else { return .ignored }
+                if isRoomy, state.stepProbe(dx: step.dx, dy: step.dy, width: nx, height: ny) { return .handled }
                 return EDXRegionBridge.nudgeSelected(dx: step.dx, dy: step.dy, in: session, state: state) ? .handled : .ignored
             }
             // Busy is said, not only dimmed (EMSuiteUI Q8): a word on the tile beside the faded picture.
@@ -193,6 +230,8 @@ struct EDXMapTileHost: View {
         var isEmpty = false
         /// The picture is drawn through the display filter (the tile's "filtered" tag).
         var filtered = false
+        /// The colour bar that reads the picture, for a figure; nil for the scan image and the colour mix.
+        var colourBar: @Sendable () -> EDXFigureColourBar? = { nil }
     }
 
     /// The filter a tile is drawn through: composition tiles only, never the net maps or the HAADF.
@@ -217,7 +256,11 @@ struct EDXMapTileHost: View {
         case .map(let tile):
             let coloring = appearance.coloring(for: tile.symbol, default: EDXRegionBridge.defaultColoring(tile.symbol)), stored = appearance.adjustments[tile.symbol]
             let values = tile.values, width = tile.width, height = tile.height, top = tile.maxValue, filter = Self.filter(of: tile, chosen)
-            let symbol = tile.symbol, version = tile.version, drawing = tile.drawing
+            let symbol = tile.symbol, version = tile.version, drawing = tile.drawing, unit = tile.mode.unit
+            let display = { @Sendable in
+                EDXTileDisplay.make(values: values, width: width, height: height, top: top, filter: filter, stored: stored,
+                                    drawing: drawing, memo: memo.map { (maps: $0, symbol: symbol, version: version) })
+            }
             return Spec(title: tile.symbol, detail: tile.line.replacingOccurrences(of: tile.symbol + " ", with: ""),
                         valueText: { [symbol = tile.symbol, mode = tile.mode] x, y in
                             let i = y * width + x
@@ -227,12 +270,17 @@ struct EDXMapTileHost: View {
                             return mode == .net ? nil : "\(symbol) no \(mode.unit) in this pixel alone"
                         },
                         raster: { @Sendable in
-                            let d = EDXTileDisplay.make(values: values, width: width, height: height, top: top, filter: filter, stored: stored,
-                                                       drawing: drawing, memo: memo.map { (maps: $0, symbol: symbol, version: version) })
+                            let d = display()
                             // A missing pixel is the scale's bottom: no width, no hatching.
                             return MapRaster.rgba(values: d.values, coloring: coloring, upper: d.upper > 0 ? d.upper : nil, adjustment: d.adjustment)
                         },
-                        pictureKey: "\(tile.symbol)-\(tile.version)-\(coloring.hashValue)-\(stored.hashValue)-\(filter.rawValue)", filtered: filter.isOn)
+                        pictureKey: "\(tile.symbol)-\(tile.version)-\(coloring.hashValue)-\(stored.hashValue)-\(filter.rawValue)", filtered: filter.isOn,
+                        colourBar: { @Sendable in
+                            let d = display()
+                            return EDXFigureColourBar.make(of: d.values, upper: d.upper, adjustment: d.adjustment, unit: unit) {
+                                MapRaster.rgba(values: $0, coloring: coloring, upper: 1, adjustment: d.adjustment)
+                            }
+                        })
         case .mix(let members):
             let parts = members.map { member -> (layer: @Sendable () -> MapRaster.MixLayer, key: String) in
                 if let tile = member.tile {
@@ -322,7 +370,7 @@ private struct EDXMapPopover: View {
         ShellSpectroscopy.MapDisplayPopover(kind: kind(scan: scan, tiles: tiles), histogram: shown.map { MapDisplayHistogram(counts: $0.counts, statistics: $0.statistics, title: $0.title) },
                           low: binding(\.low), high: binding(\.high), gamma: binding(\.gamma),
                           reset: { if let id { state.appearance.adjustments[id] = nil } })
-            .formStyle(.grouped).scrollContentBackground(.hidden).fixedSize(horizontal: false, vertical: true)
+            .modifier(PopoverForm())
             .task(id: key) {
                 let made = await Self.histogram(of: item.kind, filter: state.mapFilter, memo: session.filteredMaps)
                 guard !Task.isCancelled else { return }
@@ -379,6 +427,17 @@ private struct EDXMapPopover: View {
         guard top > 0, !finite.isEmpty else { return nil }
         let statistics = HistogramStatistics(minimum: 0, maximum: Float(top), mean: Float(finite.reduce(0, +) / Double(finite.count)))
         return Shown(counts: MapHistogram.bins(values: values, range: 0...top), statistics: statistics, title: title, fallback: fallback)
+    }
+}
+
+/// The Mac's grouped form at its content's height; iPad's rows have their own look and scroll in a popover that is too low.
+private struct PopoverForm: ViewModifier {
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content.formStyle(.grouped).scrollContentBackground(.hidden).fixedSize(horizontal: false, vertical: true)
+        #else
+        content
+        #endif
     }
 }
 

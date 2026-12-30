@@ -16,6 +16,8 @@ public nonisolated struct CanvasGeometry: Equatable, Sendable {
     public var pane: CGSize
     /// The part of the pane nothing lies over: a mark's text and buttons and the loupe stay in it.
     public var clear: CGRect
+    /// What lies over the clear part after all, such as an app's zoom buttons: a mark's text and buttons keep off it.
+    public var covered: [CGRect]
     /// The picture's size at the fit.
     public var box: CGSize
     /// The middle of the picture at the fit, in the pane; the zoom is about it.
@@ -27,12 +29,14 @@ public nonisolated struct CanvasGeometry: Equatable, Sendable {
     /// - Parameters:
     ///   - fit: Where the whole picture stands at 1x, in the pane's points; nil: the whole pane. A picture of another shape stands in its middle.
     ///   - clear: The part of the pane nothing lies over; nil: the whole pane.
-    public init(image: CGSize, pane: CGSize, fit: CGRect? = nil, clear: CGRect? = nil, zoom: ZoomPan = ZoomPan()) {
+    ///   - covered: What lies over the clear part after all, in the pane's points.
+    public init(image: CGSize, pane: CGSize, fit: CGRect? = nil, clear: CGRect? = nil, covered: [CGRect] = [], zoom: ZoomPan = ZoomPan()) {
         let whole = CGRect(origin: .zero, size: pane)
         let fit = fit ?? whole
         self.image = image
         self.pane = pane
         self.clear = clear ?? whole
+        self.covered = covered
         self.box = Self.fitted(image, in: fit.size)
         self.center = CGPoint(x: fit.midX, y: fit.midY)
         self.zoom = zoom.drawZoom
@@ -77,6 +81,7 @@ public nonisolated struct CanvasGeometry: Equatable, Sendable {
         var loupe = self
         loupe.pane = CGSize(width: size, height: size)
         loupe.clear = CGRect(origin: .zero, size: loupe.pane)
+        loupe.covered = []
         loupe.center = CGPoint(x: size / 2, y: size / 2)
         loupe.zoom = zoom * magnification
         loupe.offset = CGSize(width: (image.width / 2 - pixel.x) * loupe.pointsPerPixel, height: (image.height / 2 - pixel.y) * loupe.pointsPerPixel)

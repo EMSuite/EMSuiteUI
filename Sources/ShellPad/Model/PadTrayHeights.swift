@@ -38,7 +38,13 @@ nonisolated struct PadTrayHeights: Equatable {
     private var lineMoment: Moment?
     private var bodies: [PadTrayTab: Body] = [:]
 
+    /// The tray's two tabs with the gap under them, where the system draws them.
     static let tabs: CGFloat = 56
+    /// The same drawn by the frame at the accessibility sizes, where the system's tabs keep their small words: `row` is one row of body text.
+    static func largeTabs(row: CGFloat) -> CGFloat { max(PadMetrics.target, min(largestTabRow, row) + 12) + tabGap }
+    static let tabGap: CGFloat = 12
+    /// The row of the largest text the tabs have, 40 pt, as the headline's.
+    private static let largestTabRow: CGFloat = 48
     static let bottomPadding: CGFloat = 16
 
     /// A plot under the sentence's words, which have to share `height`: it keeps the least it can be read at, and then the two scroll. Without
@@ -96,9 +102,9 @@ nonisolated struct PadTrayHeights: Equatable {
         for tab in bodies.keys { bodies[tab]?.moment.isOpen = false }
     }
 
-    /// The height the tray would like under its line; nil for all it may have.
-    func body(tab: PadTrayTab, results kind: PadResults, hasTabs: Bool) -> CGFloat? {
+    /// The height the tray would like under its line, its `tabs` included; nil for all it may have.
+    func body(tab: PadTrayTab, results kind: PadResults, tabs: CGFloat) -> CGFloat? {
         guard tab == .settings || kind == .fitting else { return nil }
-        return bodies[tab].map { (hasTabs ? Self.tabs : 0) + max(Self.leastBody, $0.height) + Self.bottomPadding }
+        return bodies[tab].map { tabs + max(Self.leastBody, $0.height) + Self.bottomPadding }
     }
 }
