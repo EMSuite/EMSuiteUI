@@ -5,7 +5,7 @@
 //        as the scale bar's popover bins them), and the maps figure drawn now, as Maps as PNG… draws it, with the person's colours.
 //
 //        ONE SOURCE PER FACT: the values and the default window are `EDXTileDisplay.make`'s (the tile's and the popover's); the pictures
-//        are `EDXMapTileHost.spec`'s rasters (`EDXRoomState.figureRasterJobs`, shared with the export) and `EDXMapsFigure.png`.
+//        are `EDXMapTileHost.spec`'s rasters (`EDXRoomState.figurePictureJobs`, shared with the export) and `EDXMapsFigure.png`.
 //
 
 import Foundation
@@ -109,13 +109,14 @@ extension EDXRoomState {
         }
         if let maps { content.keepTiles(maps) }
         guard !content.tiles.isEmpty || !content.mix.isEmpty else { return nil }
-        var rasters: [String: [UInt8]] = [:]
+        var pictures: [String: EDXFigurePicture] = [:]
         // Only the pictures this figure draws: they are made on the main actor.
         let drawn = Set(content.tiles.map(\.symbol) + (content.mix.isEmpty ? [] : [EDXFigureContent.mixKey]))
-        for job in Self.figureRasterJobs(of: session, appearance: appearance, filter: mapFilter) where drawn.contains(job.key) && rasters[job.key] == nil {
-            rasters[job.key] = job.raster()
+        for job in Self.figurePictureJobs(of: session, appearance: appearance, filter: mapFilter) where drawn.contains(job.key) && pictures[job.key] == nil {
+            pictures[job.key] = job.picture()
         }
-        content.rasters = rasters
+        content.rasters = pictures.mapValues(\.rgba)
+        content.colourBars = pictures.compactMapValues(\.colourBar)
         content.pictureNotes = Self.drawings(of: content.tiles).compactMapValues { $0.note(mapFilter) }
         return content
     }

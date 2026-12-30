@@ -44,6 +44,8 @@ nonisolated struct CrystalDrawing: Equatable, Sendable {
     let surfaces: [CrystalSurface]
     /// The radius in Å of the sphere around the origin that holds it all.
     let radius: Double
+    /// What VoiceOver and the legend say of it.
+    let words: CrystalDrawnWords
 
     /// Bond radius in Å, as `CrystalEntities.bondRadius`.
     static let bondRadius: Float = 0.16
@@ -68,6 +70,7 @@ nonisolated struct CrystalDrawing: Equatable, Sendable {
         }
         self.surfaces = surfaces.filter { !$0.triangles.isEmpty }
         radius = layout.radius
+        words = CrystalDrawnWords(layout, sticks: sticks.count)
     }
 
     /// Lays `coordination` out and draws it, off the main actor.

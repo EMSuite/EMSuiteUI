@@ -6,6 +6,7 @@
 //        beam current and live time are typed here, one live time for every pixel. Presentation only.
 //
 
+import ShellControls
 import SwiftUI
 import ShellEDXModel
 
@@ -13,6 +14,7 @@ struct EDXFactorsSheet: View {
     let session: EDXSession
     let method: EDXMapMethod
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.roomyControls) private var isRoomy
     @State private var draft: EDXFactorsDraft
 
     init(session: EDXSession, method: EDXMapMethod) {
@@ -22,6 +24,8 @@ struct EDXFactorsSheet: View {
     }
 
     private var unit: String { method == .zeta ? "kg/m² per count" : "barn" }
+
+    private func prompt(_ words: String) -> Text { .sheetPrompt(words, isRoomy: isRoomy) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -37,7 +41,7 @@ struct EDXFactorsSheet: View {
                     ForEach($draft.rows) { $row in
                         GridRow {
                             Text(row.element).font(.body.weight(.semibold))
-                            TextField(method.factorName, value: $row.value, format: EDXSheetNumber.format(digits: 1...6), prompt: Text("required"))
+                            TextField(method.factorName, value: $row.value, format: EDXSheetNumber.format(digits: 1...6), prompt: prompt("required"))
                                 .labelsHidden().multilineTextAlignment(.trailing).numberKeyboard().frame(width: EDXLayout.factorFieldWidth)
                                 .accessibilityLabel("\(method.factorName) of \(row.element)")
                             Text(unit).font(.caption).foregroundStyle(.secondary)
@@ -45,27 +49,27 @@ struct EDXFactorsSheet: View {
                     }
                     GridRow {
                         Text("Beam current")
-                        TextField("Beam current", value: $draft.beamCurrentNA, format: EDXSheetNumber.format(digits: 1...6), prompt: Text("required"))
+                        TextField("Beam current", value: $draft.beamCurrentNA, format: EDXSheetNumber.format(digits: 1...6), prompt: prompt("required"))
                             .labelsHidden().multilineTextAlignment(.trailing).numberKeyboard().frame(width: EDXLayout.factorFieldWidth)
                         Text("nA").font(.caption).foregroundStyle(.secondary)
                     }
                     GridRow {
                         Text("Live time")
-                        TextField("Live time", value: $draft.liveTimeSeconds, format: EDXSheetNumber.format(digits: 1...6), prompt: Text("required"))
+                        TextField("Live time", value: $draft.liveTimeSeconds, format: EDXSheetNumber.format(digits: 1...6), prompt: prompt("required"))
                             .labelsHidden().multilineTextAlignment(.trailing).numberKeyboard().frame(width: EDXLayout.factorFieldWidth)
                         Text("s per pixel").font(.caption).foregroundStyle(.secondary)
                     }
                     if method == .crossSection {
                         GridRow {
                             Text("Probe area")
-                            TextField("Probe area", value: $draft.probeAreaNm2, format: EDXSheetNumber.format(digits: 1...6), prompt: Text("required"))
+                            TextField("Probe area", value: $draft.probeAreaNm2, format: EDXSheetNumber.format(digits: 1...6), prompt: prompt("required"))
                                 .labelsHidden().multilineTextAlignment(.trailing).numberKeyboard().frame(width: EDXLayout.factorFieldWidth)
                             Text("nm²").font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }
             }
-            TextField("Source", text: $draft.source, prompt: Text("Where the factors come from (required)"), axis: .vertical)
+            TextField("Source", text: $draft.source, prompt: prompt("Where the factors come from (required)"), axis: .vertical)
                 .lineLimit(1...3)
                 .accessibilityIdentifier("edx.factors.source")
             if let why = draft.incompleteReason {

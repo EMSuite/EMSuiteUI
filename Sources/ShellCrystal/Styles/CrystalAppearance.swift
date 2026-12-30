@@ -9,7 +9,7 @@
 public nonisolated enum CrystalStyle: String, CaseIterable, Codable, Sendable, Identifiable {
     /// Small balls, a stick for every bond.
     case ballAndStick
-    /// Balls as large as the closest neighbours allow: they touch and never overlap.
+    /// Balls as large as the closest neighbours allow: they touch. Only split sites and places that nearly coincide overlap.
     case spaceFilling
     /// The solid spanned by the neighbours of each cation, as in the drawings of oxides.
     case polyhedra
@@ -43,9 +43,12 @@ public nonisolated enum CrystalStyle: String, CaseIterable, Codable, Sendable, I
         }
     }
 
+    /// `help`, and why polyhedra are off where they are: a dimmed menu item says nothing itself.
+    func help(noPolyhedra reason: String?) -> String { reason.map { help + " " + $0 } ?? help }
+
     /// The line under the Style control for a structure without polyhedra. It speaks of the bonds, because the table of cut-offs has none
     /// for some compounds with full shells (GaAs, PbTe). `chosen`: the style is on, from a phase before.
-    static func noPolyhedra(chosen: Bool) -> String {
+    public static func noPolyhedra(chosen: Bool) -> String {
         chosen ? "Drawn as ball and stick: the bonds drawn here enclose no cation."
             : "No polyhedra: the bonds drawn here enclose no cation."
     }
@@ -63,13 +66,4 @@ public nonisolated struct CrystalAppearance: Equatable, Hashable, Codable, Senda
 
     /// What the Perspective switch does, for the help text and VoiceOver's hint.
     static let perspectiveHelp = "Nearer atoms are drawn larger. Off, atom columns line up along the beam."
-
-    /// "space filling, perspective": what VoiceOver adds to the view's value. Empty for ball and stick in parallel projection.
-    /// - Parameter hasPolyhedra: without any, the style polyhedra is drawn, and spoken of, as ball and stick.
-    func spoken(hasPolyhedra: Bool) -> String {
-        var parts: [String] = []
-        if style == .spaceFilling || (style == .polyhedra && hasPolyhedra) { parts.append(style.title.lowercased()) }
-        if perspective { parts.append("perspective") }
-        return parts.joined(separator: ", ")
-    }
 }

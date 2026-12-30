@@ -189,9 +189,9 @@ nonisolated final class EDXRoomTests: XCTestCase {
             XCTAssertTrue(state.escape())
             XCTAssertEqual(state.tool, .pointer)
         }
-        let room = try source("Sources/ShellSpectroscopy/EDX/EDXRoom.swift")
-        let squeezedRoom = squeezed(room)
-        XCTAssertTrue(squeezedRoom.contains("Button(\"Arrow Tool\") { state.escape() } .keyboardShortcut(.cancelAction) .disabled(state.tool == .pointer)"),
+        XCTAssertTrue(try source("Sources/ShellSpectroscopy/EDX/EDXRoom.swift").contains(".edxRoomLife("))
+        let life = squeezed(try source("Sources/ShellSpectroscopy/EDX/EDXRoomParts.swift"))
+        XCTAssertTrue(life.contains("Button(\"Arrow Tool\") { state.escape() } .keyboardShortcut(.cancelAction) .disabled(state.tool == .pointer)"),
                       "the room routes Esc to it, whatever holds the focus, only while a drawing tool is chosen")
     }
 
@@ -497,9 +497,10 @@ nonisolated final class EDXRoomTests: XCTestCase {
 
     /// In the largest text a region's numbers stand under its name: the same ones as the table's columns, a missing one as a dash.
     func testTheStackedRegionHasTheTablesNumbers() {
-        let row = EDXPins.Row(pin: EDXPin(name: "Region 1", region: .wholeMap), pixels: 208, counts: 45213, elements: ["Mg", "Al"], net: [8928, nil],
-                              weightPercent: nil, atomicPercent: [25.44, 74.56])
-        let numbers = EDXRegionStack.numbers(of: row, locale: Locale(identifier: "de_DE"))
+        let row = EDXPins.Row(pin: EDXPin(name: "Region 1", region: .wholeMap), pixels: 208, counts: 45213, elements: ["Mg", "Al"],
+                              net: [8928, nil], weightPercent: nil, atomicPercent: [25.44, 74.56])
+        let regions = EDXRegionRows([row], resultsOf: nil, hasFit: false)
+        let numbers = regions.numbers(of: regions.listed[0], locale: Locale(identifier: "de_DE"))
         XCTAssertEqual(numbers.map(\.name), ["Pixels", "Counts", "Mg at%", "Al at%", "Mg net", "Al net"])
         XCTAssertEqual(numbers.map(\.value), ["208", "45213", "25,4", "74,6", "8928", "–"])
     }

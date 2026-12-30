@@ -102,3 +102,9 @@ extension Color {
         #endif
     }
 }
+
+extension Text {
+    /// An empty field's words in a sheet, readable in roomy rows. A real colour, as in `OptionalNumericField`: the hierarchical `.secondary`
+    /// is a share of the prompt's own faint one.
+    static func sheetPrompt(_ words: String, isRoomy: Bool) -> Text { isRoomy ? Text(words).foregroundStyle(Color.secondary) : Text(words) }
+}
