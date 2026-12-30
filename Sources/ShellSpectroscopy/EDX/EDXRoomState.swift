@@ -13,7 +13,7 @@ import ShellEDXModel
 import ShellExport
 
 /// What the Export section writes: text (the results, the method, the spectrum as CSV or `.msa`, the pins) or the maps as a PNG.
-public nonisolated enum EDXExportKind: String, Identifiable, CaseIterable {
+public nonisolated enum EDXExportKind: String, Identifiable, CaseIterable, Sendable {
     case results, method, spectrum, spectrumMSA, pins, mapsPNG
     /// Every phase pool fitted with the room's method (mac4DSTEM; made by the window, `EDXRoomActions.exportCompositionByClass`).
     case compositionByClass

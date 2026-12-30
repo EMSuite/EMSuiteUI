@@ -71,6 +71,7 @@ struct EDXFactorsSheet: View {
             }
             TextField("Source", text: $draft.source, prompt: prompt("Where the factors come from (required)"), axis: .vertical)
                 .lineLimit(1...3)
+                .framedLines()
                 .accessibilityIdentifier("edx.factors.source")
             if let why = draft.incompleteReason {
                 Label(why, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)

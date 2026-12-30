@@ -1657,9 +1657,14 @@ public final class EDXSession {
     // MARK: Export
 
     /// The picked elements the fit's results have no row for, each with the reason (Electron-Microscopy-Studio#1466).
-    public var notQuantified: [EDXNotQuantified] { fit.map { EDXNotQuantified.elements(of: $0, fileBeamEnergy: fileBeamEnergy, needsK: intensitiesOnly == nil) } ?? [] }
-    /// The same as one line, for the results panel and the CSV; nil when every picked element has a row.
+    public var notQuantified: [EDXNotQuantified] { notQuantified(locale: nil) }
+    private func notQuantified(locale: Locale?) -> [EDXNotQuantified] {
+        fit.map { EDXNotQuantified.elements(of: $0, fileBeamEnergy: fileBeamEnergy, needsK: intensitiesOnly == nil, locale: locale) } ?? []
+    }
+    /// The same as one line, for the CSV; nil when every picked element has a row.
     public var notQuantifiedLine: String? { EDXNotQuantified.line(notQuantified) }
+    /// The line for the results panel, its numbers with the reader's decimal separator like every other number there.
+    package func notQuantifiedLine(for locale: Locale) -> String? { EDXNotQuantified.line(notQuantified(locale: locale)) }
     /// Their names alone, where only one line has room (the Mac's results beside listed regions, or with three and more of them).
     package var notQuantifiedShortLine: String? { EDXNotQuantified.shortLine(notQuantified) }
 

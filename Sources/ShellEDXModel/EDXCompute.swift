@@ -379,14 +379,15 @@ public nonisolated enum EDXCompute {
     }
 
     /// Why an element's Kα cannot carry a computed k, for the fit-only reason: "; Kα 14.96 keV is above half the 15 kV beam" and the like.
-    static func kAlphaShortfall(of element: String, axis: EnergyAxis, beamEnergy: Double?, fitToKeV: Double? = nil) -> String {
+    /// `locale`: the reader's, for words on screen; nil keeps the point a file and an agent read.
+    static func kAlphaShortfall(of element: String, axis: EnergyAxis, beamEnergy: Double?, fitToKeV: Double? = nil, locale: Locale? = nil) -> String {
         guard let line = XRayLines.line(element + "_Ka") else { return "" }
-        if line.energy >= axis.offset + axis.scale * Double(axis.size - 1) { return String(format: "; K\u{03B1} %.2f keV is past the spectrum", line.energy) }
+        if line.energy >= axis.offset + axis.scale * Double(axis.size - 1) { return String(format: "; K\u{03B1} %.2f keV is past the spectrum", locale: locale, line.energy) }
         if let beamEnergy, line.energy > beamEnergy / 2 {
-            return String(format: "; K\u{03B1} %.2f keV is above half the %.0f kV beam, too weakly excited", line.energy, beamEnergy)
+            return String(format: "; K\u{03B1} %.2f keV is above half the %.0f kV beam, too weakly excited", locale: locale, line.energy, beamEnergy)
         }
         let upper = fitToKeV ?? FitPolicy.default.defaultUpperLimitKeV
-        if line.energy >= upper { return String(format: "; K\u{03B1} %.2f keV is past the %.3g keV fit", line.energy, upper) }
+        if line.energy >= upper { return String(format: "; K\u{03B1} %.2f keV is past the %.3g keV fit", locale: locale, line.energy, upper) }
         return ""
     }
 
