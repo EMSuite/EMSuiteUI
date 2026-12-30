@@ -124,13 +124,13 @@ final class PadNumberPad {
         let rect = input.convert(input.bounds, to: frame), ground = glass.ground(of: rect)
         field = Field(rect: rect, ground: ground, groundTop: glass.rect(ground)?.minY, keys: keys)
         trayBody = 0
-        makeRoom()
+        makeRoom(isAskedAgain: false)
     }
 
     /// A tray that grew can move its list, and a person can scroll it: the pad needs a place off the field again then.
-    private func makeRoom() {
+    private func makeRoom(isAskedAgain: Bool) {
         guard let field, field.ground == .tray, let body = glass.trayBody else { return }
-        trayBody = max(trayBody, PadNumberPadPlace.leastBody(field: field.rect, in: body))
+        trayBody = max(trayBody, PadNumberPadPlace.leastBody(field: field.rect, in: body, isAskedAgain: isAskedAgain))
     }
 
     /// The tray was closed or the panel has made room for it: the field in it is out of reach, and its editing ends as with Done.
@@ -150,8 +150,10 @@ final class PadNumberPad {
     func measure() {
         guard let old = field else { return }
         guard let input, let frame, input.isFirstResponder, input.window != nil else { return close() }
-        field = Field(rect: input.convert(input.bounds, to: frame), ground: old.ground, groundTop: glass.rect(old.ground)?.minY, keys: old.keys)
-        makeRoom()
+        // A field reached with the Tab key can come into sight only now.
+        let rect = input.convert(input.bounds, to: frame), ground = old.ground == .none ? glass.ground(of: rect) : old.ground
+        field = Field(rect: rect, ground: ground, groundTop: glass.rect(ground)?.minY, keys: old.keys)
+        makeRoom(isAskedAgain: true)
     }
 
     private func close() {

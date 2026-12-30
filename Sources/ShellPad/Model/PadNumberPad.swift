@@ -85,16 +85,19 @@ nonisolated enum PadNumberPadPlace {
         return places.first { !$0.insetBy(dx: 0.01, dy: 0.01).intersects(line) } ?? places.first ?? pad(x, last)
     }
 
-    /// The least height of the tray under its line in which the pad has a place off the field: beside it, over it or under it. The field keeps
-    /// its distance from the top of `body` when the tray grows. Zero for a field that was scrolled out of sight: a tray that grew for it would
-    /// not reach it, and would ask again and again.
-    static func leastBody(field: CGRect, in body: CGRect) -> CGFloat {
+    /// The least height of the tray under its line in which the pad has a place off the field: beside it, over it or under it. Zero for a field
+    /// that was scrolled out of sight: a tray that grew for it would not reach it, and would ask again and again.
+    ///
+    /// The first answer trusts the field to keep its distance from the top of `body` when the tray grows. A list scrolled near its end slides down
+    /// instead, so the pad may find no place again.
+    /// - Parameter isAskedAgain: Then the height is one that has a place wherever the field is, and the tray comes to rest.
+    static func leastBody(field: CGRect, in body: CGRect, isAskedAgain: Bool = false) -> CGFloat {
         guard field.midY >= body.minY, field.midY <= body.maxY else { return 0 }
         let size = PadNumberKeys.size, top = field.minY - body.minY, bottom = field.maxY - body.minY
         let isBeside = field.minX - gap - size.width - inset >= body.minX || field.maxX + gap + size.width + inset <= body.maxX
-        return isBeside ? max(size.height + 2 * inset, bottom + inset)
-            : top >= inset + size.height + gap ? bottom + inset
-            : bottom + gap + size.height + inset
+        if isBeside { return max(size.height + 2 * inset, bottom + inset) }
+        let least = top >= inset + size.height + gap ? bottom + inset : bottom + gap + size.height + inset
+        return isAskedAgain && least > body.height ? 2 * (inset + size.height + gap) + field.height : least
     }
 
     private static func held(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat { max(low, min(value, high)) }

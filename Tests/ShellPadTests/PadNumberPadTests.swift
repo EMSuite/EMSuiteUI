@@ -72,7 +72,6 @@ nonisolated final class PadNumberPadTests: XCTestCase {
                             XCTAssertEqual(layout.strip, before.strip, words)
                             XCTAssertGreaterThanOrEqual(layout.tray.height, before.tray.height)
                             if input.numberPadBody <= shown.height { XCTAssertEqual(layout, before, words) }
-                            checkAfterAScroll(moved, input, area)
                         }
                     }
                 }
@@ -80,26 +79,52 @@ nonisolated final class PadNumberPadTests: XCTestCase {
         }
     }
 
-    /// The field stands anywhere else in the tray after a scroll, by hand or because the tray has grown: still a place off the line and the field.
-    private func checkAfterAScroll(_ field: CGRect, _ first: PadFrameLayout.Input, _ area: CGRect) {
-        guard let shown = PadFrameLayout(first).trayBody else { return XCTFail("no body") }
-        // Also out of sight, over and under what the tray shows.
-        for y in stride(from: -100, through: shown.height + 200, by: 60) as StrideThrough<CGFloat> {
-            // Measured again whenever the tray has come to rest, as `PadNumberPad` does. The first answer is enough.
-            var input = first, layout = PadFrameLayout(first), heights: [CGFloat] = []
-            for _ in 0..<4 {
-                guard let body = layout.trayBody else { return XCTFail("no body") }
-                let scrolled = CGRect(origin: CGPoint(x: field.minX, y: body.minY + y), size: field.size)
-                input.numberPadBody = max(input.numberPadBody, PadNumberPadPlace.leastBody(field: scrolled, in: body))
-                layout = PadFrameLayout(input)
-                heights.append(layout.tray.height)
+    /// A list longer than its tray, scrolled anywhere: a tray that grows shows more of it, and near its end the list slides down with the field.
+    /// The pad is measured again whenever the tray has come to rest, as in `PadNumberPad`. The tray grows twice at most, and the pad has its place.
+    func testTheTrayComesToRestWhereverItsListIsScrolled() {
+        for window in Self.trayWindows {
+            for length in [200, 420, 700, 1100] as [CGFloat] {
+                var input = PadFrameLayout.Input(window: window)
+                input.safeArea = PadInsets(top: 78, bottom: 20)
+                input.isTrayOpen = true; input.trayShowsSettings = true; input.hasVerb = true
+                input.lineHeight = window.width < 440 ? 140 : window.width < 700 ? 76 : 60
+                input.restingLineHeight = input.lineHeight
+                input.trayBodyHeight = length
+                guard let body = PadFrameLayout(input).trayBody else { return XCTFail("no body") }
+                for x in [body.minX + 16, body.midX - 55, body.maxX - 126] {
+                    for place in stride(from: 0, through: length - 60, by: 23) as StrideThrough<CGFloat> {
+                        for scroll in stride(from: 0, through: max(0, length - body.height), by: 29) as StrideThrough<CGFloat> {
+                            check(input, length: length, x: x, place: place, scrolls: [scroll])
+                            // Scrolled by hand afterwards, also until the field is out of sight.
+                            if place.truncatingRemainder(dividingBy: 4) == 0 { check(input, length: length, x: x, place: place, scrolls: [scroll, 0, length, place]) }
+                        }
+                    }
+                }
             }
-            XCTAssertEqual(heights.first, heights.last, "\(first.window) \(y) \(heights)")
+        }
+    }
+
+    private func check(_ first: PadFrameLayout.Input, length: CGFloat, x: CGFloat, place: CGFloat, scrolls: [CGFloat]) {
+        var input = first, layout = PadFrameLayout(first), growths = 0
+        let area = CGRect(x: 0, y: 78, width: first.window.width, height: first.window.height - 78)
+        func field(_ scroll: CGFloat, in body: CGRect) -> CGRect {
+            CGRect(x: x, y: body.minY + place - min(scroll, max(0, length - body.height)), width: 110, height: 44)
+        }
+        for (index, scroll) in scrolls.enumerated() {
+            for round in 0..<6 {
+                guard let body = layout.trayBody else { return XCTFail("no body") }
+                input.numberPadBody = max(input.numberPadBody, PadNumberPadPlace.leastBody(field: field(scroll, in: body), in: body, isAskedAgain: index + round > 0))
+                let next = PadFrameLayout(input)
+                if next.tray.height > layout.tray.height + 0.01 { growths += 1 }
+                layout = next
+            }
             guard let body = layout.trayBody else { return XCTFail("no body") }
-            let moved = CGRect(origin: CGPoint(x: field.minX, y: body.minY + y), size: field.size).part(in: body)
-            let pad = PadNumberPadPlace.rect(field: moved, glass: body, line: Self.line(layout), area: area)
-            XCTAssertTrue(body.holds(pad), "\(first.window) \(moved) \(pad)")
-            XCTAssertFalse(pad.insetBy(dx: 0.01, dy: 0.01).intersects(moved), "\(first.window) \(moved) \(pad)")
+            let shown = field(scroll, in: body), pad = PadNumberPadPlace.rect(field: shown.part(in: body), glass: body, line: Self.line(layout), area: area)
+            let words = "\(first.window) \(length) \(scrolls) \(shown) \(pad) \(growths)"
+            XCTAssertLessThanOrEqual(growths, 2 * scrolls.count, words)
+            guard shown.midY >= body.minY, shown.midY <= body.maxY else { continue }
+            XCTAssertTrue(body.holds(pad), words)
+            XCTAssertFalse(pad.insetBy(dx: 0.01, dy: 0.01).intersects(shown), words)
         }
     }
 
